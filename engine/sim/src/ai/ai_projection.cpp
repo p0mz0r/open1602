@@ -22,8 +22,8 @@
 namespace o1602::sim::ai {
 
 CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
-                                    std::span<const Inflow> extra,
-                                    std::span<const Sheet::Producer* const> planned) const {
+                                    std::span<const Inflow> extra, std::span<const Sheet::Producer* const> planned,
+                                    std::span<const ServiceGrant> grants) const {
     CityProjection out;
     // ai-view: eigen: the copy keeps only the own city's houses and runs only the own city; nothing
     // of another player's is read from it. Its steps raise no events (nullptr). Their only draws pick
@@ -44,6 +44,29 @@ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint3
     City* city = copy.city(c.island, c.index);
     if (city == nullptr) {
         return out;
+    }
+    // P3.2: a planned public building serves the houses in its reach from the first minute, as
+    // update_services would give them its bit once it stands; the copy's own steps do the rest.
+    const IslandMap& tiles = island_of(c.island).map;
+    for (const ServiceGrant& g : grants) {
+        for (House& h : copy.houses()) {
+            // The house's own size, as update_services takes it from its tile.
+            std::uint32_t hw = 1;
+            std::uint32_t hh = 1;
+            const MapCell& cell = tiles.top(h.x, h.y);
+            if (const assets::BuildingType* type = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite)) {
+                rotated_size(*type, cell.rotation, hw, hh);
+            }
+            if (!reaches(g.x, g.y, g.w, g.h, g.radius, h.x, h.y, hw, hh)) {
+                continue;
+            }
+            if (g.bit == assets::public_building::kMarket) {
+                h.market = true;
+            } else {
+                h.services |= g.bit;
+            }
+            h.services_complete = has_services(h, m_buildings, h.resident_class);
+        }
     }
     for (const Inflow& in : extra) {
         city->ensure_ware(in.ware);
