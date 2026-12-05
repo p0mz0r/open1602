@@ -520,7 +520,7 @@ InfoPanel::InfoPanel(assets::GadgetLayout info, const assets::TextTable* texts)
 
 void InfoPanel::set_points(std::int64_t points, bool rating) {
     m_panel.set_text(kInfoPoints, std::to_string(points));
-    m_panel.set_disabled(kInfoRating, !rating);
+    m_panel.set_inactive(kInfoRating, !rating);
     m_rating = rating;
 }
 
