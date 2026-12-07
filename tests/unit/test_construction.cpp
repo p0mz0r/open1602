@@ -18,6 +18,7 @@
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/growth.hpp"
+#include "o1602/sim/new_game.hpp"
 #include "o1602/sim/original_limits.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/savegame_writer.hpp"
@@ -787,6 +788,42 @@ TEST_CASE("construction: the rule for fertile fields is kept in the savegame") {
     CHECK(!sim::Rules::original().big_ore_veins);
     CHECK(!sim::Rules::original().fertile_fields);
     CHECK(!sim::Rules::open1602().fertile_fields);
+}
+
+TEST_CASE("construction: a saved world started anew takes the chosen rules, a loaded game its own") {
+    // A scenario written from a game keeps that game's RULE; its start (the scenario list, the
+    // editor's test game) takes the rules chosen for it, a game that continues its own.
+    const assets::BuildingTable buildings = make_buildings();
+    const assets::FigureTable figures;
+    sim::World world(60, 40);
+    sim::Rules earlier;
+    earlier.fertile_fields = false;
+    world.set_saved_rules(earlier);
+    const auto bytes = sim::write_game(world, buildings);
+    REQUIRE(bytes.ok());
+    sim::Rules chosen;
+    chosen.fertile_fields = true;
+
+    auto loaded = sim::read_game(*bytes, buildings);
+    REQUIRE(loaded.ok());
+    const sim::Simulation continued(*loaded, buildings, figures, chosen);
+    CHECK(!continued.rules().fertile_fields);
+    CHECK(!loaded->fertile_fields());
+
+    auto started = sim::read_game(*bytes, buildings);
+    REQUIRE(started.ok());
+    sim::begin_new_start(*started, 7);
+    CHECK(!started->saved_rules().has_value());
+    const sim::Simulation fresh(*started, buildings, figures, chosen);
+    CHECK(fresh.rules().fertile_fields);
+    CHECK(started->fertile_fields());
+    // The game saved of it keeps the rules it was started with.
+    const auto saved = sim::write_game(*started, buildings, &fresh);
+    REQUIRE(saved.ok());
+    const auto again = sim::read_game(*saved, buildings);
+    REQUIRE(again.ok());
+    REQUIRE(again->saved_rules().has_value());
+    CHECK(again->saved_rules()->fertile_fields);
 }
 
 TEST_CASE("construction: forest is planted on every tile, fertile or not") {
