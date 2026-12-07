@@ -674,6 +674,11 @@ void roll_random_fertility(World& world, std::uint64_t seed) {
     }
 }
 
+void begin_new_start(World& world, std::uint64_t seed) {
+    world.reseed(seed + kDefaultSimulationSeed);
+    world.set_saved_rules(std::nullopt);
+}
+
 annokit::core::Result<World> start_scenario(World world, const assets::GameDirectory& game,
                                             const assets::BuildingTable& buildings, const WorldStart& start,
                                             std::vector<std::string>* warnings) {
