@@ -327,6 +327,9 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
     if (id == kDiplomacy) {
         return kDiplomacyAlliances;
     }
+    if (id == kRules || id == kScenarioRules) {
+        return kRulesMoreKontors;
+    }
     if (id == kLedgers) {
         return kLedgerWithheld;
     }
@@ -358,6 +361,11 @@ constexpr std::uint16_t max_version(std::uint32_t id) noexcept {
         return kWideDepositKnowledge;
     }
     return id == kIslands || id == kVolcanoes ? kWideCoordinates : 1;
+}
+
+/// The version of RULE and SRUL for these rules (kRulesMoreKontors).
+constexpr std::uint16_t rules_version(const Rules& r) noexcept {
+    return r.more_kontors ? kRulesMoreKontors : std::uint16_t{1};
 }
 
 /// Writes a section: tag, version, flags, size, payload.
@@ -621,7 +629,9 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
             section(out, kEdited, [&](Writer& o) { o.u8(1); }, Need::Optional);
         }
         if (const auto& info = world.scenario_info(); info && info->rules) {
-            section(out, kScenarioRules, [&](Writer& o) { write_rules(o, *info->rules); }, Need::Optional);
+            section(
+                out, kScenarioRules, [&](Writer& o) { write_rules(o, *info->rules); }, Need::Optional,
+                rules_version(*info->rules));
         }
         if (const auto& info = world.scenario_info()) {
             section(out, kScenarioInfo, [&](Writer& o) { write_scenario_info(o, *info); }, Need::Optional);
@@ -640,7 +650,7 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
     // The settings: those of the running game, or those the world was loaded with.
     if (simulation != nullptr || world.saved_rules()) {
         const Rules rules = simulation != nullptr ? simulation->rules() : *world.saved_rules();
-        section(out, kRules, [&](Writer& o) { write_rules(o, rules); });
+        section(out, kRules, [&](Writer& o) { write_rules(o, rules); }, Need::Required, rules_version(rules));
     }
     section(out, kWorld, [&](Writer& o) { write_world(o, world); });
     if (tiles == TileMode::Full) {

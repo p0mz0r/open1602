@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "order_questions.hpp"
 
+#include <algorithm>
 #include <string_view>
 #include <variant>
+#include <vector>
 
 #include "names.hpp"
 
 #include "o1602/sim/construction.hpp"
+#include "o1602/sim/logistics.hpp"
+#include "o1602/sim/ships.hpp"
 #include "o1602/ui/localization.hpp"
 
 namespace o1602::app {
@@ -42,6 +46,23 @@ bool ship_attacks_kontor(const sim::World& world, sim::PlayerId local, sim::Play
         return false;
     }
     return attack_pick || !world.diplomacy().may_trade(local, owner);
+}
+
+const sim::City* kontor_city(const sim::World& world, const assets::BuildingTable& buildings, std::uint16_t island,
+                             sim::TilePos origin) {
+    for (const sim::City& c : world.cities()) {
+        if (c.island != island || !c.warehouse_x || !c.warehouse_y) {
+            continue;
+        }
+        const auto first =
+            sim::building_at(world, buildings, c.island,
+                             {static_cast<std::int32_t>(*c.warehouse_x), static_cast<std::int32_t>(*c.warehouse_y)});
+        const std::vector<sim::TilePos> ports = sim::city_kontors(world, buildings, c);
+        if ((first && first->origin == origin) || std::find(ports.begin(), ports.end(), origin) != ports.end()) {
+            return &c;
+        }
+    }
+    return nullptr;
 }
 
 std::optional<std::string> order_question(const sim::World& world, const assets::BuildingTable& buildings,

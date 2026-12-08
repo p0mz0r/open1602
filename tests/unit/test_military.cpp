@@ -888,6 +888,17 @@ TEST_CASE("military: a Kontor over the destroyed Kontor of a defenceless city ta
     CHECK(refused.placed == 0);
     CHECK(refused.items[0].refusal == sim::BuildRefusal::ShipTooFar);
     CHECK(f.world.city(0, 0)->owner == 1);
+    // Not with the defender's ship: it pays for no other player's Kontor.
+    sim::Ship theirs = sim::make_ship("Theirs", 30, 8, 21, 1);
+    theirs.cargo.resize(2);
+    theirs.cargo[0] = sim::CargoSlot{m.tools, 30 * 32, 0};
+    theirs.cargo[1] = sim::CargoSlot{m.wood, 30 * 32, 0};
+    f.world.add_ship(theirs);
+    sim::BuildOrder with_theirs = order;
+    with_theirs.ship = f.world.ships().back().id;
+    CHECK(sim::execute_build(f.world, f.buildings, with_theirs, {}, nullptr).placed == 0);
+    CHECK(f.world.city(0, 0)->owner == 1);
+    CHECK(f.world.ships().back().load(m.tools) == 30 * 32);
     // From a ship before the ruin, as its Kontor button offers it; the city's stock stays.
     sim::Ship ship = sim::make_ship("Boat", 30, 8, 21, 0);
     ship.cargo.resize(2);
@@ -984,6 +995,35 @@ TEST_CASE("military: with further Kontors no takeover over the ruin of a further
     CHECK(taken.takeover);
     CHECK(taken.placed == 1);
     CHECK(f.world.city(0, 0)->owner == 0);
+}
+
+TEST_CASE("military: a further Kontor's ruin is rebuilt only within its city's markets") {
+    // The ruin's family is the Kontor's (as in the original's data), so the rebuild is a step in
+    // place; without a market over it no Kontor stands there again.
+    Field f;
+    f.world.set_more_kontors(true);
+    f.build(kKontor, 20, 5, 0);
+    f.build(kKontorDestroyed, 14, 5, 0);
+    for (std::uint32_t y = 0; y < 12; ++y) {
+        for (std::uint32_t x = 10; x < 28; ++x) {
+            f.world.island(0).map.set_city(x, y, 0, 0);
+        }
+    }
+    sim::City& city = *f.world.city(0, 0);
+    city.warehouse_x = 20;
+    city.warehouse_y = 5;
+    const auto& m = f.buildings.materials();
+    city.goods.assign(std::max<std::size_t>(city.goods.size(), 64), 0);
+    city.goods[m.tools] = 30 * 32;
+    city.goods[m.wood] = 30 * 32;
+    REQUIRE(sim::further_kontor(f.world, f.buildings, 0, 0, {14, 5}));
+    sim::BuildOrder order;
+    order.player = 0;
+    order.items = {sim::BuildItem{kKontor, 14, 5, 0, 0}};
+    const sim::BuildPlan plan = sim::execute_build(f.world, f.buildings, order, {}, nullptr);
+    CHECK(plan.placed == 0);
+    CHECK(plan.items[0].refusal == sim::BuildRefusal::MarketReach);
+    CHECK(sim::building_at(f.world, f.buildings, 0, {14, 5})->type->destroyed);
 }
 
 namespace {

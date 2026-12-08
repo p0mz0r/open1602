@@ -40,6 +40,7 @@
 #include "o1602/sim/production_cycle.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/savegame_writer.hpp"
+#include "o1602/sim/ships.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/world.hpp"
 #include "o1602/sim/world_plan.hpp"
@@ -926,6 +927,18 @@ int cmd_set_rules(const Args& args) {
     }
     sim::Rules rules = *world.saved_rules();
     rules.more_kontors = kontors->second == "on";
+    if (!rules.more_kontors) {
+        // Off with further Kontors standing would turn them into Kontors no rule knows: ports
+        // nothing docks at that hold land in the next territory pass. Refused, nothing written.
+        world.set_more_kontors(true);
+        if (const sim::City* c = sim::city_with_further_kontors(world, (*own)->buildings)) {
+            std::fprintf(stderr,
+                         "error: city %s (island %u) has further Kontors; pull them down in the game before "
+                         "switching the setting off\n",
+                         annokit::core::cp1252_to_utf8(c->name).c_str(), static_cast<unsigned>(c->island));
+            return 1;
+        }
+    }
     world.set_saved_rules(rules);
     // Saved as loaded, without running it: the figures and clocks stay as they were.
     auto bytes = sim::write_game(world, (*own)->buildings);

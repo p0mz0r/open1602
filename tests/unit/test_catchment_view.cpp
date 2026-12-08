@@ -9,6 +9,7 @@
 
 #include "o1602/assets/cod_parser.hpp"
 #include "o1602/render/world_renderer.hpp"
+#include "o1602/sim/construction.hpp"
 #include "o1602/sim/production.hpp"
 
 using namespace o1602;
@@ -21,6 +22,7 @@ constexpr std::uint32_t kTavern = 20202;
 constexpr std::uint32_t kTower = 20203;
 constexpr std::uint32_t kHouse = 20204;
 constexpr std::uint32_t kKontor = 20205;
+constexpr std::uint32_t kMarket = 20206;
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
@@ -37,6 +39,8 @@ assets::BuildingTable make_buildings() {
         "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    Radius: 8\n  EndObj\n"
         "  @Nummer: 5\n  Id: 20205\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 8\n  EndObj\n"
+        "  @Nummer: 6\n  Id: 20206\n  Kind: 14\n  Gfx: 60\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 6\n  EndObj\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -226,6 +230,18 @@ TEST_CASE("catchment view: a city's further Kontor lights its harbour, and a tra
     REQUIRE(both->circles.size() == 1);
     CHECK(both->circles[0].centre.x == 34);
     CHECK(both->origins.size() == 2);
+    // The city's other buildings keep their circles: a market (where a further Kontor may stand)
+    // and a chapel of the city.
+    REQUIRE(world.island(0).map.place(*buildings.by_id(kMarket), 27, 2, 0, 0, 1, 0).ok());
+    const auto market = app::catchment_circles(world, buildings, 1, 0, 27, 2, false);
+    REQUIRE(market.has_value());
+    REQUIRE(market->circles.size() == 1);
+    CHECK(market->circles[0].radius == 6);
+    const auto chapel = app::catchment_circles(world, buildings, 1, 0, 20, 2, false);
+    REQUIRE(chapel.has_value());
+    CHECK(chapel->circles.size() == 1);
+    CHECK(!sim::further_kontor(world, buildings, 0, 0, {27, 2}));
+    CHECK(sim::further_kontor(world, buildings, 0, 0, {37, 2}));
 }
 
 TEST_CASE("catchment view: a spectator sees every player's circles as their owner does") {

@@ -163,6 +163,9 @@ struct BuildPlan {
     /// A Kontor built over the destroyed Kontor of a defenceless city of another player: the city
     /// changes hands (build_effects 4.3).
     bool takeover = false;
+    /// The order's ship pays the goods: only when the order founds a city or takes one over, and
+    /// only a seagoing ship of the ordering player (BuildOrder::ship). Otherwise the city pays.
+    bool from_ship = false;
 };
 
 /// Checks an order without changing anything (the preview of the build tool).
@@ -198,8 +201,9 @@ struct ConstructionEvent {
     std::uint32_t money = 0;      ///< TreasureFound: the gold
 };
 
-/// Rules::more_kontors: whether the Kontor with its origin at `origin` is a further Kontor of
-/// city `city` and not the one City::warehouse_x/y names. Always false without the setting.
+/// Rules::more_kontors: whether the Kontor (standing, a ruin, or being placed) with its origin at
+/// `origin` is one of city `city` other than the one City::warehouse_x/y names. False when another
+/// kind of building has its origin there, and always without the setting.
 [[nodiscard]] bool further_kontor(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
                                   std::uint8_t city, TilePos origin);
 

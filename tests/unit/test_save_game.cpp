@@ -671,6 +671,42 @@ TEST_CASE("save game: games of every earlier state version load and run on as th
     }
 }
 
+TEST_CASE("save game: a game with further Kontors is refused by an Open1602 without them (Rules::more_kontors)") {
+    const auto buildings = make_buildings();
+    const assets::FigureTable figures;
+    // The settings' section header: tag, then the u16 version.
+    const auto rules_at = [](const annokit::core::Bytes& bytes) {
+        const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        const std::size_t at = text.find("RULE", 32);
+        REQUIRE(at != std::string_view::npos);
+        return at;
+    };
+    for (const bool more : {false, true}) {
+        sim::World world = make_world(buildings);
+        sim::Rules rules;
+        rules.more_kontors = more;
+        sim::Simulation simulation(world, buildings, figures, rules);
+        auto bytes = sim::write_game(world, buildings, &simulation, sim::SaveOptions{false});
+        REQUIRE(bytes.ok());
+        const std::size_t at = rules_at(*bytes);
+        // Without the setting the bytes of before; with it a version an older reader refuses
+        // (the section is required), rather than reading the game with one Kontor per city.
+        CHECK((*bytes)[at + 4] == (more ? 2 : 1));
+        CHECK((*bytes)[at + 5] == 0);
+        auto loaded = sim::read_game(*bytes, buildings, nullptr, &figures);
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded->saved_rules().has_value());
+        CHECK(loaded->saved_rules()->more_kontors == more);
+        // A version above what this reader takes is refused, as an older one refuses version 2.
+        annokit::core::Bytes later = *bytes;
+        later[at + 4] = 3;
+        fix_crc(later);
+        auto refused = sim::read_game(later, buildings, nullptr, &figures);
+        REQUIRE(!refused.ok());
+        CHECK(refused.error().message.find("RULE (version 3) needs a newer Open1602") != std::string::npos);
+    }
+}
+
 TEST_CASE("save game: a part of the state from a later Open1602 is skipped if optional, else refused (DS-3)") {
     const auto buildings = make_buildings();
     const assets::FigureTable figures;

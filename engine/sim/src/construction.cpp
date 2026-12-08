@@ -561,6 +561,31 @@ struct Planner {
         return left == 0;
     }
 
+    /// Whether every tile of the footprint is the city's land now (whatever edge rule can_place
+    /// applies): a further Kontor (Rules::more_kontors) takes no land, so none may lie outside.
+    bool city_holds(const Footprint& f, std::uint8_t own) const {
+        for (std::uint32_t j = 0; j < f.h; ++j) {
+            for (std::uint32_t i = 0; i < f.w; ++i) {
+                const std::int32_t x = f.x + static_cast<std::int32_t>(i);
+                const std::int32_t y = f.y + static_cast<std::int32_t>(j);
+                if (!map.contains(x, y) ||
+                    map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city != own) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// Rules::more_kontors: where a further Kontor of the city may stand, built afresh, in place of
+    /// another or over its own ruin: wholly on the city's land, within its standing markets' reach.
+    [[nodiscard]] BuildRefusal further_kontor_site(const Footprint& f, std::uint8_t own) const {
+        if (!city_holds(f, own)) {
+            return BuildRefusal::Territory;
+        }
+        return markets_cover(f, own) ? BuildRefusal::None : BuildRefusal::MarketReach;
+    }
+
     /// Whether one side of the footprint lies completely in the city.
     bool full_edge_in_city(const Footprint& f, std::uint8_t city_of_tiles) const {
         const auto in_city = [&](std::int32_t tx, std::int32_t ty) {
@@ -965,6 +990,13 @@ bool further_kontor(const World& world, const assets::BuildingTable& buildings, 
     if (c == nullptr || !c->warehouse_x || !c->warehouse_y) {
         return false;
     }
+    // A market, farm or public building of the city standing there is none; a Kontor (or its ruin)
+    // is, and so is one being placed, which its claim asks about while the ground still lies there.
+    if (const auto at = building_at(world, buildings, island, origin);
+        at && at->origin == origin && at->type->kind != kind::kHq && at->type->prod_kind != 0 &&
+        at->type->prod_kind != prod::kKontor) {
+        return false;
+    }
     const auto first = building_at(world, buildings, island, {*c->warehouse_x, *c->warehouse_y});
     return first && first->origin != origin;
 }
@@ -1058,19 +1090,23 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
     }
     plan.city = planner.city;
 
-    // What the order may spend: the city's warehouse (or the ship when founding or taking a city
-    // over) and the gold.
+    // The order's ship, if it may pay and found: a seagoing ship of the ordering player (no trade
+    // cart, no other player's ship, none going down). Another ship counts as none.
+    const Ship* own_ship = order.ship ? world.ship(*order.ship) : nullptr;
+    if (own_ship != nullptr && (own_ship->owner != order.player || own_ship->cart() || own_ship->sinking)) {
+        own_ship = nullptr;
+    }
+    // What the order may spend: the city's warehouse (or the own ship when founding or taking a
+    // city over; an upgrade, repair or anything else in a city is paid by the city) and the gold.
+    plan.from_ship = own_ship != nullptr && (planner.city == MapCell::kNoCity || plan.takeover);
     const assets::BuildingTable::Materials& m = buildings.materials();
     BuildBill available;
-    if (order.ship) {
-        if (const Ship* found = world.ship(*order.ship)) {
-            const Ship& ship = *found;
-            available.tools = ship.load(m.tools);
-            available.wood = ship.load(m.wood);
-            available.bricks = ship.load(m.bricks);
-            available.cannons = 0;  // the original pays no cannons from a ship
-        }
-    } else if (const City* c = world.city(order.island, planner.city)) {
+    if (plan.from_ship) {
+        available.tools = own_ship->load(m.tools);
+        available.wood = own_ship->load(m.wood);
+        available.bricks = own_ship->load(m.bricks);
+        available.cannons = 0;  // the original pays no cannons from a ship
+    } else if (const City* c = world.city(order.island, planner.city); c != nullptr && !plan.takeover) {
         available.tools = usable(c->stock(m.tools));
         available.wood = usable(c->stock(m.wood));
         available.bricks = usable(c->stock(m.bricks));
@@ -1086,10 +1122,6 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
     // Rules::more_kontors (not for the editor's orders): a city is founded from one of the player's
     // own ships, a further Kontor of a city from the build menu.
     const bool more_kontors = world.more_kontors() && !order.free;
-    const Ship* own_ship = order.ship ? world.ship(*order.ship) : nullptr;
-    if (own_ship != nullptr && own_ship->owner != order.player) {
-        own_ship = nullptr;
-    }
     bool founds = false;  // an earlier item of the order founds the city
 
     BuildBill bill;
@@ -1194,17 +1226,22 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
                         refusal = BuildRefusal::SecondKontor;
                     } else if (order.ship) {
                         refusal = BuildRefusal::KontorFromMenu;
-                    } else if (!planner.markets_cover(footprint_of(*type, item.x, item.y, out.rotation),
-                                                      planner.city)) {
-                        refusal = BuildRefusal::MarketReach;
+                    } else {
+                        refusal = planner.further_kontor_site(footprint_of(*type, item.x, item.y, out.rotation),
+                                                              planner.city);
                     }
                 }
             }
+        } else if (more_kontors && type->kind == kind::kHq &&
+                   further_kontor(world, buildings, order.island, planner.city, {out.x, out.y})) {
+            // A further Kontor rebuilt over its ruin, or one step up or down: where a new one may
+            // stand, also after its markets fell.
+            refusal = planner.further_kontor_site(footprint_of(*type, out.x, out.y, out.rotation), planner.city);
         }
         // Founding a city, or taking one over (as in the original), is done from a ship within the
         // circle of radius 16 around the footprint.
-        if (refusal == BuildRefusal::None && ((order.ship && !out.upgrade) || plan.takeover)) {
-            const Ship* ship = order.ship ? world.ship(*order.ship) : nullptr;
+        if (refusal == BuildRefusal::None && ((plan.from_ship && !out.upgrade) || plan.takeover)) {
+            const Ship* ship = plan.from_ship ? own_ship : nullptr;
             const Footprint f = footprint_of(*type, out.x, out.y, out.rotation);
             const std::int32_t sx =
                 ship != nullptr ? static_cast<std::int32_t>(ship->x) - static_cast<std::int32_t>(island.x) : -1000;
@@ -2223,7 +2260,7 @@ public:
         for (std::uint32_t y = 0; y < h; ++y) {
             for (std::uint32_t x = 0; x < w; ++x) {
                 const MapCell cell = m.top(x, y);
-                if (cell.city == MapCell::kNoCity || cell.city >= 8) {
+                if (cell.city == MapCell::kNoCity || cell.city >= kCitySlotsPerIsland) {
                     continue;
                 }
                 const CityMask bits = covered[std::size_t{y} * w + x];
@@ -2673,7 +2710,8 @@ BuildPlan execute_build(World& world, const assets::BuildingTable& buildings, co
     const assets::BuildingTable::Materials& m = buildings.materials();
     if (order.free) {
         // The editor's order: nothing to pay.
-    } else if (Ship* found = order.ship ? world.ship(*order.ship) : nullptr) {
+    } else if (Ship* found = plan.from_ship && order.ship ? world.ship(*order.ship) : nullptr) {
+        // The payer plan_order chose: the player's own ship founding or taking over a city.
         Ship& ship = *found;
         const auto take = [&](std::uint8_t ware, std::uint32_t amount) {
             for (CargoSlot& c : ship.cargo) {
@@ -2693,7 +2731,7 @@ BuildPlan execute_build(World& world, const assets::BuildingTable& buildings, co
         take(m.tools, plan.bill.tools);
         take(m.wood, plan.bill.wood);
         take(m.bricks, plan.bill.bricks);
-    } else if (City* c = world.city(order.island, city)) {
+    } else if (City* c = !plan.takeover ? world.city(order.island, city) : nullptr) {
         take_from_city(*c, buildings, plan.bill);
     }
     if (Player* p = world.player(order.player)) {
@@ -2849,7 +2887,7 @@ DemolishLoss demolish_loss(const World& world, const assets::BuildingTable& buil
     for (std::uint32_t y = 0; y < m.height(); ++y) {
         for (std::uint32_t x = 0; x < m.width(); ++x) {
             const MapCell& cell = m.top(x, y);
-            if (cell.city == MapCell::kNoCity || cell.city >= 8) {
+            if (cell.city == MapCell::kNoCity || cell.city >= kCitySlotsPerIsland) {
                 continue;
             }
             const CityMask bits = covered[std::size_t{y} * m.width() + x];

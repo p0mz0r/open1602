@@ -202,6 +202,15 @@ std::vector<TilePos> city_kontors(const World& world, const assets::BuildingTabl
     return out;
 }
 
+const City* city_with_further_kontors(const World& world, const assets::BuildingTable& buildings) {
+    for (const City& c : world.cities()) {
+        if (city_kontors(world, buildings, c).size() > 1) {
+            return &c;
+        }
+    }
+    return nullptr;
+}
+
 std::optional<std::size_t> kontor_in_reach(const World& world, const assets::BuildingTable& buildings, std::int32_t wx,
                                            std::int32_t wy) {
     for (std::size_t i = 0; i < world.cities().size(); ++i) {

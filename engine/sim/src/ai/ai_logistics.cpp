@@ -102,8 +102,9 @@ std::uint32_t Engine::health128(const Ship& s) const {
 }
 
 bool Engine::ship_at_city(const Ship& s, const City& c) const {
-    return c.warehouse_x && c.warehouse_y &&
-           building_in_reach(m_world, m_buildings, c.island, *c.warehouse_x, *c.warehouse_y, s.x, s.y);
+    // At any of the city's Kontors (Rules::more_kontors): where an order to the city arrives
+    // (Fleet::at_target), and every port reaches the one warehouse the callers unload into.
+    return city_kontor_in_reach(m_world, m_buildings, c, s.x, s.y);
 }
 
 bool Engine::ship_idle(AiPlayer& p, const Ship& s) {
