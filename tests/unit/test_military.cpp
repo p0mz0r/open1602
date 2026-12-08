@@ -948,6 +948,44 @@ TEST_CASE("military: with further Kontors (Rules::more_kontors) the takeover ove
     CHECK(f.world.city(0, 0)->warehouse_y == 5);
 }
 
+TEST_CASE("military: with further Kontors no takeover over the ruin of a further Kontor") {
+    Field f;
+    f.world.set_more_kontors(true);
+    f.build(kKontorDestroyed, 20, 5, 1);
+    f.build(kKontorDestroyed, 14, 5, 1);  // a further Kontor's ruin
+    for (std::uint32_t y = 0; y < 12; ++y) {
+        for (std::uint32_t x = 10; x < 28; ++x) {
+            if (f.world.islands()[0].map.top(x, y).city == sim::MapCell::kNoCity) {
+                f.world.island(0).map.set_city(x, y, 0, 1);
+            }
+        }
+    }
+    f.world.city(0, 0)->warehouse_x = 20;
+    f.world.city(0, 0)->warehouse_y = 5;
+    REQUIRE(sim::city_defenceless(f.world, f.buildings, 0, 0));
+    REQUIRE(sim::further_kontor(f.world, f.buildings, 0, 0, {14, 5}));
+    const auto& m = f.buildings.materials();
+    sim::Ship ship = sim::make_ship("Boat", 30, 8, 21, 0);
+    ship.cargo.resize(2);
+    ship.cargo[0] = sim::CargoSlot{m.tools, 30 * 32, 0};
+    ship.cargo[1] = sim::CargoSlot{m.wood, 30 * 32, 0};
+    f.world.add_ship(ship);
+    sim::BuildOrder order;
+    order.player = 0;
+    order.ship = f.world.ships().back().id;
+    order.items = {sim::BuildItem{kKontor, 14, 5, 0, 0}};
+    const sim::BuildPlan refused = sim::execute_build(f.world, f.buildings, order, {}, nullptr);
+    CHECK(!refused.takeover);
+    CHECK(refused.placed == 0);
+    CHECK(f.world.city(0, 0)->owner == 1);
+    // Over the first Kontor's ruin the same ship takes the city.
+    order.items = {sim::BuildItem{kKontor, 20, 5, 0, 0}};
+    const sim::BuildPlan taken = sim::execute_build(f.world, f.buildings, order, {}, nullptr);
+    CHECK(taken.takeover);
+    CHECK(taken.placed == 1);
+    CHECK(f.world.city(0, 0)->owner == 0);
+}
+
 namespace {
 
 /// Rules::more_kontors: city 0 of player 1 over the island's rows 0..19, x 0..29; its first Kontor

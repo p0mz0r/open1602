@@ -2285,8 +2285,15 @@ public:
     void lose_tile(std::uint32_t x, std::uint32_t y, std::uint8_t next) {
         IslandMap& m = map();
         const City* to = next != MapCell::kNoCity ? m_world.city(m_island, next) : nullptr;
-        const auto b =
-            building_at(m_world, m_buildings, m_island, {static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)});
+        const TilePos at{static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)};
+        auto b = building_at(m_world, m_buildings, m_island, at);
+        if (to != nullptr && b && b->type->prod_kind == prod::kKontor && !b->type->destroyed &&
+            further_kontor(m_world, m_buildings, m_island, b->city, b->origin)) {
+            // Rules::more_kontors: a further Kontor stands only in its city's markets' land and never
+            // passes standing to another city: it falls to ruins, and the ruin goes with the tile.
+            destroy(*b);
+            b = building_at(m_world, m_buildings, m_island, at);
+        }
         if (to == nullptr && b && ruinable(*b->type)) {
             destroy(*b);
         }
