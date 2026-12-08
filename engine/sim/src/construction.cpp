@@ -1180,10 +1180,11 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
                 if (planner.city == MapCell::kNoCity) {
                     // Rules::more_kontors: one order founds one city, a second Kontor in it would
                     // be a further Kontor not built from the menu.
-                    if ((limited_player && player_has_city(world, order.island, order.player)) ||
-                        cities_on_island(world, order.island) >=
-                            (order.free ? kMaxCitiesPerIsland : world.cities_per_island()) ||
-                        (more_kontors && founds && type->kind == kind::kHq)) {
+                    if (more_kontors && founds && type->kind == kind::kHq) {
+                        refusal = BuildRefusal::KontorFromMenu;
+                    } else if ((limited_player && player_has_city(world, order.island, order.player)) ||
+                               cities_on_island(world, order.island) >=
+                                   (order.free ? kMaxCitiesPerIsland : world.cities_per_island())) {
                         refusal = BuildRefusal::CityLimit;
                     } else if (more_kontors && type->kind == kind::kHq && own_ship == nullptr) {
                         refusal = BuildRefusal::FoundFromShip;

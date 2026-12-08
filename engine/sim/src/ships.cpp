@@ -659,18 +659,31 @@ bool Fleet::target_valid(const Target& t) const {
     return false;
 }
 
-std::optional<std::pair<std::int32_t, std::int32_t>> Fleet::target_point(const Target& t) const {
+std::optional<std::pair<std::int32_t, std::int32_t>> Fleet::target_point(const Ship& ship, const Target& t) const {
     switch (t.kind) {
         case Target::Kind::Position:
             return std::pair{static_cast<std::int32_t>(t.x), static_cast<std::int32_t>(t.y)};
         case Target::Kind::City: {
             const City* c = m_world->city(t.island, t.city);
-            if (c == nullptr || !c->warehouse_x || !c->warehouse_y) {
+            if (c == nullptr) {
                 return std::nullopt;
             }
+            // The course search docks at the Kontor nearest by the way once one is in its window
+            // (goal_of); until then it heads for the nearest in a straight line, the first on a tie.
             const WorldIsland& isl = m_world->islands()[t.island];
-            return std::pair{static_cast<std::int32_t>(isl.x + *c->warehouse_x),
-                             static_cast<std::int32_t>(isl.y + *c->warehouse_y)};
+            std::optional<std::pair<std::int32_t, std::int32_t>> best;
+            std::int64_t best_d = 0;
+            for (const TilePos& k : city_kontors(*m_world, *m_buildings, *c)) {
+                const std::int32_t kx = static_cast<std::int32_t>(isl.x) + k.x;
+                const std::int32_t ky = static_cast<std::int32_t>(isl.y) + k.y;
+                const std::int64_t dx = kx - ship.x;
+                const std::int64_t dy = ky - ship.y;
+                if (const std::int64_t d = dx * dx + dy * dy; !best || d < best_d) {
+                    best = std::pair{kx, ky};
+                    best_d = d;
+                }
+            }
+            return best;
         }
         case Target::Kind::Ship:
             if (const Ship* s = m_world->ship(t.ship)) {
@@ -1129,7 +1142,7 @@ bool Fleet::start_next_run(Ship& ship) {
 }
 
 bool Fleet::finds_way(const Ship& ship, const Target& target) const {
-    const auto aim = target_point(target);
+    const auto aim = target_point(ship, target);
     if (!aim) {
         return false;
     }
@@ -1149,7 +1162,7 @@ Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {
     ShipMotion& m = ship.motion;
     m.path.clear();
     m.path_index = 0;
-    const auto aim = target_point(ship.target);
+    const auto aim = target_point(ship, ship.target);
     if (!aim) {
         return Planned::NoWay;
     }

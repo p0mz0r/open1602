@@ -532,7 +532,10 @@ private:
     bool local_detour(Ship& ship);
     [[nodiscard]] bool at_target(const Ship& ship, const Target& target) const;
     [[nodiscard]] bool target_valid(const Target& target) const;
-    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> target_point(const Target& target) const;
+    /// The world tile a course to the target heads for from `ship`: for a city its Kontor nearest
+    /// in a straight line (with Rules::more_kontors one of several).
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> target_point(const Ship& ship,
+                                                                                    const Target& target) const;
     void update_island(Ship& ship);
     void explore_tick();
     void explore_step(Ship& ship);

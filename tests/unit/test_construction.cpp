@@ -2864,10 +2864,11 @@ TEST_CASE("more Kontors: the first Kontor on an island is founded from a ship on
     island.world.ships()[0].x = 90;
     CHECK(island.build({{kKontor, 5, 10, 0, 0}}, 0).items[0].refusal == sim::BuildRefusal::ShipTooFar);
     island.world.ships()[0].x = 12;
-    // One order founds one city with one Kontor, however many it holds.
+    // One order founds one city with one Kontor, however many it holds: the others would be further
+    // Kontors, which come from the build menu.
     const sim::BuildPlan plan = island.build({{kKontor, 5, 10, 0, 0}, {kKontor, 5, 14, 0, 0}}, 0);
     CHECK(plan.placed == 1);
-    CHECK(plan.items[1].refusal == sim::BuildRefusal::CityLimit);
+    CHECK(plan.items[1].refusal == sim::BuildRefusal::KontorFromMenu);
     CHECK(island.world.cities().size() == 1);
     CHECK(island.build({{kKontor, 5, 24, 0, 0}}, 0).items[0].refusal == sim::BuildRefusal::CityLimit);
 }
