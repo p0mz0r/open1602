@@ -2656,3 +2656,195 @@ TEST_CASE("construction: water under grass comes back as meadow, beside the beac
         CHECK(island.at(5, y)->id == sim::id::kMeadow);
     }
 }
+
+namespace {
+
+/// Rules::more_kontors on the island: the city founded from the ship at (5, 10), with goods to build.
+struct KontorCity : Island {
+    KontorCity() {
+        world.set_more_kontors(true);
+        found();
+        sim::City* city = world.city(0, 0);
+        for (const std::uint8_t ware : {buildings.materials().tools, buildings.materials().wood}) {
+            city->ensure_ware(ware);
+            city->goods[ware] = 20 * 32;
+        }
+    }
+    std::size_t city_tiles() const {
+        std::size_t n = 0;
+        const sim::IslandMap& map = world.islands()[0].map;
+        for (std::uint32_t y = 0; y < map.height(); ++y) {
+            for (std::uint32_t x = 0; x < map.width(); ++x) {
+                n += map.top(x, y).city == 0 ? 1U : 0U;
+            }
+        }
+        return n;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("more Kontors: without the setting a city has one Kontor, as in the original") {
+    Island island;
+    island.found();
+    sim::City* city = island.world.city(0, 0);
+    city->ensure_ware(island.buildings.materials().tools);
+    city->goods[island.buildings.materials().tools] = 20 * 32;
+    REQUIRE(island.build({{kMarket, 7, 15, 0, 0}}).placed == 1);
+    CHECK(island.build({{kKontor, 5, 15, 0, 0}}).items[0].refusal == sim::BuildRefusal::SecondKontor);
+    CHECK(island.build({{kKontor, 5, 15, 0, 0}}, 0).items[0].refusal == sim::BuildRefusal::SecondKontor);
+    // Founding without a ship stays what it was: no goods.
+    CHECK(island.build({{kKontor, 5, 24, 0, 0}}, std::nullopt, 1).items[0].refusal == sim::BuildRefusal::Tools);
+    CHECK(!sim::further_kontor(island.world, island.buildings, 0, 0, {5, 15}));
+}
+
+TEST_CASE("more Kontors: a further Kontor from the build menu, within the city's markets, sharing its warehouse") {
+    KontorCity k;
+    // The first Kontor's land alone is not enough, nor a market that covers part of the footprint.
+    CHECK(k.build({{kKontor, 5, 15, 0, 0}}).items[0].refusal == sim::BuildRefusal::MarketReach);
+    REQUIRE(k.build({{kMarket, 7, 7, 0, 0}}).placed == 1);  // reaches rows 15 and 16, not 17
+    CHECK(k.build({{kKontor, 5, 15, 0, 0}}).items[0].refusal == sim::BuildRefusal::MarketReach);
+    REQUIRE(k.build({{kMarket, 7, 15, 0, 0}}).placed == 1);
+    // A ship founds no further Kontor; another player builds none in the city; the coast is needed.
+    CHECK(k.build({{kKontor, 5, 15, 0, 0}}, 0).items[0].refusal == sim::BuildRefusal::KontorFromMenu);
+    CHECK(k.build({{kKontor, 5, 15, 0, 0}}, std::nullopt, 1).items[0].refusal == sim::BuildRefusal::ForeignCity);
+    CHECK(k.build({{kKontor, 9, 15, 0, 0}}).items[0].refusal == sim::BuildRefusal::NoCoast);
+    // The preview and the order plan the same.
+    sim::BuildOrder order;
+    order.player = 0;
+    order.island = 0;
+    order.items = {{kKontor, 5, 15, 0, 0}};
+    CHECK(sim::plan_build(k.world, k.buildings, order).items[0].ok());
+
+    const std::size_t tiles = k.city_tiles();
+    const std::int64_t money = k.world.players()[0].money;
+    const sim::BuildPlan plan = k.build({{kKontor, 5, 15, 0, 0}});
+    REQUIRE(plan.placed == 1);
+    CHECK(plan.city == 0);
+    CHECK(plan.items[0].rotation == 2);  // its long side at the beach
+    CHECK(k.world.cities().size() == 1);
+    // The city paid: its goods and the player's gold; the ship nothing.
+    const sim::City& city = *k.world.city(0, 0);
+    CHECK(city.goods[k.buildings.materials().tools] == 17 * 32);
+    CHECK(city.goods[k.buildings.materials().wood] == 16 * 32);
+    CHECK(k.world.players()[0].money == money - 100);
+    CHECK(k.world.ships()[0].load(k.buildings.materials().tools) == 7 * 32);
+    // The first Kontor stays the city's, the further one claims no land of its own.
+    CHECK(city.warehouse_x == 5);
+    CHECK(city.warehouse_y == 10);
+    CHECK(k.city_tiles() == tiles);
+    CHECK(k.city_at(5, 15) == 0);
+    CHECK(sim::further_kontor(k.world, k.buildings, 0, 0, {5, 15}));
+    CHECK(!sim::further_kontor(k.world, k.buildings, 0, 0, {5, 10}));
+    CHECK(k.world.production_index(0, 5, 15).has_value());
+    // Its piers are laid, as a new Kontor's.
+    CHECK(k.at(4, 16)->kind == sim::kind::kPier);
+    // It is a port of the one warehouse: a ship there loads the city's goods.
+    sim::Ship& ship = k.world.ships()[0];
+    ship.place(12, 27);
+    const auto port = sim::kontor_in_reach(k.world, k.buildings, ship.x, ship.y);
+    REQUIRE(port.has_value());
+    CHECK(*port == 0);
+    k.world.set_more_kontors(false);
+    CHECK(!sim::kontor_in_reach(k.world, k.buildings, ship.x, ship.y).has_value());
+    k.world.set_more_kontors(true);
+    const assets::FigureTable figures;
+    const sim::Rules rules;
+    sim::Fleet fleet(k.world, k.buildings, figures, rules);
+    const auto wood = static_cast<std::uint8_t>(k.buildings.materials().wood);
+    CHECK(fleet.transfer(sim::CargoTransfer{0, ship.id, wood, true, 2 * 32}) == 2 * 32);
+    CHECK(k.world.city(0, 0)->goods[wood] == 14 * 32);
+    CHECK(k.world.ships()[0].load(wood) == 8 * 32);  // 10 t less the 4 t of the founding, and 2 t
+}
+
+TEST_CASE("more Kontors: the first Kontor on an island is founded from a ship only, one per order") {
+    Island island;
+    island.world.set_more_kontors(true);
+    // The build menu's Kontor founds no city; nor does another player's ship.
+    CHECK(island.build({{kKontor, 5, 10, 0, 0}}).items[0].refusal == sim::BuildRefusal::FoundFromShip);
+    CHECK(island.build({{kKontor, 5, 10, 0, 0}}, 0, 1).items[0].refusal == sim::BuildRefusal::FoundFromShip);
+    // The ship founds as in the original, its range and the city limit kept.
+    island.world.ships()[0].x = 90;
+    CHECK(island.build({{kKontor, 5, 10, 0, 0}}, 0).items[0].refusal == sim::BuildRefusal::ShipTooFar);
+    island.world.ships()[0].x = 12;
+    // One order founds one city with one Kontor, however many it holds.
+    const sim::BuildPlan plan = island.build({{kKontor, 5, 10, 0, 0}, {kKontor, 5, 14, 0, 0}}, 0);
+    CHECK(plan.placed == 1);
+    CHECK(plan.items[1].refusal == sim::BuildRefusal::CityLimit);
+    CHECK(island.world.cities().size() == 1);
+    CHECK(island.build({{kKontor, 5, 24, 0, 0}}, 0).items[0].refusal == sim::BuildRefusal::CityLimit);
+}
+
+TEST_CASE("more Kontors: demolishing, upgrading and losing the first Kontor keep one city and its goods") {
+    KontorCity k;
+    REQUIRE(k.build({{kMarket, 7, 15, 0, 0}}).placed == 1);
+    REQUIRE(k.build({{kKontor, 5, 15, 0, 0}}).placed == 1);
+    // The first Kontor stays while the further one stands; the further one goes like a market.
+    CHECK(k.demolish({5, 10}, {5, 10}) == 0);
+    CHECK(k.demolish({5, 15}, {5, 15}) == 1);
+    CHECK(k.world.city(0, 0)->warehouse_x == 5);
+    CHECK(k.world.city(0, 0)->warehouse_y == 10);
+    REQUIRE(k.build({{kKontor, 5, 15, 0, 0}}).placed == 1);
+    // An upgrade in place of the further Kontor keeps it a further one.
+    k.world.player(0)->infra_mask = 0xFFFFFFFFU;
+    const sim::BuildPlan up = k.build({{kKontor2, 5, 15, 0, 0}});
+    REQUIRE(up.placed == 1);
+    CHECK(up.items[0].upgrade);
+    CHECK(sim::further_kontor(k.world, k.buildings, 0, 0, {5, 15}));
+    CHECK(k.world.city(0, 0)->warehouse_y == 10);
+    sim::City* city = k.world.city(0, 0);
+    // The first Kontor gone without a ruin (this data has none): the further one becomes the city's
+    // first, and the city keeps its goods.
+    const std::uint32_t tools = city->goods[k.buildings.materials().tools];
+    REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {5, 10}, &k.events));
+    REQUIRE(k.world.city(0, 0) != nullptr);
+    CHECK(k.world.cities().size() == 1);
+    CHECK(k.world.city(0, 0)->warehouse_x == 5);
+    CHECK(k.world.city(0, 0)->warehouse_y == 15);
+    CHECK(k.world.city(0, 0)->goods[k.buildings.materials().tools] == tools);
+    CHECK(!sim::further_kontor(k.world, k.buildings, 0, 0, {5, 15}));
+    // Without the setting the city goes with its only Kontor, as in the original.
+    KontorCity off;
+    off.world.set_more_kontors(false);
+    REQUIRE(sim::destroy_building(off.world, off.buildings, 0, {5, 10}, &off.events));
+    CHECK(off.world.city(0, 0) == nullptr);
+}
+
+TEST_CASE("more Kontors: the setting is kept in the savegame, older files have one Kontor per city") {
+    const assets::BuildingTable buildings = make_buildings();
+    const assets::FigureTable figures;
+    for (const bool more : {false, true}) {
+        sim::World world(60, 40);
+        sim::Rules rules;
+        rules.more_kontors = more;
+        world.set_saved_rules(rules);
+        auto bytes = sim::write_game(world, buildings);
+        REQUIRE(bytes.ok());
+        auto loaded = sim::read_game(*bytes, buildings);
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded->saved_rules().has_value());
+        CHECK(loaded->saved_rules()->more_kontors == more);
+        const sim::Simulation game(*loaded, buildings, figures, sim::Rules{});
+        CHECK(game.rules().more_kontors == more);
+        CHECK(loaded->more_kontors() == more);
+    }
+    CHECK(!sim::Rules::original().more_kontors);
+    CHECK(!sim::Rules::open1602().more_kontors);
+
+    // A city with a further Kontor comes back from its file with the same first one.
+    KontorCity k;
+    REQUIRE(k.build({{kMarket, 7, 15, 0, 0}}).placed == 1);
+    REQUIRE(k.build({{kKontor, 5, 15, 0, 0}}).placed == 1);
+    sim::Rules rules;
+    rules.more_kontors = true;
+    k.world.set_saved_rules(rules);
+    const auto bytes = sim::write_game(k.world, k.buildings);
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, k.buildings);
+    REQUIRE(loaded.ok());
+    const sim::Simulation game(*loaded, k.buildings, figures, sim::Rules{});
+    REQUIRE(loaded->city(0, 0) != nullptr);
+    CHECK(loaded->city(0, 0)->warehouse_x == 5);
+    CHECK(loaded->city(0, 0)->warehouse_y == 10);
+    CHECK(sim::further_kontor(*loaded, k.buildings, 0, 0, {5, 15}));
+}

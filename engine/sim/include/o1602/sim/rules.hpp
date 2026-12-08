@@ -363,6 +363,15 @@ struct Rules {
     /// player and island. Off with the original's settings.
     bool more_carts = true;
 
+    /// Open1602: a city may have further Kontors. A player's first Kontor on an island still
+    /// founds the city from a ship, as in the original; with this setting more Kontors of the same
+    /// city are built from the build menu with the city's goods and gold, at the coast and wholly
+    /// within the city's land that its standing markets cover. They share the city's one warehouse
+    /// and trade settings, take no land of their own and are ports for ships (kontor_in_reach);
+    /// City::warehouse_x/y stays the city's first Kontor. Off by default and with the original's
+    /// settings (the original has one Kontor per city).
+    bool more_kontors = false;
+
     /// Open1602: the hunter's hut reaches 12 tiles instead of the original's 8
     /// (data/balance/wider_hunting.toml), so that it finds enough deer. On by default; the
     /// original's settings keep the original's reach.
@@ -435,6 +444,7 @@ struct Rules {
         r.computers_buy_ships = false;
         r.computer_cities = ComputerCities::Original;
         r.more_carts = false;
+        r.more_kontors = false;
         r.wider_hunting = false;
         r.large_ship_holds = false;
         r.reveal = Reveal::Original;

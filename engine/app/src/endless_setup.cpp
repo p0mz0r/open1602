@@ -456,6 +456,7 @@ std::size_t setup_choices(SetupItem item) noexcept {
         case SetupItem::BalanceHunting:
         case SetupItem::BalanceShips:
         case SetupItem::TradeCarts:
+        case SetupItem::Kontors:
         case SetupItem::FertileFields:
         case SetupItem::ClimateCrops:
         case SetupItem::BigOreVeins:
@@ -545,6 +546,8 @@ std::size_t setup_choice(const EndlessSetup& setup, SetupItem item) noexcept {
             return r.large_ship_holds ? 1 : 0;
         case SetupItem::TradeCarts:
             return r.more_carts ? 1 : 0;
+        case SetupItem::Kontors:
+            return r.more_kontors ? 1 : 0;
         case SetupItem::FertileFields:
             return r.fertile_fields ? 1 : 0;
         case SetupItem::ClimateCrops:
@@ -730,6 +733,9 @@ void choose(EndlessSetup& setup, SetupItem item, std::size_t choice) {
             break;
         case SetupItem::TradeCarts:
             r.more_carts = choice == 1;
+            break;
+        case SetupItem::Kontors:
+            r.more_kontors = choice == 1;
             break;
         case SetupItem::FertileFields:
             r.fertile_fields = choice == 1;
@@ -1165,6 +1171,7 @@ bool setup_item_offered(SetupScope scope, SetupItem item) noexcept {
         case SetupItem::BalanceHunting:
         case SetupItem::BalanceShips:
         case SetupItem::TradeCarts:
+        case SetupItem::Kontors:
         case SetupItem::FertileFields:
         case SetupItem::ShipPurchases:
         case SetupItem::ComputerCities:
@@ -1249,6 +1256,7 @@ std::string_view setup_label_key(SetupItem item) {
         "setup.trader_reach",
         "setup.ore_veins",
         "setup.trade_carts",
+        "setup.kontors",
         "setup.ships",
         "setup.units",
         "setup.speed",
@@ -1367,6 +1375,8 @@ std::string setup_value(SetupItem item, std::size_t choice) {
             return ui::tr(choice == 1 ? "setup.balance.ships.merchant" : "setup.balance.ships.original");
         case SetupItem::TradeCarts:
             return ui::tr(choice == 1 ? "setup.trade_carts.more" : "setup.trade_carts.one");
+        case SetupItem::Kontors:
+            return ui::tr(choice == 1 ? "setup.kontors.more" : "setup.kontors.one");
         case SetupItem::FertileFields:
             return ui::tr(choice == 1 ? "setup.fertile_fields.all" : "setup.fertile_fields.original");
         case SetupItem::ClimateCrops:
@@ -1724,6 +1734,10 @@ bool read_setup_line(EndlessSetup& setup, std::string_view key, std::string_view
         if (value == "more" || value == "one") {
             r.more_carts = value == "more";
         }
+    } else if (key == "kontors") {
+        if (value == "more" || value == "one") {
+            r.more_kontors = value == "more";
+        }
     } else if (key == "fertile_fields") {
         if (value == "all" || value == "original") {
             r.fertile_fields = value == "all";
@@ -1903,6 +1917,7 @@ std::string write_setup(const EndlessSetup& setup, std::string_view prefix) {
     line("hunting", r.wider_hunting ? "wider" : "original");
     line("large_ship_holds", r.large_ship_holds ? "merchant" : "original");
     line("trade_carts", r.more_carts ? "more" : "one");
+    line("kontors", r.more_kontors ? "more" : "one");
     line("cheats", r.cheats == sim::Cheats::Code ? "code" : r.cheats == sim::Cheats::Start ? "start" : "off");
     line("fertile_fields", r.fertile_fields ? "all" : "original");
     line("climate_crops", r.climate_crops ? "all" : "original");

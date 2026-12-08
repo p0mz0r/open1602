@@ -117,7 +117,12 @@ inline constexpr std::uint8_t kCartStops = 4;
 [[nodiscard]] bool building_in_reach(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
                                      std::uint32_t bx, std::uint32_t by, std::int32_t wx, std::int32_t wy);
 
-/// The first city whose Kontor a ship at (wx, wy) can trade with, if any.
+/// Whether a ship at (wx, wy) reaches a Kontor of the city: its first one (City::warehouse_x/y)
+/// or, with Rules::more_kontors, a further standing one. Each is a port of the same warehouse.
+[[nodiscard]] bool city_kontor_in_reach(const World& world, const assets::BuildingTable& buildings, const City& city,
+                                        std::int32_t wx, std::int32_t wy);
+
+/// The first city whose Kontor (city_kontor_in_reach) a ship at (wx, wy) can trade with, if any.
 [[nodiscard]] std::optional<std::size_t> kontor_in_reach(const World& world, const assets::BuildingTable& buildings,
                                                          std::int32_t wx, std::int32_t wy);
 

@@ -119,6 +119,12 @@ std::string refusal_text(sim::BuildRefusal refusal) {
                 return "build.refusal.neutral";
             case sim::BuildRefusal::EnemyNear:
                 return "build.refusal.enemy_near";
+            case sim::BuildRefusal::FoundFromShip:
+                return "build.refusal.found_from_ship";
+            case sim::BuildRefusal::KontorFromMenu:
+                return "build.refusal.kontor_from_menu";
+            case sim::BuildRefusal::MarketReach:
+                return "build.refusal.market_reach";
         }
         return "build.refusal.unknown";
     }();

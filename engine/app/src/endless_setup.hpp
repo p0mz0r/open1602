@@ -64,6 +64,7 @@ enum class SetupItem : std::uint8_t {
     TraderReach,
     OreVeins,
     TradeCarts,  ///< Rules::more_carts
+    Kontors,     ///< Rules::more_kontors
     // Limits
     Ships,
     Units,

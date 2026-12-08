@@ -342,6 +342,16 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
         const sim::WorldIsland& island = world.islands()[spot.island];
         const std::int64_t wx = static_cast<std::int64_t>(island.x) + spot.x;
         const std::int64_t wy = static_cast<std::int64_t>(island.y) + spot.y;
+        const sim::MapCell& cell =
+            island.map.contains(spot.x, spot.y)
+                ? island.map.top(static_cast<std::uint32_t>(spot.x), static_cast<std::uint32_t>(spot.y))
+                : sim::MapCell{};
+        const sim::City* city = world.city(spot.island, cell.city);
+        const bool own_city = city != nullptr && city->owner == player;
+        // Rules::more_kontors: the build menu's Kontor founds no city with the nearest ship; that is
+        // the ship window's button (select_kontor). In the own city it is a further Kontor or an
+        // upgrade, paid from the warehouse; over another player's ruin it takes the city over.
+        const bool more = world.more_kontors();
         std::int64_t best = -1;
         const sim::Ship* chosen = m_ship ? world.ship(*m_ship) : nullptr;
         if (chosen != nullptr && chosen->owner != player) {
@@ -351,7 +361,8 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
             order.ship = chosen->id;
             best = 0;
         }
-        for (std::size_t i = 0; i < world.ships().size() && chosen == nullptr; ++i) {
+        const bool nearest = !more || (city != nullptr && !own_city);
+        for (std::size_t i = 0; i < world.ships().size() && chosen == nullptr && nearest; ++i) {
             const sim::Ship& s = world.ships()[i];
             if (s.owner != player) {
                 continue;
@@ -362,13 +373,12 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
                 order.ship = s.id;
             }
         }
-        const sim::MapCell& cell =
-            island.map.contains(spot.x, spot.y)
-                ? island.map.top(static_cast<std::uint32_t>(spot.x), static_cast<std::uint32_t>(spot.y))
-                : sim::MapCell{};
-        const sim::City* city = world.city(spot.island, cell.city);
-        if (city != nullptr && city->owner == player) {
-            order.ship.reset();  // an upgrade in the own city pays from the warehouse
+        // An upgrade in the own city pays from the warehouse. With Rules::more_kontors the ship
+        // chosen in its window keeps a fresh Kontor there its own, which the simulation refuses
+        // (a further Kontor comes from the build menu).
+        const auto at = sim::building_at(world, *m_buildings, spot.island, {spot.x, spot.y});
+        if (own_city && (!more || chosen == nullptr || (at && at->type->prod_kind == sim::prod::kKontor))) {
+            order.ship.reset();
         }
         // A Kontor over another player's destroyed Kontor takes the city over: the ship pays.
     }

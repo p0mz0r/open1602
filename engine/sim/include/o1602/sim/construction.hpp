@@ -61,6 +61,14 @@ enum class BuildRefusal : std::uint8_t {
     /// A watchtower: an enemy soldier stands within its range and kTowerGraceTiles more
     /// (OriginalBugs::towers_near_enemies brings the original's way back).
     EnemyNear,
+    /// Rules::more_kontors: a city is founded from a ship (a Kontor from the build menu outside
+    /// the player's cities, or with another player's ship).
+    FoundFromShip,
+    /// Rules::more_kontors: a further Kontor of a city is built from the build menu, not from a ship.
+    KontorFromMenu,
+    /// Rules::more_kontors: a further Kontor lies wholly within the circles of its city's standing
+    /// markets.
+    MarketReach,
 };
 
 /// How far beyond a watchtower's range an enemy soldier keeps it from being built, in tiles.
@@ -189,6 +197,11 @@ struct ConstructionEvent {
     TilePos treasure;             ///< TreasureFound: the treasure's tile on the island
     std::uint32_t money = 0;      ///< TreasureFound: the gold
 };
+
+/// Rules::more_kontors: whether the Kontor with its origin at `origin` is a further Kontor of
+/// city `city` and not the one City::warehouse_x/y names. Always false without the setting.
+[[nodiscard]] bool further_kontor(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
+                                  std::uint8_t city, TilePos origin);
 
 /// Whether a city can be taken over: no market or Kontor standing (a destroyed Kontor
 /// does not count) and no tower in it.

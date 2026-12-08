@@ -132,12 +132,49 @@ bool building_in_reach(const World& world, const assets::BuildingTable& building
     return area && area->contains(wx, wy);
 }
 
+bool city_kontor_in_reach(const World& world, const assets::BuildingTable& buildings, const City& city, std::int32_t wx,
+                          std::int32_t wy) {
+    if (!city.warehouse_x || !city.warehouse_y) {
+        return false;
+    }
+    if (building_in_reach(world, buildings, city.island, *city.warehouse_x, *city.warehouse_y, wx, wy)) {
+        return true;
+    }
+    if (!world.more_kontors() || city.island >= world.islands().size()) {
+        return false;
+    }
+    // Further Kontors (Rules::more_kontors), standing ones: their origins lie near the ship, within
+    // the reach and a Kontor's size.
+    const WorldIsland& isl = world.islands()[city.island];
+    const IslandMap& map = isl.map;
+    constexpr auto kSearch = static_cast<std::int32_t>(kReach) + 8;
+    const std::int32_t lx = wx - static_cast<std::int32_t>(isl.x);
+    const std::int32_t ly = wy - static_cast<std::int32_t>(isl.y);
+    for (std::int32_t y = ly - kSearch; y <= ly + kSearch; ++y) {
+        for (std::int32_t x = lx - kSearch; x <= lx + kSearch; ++x) {
+            if (!map.contains(x, y)) {
+                continue;
+            }
+            const MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+            const assets::BuildingType* b = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+            if (b == nullptr || cell.city != city.index || b->prod_kind != prod::kKontor || b->destroyed) {
+                continue;
+            }
+            const SubTile sub = map.sub_tile(buildings, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+            if (sub.origin_x == x && sub.origin_y == y &&
+                building_in_reach(world, buildings, city.island, static_cast<std::uint32_t>(x),
+                                  static_cast<std::uint32_t>(y), wx, wy)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 std::optional<std::size_t> kontor_in_reach(const World& world, const assets::BuildingTable& buildings, std::int32_t wx,
                                            std::int32_t wy) {
     for (std::size_t i = 0; i < world.cities().size(); ++i) {
-        const City& c = world.cities()[i];
-        if (c.warehouse_x && c.warehouse_y &&
-            building_in_reach(world, buildings, c.island, *c.warehouse_x, *c.warehouse_y, wx, wy)) {
+        if (city_kontor_in_reach(world, buildings, world.cities()[i], wx, wy)) {
             return i;
         }
     }
@@ -1821,8 +1858,7 @@ std::uint32_t Fleet::transfer(const CargoTransfer& t) {
     }
     for (std::size_t i = 0; i < m_world->cities().size() && !ship->cart(); ++i) {
         const City& c = m_world->cities()[i];
-        if (!c.warehouse_x || !c.warehouse_y ||
-            !building_in_reach(*m_world, *m_buildings, c.island, *c.warehouse_x, *c.warehouse_y, ship->x, ship->y) ||
+        if (!city_kontor_in_reach(*m_world, *m_buildings, c, ship->x, ship->y) ||
             !kontor_open(*m_world, *m_buildings, c)) {
             continue;
         }

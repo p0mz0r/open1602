@@ -70,6 +70,7 @@ enum RuleKey : std::uint16_t {
     kCitiesPerIsland = 60,
     kBugTowersNearEnemies = 61,  // Rules::cities_per_island other than the original's 7 (7 when missing)
     kMapVisibility = 62,         // Rules::map_visibility other than MapVisibility::All
+    kMoreKontors = 63,           // 1: a city may have further Kontors (Rules::more_kontors)
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -169,7 +170,7 @@ void write_rules(Writer& out, const Rules& r) {
     // Room for every key up front: the optional ones below then never reallocate (GCC 13 also
     // misreads that reallocation as an overflow).
     std::vector<std::pair<RuleKey, std::uint32_t>> values;
-    values.reserve(64);
+    values.reserve(80);
     const std::pair<RuleKey, std::uint32_t> always[] = {
         {kRefund, static_cast<std::uint32_t>(r.demolish_refund)},
         {kRefundPercent, r.refund_percent},
@@ -243,6 +244,10 @@ void write_rules(Writer& out, const Rules& r) {
     }
     if (r.big_ore_veins) {
         values.emplace_back(kBigOreVeins, 1U);
+    }
+    // Further Kontors only when so: the original's one Kontor per city keeps the bytes.
+    if (r.more_kontors) {
+        values.emplace_back(kMoreKontors, 1U);
     }
     if (r.reveal_resources) {
         values.emplace_back(kRevealResources, 1U);
@@ -422,6 +427,9 @@ Rules read_rules(Reader& in) {
                 break;
             case kBigOreVeins:
                 r.big_ore_veins = v != 0;
+                break;
+            case kMoreKontors:
+                r.more_kontors = v != 0;
                 break;
             case kRevealResources:
                 r.reveal_resources = v != 0;

@@ -900,9 +900,14 @@ void Engine::task_settle_site(AiPlayer& p) {
                     case BuildRefusal::Tools:
                     case BuildRefusal::Wood:
                     case BuildRefusal::Bricks:
+                    case BuildRefusal::FoundFromShip:  // Rules::more_kontors: the settling ship founds it
                         break;
                     default:
                         continue;
+                }
+                // Rules::more_kontors: a further Kontor in a city of its own is no site to settle.
+                if (m_world.more_kontors() && plan.city != MapCell::kNoCity && !plan.takeover) {
+                    continue;
                 }
                 std::uint32_t fw = 0;
                 std::uint32_t fh = 0;

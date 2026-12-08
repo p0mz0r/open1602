@@ -469,6 +469,62 @@ TEST_CASE("build tool: a Kontor is paid from the nearest own ship, or the one ch
     CHECK(*after->ship == m.ship(0));
 }
 
+TEST_CASE("build tool: with further Kontors the menu's Kontor founds no city with the nearest ship") {
+    Map m;
+    m.world.set_more_kontors(true);
+    // Player 0's city on the island's west half, player 1's on its east half.
+    for (const sim::PlayerId owner : {sim::PlayerId{0}, sim::PlayerId{1}}) {
+        sim::City city;
+        city.island = 0;
+        city.index = static_cast<std::uint8_t>(owner);
+        city.owner = owner;
+        m.world.add_city(std::move(city));
+    }
+    sim::IslandMap& map = m.world.island(0).map;
+    for (std::uint32_t y = 10; y < 20; ++y) {
+        for (std::uint32_t x = 0; x < 20; ++x) {
+            map.set_city(x, y, x < 10 ? 0 : 1, x < 10 ? 0 : 1);
+        }
+    }
+    app::BuildTool tool(m.buildings);
+    tool.set_mode(app::BuildTool::Mode::Build);
+    REQUIRE(tool.select(kKontor));
+    // Free land: no ship pays, the simulation refuses (sim::BuildRefusal::FoundFromShip).
+    const auto free_land = tool.build_order(m.world, 0, {0, 2, 2});
+    REQUIRE(free_land.has_value());
+    CHECK(!free_land->ship.has_value());
+    // The own city: a further Kontor from the warehouse.
+    const auto own = tool.build_order(m.world, 0, {0, 2, 12});
+    REQUIRE(own.has_value());
+    CHECK(!own->ship.has_value());
+    // Another player's city: the nearest ship, which may take over a defenceless city.
+    const auto foreign = tool.build_order(m.world, 0, {0, 12, 12});
+    REQUIRE(foreign.has_value());
+    REQUIRE(foreign->ship.has_value());
+    CHECK(*foreign->ship == m.ship(0));
+    // The ship window's button founds with its ship; in the own city the ship stays on the order,
+    // which the simulation refuses (sim::BuildRefusal::KontorFromMenu).
+    REQUIRE(tool.select_kontor(m.ship(1)));
+    const auto founding = tool.build_order(m.world, 0, {0, 2, 2});
+    REQUIRE(founding.has_value());
+    REQUIRE(founding->ship.has_value());
+    CHECK(*founding->ship == m.ship(1));
+    const auto from_ship = tool.build_order(m.world, 0, {0, 2, 12});
+    REQUIRE(from_ship.has_value());
+    REQUIRE(from_ship->ship.has_value());
+    CHECK(*from_ship->ship == m.ship(1));
+    // Without the setting the menu's Kontor is paid by the nearest ship, in the own city by none.
+    m.world.set_more_kontors(false);
+    REQUIRE(tool.select(kKontor));
+    const auto original = tool.build_order(m.world, 0, {0, 2, 2});
+    REQUIRE(original.has_value());
+    REQUIRE(original->ship.has_value());
+    CHECK(*original->ship == m.ship(0));
+    const auto upgrade = tool.build_order(m.world, 0, {0, 2, 12});
+    REQUIRE(upgrade.has_value());
+    CHECK(!upgrade->ship.has_value());
+}
+
 TEST_CASE("build tool: the copy tool takes a piece of the own city and builds it again elsewhere") {
     Map m;
     sim::IslandMap& map = m.world.island(0).map;
