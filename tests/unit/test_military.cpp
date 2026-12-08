@@ -916,6 +916,95 @@ TEST_CASE("military: a Kontor over the destroyed Kontor of a defenceless city ta
     CHECK(!sim::plan_build(g.world, g.buildings, again).takeover);
 }
 
+TEST_CASE("military: with further Kontors (Rules::more_kontors) the takeover over the first Kontor's ruin stays") {
+    Field f;
+    f.world.set_more_kontors(true);
+    f.build(kKontorDestroyed, 20, 5, 1);
+    for (std::uint32_t y = 0; y < 12; ++y) {
+        for (std::uint32_t x = 14; x < 28; ++x) {
+            if (f.world.islands()[0].map.top(x, y).city == sim::MapCell::kNoCity) {
+                f.world.island(0).map.set_city(x, y, 0, 1);
+            }
+        }
+    }
+    f.world.city(0, 0)->warehouse_x = 20;
+    f.world.city(0, 0)->warehouse_y = 5;
+    REQUIRE(sim::city_defenceless(f.world, f.buildings, 0, 0));
+    const auto& m = f.buildings.materials();
+    sim::Ship ship = sim::make_ship("Boat", 30, 8, 21, 0);
+    ship.cargo.resize(2);
+    ship.cargo[0] = sim::CargoSlot{m.tools, 30 * 32, 0};
+    ship.cargo[1] = sim::CargoSlot{m.wood, 30 * 32, 0};
+    f.world.add_ship(ship);
+    sim::BuildOrder order;
+    order.player = 0;
+    order.ship = f.world.ships().back().id;
+    order.items = {sim::BuildItem{kKontor, 20, 5, 0, 0}};
+    const sim::BuildPlan plan = sim::execute_build(f.world, f.buildings, order, {}, nullptr);
+    CHECK(plan.takeover);
+    REQUIRE(plan.placed == 1);
+    CHECK(f.world.city(0, 0)->owner == 0);
+    CHECK(f.world.city(0, 0)->warehouse_x == 20);
+    CHECK(f.world.city(0, 0)->warehouse_y == 5);
+}
+
+namespace {
+
+/// Rules::more_kontors: city 0 of player 1 over the island's rows 0..19, x 0..29; its first Kontor
+/// at (2, 5), with no ruin to fall to.
+struct KontorRow : Field {
+    KontorRow() {
+        world.set_more_kontors(true);
+        build(kKontor, 2, 5, 1);
+        for (std::uint32_t y = 0; y < 20; ++y) {
+            for (std::uint32_t x = 0; x < 30; ++x) {
+                if (world.islands()[0].map.top(x, y).city == sim::MapCell::kNoCity) {
+                    world.island(0).map.set_city(x, y, 0, 1);
+                }
+            }
+        }
+        world.city(0, 0)->warehouse_x = 2;
+        world.city(0, 0)->warehouse_y = 5;
+    }
+    [[nodiscard]] std::uint8_t city_at(std::uint32_t x, std::uint32_t y) const {
+        return world.islands()[0].map.top(x, y).city;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("military: the first Kontor lost, one further Kontor becomes the first, the others hold no land") {
+    KontorRow k;
+    k.build(kKontor, 12, 5, 1);  // radius 8: x 4..21
+    k.build(kKontor, 18, 6, 1);  // radius 8: up to x 27, which only it would cover
+    REQUIRE(sim::further_kontor(k.world, k.buildings, 0, 0, {12, 5}));
+    REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {2, 5}, &k.construction));
+    REQUIRE(k.world.city(0, 0) != nullptr);
+    CHECK(k.world.city(0, 0)->warehouse_x == 12);
+    CHECK(k.world.city(0, 0)->warehouse_y == 5);
+    CHECK(sim::further_kontor(k.world, k.buildings, 0, 0, {18, 6}));
+    // In the same pass: the land only the other further Kontor would hold is gone, its own stays.
+    CHECK(k.city_at(26, 6) == sim::MapCell::kNoCity);
+    CHECK(k.city_at(18, 6) == 0);
+    CHECK(k.city_at(14, 5) == 0);
+}
+
+TEST_CASE("military: the first Kontor lost, a further Kontor's ruin never becomes the first") {
+    KontorRow k;
+    k.build(kKontorDestroyed, 12, 1, 1);  // a ruin, before the standing one in the island's rows
+    k.build(kKontor, 12, 8, 1);
+    REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {2, 5}, &k.construction));
+    REQUIRE(k.world.city(0, 0) != nullptr);
+    CHECK(k.world.city(0, 0)->warehouse_x == 12);
+    CHECK(k.world.city(0, 0)->warehouse_y == 8);
+    CHECK(sim::further_kontor(k.world, k.buildings, 0, 0, {12, 1}));
+    // Only ruins left: the city goes, as without the setting.
+    KontorRow r;
+    r.build(kKontorDestroyed, 12, 1, 1);
+    REQUIRE(sim::destroy_building(r.world, r.buildings, 0, {2, 5}, &r.construction));
+    CHECK(r.world.city(0, 0) == nullptr);
+}
+
 TEST_CASE("military: natives curse who destroyed their village") {
     Field f;
     f.build(kNativeHut, 20, 5, 2, 1);

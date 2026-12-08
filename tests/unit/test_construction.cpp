@@ -2696,6 +2696,10 @@ TEST_CASE("more Kontors: without the setting a city has one Kontor, as in the or
     // Founding without a ship stays what it was: no goods.
     CHECK(island.build({{kKontor, 5, 24, 0, 0}}, std::nullopt, 1).items[0].refusal == sim::BuildRefusal::Tools);
     CHECK(!sim::further_kontor(island.world, island.buildings, 0, 0, {5, 15}));
+    // A founding order of several Kontors from a ship places them all, as before the setting.
+    Island row;
+    CHECK(row.build({{kKontor, 5, 10, 0, 0}, {kKontor, 5, 14, 0, 0}}, 0).placed == 2);
+    CHECK(row.world.cities().size() == 1);
 }
 
 TEST_CASE("more Kontors: a further Kontor from the build menu, within the city's markets, sharing its warehouse") {

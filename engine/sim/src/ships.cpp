@@ -727,8 +727,7 @@ bool reached(const World& world, const assets::BuildingTable& buildings, const S
         }
         case Target::Kind::City: {
             const City* c = world.city(t.island, t.city);
-            return c != nullptr && c->warehouse_x && c->warehouse_y &&
-                   building_in_reach(world, buildings, t.island, *c->warehouse_x, *c->warehouse_y, x, y);
+            return c != nullptr && city_kontor_in_reach(world, buildings, *c, x, y);
         }
         case Target::Kind::Ship: {
             const Ship* s = world.ship(t.ship);
@@ -767,7 +766,32 @@ std::function<bool(std::int32_t, std::int32_t)> goal_of(const World& world, cons
             if (!area) {
                 return none;
             }
-            return [a = *area](std::int32_t x, std::int32_t y) { return a.contains(x, y); };
+            if (!world.more_kontors()) {
+                return [a = *area](std::int32_t x, std::int32_t y) { return a.contains(x, y); };
+            }
+            // With further Kontors (Rules::more_kontors) the water of any of them: the course search
+            // takes the cheapest goal first, so a ship docks at the Kontor nearest by its way.
+            std::vector<ReachArea> areas{*area};
+            const IslandMap& map = world.islands()[t.island].map;
+            for (std::uint32_t y = 0; y < map.height(); ++y) {
+                for (std::uint32_t x = 0; x < map.width(); ++x) {
+                    const MapCell& cell = map.top(x, y);
+                    const assets::BuildingType* b = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+                    if (b == nullptr || cell.city != c->index || b->prod_kind != prod::kKontor || b->destroyed ||
+                        (x == *c->warehouse_x && y == *c->warehouse_y)) {
+                        continue;
+                    }
+                    const SubTile sub = map.sub_tile(buildings, x, y);
+                    if (sub.origin_x == static_cast<std::int32_t>(x) && sub.origin_y == static_cast<std::int32_t>(y)) {
+                        if (const std::optional<ReachArea> more = reach_area(world, buildings, t.island, x, y)) {
+                            areas.push_back(*more);
+                        }
+                    }
+                }
+            }
+            return [areas = std::move(areas)](std::int32_t x, std::int32_t y) {
+                return std::any_of(areas.begin(), areas.end(), [&](const ReachArea& a) { return a.contains(x, y); });
+            };
         }
         case Target::Kind::Building: {
             const std::optional<ReachArea> area = reach_area(world, buildings, t.island, t.x, t.y);

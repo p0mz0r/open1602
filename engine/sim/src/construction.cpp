@@ -1178,12 +1178,12 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
             }
             if (refusal == BuildRefusal::None) {
                 if (planner.city == MapCell::kNoCity) {
-                    // One order founds one city: a second Kontor in it would be a second Kontor of
-                    // the new city.
+                    // Rules::more_kontors: one order founds one city, a second Kontor in it would
+                    // be a further Kontor not built from the menu.
                     if ((limited_player && player_has_city(world, order.island, order.player)) ||
                         cities_on_island(world, order.island) >=
                             (order.free ? kMaxCitiesPerIsland : world.cities_per_island()) ||
-                        (founds && type->kind == kind::kHq)) {
+                        (more_kontors && founds && type->kind == kind::kHq)) {
                         refusal = BuildRefusal::CityLimit;
                     } else if (more_kontors && type->kind == kind::kHq && own_ship == nullptr) {
                         refusal = BuildRefusal::FoundFromShip;
@@ -2206,6 +2206,16 @@ public:
         IslandMap& m = map();
         const std::uint32_t w = m.width();
         const std::uint32_t h = m.height();
+        // Rules::more_kontors: a city whose first Kontor is gone (lava leaves no ruin) keeps a
+        // standing further one as its first, the first in the island's rows. Before the coverage,
+        // so the other further Kontors claim no land in this pass.
+        if (m_world.more_kontors()) {
+            for (std::uint8_t index = 0; index < kCitySlotsPerIsland; ++index) {
+                if (City* c = m_world.city(m_island, index); c != nullptr && !c->warehouse_x) {
+                    promote_kontor(*c);
+                }
+            }
+        }
         const std::vector<CityMask> covered = territory_coverage(m_world, m_buildings, m_island, {});
         const CityMask standing = standing_cities(m_world, m_buildings, m_island, {});
         // Tiles their city no longer covers.
@@ -2220,15 +2230,6 @@ public:
                     continue;
                 }
                 lose_tile(x, y, covering_city(m_world, m_island, cell.city, bits, standing));
-            }
-        }
-        // Rules::more_kontors: a city whose first Kontor is gone (lava leaves no ruin) keeps a
-        // further one as its first, the first in the island's rows.
-        if (m_world.more_kontors()) {
-            for (std::uint8_t index = 0; index < kCitySlotsPerIsland; ++index) {
-                if (City* c = m_world.city(m_island, index); c != nullptr && !c->warehouse_x) {
-                    promote_kontor(*c);
-                }
             }
         }
         // Cities without their Kontor are dissolved, the neutral buildings' once it holds no land.
@@ -2246,14 +2247,15 @@ public:
         }
     }
 
-    /// The first Kontor of the city in the island's rows becomes City::warehouse_x/y.
+    /// The first standing Kontor of the city in the island's rows becomes City::warehouse_x/y; a
+    /// ruin never does.
     void promote_kontor(City& city) {
         const IslandMap& m = map();
         for (std::uint32_t y = 0; y < m.height(); ++y) {
             for (std::uint32_t x = 0; x < m.width(); ++x) {
                 const MapCell& cell = m.top(x, y);
                 const assets::BuildingType* b = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
-                if (b == nullptr || cell.city != city.index || b->prod_kind != prod::kKontor) {
+                if (b == nullptr || cell.city != city.index || b->prod_kind != prod::kKontor || b->destroyed) {
                     continue;
                 }
                 const SubTile sub = m.sub_tile(m_buildings, x, y);
