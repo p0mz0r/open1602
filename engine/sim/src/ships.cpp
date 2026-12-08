@@ -150,6 +150,10 @@ bool city_kontor_in_reach(const World& world, const assets::BuildingTable& build
     constexpr auto kSearch = static_cast<std::int32_t>(kReach) + 8;
     const std::int32_t lx = wx - static_cast<std::int32_t>(isl.x);
     const std::int32_t ly = wy - static_cast<std::int32_t>(isl.y);
+    if (lx < -kSearch || ly < -kSearch || lx >= static_cast<std::int32_t>(map.width()) + kSearch ||
+        ly >= static_cast<std::int32_t>(map.height()) + kSearch) {
+        return false;  // far from the island: no Kontor of it in reach
+    }
     for (std::int32_t y = ly - kSearch; y <= ly + kSearch; ++y) {
         for (std::int32_t x = lx - kSearch; x <= lx + kSearch; ++x) {
             if (!map.contains(x, y)) {

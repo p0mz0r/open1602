@@ -2262,6 +2262,8 @@ public:
                 city.warehouse_x = static_cast<std::uint16_t>(sub.origin_x);
                 city.warehouse_y = static_cast<std::uint16_t>(sub.origin_y);
                 m_storage_cities.insert(city.index);
+                // Its wares limit as a first Kontor built (register_building) or loaded.
+                trim_trade_settings(city, *b);
                 return;
             }
         }

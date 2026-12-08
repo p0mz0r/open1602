@@ -83,7 +83,8 @@ assets::BuildingTable make_buildings(bool kontor_ruin = false) {
         "  Objekt: HAUS_BAUKOST\n    Werkzeug: 3\n    Holz: 4\n    Money: 100\n  EndObj\n"
         "  @Nummer: 9\n  Id: 22002\n  Kind: 35\n  Gfx: 26\n  Size: 2, 3\n  Strandflg: 1\n  PlaceFlg: 1\n"
         "  KreuzBase: 8\n  Ausbauflg: 1\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 6\n    Maxlager: 50\n    Bauinfra: 17\n  EndObj\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 6\n    Maxlager: 50\n    Bauinfra: 17\n"
+        "    Maxware: 1, 1\n  EndObj\n"
         "  Objekt: HAUS_BAUKOST\n    Money: 200\n  EndObj\n"
         "  @Nummer: 10\n  Id: 20701\n  Kind: 14\n  Gfx: 32\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 5\n  EndObj\n"
@@ -2889,8 +2890,15 @@ TEST_CASE("more Kontors: demolishing, upgrading and losing the first Kontor keep
     CHECK(sim::further_kontor(k.world, k.buildings, 0, 0, {5, 15}));
     CHECK(k.world.city(0, 0)->warehouse_y == 10);
     sim::City* city = k.world.city(0, 0);
+    // The further Kontor II (one ware each way) leaves the first Kontor's trade settings alone.
+    for (const std::uint8_t ware : {k.buildings.materials().tools, k.buildings.materials().wood}) {
+        if (ware >= city->trade.size()) {
+            city->trade.resize(std::size_t{ware} + 1);
+        }
+        city->trade[ware].sell = true;
+    }
     // The first Kontor gone without a ruin (this data has none): the further one becomes the city's
-    // first, and the city keeps its goods.
+    // first, and the city keeps its goods; the trade settings fit its limit, as on loading.
     const std::uint32_t tools = city->goods[k.buildings.materials().tools];
     REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {5, 10}, &k.events));
     REQUIRE(k.world.city(0, 0) != nullptr);
@@ -2898,6 +2906,8 @@ TEST_CASE("more Kontors: demolishing, upgrading and losing the first Kontor keep
     CHECK(k.world.city(0, 0)->warehouse_x == 5);
     CHECK(k.world.city(0, 0)->warehouse_y == 15);
     CHECK(k.world.city(0, 0)->goods[k.buildings.materials().tools] == tools);
+    CHECK(!k.world.city(0, 0)->trade_of(k.buildings.materials().tools)->sell);
+    CHECK(!k.world.city(0, 0)->trade_of(k.buildings.materials().wood)->sell);
     CHECK(!sim::further_kontor(k.world, k.buildings, 0, 0, {5, 15}));
     // Without the setting the city goes with its only Kontor, as in the original.
     KontorCity off;
