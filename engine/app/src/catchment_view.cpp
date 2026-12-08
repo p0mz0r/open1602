@@ -2,6 +2,7 @@
 #include "catchment_view.hpp"
 
 #include "o1602/sim/construction.hpp"
+#include "o1602/sim/logistics.hpp"
 #include "o1602/sim/production.hpp"
 #include "o1602/sim/ships.hpp"
 
@@ -33,6 +34,25 @@ namespace {
 
 bool shows_catchment(const assets::BuildingType& type) noexcept {
     return type.radius > 0 && type.prod_kind != sim::prod::kHouse;
+}
+
+bool planned_further_kontor(const sim::World& world, const assets::BuildingTable& buildings, std::uint16_t island,
+                            const assets::BuildingType& type, sim::TilePos at) {
+    if (type.prod_kind != sim::prod::kKontor || island >= world.islands().size()) {
+        return false;
+    }
+    const sim::IslandMap& map = world.islands()[island].map;
+    if (!map.contains(at.x, at.y)) {
+        return false;
+    }
+    const std::uint8_t city = map.top(static_cast<std::uint32_t>(at.x), static_cast<std::uint32_t>(at.y)).city;
+    if (city == sim::MapCell::kNoCity) {
+        return false;
+    }
+    // Over a Kontor of the city the order steps it up or down in place, at its origin.
+    const auto there = sim::building_at(world, buildings, island, at);
+    const sim::TilePos origin = there && there->type->prod_kind == sim::prod::kKontor ? there->origin : at;
+    return sim::besides_first_kontor(world, buildings, island, city, origin);
 }
 
 std::optional<CatchmentCircles> catchment_circles(const sim::World& world, const assets::BuildingTable& buildings,

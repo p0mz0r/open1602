@@ -32,6 +32,12 @@ struct CatchmentCircles {
 /// buildings, not houses (their radius is only how far they look for a market).
 [[nodiscard]] bool shows_catchment(const assets::BuildingType& type) noexcept;
 
+/// Rules::more_kontors: whether a Kontor of `type` placed with the mouse at `at` on `island` would
+/// be a further Kontor of the city there (it holds no land, so its placement shows no circle). Not
+/// outside the cities (a Kontor founding one) nor over the city's first Kontor (a step up or down).
+[[nodiscard]] bool planned_further_kontor(const sim::World& world, const assets::BuildingTable& buildings,
+                                          std::uint16_t island, const assets::BuildingType& type, sim::TilePos at);
+
 /// The circles lit for the building of `player` with its origin at (x, y) on `island`: its own, and
 /// with `same_type` those of all the player's other buildings of its type on the island. Nothing
 /// when there is no such building of the player there or it shows no circle. A spectator

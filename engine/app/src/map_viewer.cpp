@@ -1329,10 +1329,12 @@ render::TileLighting MapViewer::tile_lighting() const {
         if (!m_app_settings.display.classic_graphics) {
             l.foreign_borders();
         }
-        // A building with a catchment being placed: the border of its circle at the mouse.
+        // A building with a catchment being placed: the border of its circle at the mouse (none for
+        // a further Kontor, which holds no land).
         const assets::BuildingType* b = m_tool.mode() == BuildTool::Mode::Build ? m_tool.selected() : nullptr;
         const auto spot = m_input->spot_at_mouse();
-        if (b != nullptr && spot && shows_catchment(*b)) {
+        if (b != nullptr && spot && shows_catchment(*b) &&
+            !planned_further_kontor(m_state->world, m_buildings, spot->island, *b, sim::TilePos{spot->x, spot->y})) {
             l.outline(world_catchment(spot->island,
                                       sim::catchment_of(*b, m_tool.rotation(), sim::TilePos{spot->x, spot->y})));
         }

@@ -127,8 +127,8 @@ inline constexpr std::uint8_t kCartStops = 4;
 [[nodiscard]] std::vector<TilePos> city_kontors(const World& world, const assets::BuildingTable& buildings,
                                                 const City& city);
 
-/// The first city with more than one standing Kontor (Rules::more_kontors), nullptr if none: the
-/// setting cannot be switched off under it (o1602-tool set-rules).
+/// The first city with a further Kontor (Rules::more_kontors), standing or a ruin, nullptr if
+/// none: the setting cannot be switched off under it (o1602-tool set-rules).
 [[nodiscard]] const City* city_with_further_kontors(const World& world, const assets::BuildingTable& buildings);
 
 /// The first city whose Kontor (city_kontor_in_reach) a ship at (wx, wy) can trade with, if any.

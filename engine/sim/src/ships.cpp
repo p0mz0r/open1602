@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "o1602/sim/construction.hpp"
 #include "o1602/sim/logistics.hpp"
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/state_io.hpp"
@@ -203,9 +204,22 @@ std::vector<TilePos> city_kontors(const World& world, const assets::BuildingTabl
 }
 
 const City* city_with_further_kontors(const World& world, const assets::BuildingTable& buildings) {
-    for (const City& c : world.cities()) {
-        if (city_kontors(world, buildings, c).size() > 1) {
-            return &c;
+    // Ruins too, which are no ports (city_kontors): without the setting a ruin holds land as the
+    // city's Kontor.
+    for (std::size_t i = 0; i < world.islands().size(); ++i) {
+        const IslandMap& map = world.islands()[i].map;
+        const auto island = static_cast<std::uint16_t>(i);
+        for (std::uint32_t y = 0; y < map.height(); ++y) {
+            for (std::uint32_t x = 0; x < map.width(); ++x) {
+                const MapCell& cell = map.top(x, y);
+                if (cell.empty() || cell.city == MapCell::kNoCity) {
+                    continue;
+                }
+                const TilePos at{static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)};
+                if (further_kontor(world, buildings, island, cell.city, at)) {
+                    return world.city(island, cell.city);
+                }
+            }
         }
     }
     return nullptr;

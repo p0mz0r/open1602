@@ -984,21 +984,34 @@ bool tile_fertile_at(const World& world, const assets::BuildingTable& buildings,
     return kPatterns[pattern][at] != 0;
 }
 
-bool further_kontor(const World& world, const assets::BuildingTable& buildings, std::uint16_t island, std::uint8_t city,
-                    TilePos origin) {
+namespace {
+
+/// A Kontor or a Kontor's ruin (some data gives the ruin no production of its own).
+bool kontor_structure(const assets::BuildingType& t) {
+    return t.prod_kind == prod::kKontor || (t.kind == kind::kHq && t.destroyed);
+}
+
+}  // namespace
+
+bool besides_first_kontor(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
+                          std::uint8_t city, TilePos origin) {
     const City* c = world.more_kontors() ? world.city(island, city) : nullptr;
     if (c == nullptr || !c->warehouse_x || !c->warehouse_y) {
         return false;
     }
-    // A market, farm or public building of the city standing there is none; a Kontor (or its ruin)
-    // is, and so is one being placed, which its claim asks about while the ground still lies there.
-    if (const auto at = building_at(world, buildings, island, origin);
-        at && at->origin == origin && at->type->kind != kind::kHq && at->type->prod_kind != 0 &&
-        at->type->prod_kind != prod::kKontor) {
-        return false;
-    }
-    const auto first = building_at(world, buildings, island, {*c->warehouse_x, *c->warehouse_y});
-    return first && first->origin != origin;
+    // The first Kontor's origin; while it is being placed (founding) the tile still holds what
+    // was there, a tree or a forest of its own size, so the named tile itself.
+    const TilePos named{*c->warehouse_x, *c->warehouse_y};
+    const auto first = building_at(world, buildings, island, named);
+    return (first && kontor_structure(*first->type) ? first->origin : named) != origin;
+}
+
+bool further_kontor(const World& world, const assets::BuildingTable& buildings, std::uint16_t island, std::uint8_t city,
+                    TilePos origin) {
+    // Only a Kontor (or its ruin) standing there: a market, farm or tree with its origin there is none.
+    const auto at = building_at(world, buildings, island, origin);
+    return at && at->origin == origin && kontor_structure(*at->type) &&
+           besides_first_kontor(world, buildings, island, city, origin);
 }
 
 bool city_defenceless(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
@@ -1060,14 +1073,22 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
     const Player* player = world.player(order.player);
     Planner planner{world, buildings, order, island, island.map, MapCell::kNoCity, false, {}, {}};
 
-    // The city of the whole order: under the footprint of its first item.
+    // The city of the whole order: under the footprint of its first item, as it will be placed: a
+    // building that turns by itself (a Kontor to its coast) turns first, whichever way the order
+    // came, so that tiles it will not cover decide nothing.
     const BuildItem& first = order.items.front();
     if (const assets::BuildingType* t = buildings.by_id(first.building)) {
-        const OrderCity oc = city_of_order(world, island.map, order.player,
-                                           footprint_of(*t, first.x, first.y, first.rotation), order.island);
+        planner.neutral = world.acts_as(order.player, FactionBehaviour::Neutral);
+        // (A building turned to the road asks for the city, which is what is looked for here.)
+        const bool to_road = t->kind == kind::kBuilding && !t->coastal;
+        const std::uint8_t turned =
+            to_road ? std::uint8_t{0xF}
+                    : planner.rotate(*t, static_cast<std::uint8_t>(first.rotation & 3U), first.x, first.y);
+        const OrderCity oc =
+            city_of_order(world, island.map, order.player,
+                          footprint_of(*t, first.x, first.y, turned == 0xF ? first.rotation : turned), order.island);
         planner.city = oc.foreign ? MapCell::kNoCity : oc.city;
         planner.foreign = oc.foreign;
-        planner.neutral = world.acts_as(order.player, FactionBehaviour::Neutral);
         if (planner.neutral && !oc.foreign && planner.city == MapCell::kNoCity) {
             planner.city = neutral_city(world, order.island, order.player);
         }
@@ -2055,8 +2076,10 @@ public:
         }
         const City* c = m_world.city(m_island, city);
         if (c == nullptr ||
-            (b.prod_kind == prod::kKontor && further_kontor(m_world, m_buildings, m_island, city, {x, y}))) {
-            return;  // a further Kontor (Rules::more_kontors) takes no land of its own
+            (b.prod_kind == prod::kKontor && besides_first_kontor(m_world, m_buildings, m_island, city, {x, y}))) {
+            // A further Kontor (Rules::more_kontors) takes no land of its own; asked of the Kontor
+            // being placed, whatever still stands on its origin (a tree).
+            return;
         }
         IslandMap& m = map();
         const Catchment area = catchment_of(b, rotation, {x, y});

@@ -928,13 +928,14 @@ int cmd_set_rules(const Args& args) {
     sim::Rules rules = *world.saved_rules();
     rules.more_kontors = kontors->second == "on";
     if (!rules.more_kontors) {
-        // Off with further Kontors standing would turn them into Kontors no rule knows: ports
-        // nothing docks at that hold land in the next territory pass. Refused, nothing written.
+        // Off with further Kontors, standing or ruined, would turn them into Kontors no rule knows:
+        // ports nothing docks at, and ruins, that hold land in the next territory pass. Refused,
+        // nothing written.
         world.set_more_kontors(true);
         if (const sim::City* c = sim::city_with_further_kontors(world, (*own)->buildings)) {
             std::fprintf(stderr,
-                         "error: city %s (island %u) has further Kontors; pull them down in the game before "
-                         "switching the setting off\n",
+                         "error: city %s (island %u) has a further Kontor or the ruin of one; the setting "
+                         "cannot be switched off for this game\n",
                          annokit::core::cp1252_to_utf8(c->name).c_str(), static_cast<unsigned>(c->island));
             return 1;
         }

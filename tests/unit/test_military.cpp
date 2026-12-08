@@ -1017,6 +1017,10 @@ TEST_CASE("military: a further Kontor's ruin is rebuilt only within its city's m
     city.goods[m.tools] = 30 * 32;
     city.goods[m.wood] = 30 * 32;
     REQUIRE(sim::further_kontor(f.world, f.buildings, 0, 0, {14, 5}));
+    // The ruin is no port, yet the setting stays on for it (o1602-tool set-rules): without it the
+    // ruin would hold land as a Kontor of the city.
+    CHECK(sim::city_kontors(f.world, f.buildings, city).size() == 1);
+    CHECK(sim::city_with_further_kontors(f.world, f.buildings) == &city);
     sim::BuildOrder order;
     order.player = 0;
     order.items = {sim::BuildItem{kKontor, 14, 5, 0, 0}};

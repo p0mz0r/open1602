@@ -201,9 +201,15 @@ struct ConstructionEvent {
     std::uint32_t money = 0;      ///< TreasureFound: the gold
 };
 
-/// Rules::more_kontors: whether the Kontor (standing, a ruin, or being placed) with its origin at
-/// `origin` is one of city `city` other than the one City::warehouse_x/y names. False when another
-/// kind of building has its origin there, and always without the setting.
+/// Rules::more_kontors: whether a Kontor with its origin at `origin` in city `city`, standing or
+/// planned, would be another than the city's first (City::warehouse_x/y). Asks nothing of what
+/// stands there now; always false without the setting.
+[[nodiscard]] bool besides_first_kontor(const World& world, const assets::BuildingTable& buildings,
+                                        std::uint16_t island, std::uint8_t city, TilePos origin);
+
+/// Rules::more_kontors: whether a Kontor or a Kontor's ruin stands with its origin at `origin` and
+/// is one of city `city` other than its first. False for any other building there, and always
+/// without the setting.
 [[nodiscard]] bool further_kontor(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
                                   std::uint8_t city, TilePos origin);
 

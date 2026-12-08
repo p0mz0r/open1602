@@ -9,6 +9,7 @@
 
 #include "../test_framework.hpp"
 #include "build_tool.hpp"
+#include "catchment_view.hpp"
 #include "order_questions.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
@@ -3065,4 +3066,51 @@ TEST_CASE("more Kontors: a further Kontor annexes no free land, the original's e
     k.world.island(0).map.set_city(5, 15, sim::MapCell::kNoCity, sim::kNoPlayer);
     CHECK(k.build({{kKontor, 5, 15, 0, 0}}).items[0].refusal == sim::BuildRefusal::Territory);
     CHECK(k.city_at(5, 15) == sim::MapCell::kNoCity);
+}
+
+TEST_CASE("more Kontors: a further Kontor built over a tree takes no land either") {
+    for (const bool tree : {false, true}) {
+        KontorCity k;
+        REQUIRE(k.build({{kMarket, 7, 13, 0, 0}}).placed == 1);
+        if (tree) {
+            REQUIRE(k.world.island(0).map.place(*k.buildings.by_id(kTree), 5, 15, 0, 0, 0, 0).ok());
+            REQUIRE(k.at(5, 15)->id == kTree);
+            CHECK(!sim::further_kontor(k.world, k.buildings, 0, 0, {5, 15}));  // a tree is no Kontor
+        }
+        // The placement shows no circle there, over the tree or not; the first Kontor's step up does.
+        CHECK(app::planned_further_kontor(k.world, k.buildings, 0, *k.buildings.by_id(kKontor), {5, 15}));
+        CHECK(!app::planned_further_kontor(k.world, k.buildings, 0, *k.buildings.by_id(kKontor2), {5, 11}));
+        REQUIRE(k.city_at(5, 28) == sim::MapCell::kNoCity);  // founding there shows its circle
+        CHECK(!app::planned_further_kontor(k.world, k.buildings, 0, *k.buildings.by_id(kKontor), {5, 28}));
+        CHECK(!app::planned_further_kontor(k.world, k.buildings, 0, *k.buildings.by_id(kMarket), {5, 15}));
+        const std::size_t tiles = k.city_tiles();
+        const sim::BuildPlan plan = k.build({{kKontor, 5, 15, 0, 0}});
+        REQUIRE(plan.placed == 1);
+        CHECK(sim::further_kontor(k.world, k.buildings, 0, 0, {5, 15}));
+        CHECK(k.city_tiles() == tiles);
+    }
+}
+
+TEST_CASE("more Kontors: the city of a Kontor order lies under the footprint it is turned to") {
+    // At (5, 15) the Kontor turns its long side to the beach (2 x 3). Turned the other way (3 x 2)
+    // it would cover (7, 15), another player's: that tile decides nothing, whichever way the order
+    // came.
+    for (const std::uint8_t rotation : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{3}}) {
+        KontorCity k;
+        REQUIRE(k.build({{kMarket, 7, 13, 0, 0}}).placed == 1);
+        sim::City other;
+        other.island = 0;
+        other.index = 1;
+        other.owner = 1;
+        k.world.add_city(std::move(other));
+        k.world.island(0).map.set_city(7, 15, 1, 1);
+        sim::BuildOrder order;
+        order.player = 0;
+        order.island = 0;
+        order.items = {{kKontor, 5, 15, rotation, 0}};
+        const sim::BuildPlan plan = sim::plan_build(k.world, k.buildings, order);
+        CHECK(plan.city == 0);
+        CHECK(plan.items[0].ok());
+        CHECK(plan.items[0].rotation == 2);
+    }
 }

@@ -629,9 +629,11 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
             section(out, kEdited, [&](Writer& o) { o.u8(1); }, Need::Optional);
         }
         if (const auto& info = world.scenario_info(); info && info->rules) {
+            // Optional as before, unless the rules hold further Kontors: an older reader then
+            // refuses the scenario rather than opening it without its rules (kRulesMoreKontors).
             section(
-                out, kScenarioRules, [&](Writer& o) { write_rules(o, *info->rules); }, Need::Optional,
-                rules_version(*info->rules));
+                out, kScenarioRules, [&](Writer& o) { write_rules(o, *info->rules); },
+                info->rules->more_kontors ? Need::Required : Need::Optional, rules_version(*info->rules));
         }
         if (const auto& info = world.scenario_info()) {
             section(out, kScenarioInfo, [&](Writer& o) { write_scenario_info(o, *info); }, Need::Optional);
