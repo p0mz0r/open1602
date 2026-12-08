@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
 
 #include "../test_framework.hpp"
 #include "build_tool.hpp"
@@ -2759,6 +2760,61 @@ TEST_CASE("more Kontors: a further Kontor from the build menu, within the city's
     CHECK(fleet.transfer(sim::CargoTransfer{0, ship.id, wood, true, 2 * 32}) == 2 * 32);
     CHECK(k.world.city(0, 0)->goods[wood] == 14 * 32);
     CHECK(k.world.ships()[0].load(wood) == 8 * 32);  // 10 t less the 4 t of the founding, and 2 t
+}
+
+TEST_CASE("more Kontors: a ship sent to the city docks at the Kontor nearest by its way") {
+    // A ship from the south, sent to the city: with the setting at the further Kontor (5, 15),
+    // without it at the first (5, 10).
+    const auto dock = [](bool more) {
+        KontorCity k;
+        REQUIRE(k.build({{kMarket, 7, 15, 0, 0}}).placed == 1);
+        REQUIRE(k.build({{kKontor, 5, 15, 0, 0}}).placed == 1);
+        k.world.set_more_kontors(more);
+        const assets::FigureTable figures;
+        const sim::Rules rules;
+        sim::Fleet fleet(k.world, k.buildings, figures, rules);
+        const std::uint32_t id = k.world.ships()[0].id;
+        k.world.ships()[0].place(12, 60);
+        REQUIRE(fleet.order(sim::ShipOrder{0, id, sim::Target::city_of(0, 0)}));
+        for (int i = 0; i < 1200; ++i) {
+            fleet.tick(100);
+        }
+        const sim::Ship& ship = *k.world.ship(id);
+        return std::pair{sim::building_in_reach(k.world, k.buildings, 0, 5, 10, ship.x, ship.y),
+                         sim::building_in_reach(k.world, k.buildings, 0, 5, 15, ship.x, ship.y)};
+    };
+    const auto [first, further] = dock(true);
+    CHECK(!first);
+    CHECK(further);
+    CHECK(dock(false).first);
+}
+
+TEST_CASE("more Kontors: a further Kontor that loses its market falls, it never passes to another player") {
+    KontorCity k;
+    REQUIRE(k.build({{kMarket, 7, 15, 0, 0}}).placed == 1);
+    REQUIRE(k.build({{kMarket, 7, 20, 0, 0}}).placed == 1);
+    REQUIRE(k.build({{kKontor, 5, 20, 0, 0}}).placed == 1);
+    REQUIRE(sim::further_kontor(k.world, k.buildings, 0, 0, {5, 20}));
+    // Player 1 founds south of it from its own ship; its circle reaches over the further Kontor.
+    sim::Ship ship = sim::make_ship("Other", 12, 40, 21, 1, 0);
+    ship.cargo.resize(2);
+    ship.cargo[0] = sim::CargoSlot{k.buildings.materials().tools, 10 * 32, 0};
+    ship.cargo[1] = sim::CargoSlot{k.buildings.materials().wood, 10 * 32, 0};
+    k.world.add_ship(ship);
+    const sim::BuildPlan other = k.build({{kKontor, 5, 27, 0, 0}}, 1, 1);
+    REQUIRE(other.placed == 1);
+    const std::uint8_t city1 = k.city_at(5, 27);
+    REQUIRE(k.world.city(0, city1) != nullptr);
+    REQUIRE(city1 != 0);
+    CHECK(k.city_at(5, 20) == 0);
+    // The markets fall: the land only they held goes to player 1's city, the further Kontor does not.
+    REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {7, 15}, &k.events));
+    REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {7, 20}, &k.events));
+    CHECK(k.city_at(5, 20) == city1);
+    const assets::BuildingType* there = k.at(5, 20);
+    CHECK((there == nullptr || there->prod_kind != sim::prod::kKontor || there->destroyed));
+    CHECK(k.world.city(0, city1)->warehouse_y == 27);
+    CHECK(k.world.city(0, 0)->warehouse_y == 10);
 }
 
 TEST_CASE("more Kontors: the first Kontor on an island is founded from a ship only, one per order") {
