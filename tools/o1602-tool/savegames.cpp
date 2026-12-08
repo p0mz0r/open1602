@@ -896,6 +896,49 @@ int own_islands(const sim::World& world, const assets::BuildingTable& buildings)
     return 0;
 }
 
+int cmd_set_rules(const Args& args) {
+    const auto kontors = args.options.find("--more-kontors");
+    if (args.positional.size() != 2 || kontors == args.options.end() ||
+        (kontors->second != "on" && kontors->second != "off")) {
+        return usage();
+    }
+    const fs::path in(args.positional[0]);
+    const fs::path out(args.positional[1]);
+    std::error_code ec;
+    if (fs::exists(out, ec)) {
+        std::fprintf(stderr, "error: %s exists; the tool writes a new file only\n", out.string().c_str());
+        return 1;
+    }
+    const auto mods = args.options.find("--mods");
+    auto own = read_own_save(in, mods != args.options.end() ? &mods->second : nullptr);
+    if (!own) {
+        std::fprintf(stderr, "error: %s is no savegame of Open1602 (.o1602)\n", in.string().c_str());
+        return 1;
+    }
+    if (!*own) {
+        return fail(own->error());
+    }
+    sim::World& world = (*own)->world;
+    if (!world.saved_rules()) {
+        std::fprintf(stderr, "error: %s keeps no game settings (a new game takes those of its start)\n",
+                     in.string().c_str());
+        return 1;
+    }
+    sim::Rules rules = *world.saved_rules();
+    rules.more_kontors = kontors->second == "on";
+    world.set_saved_rules(rules);
+    // Saved as loaded, without running it: the figures and clocks stay as they were.
+    auto bytes = sim::write_game(world, (*own)->buildings);
+    if (!bytes) {
+        return fail(bytes.error());
+    }
+    if (auto status = annokit::core::write_file(out, *bytes); !status) {
+        return fail(status.error());
+    }
+    std::printf("%s: several Kontors per city %s\n", out.string().c_str(), rules.more_kontors ? "on" : "off");
+    return 0;
+}
+
 int cmd_state(const Args& args) {
     if (args.positional.size() != 1) {
         return usage();
