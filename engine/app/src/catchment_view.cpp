@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "catchment_view.hpp"
 
+#include "o1602/sim/construction.hpp"
 #include "o1602/sim/production.hpp"
+#include "o1602/sim/ships.hpp"
 
 namespace o1602::app {
 
@@ -56,8 +58,16 @@ std::optional<CatchmentCircles> catchment_circles(const sim::World& world, const
     CatchmentCircles out;
     out.type = &type;
     out.owner = player;
-    out.circles.push_back(sim::catchment_of(type, cell.rotation, sim::TilePos{x, y}));
-    out.origins.push_back(sim::TilePos{x, y});
+    // A further Kontor (Rules::more_kontors) holds no land: only its harbour, no circle.
+    const auto put = [&](sim::TilePos origin, std::uint8_t rotation) {
+        const std::uint8_t city =
+            map.top(static_cast<std::uint32_t>(origin.x), static_cast<std::uint32_t>(origin.y)).city;
+        if (!sim::further_kontor(world, buildings, island, city, origin)) {
+            out.circles.push_back(sim::catchment_of(type, rotation, origin));
+        }
+        out.origins.push_back(origin);
+    };
+    put(sim::TilePos{x, y}, cell.rotation);
     if (!same_type) {
         return out;
     }
@@ -66,9 +76,7 @@ std::optional<CatchmentCircles> catchment_circles(const sim::World& world, const
             return;  // the clicked one, already first
         }
         if (const auto rotation = origin_of(map, buildings, type, player, ox, oy)) {
-            const sim::TilePos origin{static_cast<std::int32_t>(ox), static_cast<std::int32_t>(oy)};
-            out.circles.push_back(sim::catchment_of(type, *rotation, origin));
-            out.origins.push_back(origin);
+            put(sim::TilePos{static_cast<std::int32_t>(ox), static_cast<std::int32_t>(oy)}, *rotation);
         }
     };
     if (world.production_index(island, x, y)) {
@@ -93,32 +101,31 @@ std::optional<CatchmentCircles> catchment_circles(const sim::World& world, const
     return out;
 }
 
-std::optional<sim::TilePos> foreign_trade_kontor(const sim::World& world, const assets::BuildingTable& buildings,
-                                                 sim::PlayerId player, std::uint16_t island, std::uint16_t x,
-                                                 std::uint16_t y) {
+std::vector<sim::TilePos> foreign_trade_kontors(const sim::World& world, const assets::BuildingTable& buildings,
+                                                sim::PlayerId player, std::uint16_t island, std::uint16_t x,
+                                                std::uint16_t y) {
     if (player == sim::kNoPlayer || island >= world.islands().size()) {
-        return std::nullopt;
+        return {};
     }
     const sim::IslandMap& map = world.islands()[island].map;
     if (!map.contains(x, y)) {
-        return std::nullopt;
+        return {};
     }
     const sim::MapCell& cell = map.top(x, y);
     if (cell.empty() || cell.owner == player || cell.owner == sim::kNoPlayer) {
-        return std::nullopt;
+        return {};
     }
     const sim::SubTile t = map.sub_tile(buildings, x, y);
     if (t.building == nullptr ||
         (t.building->prod_kind != sim::prod::kKontor && t.building->prod_kind != sim::prod::kMarket)) {
-        return std::nullopt;
+        return {};
     }
     const sim::City* city = world.city(island, cell.city);
-    if (city == nullptr || !city->warehouse_x || !city->warehouse_y ||
-        !world.diplomacy().may_trade(player, city->owner)) {
-        return std::nullopt;
+    if (city == nullptr || !world.diplomacy().may_trade(player, city->owner)) {
+        return {};
     }
-    // Ships trade at the city's Kontor, also when its market place was clicked.
-    return sim::TilePos{*city->warehouse_x, *city->warehouse_y};
+    // Ships trade at the city's Kontors, also when its market place was clicked.
+    return sim::city_kontors(world, buildings, *city);
 }
 
 }  // namespace o1602::app

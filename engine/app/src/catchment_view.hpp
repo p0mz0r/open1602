@@ -21,9 +21,11 @@ namespace o1602::app {
 /// The circles a clicked building lights, in island tiles.
 struct CatchmentCircles {
     const assets::BuildingType* type = nullptr;  ///< the clicked building's type
-    std::vector<sim::Catchment> circles;         ///< the clicked building's own circle first
-    std::vector<sim::TilePos> origins;           ///< the buildings' origins, in the order of `circles`
-    sim::PlayerId owner = sim::kNoPlayer;        ///< whose land inside the circles stays lit
+    /// The clicked building's own circle first; none for a further Kontor (Rules::more_kontors),
+    /// which holds no land.
+    std::vector<sim::Catchment> circles;
+    std::vector<sim::TilePos> origins;     ///< the buildings' origins, the clicked one first
+    sim::PlayerId owner = sim::kNoPlayer;  ///< whose land inside the circles stays lit
 };
 
 /// Whether a building of `type` shows a catchment circle when clicked: production and public
@@ -42,11 +44,12 @@ struct CatchmentCircles {
 
 /// Another owner's Kontor or market place at (x, y) on `island` (any tile of it) whose trade window
 /// opens for `player` (a trade treaty with its owner, as with the natives from the start): the
-/// origin of its city's Kontor, where `player`'s ships trade. Clicked, it lights only the water
-/// within their reach. Nothing for `player`'s own buildings, other buildings, or without a treaty.
-[[nodiscard]] std::optional<sim::TilePos> foreign_trade_kontor(const sim::World& world,
-                                                               const assets::BuildingTable& buildings,
-                                                               sim::PlayerId player, std::uint16_t island,
-                                                               std::uint16_t x, std::uint16_t y);
+/// origins of its city's Kontors, where `player`'s ships trade (sim::city_kontors: the first one,
+/// with Rules::more_kontors the further ones too). Clicked, it lights only the water within their
+/// reach. Nothing for `player`'s own buildings, other buildings, or without a treaty.
+[[nodiscard]] std::vector<sim::TilePos> foreign_trade_kontors(const sim::World& world,
+                                                              const assets::BuildingTable& buildings,
+                                                              sim::PlayerId player, std::uint16_t island,
+                                                              std::uint16_t x, std::uint16_t y);
 
 }  // namespace o1602::app

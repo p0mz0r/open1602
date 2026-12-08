@@ -122,6 +122,11 @@ inline constexpr std::uint8_t kCartStops = 4;
 [[nodiscard]] bool city_kontor_in_reach(const World& world, const assets::BuildingTable& buildings, const City& city,
                                         std::int32_t wx, std::int32_t wy);
 
+/// The origins of the city's ports: its first Kontor (City::warehouse_x/y) first, with
+/// Rules::more_kontors then its further standing ones in the island's rows. Empty without a Kontor.
+[[nodiscard]] std::vector<TilePos> city_kontors(const World& world, const assets::BuildingTable& buildings,
+                                                const City& city);
+
 /// The first city whose Kontor (city_kontor_in_reach) a ship at (wx, wy) can trade with, if any.
 [[nodiscard]] std::optional<std::size_t> kontor_in_reach(const World& world, const assets::BuildingTable& buildings,
                                                          std::int32_t wx, std::int32_t wy);

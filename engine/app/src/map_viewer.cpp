@@ -1281,11 +1281,14 @@ std::optional<render::TileLighting> MapViewer::building_lighting(const Selection
                                           clicked.y, same_type);
         cache.valid = true;
     }
-    if (!cache.circles || cache.circles->circles.empty()) {
+    if (!cache.circles || cache.circles->origins.empty()) {
         return std::nullopt;
     }
     const CatchmentCircles& c = *cache.circles;
-    render::TileLighting l = render::TileLighting::circle(c.owner, world_catchment(clicked.island, c.circles[0]));
+    // A further Kontor alone (Rules::more_kontors) has no circle: only its harbour stays lit.
+    render::TileLighting l = c.circles.empty()
+                                 ? render::TileLighting::harbours_only(c.owner)
+                                 : render::TileLighting::circle(c.owner, world_catchment(clicked.island, c.circles[0]));
     for (std::size_t i = 1; i < c.circles.size(); ++i) {
         l.add_circle(world_catchment(clicked.island, c.circles[i]));
     }
@@ -1341,11 +1344,14 @@ render::TileLighting MapViewer::tile_lighting() const {
         }
         // Another owner's Kontor with a trade treaty, a native village's too: the water where the
         // player's ships trade with it, as in the original.
-        if (const auto kontor = foreign_trade_kontor(m_state->world, m_buildings, m_local_player, clicked->island,
-                                                     clicked->x, clicked->y)) {
+        if (const std::vector<sim::TilePos> kontors = foreign_trade_kontors(m_state->world, m_buildings, m_local_player,
+                                                                            clicked->island, clicked->x, clicked->y);
+            !kontors.empty()) {
             render::TileLighting l = render::TileLighting::harbours_only(m_local_player);
-            l.harbour(m_state->world, m_buildings, clicked->island, static_cast<std::uint32_t>(kontor->x),
-                      static_cast<std::uint32_t>(kontor->y));
+            for (const sim::TilePos& k : kontors) {
+                l.harbour(m_state->world, m_buildings, clicked->island, static_cast<std::uint32_t>(k.x),
+                          static_cast<std::uint32_t>(k.y));
+            }
             return l;
         }
     }
