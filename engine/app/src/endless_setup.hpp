@@ -64,7 +64,6 @@ enum class SetupItem : std::uint8_t {
     TraderReach,
     OreVeins,
     TradeCarts,  ///< Rules::more_carts
-    Kontors,     ///< Rules::more_kontors
     // Limits
     Ships,
     Units,
@@ -82,6 +81,7 @@ enum class SetupItem : std::uint8_t {
     BalanceHunting,   ///< Rules::wider_hunting
     BalanceShips,     ///< Rules::large_ship_holds
     CitiesPerIsland,  ///< Rules::cities_per_island
+    Kontors,          ///< Rules::more_kontors, off in both presets of the page (a choice, no change of Open1602's)
     // World
     Map,
     WorldSize,
@@ -165,7 +165,7 @@ enum class SetupItem : std::uint8_t {
 [[nodiscard]] std::string disasters_summary(const sim::Rules& rules);
 /// Whether an item is on the page of the balance changes.
 [[nodiscard]] constexpr bool balance_item(SetupItem item) noexcept {
-    return item >= SetupItem::BalanceBread && item <= SetupItem::CitiesPerIsland;
+    return item >= SetupItem::BalanceBread && item <= SetupItem::Kontors;
 }
 /// The rules of the page of the balance changes as in the original (all off), the others as in `rules`.
 [[nodiscard]] sim::Rules original_balance(sim::Rules rules) noexcept;

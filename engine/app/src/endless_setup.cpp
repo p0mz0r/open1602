@@ -1044,6 +1044,7 @@ sim::Rules original_balance(sim::Rules rules) noexcept {
     rules.wider_hunting = original.wider_hunting;
     rules.large_ship_holds = original.large_ship_holds;
     rules.cities_per_island = original.cities_per_island;
+    rules.more_kontors = original.more_kontors;
     return rules;
 }
 
@@ -1053,17 +1054,20 @@ sim::Rules open1602_balance(sim::Rules rules) noexcept {
     rules.wider_hunting = open1602.wider_hunting;
     rules.large_ship_holds = open1602.large_ship_holds;
     rules.cities_per_island = open1602.cities_per_island;
+    rules.more_kontors = open1602.more_kontors;
     return rules;
 }
 
 std::string balance_summary(const sim::Rules& rules) {
     const sim::Rules original = original_balance(rules);
-    const std::size_t total =
-        static_cast<std::size_t>(SetupItem::CitiesPerIsland) - static_cast<std::size_t>(SetupItem::BalanceBread) + 1;
+    // Further Kontors count only while on: off is the original's way and Open1602's default alike.
+    const std::size_t total = static_cast<std::size_t>(SetupItem::CitiesPerIsland) -
+                              static_cast<std::size_t>(SetupItem::BalanceBread) + 1 + (rules.more_kontors ? 1U : 0U);
     const std::size_t n = (rules.revised_bread != original.revised_bread ? 1U : 0U) +
                           (rules.wider_hunting != original.wider_hunting ? 1U : 0U) +
                           (rules.large_ship_holds != original.large_ship_holds ? 1U : 0U) +
-                          (rules.cities_per_island != original.cities_per_island ? 1U : 0U);
+                          (rules.cities_per_island != original.cities_per_island ? 1U : 0U) +
+                          (rules.more_kontors ? 1U : 0U);
     if (n == 0) {
         return ui::tr("setup.balance.original");
     }
@@ -1256,7 +1260,6 @@ std::string_view setup_label_key(SetupItem item) {
         "setup.trader_reach",
         "setup.ore_veins",
         "setup.trade_carts",
-        "setup.kontors",
         "setup.ships",
         "setup.units",
         "setup.speed",
@@ -1270,6 +1273,7 @@ std::string_view setup_label_key(SetupItem item) {
         "setup.balance.hunting",
         "setup.balance.ships",
         "setup.cities_per_island",
+        "setup.kontors",
         "setup.map",
         "setup.size",
         "setup.players",
