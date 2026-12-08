@@ -1081,12 +1081,21 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
         planner.neutral = world.acts_as(order.player, FactionBehaviour::Neutral);
         // (A building turned to the road asks for the city, which is what is looked for here.)
         const bool to_road = t->kind == kind::kBuilding && !t->coastal;
-        const std::uint8_t turned =
+        std::uint8_t turned =
             to_road ? std::uint8_t{0xF}
                     : planner.rotate(*t, static_cast<std::uint8_t>(first.rotation & 3U), first.x, first.y);
+        // A step up or down in place (as recognised below) covers the old building's footprint.
+        TilePos at{first.x, first.y};
+        if (t->upgrade && !options.move) {
+            if (const auto old = building_at(world, buildings, order.island, {first.x, first.y});
+                old && old->type->kreuz_base == t->kreuz_base && old->type->id != t->id && old->type->kind == t->kind) {
+                at = old->origin;
+                turned = old->rotation;
+            }
+        }
         const OrderCity oc =
             city_of_order(world, island.map, order.player,
-                          footprint_of(*t, first.x, first.y, turned == 0xF ? first.rotation : turned), order.island);
+                          footprint_of(*t, at.x, at.y, turned == 0xF ? first.rotation : turned), order.island);
         planner.city = oc.foreign ? MapCell::kNoCity : oc.city;
         planner.foreign = oc.foreign;
         if (planner.neutral && !oc.foreign && planner.city == MapCell::kNoCity) {
@@ -1790,7 +1799,7 @@ public:
         // A new Kontor lays a pier along its coast side (Strandflg, record), not an
         // upgraded one. The piers stay when the Kontor goes, as in the original.
         if (b->coastal && old_kind != b->kind) {
-            lay_piers(*b, f, rotation);
+            lay_piers(*b, f, rotation, city);
         }
     }
 
@@ -1806,8 +1815,10 @@ public:
     }
 
     /// The line of tiles in front of the long side of a Kontor (the coast its rotation was chosen
-    /// for) becomes pier, turned like the Kontor; the tiles keep their city.
-    void lay_piers(const assets::BuildingType& b, const Footprint& f, std::uint8_t rotation) {
+    /// for) becomes pier, turned like the Kontor; the tiles keep their city. A further Kontor
+    /// (Rules::more_kontors) leaves the tiles of other cities alone.
+    void lay_piers(const assets::BuildingType& b, const Footprint& f, std::uint8_t rotation, std::uint8_t city) {
+        const bool further = besides_first_kontor(m_world, m_buildings, m_island, city, {f.x, f.y});
         const assets::BuildingType* pier = first_of_kind(kind::kPier);
         if (pier == nullptr) {
             return;
@@ -1839,6 +1850,9 @@ public:
                 continue;
             }
             const MapCell cell = m.top(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
+            if (further && cell.city != MapCell::kNoCity && cell.city != city) {
+                continue;
+            }
             (void)m.build(*pier, tx, ty, rotation, 0, cell.owner, cell.city);
             fit_around(Footprint{tx, ty, 1, 1});
         }

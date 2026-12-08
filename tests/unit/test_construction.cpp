@@ -3114,3 +3114,30 @@ TEST_CASE("more Kontors: the city of a Kontor order lies under the footprint it 
         CHECK(plan.items[0].rotation == 2);
     }
 }
+
+TEST_CASE("more Kontors: a further Kontor's step up lies where it stands, its piers off other cities' beach") {
+    for (const std::uint8_t rotation : {std::uint8_t{0}, std::uint8_t{1}}) {
+        KontorCity k;
+        k.world.player(0)->infra_mask = 0xFFFFFFFFU;
+        REQUIRE(k.build({{kMarket, 7, 13, 0, 0}}).placed == 1);
+        sim::City other;
+        other.island = 0;
+        other.index = 1;
+        other.owner = 1;
+        k.world.add_city(std::move(other));
+        // A beach tile of another city in front of the further Kontor: no pier there.
+        k.world.island(0).map.set_city(4, 16, 1, 1);
+        const auto beach = k.at(4, 16)->id;
+        REQUIRE(k.build({{kKontor, 5, 15, rotation, 0}}).placed == 1);
+        CHECK(k.at(4, 15)->kind == sim::kind::kPier);
+        CHECK(k.at(4, 17)->kind == sim::kind::kPier);
+        CHECK(k.at(4, 16)->id == beach);
+        // Another city's tile beside it, outside its footprint but inside the footprint the order
+        // came with (3 x 2): the step up in place is the same whichever way it came.
+        k.world.island(0).map.set_city(7, 15, 1, 1);
+        const sim::BuildPlan up = k.build({{kKontor2, 5, 15, rotation, 0}});
+        CHECK(up.placed == 1);
+        CHECK(up.items[0].upgrade);
+        CHECK(up.items[0].rotation == 2);
+    }
+}
