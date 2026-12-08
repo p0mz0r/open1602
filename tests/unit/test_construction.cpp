@@ -58,9 +58,11 @@ constexpr std::uint32_t kWaterMill = 20509;
 constexpr std::uint32_t kPasture = 20597;
 constexpr std::uint32_t kMeadow = 22722;
 
-assets::BuildingTable make_buildings() {
+/// With `kontor_ruin` Kontor I falls to a ruin of its size (slot 8, a destroyed Kontor), as in the
+/// original's data; without it the ground comes back.
+assets::BuildingTable make_buildings(bool kontor_ruin = false) {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
-    const auto doc = assets::cod::parse(
+    std::string text =
         "Objekt: HAUS\n"
         "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n  Randwachs: 100\n"
         "  @Nummer: 1\n  Id: 21201\n  Kind: 19\n  Gfx: 1\n  Size: 1, 1\n"
@@ -166,9 +168,15 @@ assets::BuildingTable make_buildings() {
         // A pasture whose animals graze the grass (ware 52) within 3 tiles.
         "  @Nummer: 42\n  Id: 20597\n  Kind: 14\n  Gfx: 167\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 4\n    Ware: 9\n    Rohstoff: 52\n    Radius: 3\n  EndObj\n"
-        "  Objekt: HAUS_BAUKOST\n    Money: 20\n  EndObj\n"
-        "EndObj\n",
-        types);
+        "  Objekt: HAUS_BAUKOST\n    Money: 20\n  EndObj\n";
+    if (kontor_ruin) {
+        text.insert(text.find("  KreuzBase: 8\n", text.find("  Id: 22001\n")), "  Ruinenr: 8\n");
+        text +=
+            "  @Nummer: 43\n  Id: 22121\n  Kind: 35\n  Gfx: 200\n  Size: 2, 3\n  Destroyflg: 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 6\n  EndObj\n";
+    }
+    text += "EndObj\n";
+    const auto doc = assets::cod::parse(text, types);
     auto table = assets::BuildingTable::from_cod(doc);
     REQUIRE(table.ok());
     return std::move(table).value();
@@ -177,11 +185,13 @@ assets::BuildingTable make_buildings() {
 /// An island of 30 x 30 tiles: sea x 0..3, beach x 4, ground beyond, a wood at x 20..24, y 5..9;
 /// with `river_x` a river runs north-south along that column.
 struct Island {
-    assets::BuildingTable buildings = make_buildings();
+    assets::BuildingTable buildings;
     sim::World world{100, 100};
     std::vector<std::string> names{"Abemsberg", "Abmont"};
 
-    explicit Island(std::uint32_t fertility = 0x2U, std::uint8_t climate = 0, std::int32_t river_x = -1) {
+    explicit Island(std::uint32_t fertility = 0x2U, std::uint8_t climate = 0, std::int32_t river_x = -1,
+                    bool kontor_ruin = false)
+        : buildings(make_buildings(kontor_ruin)) {
         sim::IslandMap map(30, 30);
         for (std::int32_t y = 0; y < 30; ++y) {
             for (std::int32_t x = 0; x < 30; ++x) {
@@ -2662,7 +2672,7 @@ namespace {
 
 /// Rules::more_kontors on the island: the city founded from the ship at (5, 10), with goods to build.
 struct KontorCity : Island {
-    KontorCity() {
+    explicit KontorCity(bool kontor_ruin = false) : Island(0x2U, 0, -1, kontor_ruin) {
         world.set_more_kontors(true);
         found();
         sim::City* city = world.city(0, 0);
@@ -2790,31 +2800,57 @@ TEST_CASE("more Kontors: a ship sent to the city docks at the Kontor nearest by 
 }
 
 TEST_CASE("more Kontors: a further Kontor that loses its market falls, it never passes to another player") {
-    KontorCity k;
-    REQUIRE(k.build({{kMarket, 7, 15, 0, 0}}).placed == 1);
-    REQUIRE(k.build({{kMarket, 7, 20, 0, 0}}).placed == 1);
-    REQUIRE(k.build({{kKontor, 5, 20, 0, 0}}).placed == 1);
-    REQUIRE(sim::further_kontor(k.world, k.buildings, 0, 0, {5, 20}));
-    // Player 1 founds south of it from its own ship; its circle reaches over the further Kontor.
-    sim::Ship ship = sim::make_ship("Other", 12, 40, 21, 1, 0);
-    ship.cargo.resize(2);
-    ship.cargo[0] = sim::CargoSlot{k.buildings.materials().tools, 10 * 32, 0};
-    ship.cargo[1] = sim::CargoSlot{k.buildings.materials().wood, 10 * 32, 0};
-    k.world.add_ship(ship);
-    const sim::BuildPlan other = k.build({{kKontor, 5, 27, 0, 0}}, 1, 1);
-    REQUIRE(other.placed == 1);
-    const std::uint8_t city1 = k.city_at(5, 27);
-    REQUIRE(k.world.city(0, city1) != nullptr);
-    REQUIRE(city1 != 0);
-    CHECK(k.city_at(5, 20) == 0);
-    // The markets fall: the land only they held goes to player 1's city, the further Kontor does not.
-    REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {7, 15}, &k.events));
-    REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {7, 20}, &k.events));
-    CHECK(k.city_at(5, 20) == city1);
-    const assets::BuildingType* there = k.at(5, 20);
-    CHECK((there == nullptr || there->prod_kind != sim::prod::kKontor || there->destroyed));
-    CHECK(k.world.city(0, city1)->warehouse_y == 27);
-    CHECK(k.world.city(0, 0)->warehouse_y == 10);
+    // Without a ruin record the ground comes back; with one (the original's data) the ruin stays
+    // and goes with its tiles.
+    for (const bool ruin : {false, true}) {
+        KontorCity k(ruin);
+        REQUIRE(k.build({{kMarket, 7, 15, 0, 0}}).placed == 1);
+        REQUIRE(k.build({{kMarket, 7, 20, 0, 0}}).placed == 1);
+        REQUIRE(k.build({{kKontor, 5, 20, 0, 0}}).placed == 1);
+        REQUIRE(sim::further_kontor(k.world, k.buildings, 0, 0, {5, 20}));
+        // Player 1 founds south of it from its own ship; its circle reaches over the further Kontor.
+        sim::Ship ship = sim::make_ship("Other", 12, 40, 21, 1, 0);
+        ship.cargo.resize(2);
+        ship.cargo[0] = sim::CargoSlot{k.buildings.materials().tools, 10 * 32, 0};
+        ship.cargo[1] = sim::CargoSlot{k.buildings.materials().wood, 10 * 32, 0};
+        k.world.add_ship(ship);
+        const sim::BuildPlan other = k.build({{kKontor, 5, 27, 0, 0}}, 1, 1);
+        REQUIRE(other.placed == 1);
+        const std::uint8_t city1 = k.city_at(5, 27);
+        REQUIRE(k.world.city(0, city1) != nullptr);
+        REQUIRE(city1 != 0);
+        CHECK(k.city_at(5, 20) == 0);
+        // The markets fall: the land only they held goes to player 1's city, the further Kontor does not.
+        REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {7, 15}, &k.events));
+        REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {7, 20}, &k.events));
+        CHECK(k.city_at(5, 20) == city1);
+        const auto there = sim::building_at(k.world, k.buildings, 0, {5, 20});
+        if (ruin) {
+            REQUIRE(there.has_value());
+            CHECK(there->type->destroyed);
+            CHECK(there->city == city1);
+        } else {
+            CHECK((!there || there->type->prod_kind != sim::prod::kKontor));
+        }
+        // Around the old footprint no standing Kontor, and no standing building split over two cities.
+        for (std::int32_t y = 17; y < 25; ++y) {
+            for (std::int32_t x = 4; x < 12; ++x) {
+                const auto b = sim::building_at(k.world, k.buildings, 0, {x, y});
+                if (!b || b->type->destroyed) {
+                    continue;
+                }
+                CHECK(b->type->prod_kind != sim::prod::kKontor);
+                for (std::uint32_t j = 0; j < b->height; ++j) {
+                    for (std::uint32_t i = 0; i < b->width; ++i) {
+                        CHECK(k.city_at(b->origin.x + static_cast<std::int32_t>(i),
+                                        b->origin.y + static_cast<std::int32_t>(j)) == b->city);
+                    }
+                }
+            }
+        }
+        CHECK(k.world.city(0, city1)->warehouse_y == 27);
+        CHECK(k.world.city(0, 0)->warehouse_y == 10);
+    }
 }
 
 TEST_CASE("more Kontors: the first Kontor on an island is founded from a ship only, one per order") {
