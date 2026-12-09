@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdlib>
 #include <functional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -133,6 +134,70 @@ bool building_in_reach(const World& world, const assets::BuildingTable& building
     return area && area->contains(wx, wy);
 }
 
+namespace {
+
+/// A standing Kontor's origin on an island and its city.
+struct KontorOrigin {
+    TilePos at;
+    std::uint8_t city;
+};
+
+/// The standing Kontors of an island, row by row. Kept per block of the map and taken again only
+/// for the blocks whose revision changed (IslandMap::block_revision()), so ships asking every tick
+/// scan no tiles while the island stands still.
+// ponytail: thread_local cache keyed by map address, never shrinks; a few KB per island ever seen.
+const std::vector<KontorOrigin>& island_kontors(const IslandMap& map, const assets::BuildingTable& buildings) {
+    struct Cache {
+        const assets::BuildingTable* buildings = nullptr;
+        std::vector<std::uint64_t> revisions;
+        std::vector<std::vector<KontorOrigin>> blocks;
+        std::vector<KontorOrigin> all;
+    };
+    thread_local std::unordered_map<const IslandMap*, Cache> caches;
+    Cache& c = caches[&map];
+    const std::size_t count = std::size_t{map.blocks_x()} * map.blocks_y();
+    if (c.buildings != &buildings || c.revisions.size() != count) {
+        c = Cache{&buildings, std::vector<std::uint64_t>(count, 0), std::vector<std::vector<KontorOrigin>>(count), {}};
+    }
+    bool changed = false;
+    for (std::size_t b = 0; b < count; ++b) {
+        if (c.revisions[b] == map.block_revision(b)) {
+            continue;
+        }
+        c.revisions[b] = map.block_revision(b);
+        changed = true;
+        std::vector<KontorOrigin>& found = c.blocks[b];
+        found.clear();
+        const std::uint32_t x0 = static_cast<std::uint32_t>(b % map.blocks_x()) * IslandMap::kBlockSide;
+        const std::uint32_t y0 = static_cast<std::uint32_t>(b / map.blocks_x()) * IslandMap::kBlockSide;
+        for (std::uint32_t y = y0; y < std::min(y0 + IslandMap::kBlockSide, map.height()); ++y) {
+            for (std::uint32_t x = x0; x < std::min(x0 + IslandMap::kBlockSide, map.width()); ++x) {
+                const MapCell& cell = map.top(x, y);
+                const assets::BuildingType* t = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+                if (t == nullptr || cell.city == MapCell::kNoCity || t->prod_kind != prod::kKontor || t->destroyed) {
+                    continue;
+                }
+                const SubTile sub = map.sub_tile(buildings, x, y);
+                if (sub.origin_x == static_cast<std::int32_t>(x) && sub.origin_y == static_cast<std::int32_t>(y)) {
+                    found.push_back(KontorOrigin{TilePos{sub.origin_x, sub.origin_y}, cell.city});
+                }
+            }
+        }
+    }
+    if (changed) {
+        c.all.clear();
+        for (const auto& found : c.blocks) {
+            c.all.insert(c.all.end(), found.begin(), found.end());
+        }
+        std::ranges::sort(c.all, [](const KontorOrigin& a, const KontorOrigin& b) {
+            return a.at.y != b.at.y ? a.at.y < b.at.y : a.at.x < b.at.x;
+        });
+    }
+    return c.all;
+}
+
+}  // namespace
+
 bool city_kontor_in_reach(const World& world, const assets::BuildingTable& buildings, const City& city, std::int32_t wx,
                           std::int32_t wy) {
     if (!city.warehouse_x || !city.warehouse_y) {
@@ -155,22 +220,11 @@ bool city_kontor_in_reach(const World& world, const assets::BuildingTable& build
         ly >= static_cast<std::int32_t>(map.height()) + kSearch) {
         return false;  // far from the island: no Kontor of it in reach
     }
-    for (std::int32_t y = ly - kSearch; y <= ly + kSearch; ++y) {
-        for (std::int32_t x = lx - kSearch; x <= lx + kSearch; ++x) {
-            if (!map.contains(x, y)) {
-                continue;
-            }
-            const MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
-            const assets::BuildingType* b = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
-            if (b == nullptr || cell.city != city.index || b->prod_kind != prod::kKontor || b->destroyed) {
-                continue;
-            }
-            const SubTile sub = map.sub_tile(buildings, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
-            if (sub.origin_x == x && sub.origin_y == y &&
-                building_in_reach(world, buildings, city.island, static_cast<std::uint32_t>(x),
-                                  static_cast<std::uint32_t>(y), wx, wy)) {
-                return true;
-            }
+    for (const KontorOrigin& k : island_kontors(map, buildings)) {
+        if (k.city == city.index && std::abs(k.at.x - lx) <= kSearch && std::abs(k.at.y - ly) <= kSearch &&
+            building_in_reach(world, buildings, city.island, static_cast<std::uint32_t>(k.at.x),
+                              static_cast<std::uint32_t>(k.at.y), wx, wy)) {
+            return true;
         }
     }
     return false;
@@ -185,19 +239,9 @@ std::vector<TilePos> city_kontors(const World& world, const assets::BuildingTabl
     if (!world.more_kontors()) {
         return out;
     }
-    const IslandMap& map = world.islands()[city.island].map;
-    for (std::uint32_t y = 0; y < map.height(); ++y) {
-        for (std::uint32_t x = 0; x < map.width(); ++x) {
-            const MapCell& cell = map.top(x, y);
-            const assets::BuildingType* b = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
-            if (b == nullptr || cell.city != city.index || b->prod_kind != prod::kKontor || b->destroyed ||
-                (x == *city.warehouse_x && y == *city.warehouse_y)) {
-                continue;
-            }
-            const SubTile sub = map.sub_tile(buildings, x, y);
-            if (sub.origin_x == static_cast<std::int32_t>(x) && sub.origin_y == static_cast<std::int32_t>(y)) {
-                out.push_back(TilePos{sub.origin_x, sub.origin_y});
-            }
+    for (const KontorOrigin& k : island_kontors(world.islands()[city.island].map, buildings)) {
+        if (k.city == city.index && (k.at.x != *city.warehouse_x || k.at.y != *city.warehouse_y)) {
+            out.push_back(k.at);
         }
     }
     return out;
