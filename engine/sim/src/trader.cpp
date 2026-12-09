@@ -311,8 +311,7 @@ void Fleet::trader_choose(Ship& ship) {
             const Candidate& cand = candidates[random.below(static_cast<std::uint32_t>(candidates.size()))];
             const City& c = m_world->cities()[cand.city];
             best = cand.city;
-            if (candidates.size() == 1 ||
-                !building_in_reach(*m_world, *m_buildings, c.island, *c.warehouse_x, *c.warehouse_y, ship.x, ship.y)) {
+            if (candidates.size() == 1 || !city_kontor_in_reach(*m_world, *m_buildings, c, ship.x, ship.y)) {
                 break;
             }
         }

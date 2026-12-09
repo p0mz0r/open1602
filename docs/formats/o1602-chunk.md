@@ -79,7 +79,7 @@ older readers, marked optional.
 
 | Identifier | Contents |
 |---|---|
-| `RULE` | settings as pairs (u16 key, u32 value); unknown keys are skipped |
+| `RULE` | settings as pairs (u16 key, u32 value); unknown keys are skipped. Version 2 (also for `SRUL`, which is then required as well) only when `more_kontors` is on: the same pairs, so that a reader without further Kontors refuses the game or scenario instead of skipping the key |
 | `WRLD` | game time, city name counter, difficulty and settings word, drought date and seed, random generators (state, increment), clocks of the houses and of growth, next disaster number |
 | `ISLE` | per island in the order of the world, with island number for checking |
 | `TILE` | differing tiles: island number, x, y, layer, building id, sub-tile, rotation, phase, owner, city, random value |

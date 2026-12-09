@@ -5,9 +5,11 @@
 #include <array>
 #include <cstdlib>
 #include <functional>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "o1602/sim/construction.hpp"
 #include "o1602/sim/logistics.hpp"
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/state_io.hpp"
@@ -132,12 +134,145 @@ bool building_in_reach(const World& world, const assets::BuildingTable& building
     return area && area->contains(wx, wy);
 }
 
+namespace {
+
+/// A standing Kontor's origin on an island and its city.
+struct KontorOrigin {
+    TilePos at;
+    std::uint8_t city;
+};
+
+/// The standing Kontors of an island, row by row. Kept per block of the map and taken again only
+/// for the blocks whose revision changed (IslandMap::block_revision()), so ships asking every tick
+/// scan no tiles while the island stands still.
+// ponytail: thread_local cache keyed by map address, never shrinks; a few KB per island ever seen.
+const std::vector<KontorOrigin>& island_kontors(const IslandMap& map, const assets::BuildingTable& buildings) {
+    struct Cache {
+        const assets::BuildingTable* buildings = nullptr;
+        std::vector<std::uint64_t> revisions;
+        std::vector<std::vector<KontorOrigin>> blocks;
+        std::vector<KontorOrigin> all;
+    };
+    thread_local std::unordered_map<const IslandMap*, Cache> caches;
+    Cache& c = caches[&map];
+    const std::size_t count = std::size_t{map.blocks_x()} * map.blocks_y();
+    if (c.buildings != &buildings || c.revisions.size() != count) {
+        c = Cache{&buildings, std::vector<std::uint64_t>(count, 0), std::vector<std::vector<KontorOrigin>>(count), {}};
+    }
+    bool changed = false;
+    for (std::size_t b = 0; b < count; ++b) {
+        if (c.revisions[b] == map.block_revision(b)) {
+            continue;
+        }
+        c.revisions[b] = map.block_revision(b);
+        changed = true;
+        std::vector<KontorOrigin>& found = c.blocks[b];
+        found.clear();
+        const std::uint32_t x0 = static_cast<std::uint32_t>(b % map.blocks_x()) * IslandMap::kBlockSide;
+        const std::uint32_t y0 = static_cast<std::uint32_t>(b / map.blocks_x()) * IslandMap::kBlockSide;
+        for (std::uint32_t y = y0; y < std::min(y0 + IslandMap::kBlockSide, map.height()); ++y) {
+            for (std::uint32_t x = x0; x < std::min(x0 + IslandMap::kBlockSide, map.width()); ++x) {
+                const MapCell& cell = map.top(x, y);
+                const assets::BuildingType* t = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+                if (t == nullptr || cell.city == MapCell::kNoCity || t->prod_kind != prod::kKontor || t->destroyed) {
+                    continue;
+                }
+                const SubTile sub = map.sub_tile(buildings, x, y);
+                if (sub.origin_x == static_cast<std::int32_t>(x) && sub.origin_y == static_cast<std::int32_t>(y)) {
+                    found.push_back(KontorOrigin{TilePos{sub.origin_x, sub.origin_y}, cell.city});
+                }
+            }
+        }
+    }
+    if (changed) {
+        c.all.clear();
+        for (const auto& found : c.blocks) {
+            c.all.insert(c.all.end(), found.begin(), found.end());
+        }
+        std::ranges::sort(c.all, [](const KontorOrigin& a, const KontorOrigin& b) {
+            return a.at.y != b.at.y ? a.at.y < b.at.y : a.at.x < b.at.x;
+        });
+    }
+    return c.all;
+}
+
+}  // namespace
+
+bool city_kontor_in_reach(const World& world, const assets::BuildingTable& buildings, const City& city, std::int32_t wx,
+                          std::int32_t wy) {
+    if (!city.warehouse_x || !city.warehouse_y) {
+        return false;
+    }
+    if (building_in_reach(world, buildings, city.island, *city.warehouse_x, *city.warehouse_y, wx, wy)) {
+        return true;
+    }
+    if (!world.more_kontors() || city.island >= world.islands().size()) {
+        return false;
+    }
+    // Further Kontors (Rules::more_kontors), standing ones: their origins lie near the ship, within
+    // the reach and a Kontor's size.
+    const WorldIsland& isl = world.islands()[city.island];
+    const IslandMap& map = isl.map;
+    constexpr auto kSearch = static_cast<std::int32_t>(kReach) + 8;
+    const std::int32_t lx = wx - static_cast<std::int32_t>(isl.x);
+    const std::int32_t ly = wy - static_cast<std::int32_t>(isl.y);
+    if (lx < -kSearch || ly < -kSearch || lx >= static_cast<std::int32_t>(map.width()) + kSearch ||
+        ly >= static_cast<std::int32_t>(map.height()) + kSearch) {
+        return false;  // far from the island: no Kontor of it in reach
+    }
+    for (const KontorOrigin& k : island_kontors(map, buildings)) {
+        if (k.city == city.index && std::abs(k.at.x - lx) <= kSearch && std::abs(k.at.y - ly) <= kSearch &&
+            building_in_reach(world, buildings, city.island, static_cast<std::uint32_t>(k.at.x),
+                              static_cast<std::uint32_t>(k.at.y), wx, wy)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<TilePos> city_kontors(const World& world, const assets::BuildingTable& buildings, const City& city) {
+    std::vector<TilePos> out;
+    if (!city.warehouse_x || !city.warehouse_y || city.island >= world.islands().size()) {
+        return out;
+    }
+    out.push_back(TilePos{*city.warehouse_x, *city.warehouse_y});
+    if (!world.more_kontors()) {
+        return out;
+    }
+    for (const KontorOrigin& k : island_kontors(world.islands()[city.island].map, buildings)) {
+        if (k.city == city.index && (k.at.x != *city.warehouse_x || k.at.y != *city.warehouse_y)) {
+            out.push_back(k.at);
+        }
+    }
+    return out;
+}
+
+const City* city_with_further_kontors(const World& world, const assets::BuildingTable& buildings) {
+    // Ruins too, which are no ports (city_kontors): without the setting a ruin holds land as the
+    // city's Kontor.
+    for (std::size_t i = 0; i < world.islands().size(); ++i) {
+        const IslandMap& map = world.islands()[i].map;
+        const auto island = static_cast<std::uint16_t>(i);
+        for (std::uint32_t y = 0; y < map.height(); ++y) {
+            for (std::uint32_t x = 0; x < map.width(); ++x) {
+                const MapCell& cell = map.top(x, y);
+                if (cell.empty() || cell.city == MapCell::kNoCity) {
+                    continue;
+                }
+                const TilePos at{static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)};
+                if (further_kontor(world, buildings, island, cell.city, at)) {
+                    return world.city(island, cell.city);
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
 std::optional<std::size_t> kontor_in_reach(const World& world, const assets::BuildingTable& buildings, std::int32_t wx,
                                            std::int32_t wy) {
     for (std::size_t i = 0; i < world.cities().size(); ++i) {
-        const City& c = world.cities()[i];
-        if (c.warehouse_x && c.warehouse_y &&
-            building_in_reach(world, buildings, c.island, *c.warehouse_x, *c.warehouse_y, wx, wy)) {
+        if (city_kontor_in_reach(world, buildings, world.cities()[i], wx, wy)) {
             return i;
         }
     }
@@ -591,18 +726,31 @@ bool Fleet::target_valid(const Target& t) const {
     return false;
 }
 
-std::optional<std::pair<std::int32_t, std::int32_t>> Fleet::target_point(const Target& t) const {
+std::optional<std::pair<std::int32_t, std::int32_t>> Fleet::target_point(const Ship& ship, const Target& t) const {
     switch (t.kind) {
         case Target::Kind::Position:
             return std::pair{static_cast<std::int32_t>(t.x), static_cast<std::int32_t>(t.y)};
         case Target::Kind::City: {
             const City* c = m_world->city(t.island, t.city);
-            if (c == nullptr || !c->warehouse_x || !c->warehouse_y) {
+            if (c == nullptr) {
                 return std::nullopt;
             }
+            // The course search docks at the Kontor nearest by the way once one is in its window
+            // (goal_of); until then it heads for the nearest in a straight line, the first on a tie.
             const WorldIsland& isl = m_world->islands()[t.island];
-            return std::pair{static_cast<std::int32_t>(isl.x + *c->warehouse_x),
-                             static_cast<std::int32_t>(isl.y + *c->warehouse_y)};
+            std::optional<std::pair<std::int32_t, std::int32_t>> best;
+            std::int64_t best_d = 0;
+            for (const TilePos& k : city_kontors(*m_world, *m_buildings, *c)) {
+                const std::int32_t kx = static_cast<std::int32_t>(isl.x) + k.x;
+                const std::int32_t ky = static_cast<std::int32_t>(isl.y) + k.y;
+                const std::int64_t dx = kx - ship.x;
+                const std::int64_t dy = ky - ship.y;
+                if (const std::int64_t d = dx * dx + dy * dy; !best || d < best_d) {
+                    best = std::pair{kx, ky};
+                    best_d = d;
+                }
+            }
+            return best;
         }
         case Target::Kind::Ship:
             if (const Ship* s = m_world->ship(t.ship)) {
@@ -690,8 +838,7 @@ bool reached(const World& world, const assets::BuildingTable& buildings, const S
         }
         case Target::Kind::City: {
             const City* c = world.city(t.island, t.city);
-            return c != nullptr && c->warehouse_x && c->warehouse_y &&
-                   building_in_reach(world, buildings, t.island, *c->warehouse_x, *c->warehouse_y, x, y);
+            return c != nullptr && city_kontor_in_reach(world, buildings, *c, x, y);
         }
         case Target::Kind::Ship: {
             const Ship* s = world.ship(t.ship);
@@ -725,12 +872,22 @@ std::function<bool(std::int32_t, std::int32_t)> goal_of(const World& world, cons
             if (c == nullptr || !c->warehouse_x || !c->warehouse_y) {
                 return none;
             }
-            const std::optional<ReachArea> area =
-                reach_area(world, buildings, t.island, *c->warehouse_x, *c->warehouse_y);
-            if (!area) {
+            // The water of any of its Kontors (more than the first with Rules::more_kontors): the
+            // course search takes the cheapest goal first, so a ship docks at the Kontor nearest by
+            // its way.
+            std::vector<ReachArea> areas;
+            for (const TilePos& k : city_kontors(world, buildings, *c)) {
+                if (const std::optional<ReachArea> area = reach_area(
+                        world, buildings, t.island, static_cast<std::uint32_t>(k.x), static_cast<std::uint32_t>(k.y))) {
+                    areas.push_back(*area);
+                }
+            }
+            if (areas.empty()) {
                 return none;
             }
-            return [a = *area](std::int32_t x, std::int32_t y) { return a.contains(x, y); };
+            return [areas = std::move(areas)](std::int32_t x, std::int32_t y) {
+                return std::any_of(areas.begin(), areas.end(), [&](const ReachArea& a) { return a.contains(x, y); });
+            };
         }
         case Target::Kind::Building: {
             const std::optional<ReachArea> area = reach_area(world, buildings, t.island, t.x, t.y);
@@ -1052,7 +1209,7 @@ bool Fleet::start_next_run(Ship& ship) {
 }
 
 bool Fleet::finds_way(const Ship& ship, const Target& target) const {
-    const auto aim = target_point(target);
+    const auto aim = target_point(ship, target);
     if (!aim) {
         return false;
     }
@@ -1072,7 +1229,7 @@ Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {
     ShipMotion& m = ship.motion;
     m.path.clear();
     m.path_index = 0;
-    const auto aim = target_point(ship.target);
+    const auto aim = target_point(ship, ship.target);
     if (!aim) {
         return Planned::NoWay;
     }
@@ -1821,8 +1978,7 @@ std::uint32_t Fleet::transfer(const CargoTransfer& t) {
     }
     for (std::size_t i = 0; i < m_world->cities().size() && !ship->cart(); ++i) {
         const City& c = m_world->cities()[i];
-        if (!c.warehouse_x || !c.warehouse_y ||
-            !building_in_reach(*m_world, *m_buildings, c.island, *c.warehouse_x, *c.warehouse_y, ship->x, ship->y) ||
+        if (!city_kontor_in_reach(*m_world, *m_buildings, c, ship->x, ship->y) ||
             !kontor_open(*m_world, *m_buildings, c)) {
             continue;
         }

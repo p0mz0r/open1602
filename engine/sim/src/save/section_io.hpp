@@ -329,6 +329,11 @@ inline constexpr std::uint16_t kDiplomacyAlliances = 2;
 /// GLDG version 2: the ledgers have the flow GoodsFlow::Withheld after the 16 of version 1. The
 /// writer takes it only when one booked it, so other games write the bytes of version 1 as before.
 inline constexpr std::uint16_t kLedgerWithheld = 2;
+/// RULE (and SRUL) version 2: the game has Rules::more_kontors on. The keys are those of version 1;
+/// the version only keeps an Open1602 without further Kontors from loading such a game (its reader
+/// would skip the unknown key and play one Kontor per city on a map with several). The writer takes
+/// it only when the setting is on, so other games write the bytes of version 1 as before.
+inline constexpr std::uint16_t kRulesMoreKontors = 2;
 /// SIMU version 2: the state of the running game in parts with their own versions (SIMC, LOGI,
 /// FLET, MILI, AIST; Simulation::save_state, DS-3). Version 1 held them in one block.
 inline constexpr std::uint16_t kSectionedSimulation = 2;

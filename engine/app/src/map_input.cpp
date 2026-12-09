@@ -2238,24 +2238,14 @@ void MapInput::map_order(double x, double y, bool queue, bool on_object) {
     }
     // Onto a building, picked by its picture as a click selects it.
     if (m_units.kind() == ui::UnitRef::Kind::Ship) {
-        // A ship to a Kontor: its city.
+        // A ship to a Kontor: its city, at any of its ports (kontor_city).
         const sim::City* city = nullptr;
         const auto kontor = building_tile_at(x, y, [&](std::uint16_t island, const sim::SubTile& t) {
             if (t.building == nullptr) {
                 return false;
             }
-            for (const sim::City& c : world().cities()) {
-                if (c.island == island && c.warehouse_x && c.warehouse_y) {
-                    const auto b = sim::building_at(
-                        world(), m_buildings, c.island,
-                        {static_cast<std::int32_t>(*c.warehouse_x), static_cast<std::int32_t>(*c.warehouse_y)});
-                    if (b && b->origin.x == t.origin_x && b->origin.y == t.origin_y) {
-                        city = &c;
-                        return true;
-                    }
-                }
-            }
-            return false;
+            city = kontor_city(world(), m_buildings, island, sim::TilePos{t.origin_x, t.origin_y});
+            return city != nullptr;
         });
         if (kontor && city != nullptr) {
             // Somebody else's Kontor: an attack on the building unless it is there to trade at

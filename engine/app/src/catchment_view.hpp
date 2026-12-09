@@ -21,14 +21,22 @@ namespace o1602::app {
 /// The circles a clicked building lights, in island tiles.
 struct CatchmentCircles {
     const assets::BuildingType* type = nullptr;  ///< the clicked building's type
-    std::vector<sim::Catchment> circles;         ///< the clicked building's own circle first
-    std::vector<sim::TilePos> origins;           ///< the buildings' origins, in the order of `circles`
-    sim::PlayerId owner = sim::kNoPlayer;        ///< whose land inside the circles stays lit
+    /// The clicked building's own circle first; none for a further Kontor (Rules::more_kontors),
+    /// which holds no land.
+    std::vector<sim::Catchment> circles;
+    std::vector<sim::TilePos> origins;     ///< the buildings' origins, the clicked one first
+    sim::PlayerId owner = sim::kNoPlayer;  ///< whose land inside the circles stays lit
 };
 
 /// Whether a building of `type` shows a catchment circle when clicked: production and public
 /// buildings, not houses (their radius is only how far they look for a market).
 [[nodiscard]] bool shows_catchment(const assets::BuildingType& type) noexcept;
+
+/// Rules::more_kontors: whether a Kontor of `type` placed with the mouse at `at` on `island` would
+/// be a further Kontor of the city there (it holds no land, so its placement shows no circle). Not
+/// outside the cities (a Kontor founding one) nor over the city's first Kontor (a step up or down).
+[[nodiscard]] bool planned_further_kontor(const sim::World& world, const assets::BuildingTable& buildings,
+                                          std::uint16_t island, const assets::BuildingType& type, sim::TilePos at);
 
 /// The circles lit for the building of `player` with its origin at (x, y) on `island`: its own, and
 /// with `same_type` those of all the player's other buildings of its type on the island. Nothing
@@ -42,11 +50,12 @@ struct CatchmentCircles {
 
 /// Another owner's Kontor or market place at (x, y) on `island` (any tile of it) whose trade window
 /// opens for `player` (a trade treaty with its owner, as with the natives from the start): the
-/// origin of its city's Kontor, where `player`'s ships trade. Clicked, it lights only the water
-/// within their reach. Nothing for `player`'s own buildings, other buildings, or without a treaty.
-[[nodiscard]] std::optional<sim::TilePos> foreign_trade_kontor(const sim::World& world,
-                                                               const assets::BuildingTable& buildings,
-                                                               sim::PlayerId player, std::uint16_t island,
-                                                               std::uint16_t x, std::uint16_t y);
+/// origins of its city's Kontors, where `player`'s ships trade (sim::city_kontors: the first one,
+/// with Rules::more_kontors the further ones too). Clicked, it lights only the water within their
+/// reach. Nothing for `player`'s own buildings, other buildings, or without a treaty.
+[[nodiscard]] std::vector<sim::TilePos> foreign_trade_kontors(const sim::World& world,
+                                                              const assets::BuildingTable& buildings,
+                                                              sim::PlayerId player, std::uint16_t island,
+                                                              std::uint16_t x, std::uint16_t y);
 
 }  // namespace o1602::app

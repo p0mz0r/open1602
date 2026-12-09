@@ -95,6 +95,40 @@ o1602-tool state      SAVEGAME/game00.gam            # players, cities, warehous
 o1602-tool new-world  world.gam --world 900x600      # an own world as a savegame for the original
 o1602-tool export     game.o1602 game.gam            # export a game for the original
 o1602-tool bench      --players 8 --minutes 600      # run a game headless and measure it (docs/performance.md)
+o1602-tool set-rules  in.o1602 out.o1602 --more-kontors on  # a copy of a game with a setting changed
 ```
 
 Without arguments `o1602-tool` lists every command with its options.
+
+### Changing a setting of a running game
+
+A game keeps the settings it was started with. `set-rules` writes a copy of an Open1602 savegame
+(`.o1602`) with one setting changed; everything else stays as saved, nothing is played on. For now
+it changes "Kontors per city" (`--more-kontors on|off`,
+[ADR 0008](architecture/0008-game-settings.md)), so a game started before the setting existed can
+get further Kontors:
+
+1. Save the game in Open1602 and quit it.
+2. Find the savegame in `saves/` of the data folder (see [Running](#running)), for example
+   `%APPDATA%\Open1602\saves\mygame.o1602` on Windows.
+3. Run the tool with the path of the Anno 1602 installation in `ANNO1602_DIR`; the second file must
+   not exist yet, the original stays as it is:
+
+   ```sh
+   # Windows (PowerShell)
+   $env:ANNO1602_DIR = 'C:\Games\Anno 1602'
+   .\o1602-tool.exe set-rules "$env:APPDATA\Open1602\saves\mygame.o1602" `
+                              "$env:APPDATA\Open1602\saves\mygame kontors.o1602" --more-kontors on
+
+   # Linux and macOS
+   ANNO1602_DIR=~/anno1602 ./o1602-tool set-rules ~/.local/share/Open1602/saves/mygame.o1602 \
+                                                 ~/.local/share/Open1602/saves/mygame-kontors.o1602 --more-kontors on
+   ```
+
+   It prints `... several Kontors per city on`. A game with packages needs `--mods FOLDER`, as the
+   game was started with.
+4. Load the new savegame in Open1602. Further Kontors come from the build menu in your cities.
+
+`--more-kontors off` is refused while any city has a further Kontor or the ruin of one. A game with
+the setting on needs a build that knows it: older builds refuse the savegame, and in multiplayer
+every computer needs it (network protocol 37).

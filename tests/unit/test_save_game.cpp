@@ -671,6 +671,42 @@ TEST_CASE("save game: games of every earlier state version load and run on as th
     }
 }
 
+TEST_CASE("save game: a game with further Kontors is refused by an Open1602 without them (Rules::more_kontors)") {
+    const auto buildings = make_buildings();
+    const assets::FigureTable figures;
+    // The settings' section header: tag, then the u16 version.
+    const auto rules_at = [](const annokit::core::Bytes& bytes) {
+        const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+        const std::size_t at = text.find("RULE", 32);
+        REQUIRE(at != std::string_view::npos);
+        return at;
+    };
+    for (const bool more : {false, true}) {
+        sim::World world = make_world(buildings);
+        sim::Rules rules;
+        rules.more_kontors = more;
+        sim::Simulation simulation(world, buildings, figures, rules);
+        auto bytes = sim::write_game(world, buildings, &simulation, sim::SaveOptions{false});
+        REQUIRE(bytes.ok());
+        const std::size_t at = rules_at(*bytes);
+        // Without the setting the bytes of before; with it a version an older reader refuses
+        // (the section is required), rather than reading the game with one Kontor per city.
+        CHECK((*bytes)[at + 4] == (more ? 2 : 1));
+        CHECK((*bytes)[at + 5] == 0);
+        auto loaded = sim::read_game(*bytes, buildings, nullptr, &figures);
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded->saved_rules().has_value());
+        CHECK(loaded->saved_rules()->more_kontors == more);
+        // A version above what this reader takes is refused, as an older one refuses version 2.
+        annokit::core::Bytes later = *bytes;
+        later[at + 4] = 3;
+        fix_crc(later);
+        auto refused = sim::read_game(later, buildings, nullptr, &figures);
+        REQUIRE(!refused.ok());
+        CHECK(refused.error().message.find("RULE (version 3) needs a newer Open1602") != std::string::npos);
+    }
+}
+
 TEST_CASE("save game: a part of the state from a later Open1602 is skipped if optional, else refused (DS-3)") {
     const auto buildings = make_buildings();
     const assets::FigureTable figures;
@@ -716,6 +752,45 @@ TEST_CASE("save game: a part of the state from a later Open1602 is skipped if op
     auto damaged = sim::read_game(longer, buildings, nullptr, &figures);
     REQUIRE(!damaged.ok());
     CHECK(damaged.error().message.find("MILI: 4 bytes not read") != std::string::npos);
+}
+
+TEST_CASE("save game: a scenario with further Kontors is refused by an Open1602 without them") {
+    const auto buildings = make_buildings();
+    for (const bool more : {false, true}) {
+        sim::World world = make_world(buildings);
+        sim::ScenarioInfo info;
+        info.names = {{"en", "Ports"}};
+        sim::Rules rules = sim::Rules::original();
+        rules.more_kontors = more;
+        info.rules = rules;
+        world.set_scenario_info(info);
+        auto bytes = sim::write_game(world, buildings, nullptr, sim::SaveOptions{false});
+        REQUIRE(bytes.ok());
+        const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+        CHECK(text.find("RULE", 32) == std::string_view::npos);  // no game played: the scenario's only
+        const std::size_t at = text.find("SRUL", 32);
+        REQUIRE(at != std::string_view::npos);
+        // Off: version 1 and optional, the bytes of before. On: version 2 and required.
+        CHECK((*bytes)[at + 4] == (more ? 2 : 1));
+        CHECK((*bytes)[at + 6] == (more ? 1 : 0));
+        auto loaded = sim::read_game(*bytes, buildings);
+        REQUIRE(loaded.ok());
+        REQUIRE(loaded->scenario_info().has_value());
+        CHECK(loaded->scenario_info()->rules->more_kontors == more);
+        // A version beyond the reader: skipped when optional, the whole file refused when required,
+        // as an older reader does with version 2.
+        annokit::core::Bytes later = *bytes;
+        later[at + 4] = 3;
+        fix_crc(later);
+        auto read = sim::read_game(later, buildings);
+        CHECK(read.ok() == !more);
+        if (!more && read.ok()) {
+            CHECK((!read->scenario_info() || !read->scenario_info()->rules.has_value()));
+        }
+        if (more && !read.ok()) {
+            CHECK(read.error().message.find("SRUL (version 3) needs a newer Open1602") != std::string::npos);
+        }
+    }
 }
 
 TEST_CASE("save game: a scenario's own settings come back, and the head of the file has them") {

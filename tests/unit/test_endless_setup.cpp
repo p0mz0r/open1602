@@ -304,6 +304,42 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(!read.rules.more_carts);
     CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::TradeCarts));
     CHECK(!EndlessSetup::original().rules.more_carts);
+    // Kontors per city: one by default and in the original, several on choice; a file without the
+    // key keeps one.
+    CHECK(!s.rules.more_kontors);
+    CHECK(value_of(s, SetupItem::Kontors) == ui::tr("setup.kontors.one"));
+    CHECK(app::write_setup(s).find("endless.kontors = one\n") != std::string::npos);
+    app::choose(s, SetupItem::Kontors, 1);
+    CHECK(s.rules.more_kontors);
+    CHECK(value_of(s, SetupItem::Kontors) == ui::tr("setup.kontors.more"));
+    CHECK(app::write_setup(s).find("endless.kontors = more\n") != std::string::npos);
+    app::read_setup(read, app::write_setup(s));
+    CHECK(read.rules.more_kontors);
+    (void)app::read_setup_line(read, "kontors", "many");  // an unknown value changes nothing
+    CHECK(read.rules.more_kontors);
+    CHECK(app::read_setup_line(read, "kontors", "one"));
+    CHECK(!read.rules.more_kontors);
+    {
+        EndlessSetup old;
+        app::read_setup(old, "endless.trade_carts = one\n");
+        CHECK(!old.rules.more_kontors);
+    }
+    CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::Kontors));
+    CHECK(app::setup_item_offered(app::SetupScope::MultiplayerEndless, SetupItem::Kontors));
+    // On the page of the balance changes, off in both its presets, counted there only while on.
+    CHECK(app::balance_item(SetupItem::Kontors));
+    CHECK(!app::open1602_balance(s.rules).more_kontors);
+    CHECK(!app::original_balance(s.rules).more_kontors);
+    sim::Rules kontors = app::open1602_balance(s.rules);
+    CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.all"));
+    kontors.more_kontors = true;
+    CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.all"));
+    kontors = app::original_balance(s.rules);
+    kontors.more_kontors = true;
+    CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.some", {"1", "5"}));
+    CHECK(!EndlessSetup::original().rules.more_kontors);
+    CHECK(!EndlessSetup::defaults().rules.more_kontors);
+    app::choose(s, SetupItem::Kontors, 0);
     // Fertile fields: by the island by default and in the original, every field where the crop grows on choice.
     CHECK(!s.rules.fertile_fields);
     CHECK(value_of(s, SetupItem::FertileFields) == ui::tr("setup.fertile_fields.original"));

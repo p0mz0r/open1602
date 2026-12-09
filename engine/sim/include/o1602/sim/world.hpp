@@ -831,6 +831,9 @@ public:
     /// above.
     [[nodiscard]] bool fertile_fields() const noexcept { return m_fertile_fields; }
     void set_fertile_fields(bool on) noexcept { m_fertile_fields = on; }
+    /// Whether a city may have further Kontors (Rules::more_kontors), set like the bugs above.
+    [[nodiscard]] bool more_kontors() const noexcept { return m_more_kontors; }
+    void set_more_kontors(bool on) noexcept { m_more_kontors = on; }
     /// The most cities one island holds (Rules::cities_per_island), set like the bugs above; a
     /// world no game runs keeps the original's.
     [[nodiscard]] std::uint32_t cities_per_island() const noexcept { return m_cities_per_island; }
@@ -965,6 +968,7 @@ private:
     std::optional<PlannedIslands> m_planned_islands;
     OriginalBugs m_original_bugs;
     bool m_fertile_fields = false;
+    bool m_more_kontors = false;
     std::uint32_t m_cities_per_island = original::kMaxCitiesPerIsland;
     std::vector<CostBuilding> m_cost_buildings;
     std::unordered_map<std::uint64_t, std::uint32_t> m_house_index;       ///< key: island, y, x

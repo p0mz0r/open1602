@@ -119,6 +119,12 @@ std::string refusal_text(sim::BuildRefusal refusal) {
                 return "build.refusal.neutral";
             case sim::BuildRefusal::EnemyNear:
                 return "build.refusal.enemy_near";
+            case sim::BuildRefusal::FoundFromShip:
+                return "build.refusal.found_from_ship";
+            case sim::BuildRefusal::KontorFromMenu:
+                return "build.refusal.kontor_from_menu";
+            case sim::BuildRefusal::MarketReach:
+                return "build.refusal.market_reach";
         }
         return "build.refusal.unknown";
     }();
@@ -1275,11 +1281,14 @@ std::optional<render::TileLighting> MapViewer::building_lighting(const Selection
                                           clicked.y, same_type);
         cache.valid = true;
     }
-    if (!cache.circles || cache.circles->circles.empty()) {
+    if (!cache.circles || cache.circles->origins.empty()) {
         return std::nullopt;
     }
     const CatchmentCircles& c = *cache.circles;
-    render::TileLighting l = render::TileLighting::circle(c.owner, world_catchment(clicked.island, c.circles[0]));
+    // A further Kontor alone (Rules::more_kontors) has no circle: only its harbour stays lit.
+    render::TileLighting l = c.circles.empty()
+                                 ? render::TileLighting::harbours_only(c.owner)
+                                 : render::TileLighting::circle(c.owner, world_catchment(clicked.island, c.circles[0]));
     for (std::size_t i = 1; i < c.circles.size(); ++i) {
         l.add_circle(world_catchment(clicked.island, c.circles[i]));
     }
@@ -1320,10 +1329,12 @@ render::TileLighting MapViewer::tile_lighting() const {
         if (!m_app_settings.display.classic_graphics) {
             l.foreign_borders();
         }
-        // A building with a catchment being placed: the border of its circle at the mouse.
+        // A building with a catchment being placed: the border of its circle at the mouse (none for
+        // a further Kontor, which holds no land).
         const assets::BuildingType* b = m_tool.mode() == BuildTool::Mode::Build ? m_tool.selected() : nullptr;
         const auto spot = m_input->spot_at_mouse();
-        if (b != nullptr && spot && shows_catchment(*b)) {
+        if (b != nullptr && spot && shows_catchment(*b) &&
+            !planned_further_kontor(m_state->world, m_buildings, spot->island, *b, sim::TilePos{spot->x, spot->y})) {
             l.outline(world_catchment(spot->island,
                                       sim::catchment_of(*b, m_tool.rotation(), sim::TilePos{spot->x, spot->y})));
         }
@@ -1335,11 +1346,14 @@ render::TileLighting MapViewer::tile_lighting() const {
         }
         // Another owner's Kontor with a trade treaty, a native village's too: the water where the
         // player's ships trade with it, as in the original.
-        if (const auto kontor = foreign_trade_kontor(m_state->world, m_buildings, m_local_player, clicked->island,
-                                                     clicked->x, clicked->y)) {
+        if (const std::vector<sim::TilePos> kontors = foreign_trade_kontors(m_state->world, m_buildings, m_local_player,
+                                                                            clicked->island, clicked->x, clicked->y);
+            !kontors.empty()) {
             render::TileLighting l = render::TileLighting::harbours_only(m_local_player);
-            l.harbour(m_state->world, m_buildings, clicked->island, static_cast<std::uint32_t>(kontor->x),
-                      static_cast<std::uint32_t>(kontor->y));
+            for (const sim::TilePos& k : kontors) {
+                l.harbour(m_state->world, m_buildings, clicked->island, static_cast<std::uint32_t>(k.x),
+                          static_cast<std::uint32_t>(k.y));
+            }
             return l;
         }
     }

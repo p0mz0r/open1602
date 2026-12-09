@@ -520,6 +520,72 @@ struct Planner {
         return BuildRefusal::None;
     }
 
+    /// Rules::more_kontors: whether every tile of the footprint lies in the circle of a standing
+    /// market of the city (as territory_coverage draws a market's circle).
+    bool markets_cover(const Footprint& f, std::uint8_t own) const {
+        std::vector<bool> covered(std::size_t{f.w} * f.h, false);
+        std::size_t left = covered.size();
+        for (std::uint32_t y = 0; y < map.height() && left != 0; ++y) {
+            for (std::uint32_t x = 0; x < map.width() && left != 0; ++x) {
+                const MapCell& cell = map.top(x, y);
+                const assets::BuildingType* b = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+                if (b == nullptr || cell.city != own || b->prod_kind != prod::kMarket || b->destroyed) {
+                    continue;
+                }
+                const SubTile sub = map.sub_tile(buildings, x, y);
+                if (sub.origin_x != static_cast<std::int32_t>(x) || sub.origin_y != static_cast<std::int32_t>(y)) {
+                    continue;
+                }
+                const Catchment area = catchment_of(*b, cell.rotation, {sub.origin_x, sub.origin_y});
+                const std::uint8_t radius = std::max(b->radius, kMinKontorRadius);
+                const std::vector<std::uint8_t>& half = circle_table(radius);
+                for (std::uint32_t j = 0; j < f.h; ++j) {
+                    const std::int32_t ty = f.y + static_cast<std::int32_t>(j);
+                    const std::int32_t dy =
+                        ty < area.centre.y ? area.centre.y - ty : std::max(0, ty - area.centre.y - area.parity_y);
+                    if (dy > radius) {
+                        continue;
+                    }
+                    const std::int32_t hw = half[static_cast<std::size_t>(dy)];
+                    for (std::uint32_t i = 0; i < f.w; ++i) {
+                        const std::int32_t tx = f.x + static_cast<std::int32_t>(i);
+                        const std::size_t k = std::size_t{j} * f.w + i;
+                        if (!covered[k] && tx >= area.centre.x - hw && tx <= area.centre.x + area.parity_x + hw) {
+                            covered[k] = true;
+                            --left;
+                        }
+                    }
+                }
+            }
+        }
+        return left == 0;
+    }
+
+    /// Whether every tile of the footprint is the city's land now (whatever edge rule can_place
+    /// applies): a further Kontor (Rules::more_kontors) takes no land, so none may lie outside.
+    bool city_holds(const Footprint& f, std::uint8_t own) const {
+        for (std::uint32_t j = 0; j < f.h; ++j) {
+            for (std::uint32_t i = 0; i < f.w; ++i) {
+                const std::int32_t x = f.x + static_cast<std::int32_t>(i);
+                const std::int32_t y = f.y + static_cast<std::int32_t>(j);
+                if (!map.contains(x, y) ||
+                    map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city != own) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// Rules::more_kontors: where a further Kontor of the city may stand, built afresh, in place of
+    /// another or over its own ruin: wholly on the city's land, within its standing markets' reach.
+    [[nodiscard]] BuildRefusal further_kontor_site(const Footprint& f, std::uint8_t own) const {
+        if (!city_holds(f, own)) {
+            return BuildRefusal::Territory;
+        }
+        return markets_cover(f, own) ? BuildRefusal::None : BuildRefusal::MarketReach;
+    }
+
     /// Whether one side of the footprint lies completely in the city.
     bool full_edge_in_city(const Footprint& f, std::uint8_t city_of_tiles) const {
         const auto in_city = [&](std::int32_t tx, std::int32_t ty) {
@@ -796,6 +862,12 @@ const char* refusal_name(BuildRefusal r) noexcept {
             return "no Kontor or market for the neutral buildings";
         case BuildRefusal::EnemyNear:
             return "an enemy soldier is near";
+        case BuildRefusal::FoundFromShip:
+            return "a city is founded from a ship";
+        case BuildRefusal::KontorFromMenu:
+            return "a further Kontor is built from the build menu";
+        case BuildRefusal::MarketReach:
+            return "a further Kontor must lie within the city's markets' circles";
         case BuildRefusal::NoCoast:
             return "no coast";
         case BuildRefusal::NoDeposit:
@@ -912,6 +984,36 @@ bool tile_fertile_at(const World& world, const assets::BuildingTable& buildings,
     return kPatterns[pattern][at] != 0;
 }
 
+namespace {
+
+/// A Kontor or a Kontor's ruin (some data gives the ruin no production of its own).
+bool kontor_structure(const assets::BuildingType& t) {
+    return t.prod_kind == prod::kKontor || (t.kind == kind::kHq && t.destroyed);
+}
+
+}  // namespace
+
+bool besides_first_kontor(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
+                          std::uint8_t city, TilePos origin) {
+    const City* c = world.more_kontors() ? world.city(island, city) : nullptr;
+    if (c == nullptr || !c->warehouse_x || !c->warehouse_y) {
+        return false;
+    }
+    // The first Kontor's origin; while it is being placed (founding) the tile still holds what
+    // was there, a tree or a forest of its own size, so the named tile itself.
+    const TilePos named{*c->warehouse_x, *c->warehouse_y};
+    const auto first = building_at(world, buildings, island, named);
+    return (first && kontor_structure(*first->type) ? first->origin : named) != origin;
+}
+
+bool further_kontor(const World& world, const assets::BuildingTable& buildings, std::uint16_t island, std::uint8_t city,
+                    TilePos origin) {
+    // Only a Kontor (or its ruin) standing there: a market, farm or tree with its origin there is none.
+    const auto at = building_at(world, buildings, island, origin);
+    return at && at->origin == origin && kontor_structure(*at->type) &&
+           besides_first_kontor(world, buildings, island, city, origin);
+}
+
 bool city_defenceless(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
                       std::uint8_t city) {
     if (island >= world.islands().size()) {
@@ -971,14 +1073,31 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
     const Player* player = world.player(order.player);
     Planner planner{world, buildings, order, island, island.map, MapCell::kNoCity, false, {}, {}};
 
-    // The city of the whole order: under the footprint of its first item.
+    // The city of the whole order: under the footprint of its first item, as it will be placed: a
+    // building that turns by itself (a Kontor to its coast) turns first, whichever way the order
+    // came, so that tiles it will not cover decide nothing.
     const BuildItem& first = order.items.front();
     if (const assets::BuildingType* t = buildings.by_id(first.building)) {
-        const OrderCity oc = city_of_order(world, island.map, order.player,
-                                           footprint_of(*t, first.x, first.y, first.rotation), order.island);
+        planner.neutral = world.acts_as(order.player, FactionBehaviour::Neutral);
+        // (A building turned to the road asks for the city, which is what is looked for here.)
+        const bool to_road = t->kind == kind::kBuilding && !t->coastal;
+        std::uint8_t turned =
+            to_road ? std::uint8_t{0xF}
+                    : planner.rotate(*t, static_cast<std::uint8_t>(first.rotation & 3U), first.x, first.y);
+        // A step up or down in place (as recognised below) covers the old building's footprint.
+        TilePos at{first.x, first.y};
+        if (t->upgrade && !options.move) {
+            if (const auto old = building_at(world, buildings, order.island, {first.x, first.y});
+                old && old->type->kreuz_base == t->kreuz_base && old->type->id != t->id && old->type->kind == t->kind) {
+                at = old->origin;
+                turned = old->rotation;
+            }
+        }
+        const OrderCity oc =
+            city_of_order(world, island.map, order.player,
+                          footprint_of(*t, at.x, at.y, turned == 0xF ? first.rotation : turned), order.island);
         planner.city = oc.foreign ? MapCell::kNoCity : oc.city;
         planner.foreign = oc.foreign;
-        planner.neutral = world.acts_as(order.player, FactionBehaviour::Neutral);
         if (planner.neutral && !oc.foreign && planner.city == MapCell::kNoCity) {
             planner.city = neutral_city(world, order.island, order.player);
         }
@@ -988,7 +1107,10 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
             player != nullptr && (player->role == PlayerRole::Human || player->role == PlayerRole::Computer);
         if (oc.foreign && acting && t->kind == kind::kHq && t->upgrade && order.items.size() == 1) {
             const auto old = building_at(world, buildings, order.island, {first.x, first.y});
+            // Rules::more_kontors: only over the city's first Kontor (City::warehouse_x/y), never
+            // over the ruin of a further one.
             if (old && old->type->destroyed && old->type->kreuz_base == t->kreuz_base && old->city == oc.city &&
+                !further_kontor(world, buildings, order.island, oc.city, old->origin) &&
                 city_defenceless(world, buildings, order.island, oc.city)) {
                 planner.city = oc.city;
                 planner.foreign = false;
@@ -998,19 +1120,23 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
     }
     plan.city = planner.city;
 
-    // What the order may spend: the city's warehouse (or the ship when founding or taking a city
-    // over) and the gold.
+    // The order's ship, if it may pay and found: a seagoing ship of the ordering player (no trade
+    // cart, no other player's ship, none going down). Another ship counts as none.
+    const Ship* own_ship = order.ship ? world.ship(*order.ship) : nullptr;
+    if (own_ship != nullptr && (own_ship->owner != order.player || own_ship->cart() || own_ship->sinking)) {
+        own_ship = nullptr;
+    }
+    // What the order may spend: the city's warehouse (or the own ship when founding or taking a
+    // city over; an upgrade, repair or anything else in a city is paid by the city) and the gold.
+    plan.from_ship = own_ship != nullptr && (planner.city == MapCell::kNoCity || plan.takeover);
     const assets::BuildingTable::Materials& m = buildings.materials();
     BuildBill available;
-    if (order.ship) {
-        if (const Ship* found = world.ship(*order.ship)) {
-            const Ship& ship = *found;
-            available.tools = ship.load(m.tools);
-            available.wood = ship.load(m.wood);
-            available.bricks = ship.load(m.bricks);
-            available.cannons = 0;  // the original pays no cannons from a ship
-        }
-    } else if (const City* c = world.city(order.island, planner.city)) {
+    if (plan.from_ship) {
+        available.tools = own_ship->load(m.tools);
+        available.wood = own_ship->load(m.wood);
+        available.bricks = own_ship->load(m.bricks);
+        available.cannons = 0;  // the original pays no cannons from a ship
+    } else if (const City* c = world.city(order.island, planner.city); c != nullptr && !plan.takeover) {
         available.tools = usable(c->stock(m.tools));
         available.wood = usable(c->stock(m.wood));
         available.bricks = usable(c->stock(m.bricks));
@@ -1023,6 +1149,10 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
     }
     const bool limited_player =
         player != nullptr && (player->role == PlayerRole::Human || player->role == PlayerRole::Computer);
+    // Rules::more_kontors (not for the editor's orders): a city is founded from one of the player's
+    // own ships, a further Kontor of a city from the build menu.
+    const bool more_kontors = world.more_kontors() && !order.free;
+    bool founds = false;  // an earlier item of the order founds the city
 
     BuildBill bill;
     BuildRefusal budget = BuildRefusal::None;  // sticky once something did not fit
@@ -1110,20 +1240,38 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
             }
             if (refusal == BuildRefusal::None) {
                 if (planner.city == MapCell::kNoCity) {
-                    if ((limited_player && player_has_city(world, order.island, order.player)) ||
-                        cities_on_island(world, order.island) >=
-                            (order.free ? kMaxCitiesPerIsland : world.cities_per_island())) {
+                    // Rules::more_kontors: one order founds one city, a second Kontor in it would
+                    // be a further Kontor not built from the menu.
+                    if (more_kontors && founds && type->kind == kind::kHq) {
+                        refusal = BuildRefusal::KontorFromMenu;
+                    } else if ((limited_player && player_has_city(world, order.island, order.player)) ||
+                               cities_on_island(world, order.island) >=
+                                   (order.free ? kMaxCitiesPerIsland : world.cities_per_island())) {
                         refusal = BuildRefusal::CityLimit;
+                    } else if (more_kontors && type->kind == kind::kHq && own_ship == nullptr) {
+                        refusal = BuildRefusal::FoundFromShip;
                     }
                 } else if (type->kind == kind::kHq) {
-                    refusal = BuildRefusal::SecondKontor;
+                    if (!more_kontors) {
+                        refusal = BuildRefusal::SecondKontor;
+                    } else if (order.ship) {
+                        refusal = BuildRefusal::KontorFromMenu;
+                    } else {
+                        refusal = planner.further_kontor_site(footprint_of(*type, item.x, item.y, out.rotation),
+                                                              planner.city);
+                    }
                 }
             }
+        } else if (more_kontors && type->kind == kind::kHq &&
+                   further_kontor(world, buildings, order.island, planner.city, {out.x, out.y})) {
+            // A further Kontor rebuilt over its ruin, or one step up or down: where a new one may
+            // stand, also after its markets fell.
+            refusal = planner.further_kontor_site(footprint_of(*type, out.x, out.y, out.rotation), planner.city);
         }
         // Founding a city, or taking one over (as in the original), is done from a ship within the
         // circle of radius 16 around the footprint.
-        if (refusal == BuildRefusal::None && ((order.ship && !out.upgrade) || plan.takeover)) {
-            const Ship* ship = order.ship ? world.ship(*order.ship) : nullptr;
+        if (refusal == BuildRefusal::None && ((plan.from_ship && !out.upgrade) || plan.takeover)) {
+            const Ship* ship = plan.from_ship ? own_ship : nullptr;
             const Footprint f = footprint_of(*type, out.x, out.y, out.rotation);
             const std::int32_t sx =
                 ship != nullptr ? static_cast<std::int32_t>(ship->x) - static_cast<std::int32_t>(island.x) : -1000;
@@ -1201,6 +1349,7 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
         }
         bill = next;
         ++placed;
+        founds = founds || (planner.city == MapCell::kNoCity && type->kind == kind::kHq);
         if (counted(type->infra)) {
             ++placed_limited[type->infra - kInfraCastle];
         }
@@ -1332,7 +1481,9 @@ std::vector<CityMask> territory_coverage(const World& world, const assets::Build
                 continue;
             }
             const bool market = b->prod_kind == prod::kMarket;
-            const bool kontor = b->prod_kind == prod::kKontor;
+            // A further Kontor (Rules::more_kontors) holds no land: its city's markets do.
+            const bool kontor = b->prod_kind == prod::kKontor &&
+                                !further_kontor(world, buildings, island, cell.city, {sub.origin_x, sub.origin_y});
             const bool tower = b->kind == kind::kTower || b->kind == kind::kTowerBeach;
             if (!market && !kontor && !tower) {
                 continue;
@@ -1578,9 +1729,10 @@ public:
                     c->warehouse_x = ux;
                     c->warehouse_y = uy;
                 }
-                if (p == prod::kKontor) {
+                if (p == prod::kKontor && (!m_world.more_kontors() || (c->warehouse_x == ux && c->warehouse_y == uy))) {
                     // A Kontor that allows fewer wares than the city trades in
-                    // switches all trade settings off (a Kontor rebuilt at a lower level).
+                    // switches all trade settings off (a Kontor rebuilt at a lower level). Only the
+                    // city's first one: a further Kontor (Rules::more_kontors) shares its settings.
                     trim_trade_settings(*c, b);
                 }
             }
@@ -1647,7 +1799,7 @@ public:
         // A new Kontor lays a pier along its coast side (Strandflg, record), not an
         // upgraded one. The piers stay when the Kontor goes, as in the original.
         if (b->coastal && old_kind != b->kind) {
-            lay_piers(*b, f, rotation);
+            lay_piers(*b, f, rotation, city);
         }
     }
 
@@ -1663,8 +1815,10 @@ public:
     }
 
     /// The line of tiles in front of the long side of a Kontor (the coast its rotation was chosen
-    /// for) becomes pier, turned like the Kontor; the tiles keep their city.
-    void lay_piers(const assets::BuildingType& b, const Footprint& f, std::uint8_t rotation) {
+    /// for) becomes pier, turned like the Kontor; the tiles keep their city. A further Kontor
+    /// (Rules::more_kontors) leaves the tiles of other cities alone.
+    void lay_piers(const assets::BuildingType& b, const Footprint& f, std::uint8_t rotation, std::uint8_t city) {
+        const bool further = besides_first_kontor(m_world, m_buildings, m_island, city, {f.x, f.y});
         const assets::BuildingType* pier = first_of_kind(kind::kPier);
         if (pier == nullptr) {
             return;
@@ -1696,6 +1850,9 @@ public:
                 continue;
             }
             const MapCell cell = m.top(static_cast<std::uint32_t>(tx), static_cast<std::uint32_t>(ty));
+            if (further && cell.city != MapCell::kNoCity && cell.city != city) {
+                continue;
+            }
             (void)m.build(*pier, tx, ty, rotation, 0, cell.owner, cell.city);
             fit_around(Footprint{tx, ty, 1, 1});
         }
@@ -1932,7 +2089,10 @@ public:
             return;
         }
         const City* c = m_world.city(m_island, city);
-        if (c == nullptr) {
+        if (c == nullptr ||
+            (b.prod_kind == prod::kKontor && besides_first_kontor(m_world, m_buildings, m_island, city, {x, y}))) {
+            // A further Kontor (Rules::more_kontors) takes no land of its own; asked of the Kontor
+            // being placed, whatever still stands on its origin (a tree).
             return;
         }
         IslandMap& m = map();
@@ -2121,13 +2281,23 @@ public:
         IslandMap& m = map();
         const std::uint32_t w = m.width();
         const std::uint32_t h = m.height();
+        // Rules::more_kontors: a city whose first Kontor is gone (lava leaves no ruin) keeps a
+        // standing further one as its first, the first in the island's rows. Before the coverage,
+        // so the other further Kontors claim no land in this pass.
+        if (m_world.more_kontors()) {
+            for (std::uint8_t index = 0; index < kCitySlotsPerIsland; ++index) {
+                if (City* c = m_world.city(m_island, index); c != nullptr && !c->warehouse_x) {
+                    promote_kontor(*c);
+                }
+            }
+        }
         const std::vector<CityMask> covered = territory_coverage(m_world, m_buildings, m_island, {});
         const CityMask standing = standing_cities(m_world, m_buildings, m_island, {});
         // Tiles their city no longer covers.
         for (std::uint32_t y = 0; y < h; ++y) {
             for (std::uint32_t x = 0; x < w; ++x) {
                 const MapCell cell = m.top(x, y);
-                if (cell.city == MapCell::kNoCity || cell.city >= 8) {
+                if (cell.city == MapCell::kNoCity || cell.city >= kCitySlotsPerIsland) {
                     continue;
                 }
                 const CityMask bits = covered[std::size_t{y} * w + x];
@@ -2152,6 +2322,28 @@ public:
         }
     }
 
+    /// The first standing Kontor of the city in the island's rows becomes City::warehouse_x/y; a
+    /// ruin never does.
+    void promote_kontor(City& city) {
+        const IslandMap& m = map();
+        for (std::uint32_t y = 0; y < m.height(); ++y) {
+            for (std::uint32_t x = 0; x < m.width(); ++x) {
+                const MapCell& cell = m.top(x, y);
+                const assets::BuildingType* b = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+                if (b == nullptr || cell.city != city.index || b->prod_kind != prod::kKontor || b->destroyed) {
+                    continue;
+                }
+                const SubTile sub = m.sub_tile(m_buildings, x, y);
+                city.warehouse_x = static_cast<std::uint16_t>(sub.origin_x);
+                city.warehouse_y = static_cast<std::uint16_t>(sub.origin_y);
+                m_storage_cities.insert(city.index);
+                // Its wares limit as a first Kontor built (register_building) or loaded.
+                trim_trade_settings(city, *b);
+                return;
+            }
+        }
+    }
+
     /// Whether a tile of the island is the city's.
     bool holds_land(std::uint8_t city) {
         const IslandMap& m = map();
@@ -2170,8 +2362,15 @@ public:
     void lose_tile(std::uint32_t x, std::uint32_t y, std::uint8_t next) {
         IslandMap& m = map();
         const City* to = next != MapCell::kNoCity ? m_world.city(m_island, next) : nullptr;
-        const auto b =
-            building_at(m_world, m_buildings, m_island, {static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)});
+        const TilePos at{static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)};
+        auto b = building_at(m_world, m_buildings, m_island, at);
+        if (to != nullptr && b && b->type->prod_kind == prod::kKontor && !b->type->destroyed &&
+            further_kontor(m_world, m_buildings, m_island, b->city, b->origin)) {
+            // Rules::more_kontors: a further Kontor stands only in its city's markets' land and never
+            // passes standing to another city: it falls to ruins, and the ruin goes with the tile.
+            destroy(*b);
+            b = building_at(m_world, m_buildings, m_island, at);
+        }
         if (to == nullptr && b && ruinable(*b->type)) {
             destroy(*b);
         }
@@ -2548,7 +2747,8 @@ BuildPlan execute_build(World& world, const assets::BuildingTable& buildings, co
     const assets::BuildingTable::Materials& m = buildings.materials();
     if (order.free) {
         // The editor's order: nothing to pay.
-    } else if (Ship* found = order.ship ? world.ship(*order.ship) : nullptr) {
+    } else if (Ship* found = plan.from_ship && order.ship ? world.ship(*order.ship) : nullptr) {
+        // The payer plan_order chose: the player's own ship founding or taking over a city.
         Ship& ship = *found;
         const auto take = [&](std::uint8_t ware, std::uint32_t amount) {
             for (CargoSlot& c : ship.cargo) {
@@ -2568,7 +2768,7 @@ BuildPlan execute_build(World& world, const assets::BuildingTable& buildings, co
         take(m.tools, plan.bill.tools);
         take(m.wood, plan.bill.wood);
         take(m.bricks, plan.bill.bricks);
-    } else if (City* c = world.city(order.island, city)) {
+    } else if (City* c = !plan.takeover ? world.city(order.island, city) : nullptr) {
         take_from_city(*c, buildings, plan.bill);
     }
     if (Player* p = world.player(order.player)) {
@@ -2666,8 +2866,9 @@ std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTab
             if (t.kind != kind::kForest && top.sprite == ground.sprite && top.rotation == ground.rotation) {
                 continue;
             }
-            if (t.kind == kind::kHq) {
-                // The Kontor only as the last building of its city.
+            if (t.kind == kind::kHq && !further_kontor(world, buildings, order.island, b->city, b->origin)) {
+                // The Kontor only as the last building of its city; a further one (Rules::more_kontors)
+                // goes like a market, the first one stays until the others are gone.
                 std::size_t count = 0;
                 for (const Production& p : world.productions()) {
                     if (p.used && p.island == order.island) {
@@ -2723,7 +2924,7 @@ DemolishLoss demolish_loss(const World& world, const assets::BuildingTable& buil
     for (std::uint32_t y = 0; y < m.height(); ++y) {
         for (std::uint32_t x = 0; x < m.width(); ++x) {
             const MapCell& cell = m.top(x, y);
-            if (cell.city == MapCell::kNoCity || cell.city >= 8) {
+            if (cell.city == MapCell::kNoCity || cell.city >= kCitySlotsPerIsland) {
                 continue;
             }
             const CityMask bits = covered[std::size_t{y} * m.width() + x];

@@ -533,6 +533,64 @@ TEST_CASE("ai: a ship whose goods do not fit into the full home warehouse does n
     CHECK(g.world.ship(id)->load(ware) == 10 * 32);  // nothing thrown away
 }
 
+TEST_CASE("ai: a ship home at a further Kontor of its city unloads there (Rules::more_kontors)") {
+    // A computer's city with a second Kontor (a human's city a computer took over, the seat left):
+    // the order home arrives at either port, and the supply unloads at either into the one warehouse.
+    Game g;
+    sim::Rules rules;
+    rules.more_kontors = true;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    found_city(g, s, 30'000);
+    sim::City* home = nullptr;
+    for (const sim::City& c : g.world.cities()) {
+        if (c.owner == kComputer) {
+            home = g.world.city(c.island, c.index);
+        }
+    }
+    REQUIRE(home != nullptr);
+    sim::IslandMap& map = g.world.island(home->island).map;
+    const sim::MapCell first = map.top(*home->warehouse_x, *home->warehouse_y);
+    const assets::BuildingType* kontor = g.buildings.by_sprite(first.sprite);
+    REQUIRE(kontor != nullptr);
+    // The further Kontor on the same coast, 6 rows south, in the city.
+    const std::uint32_t fx = *home->warehouse_x;
+    const std::uint32_t fy = *home->warehouse_y + 6U;
+    REQUIRE(map.top(fx, fy).city == home->index);
+    REQUIRE(map.place(*kontor, static_cast<std::int32_t>(fx), static_cast<std::int32_t>(fy), first.rotation, 0,
+                      kComputer, home->index)
+                .ok());
+    REQUIRE(sim::city_kontors(g.world, g.buildings, *home).size() == 2);
+    // A loaded ship in reach of the further Kontor only.
+    sim::Ship& ship = g.world.ships().front();
+    REQUIRE(ship.owner == kComputer);
+    const sim::WorldIsland& isl = g.world.islands()[home->island];
+    ship.place(isl.x + 48, isl.y + fy + 3);
+    REQUIRE(sim::building_in_reach(g.world, g.buildings, home->island, fx, fy, ship.x, ship.y));
+    REQUIRE(!sim::building_in_reach(g.world, g.buildings, home->island, *home->warehouse_x, *home->warehouse_y, ship.x,
+                                    ship.y));
+    const std::uint8_t ware = g.buildings.materials().tools;
+    home->ensure_ware(ware);
+    home->goods[ware] = 0;
+    ship.route = sim::TradeRoute{};
+    ship.target = sim::Target{};
+    ship.motion = sim::ShipMotion{};  // lying there, not on the way somewhere
+    for (sim::CargoSlot& slot : ship.cargo) {
+        slot = sim::CargoSlot{};
+    }
+    ship.cargo[0] = sim::CargoSlot{ware, 10 * 32, 0};
+    const std::uint32_t id = ship.id;
+    // Unloaded where it lies: it never sails on to the first Kontor for it.
+    bool at_first = false;
+    CHECK(run_until(s, 60'000, [&] {
+        const sim::Ship& now = *g.world.ship(id);
+        at_first = at_first || sim::building_in_reach(g.world, g.buildings, home->island, *home->warehouse_x,
+                                                      *home->warehouse_y, now.x, now.y);
+        return now.load(ware) == 0;
+    }));
+    CHECK(!at_first);
+    CHECK(g.world.city(home->island, home->index)->goods[ware] >= 10 * 32);
+}
+
 TEST_CASE("ai: a computer's ship under the white flag gets its next job, which strikes the flag") {
     // A ship a pirate plundered keeps its white flag; the original's pickers do not look at the flag
     // (the original tests the wrong bit), so the next job sails it on.
@@ -604,6 +662,28 @@ TEST_CASE("ai: the original's computer players (Rules::bugs.classic_ai) found th
     rules.bugs.classic_ai = true;
     sim::Simulation s(g.world, g.buildings, g.figures, rules);
     CHECK(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
+}
+
+TEST_CASE("ai: with further Kontors (Rules::more_kontors) a computer founds its city from its ship") {
+    // The site search takes the sites the build menu refuses (FoundFromShip): the ship founds there.
+    Game g;
+    sim::Rules rules;
+    rules.more_kontors = true;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    REQUIRE(g.world.more_kontors());
+    REQUIRE(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
+    const sim::City* city = nullptr;
+    for (const sim::City& c : g.world.cities()) {
+        if (c.owner == kComputer) {
+            city = &c;
+        }
+    }
+    REQUIRE(city != nullptr);
+    REQUIRE(city->warehouse_x.has_value());
+    const sim::MapCell& at = g.world.islands()[city->island].map.top(*city->warehouse_x, *city->warehouse_y);
+    const assets::BuildingType* kontor = g.buildings.by_sprite(at.sprite);
+    REQUIRE(kontor != nullptr);
+    CHECK(kontor->id == kKontor);
 }
 
 TEST_CASE("ai: computer opponents switched off found nothing, by the rule or by the game's settings") {

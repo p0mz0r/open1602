@@ -888,6 +888,17 @@ TEST_CASE("military: a Kontor over the destroyed Kontor of a defenceless city ta
     CHECK(refused.placed == 0);
     CHECK(refused.items[0].refusal == sim::BuildRefusal::ShipTooFar);
     CHECK(f.world.city(0, 0)->owner == 1);
+    // Not with the defender's ship: it pays for no other player's Kontor.
+    sim::Ship theirs = sim::make_ship("Theirs", 30, 8, 21, 1);
+    theirs.cargo.resize(2);
+    theirs.cargo[0] = sim::CargoSlot{m.tools, 30 * 32, 0};
+    theirs.cargo[1] = sim::CargoSlot{m.wood, 30 * 32, 0};
+    f.world.add_ship(theirs);
+    sim::BuildOrder with_theirs = order;
+    with_theirs.ship = f.world.ships().back().id;
+    CHECK(sim::execute_build(f.world, f.buildings, with_theirs, {}, nullptr).placed == 0);
+    CHECK(f.world.city(0, 0)->owner == 1);
+    CHECK(f.world.ships().back().load(m.tools) == 30 * 32);
     // From a ship before the ruin, as its Kontor button offers it; the city's stock stays.
     sim::Ship ship = sim::make_ship("Boat", 30, 8, 21, 0);
     ship.cargo.resize(2);
@@ -914,6 +925,166 @@ TEST_CASE("military: a Kontor over the destroyed Kontor of a defenceless city ta
     again.player = 0;
     again.items = {sim::BuildItem{kKontor, 20, 5, 0, 0}};
     CHECK(!sim::plan_build(g.world, g.buildings, again).takeover);
+}
+
+TEST_CASE("military: with further Kontors (Rules::more_kontors) the takeover over the first Kontor's ruin stays") {
+    Field f;
+    f.world.set_more_kontors(true);
+    f.build(kKontorDestroyed, 20, 5, 1);
+    for (std::uint32_t y = 0; y < 12; ++y) {
+        for (std::uint32_t x = 14; x < 28; ++x) {
+            if (f.world.islands()[0].map.top(x, y).city == sim::MapCell::kNoCity) {
+                f.world.island(0).map.set_city(x, y, 0, 1);
+            }
+        }
+    }
+    f.world.city(0, 0)->warehouse_x = 20;
+    f.world.city(0, 0)->warehouse_y = 5;
+    REQUIRE(sim::city_defenceless(f.world, f.buildings, 0, 0));
+    const auto& m = f.buildings.materials();
+    sim::Ship ship = sim::make_ship("Boat", 30, 8, 21, 0);
+    ship.cargo.resize(2);
+    ship.cargo[0] = sim::CargoSlot{m.tools, 30 * 32, 0};
+    ship.cargo[1] = sim::CargoSlot{m.wood, 30 * 32, 0};
+    f.world.add_ship(ship);
+    sim::BuildOrder order;
+    order.player = 0;
+    order.ship = f.world.ships().back().id;
+    order.items = {sim::BuildItem{kKontor, 20, 5, 0, 0}};
+    const sim::BuildPlan plan = sim::execute_build(f.world, f.buildings, order, {}, nullptr);
+    CHECK(plan.takeover);
+    REQUIRE(plan.placed == 1);
+    CHECK(f.world.city(0, 0)->owner == 0);
+    CHECK(f.world.city(0, 0)->warehouse_x == 20);
+    CHECK(f.world.city(0, 0)->warehouse_y == 5);
+}
+
+TEST_CASE("military: with further Kontors no takeover over the ruin of a further Kontor") {
+    Field f;
+    f.world.set_more_kontors(true);
+    f.build(kKontorDestroyed, 20, 5, 1);
+    f.build(kKontorDestroyed, 14, 5, 1);  // a further Kontor's ruin
+    for (std::uint32_t y = 0; y < 12; ++y) {
+        for (std::uint32_t x = 10; x < 28; ++x) {
+            if (f.world.islands()[0].map.top(x, y).city == sim::MapCell::kNoCity) {
+                f.world.island(0).map.set_city(x, y, 0, 1);
+            }
+        }
+    }
+    f.world.city(0, 0)->warehouse_x = 20;
+    f.world.city(0, 0)->warehouse_y = 5;
+    REQUIRE(sim::city_defenceless(f.world, f.buildings, 0, 0));
+    REQUIRE(sim::further_kontor(f.world, f.buildings, 0, 0, {14, 5}));
+    const auto& m = f.buildings.materials();
+    sim::Ship ship = sim::make_ship("Boat", 30, 8, 21, 0);
+    ship.cargo.resize(2);
+    ship.cargo[0] = sim::CargoSlot{m.tools, 30 * 32, 0};
+    ship.cargo[1] = sim::CargoSlot{m.wood, 30 * 32, 0};
+    f.world.add_ship(ship);
+    sim::BuildOrder order;
+    order.player = 0;
+    order.ship = f.world.ships().back().id;
+    order.items = {sim::BuildItem{kKontor, 14, 5, 0, 0}};
+    const sim::BuildPlan refused = sim::execute_build(f.world, f.buildings, order, {}, nullptr);
+    CHECK(!refused.takeover);
+    CHECK(refused.placed == 0);
+    CHECK(f.world.city(0, 0)->owner == 1);
+    // Over the first Kontor's ruin the same ship takes the city.
+    order.items = {sim::BuildItem{kKontor, 20, 5, 0, 0}};
+    const sim::BuildPlan taken = sim::execute_build(f.world, f.buildings, order, {}, nullptr);
+    CHECK(taken.takeover);
+    CHECK(taken.placed == 1);
+    CHECK(f.world.city(0, 0)->owner == 0);
+}
+
+TEST_CASE("military: a further Kontor's ruin is rebuilt only within its city's markets") {
+    // The ruin's family is the Kontor's (as in the original's data), so the rebuild is a step in
+    // place; without a market over it no Kontor stands there again.
+    Field f;
+    f.world.set_more_kontors(true);
+    f.build(kKontor, 20, 5, 0);
+    f.build(kKontorDestroyed, 14, 5, 0);
+    for (std::uint32_t y = 0; y < 12; ++y) {
+        for (std::uint32_t x = 10; x < 28; ++x) {
+            f.world.island(0).map.set_city(x, y, 0, 0);
+        }
+    }
+    sim::City& city = *f.world.city(0, 0);
+    city.warehouse_x = 20;
+    city.warehouse_y = 5;
+    const auto& m = f.buildings.materials();
+    city.goods.assign(std::max<std::size_t>(city.goods.size(), 64), 0);
+    city.goods[m.tools] = 30 * 32;
+    city.goods[m.wood] = 30 * 32;
+    REQUIRE(sim::further_kontor(f.world, f.buildings, 0, 0, {14, 5}));
+    // The ruin is no port, yet the setting stays on for it (o1602-tool set-rules): without it the
+    // ruin would hold land as a Kontor of the city.
+    CHECK(sim::city_kontors(f.world, f.buildings, city).size() == 1);
+    CHECK(sim::city_with_further_kontors(f.world, f.buildings) == &city);
+    sim::BuildOrder order;
+    order.player = 0;
+    order.items = {sim::BuildItem{kKontor, 14, 5, 0, 0}};
+    const sim::BuildPlan plan = sim::execute_build(f.world, f.buildings, order, {}, nullptr);
+    CHECK(plan.placed == 0);
+    CHECK(plan.items[0].refusal == sim::BuildRefusal::MarketReach);
+    CHECK(sim::building_at(f.world, f.buildings, 0, {14, 5})->type->destroyed);
+}
+
+namespace {
+
+/// Rules::more_kontors: city 0 of player 1 over the island's rows 0..19, x 0..29; its first Kontor
+/// at (2, 5), with no ruin to fall to.
+struct KontorRow : Field {
+    KontorRow() {
+        world.set_more_kontors(true);
+        build(kKontor, 2, 5, 1);
+        for (std::uint32_t y = 0; y < 20; ++y) {
+            for (std::uint32_t x = 0; x < 30; ++x) {
+                if (world.islands()[0].map.top(x, y).city == sim::MapCell::kNoCity) {
+                    world.island(0).map.set_city(x, y, 0, 1);
+                }
+            }
+        }
+        world.city(0, 0)->warehouse_x = 2;
+        world.city(0, 0)->warehouse_y = 5;
+    }
+    [[nodiscard]] std::uint8_t city_at(std::uint32_t x, std::uint32_t y) const {
+        return world.islands()[0].map.top(x, y).city;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("military: the first Kontor lost, one further Kontor becomes the first, the others hold no land") {
+    KontorRow k;
+    k.build(kKontor, 12, 5, 1);  // radius 8: x 4..21
+    k.build(kKontor, 18, 6, 1);  // radius 8: up to x 27, which only it would cover
+    REQUIRE(sim::further_kontor(k.world, k.buildings, 0, 0, {12, 5}));
+    REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {2, 5}, &k.construction));
+    REQUIRE(k.world.city(0, 0) != nullptr);
+    CHECK(k.world.city(0, 0)->warehouse_x == 12);
+    CHECK(k.world.city(0, 0)->warehouse_y == 5);
+    CHECK(sim::further_kontor(k.world, k.buildings, 0, 0, {18, 6}));
+    // In the same pass: the land only the other further Kontor would hold is gone, its own stays.
+    CHECK(k.city_at(26, 6) == sim::MapCell::kNoCity);
+    CHECK(k.city_at(18, 6) == 0);
+    CHECK(k.city_at(14, 5) == 0);
+}
+
+TEST_CASE("military: the first Kontor lost, a further Kontor's ruin never becomes the first") {
+    KontorRow k;
+    k.build(kKontorDestroyed, 12, 1, 1);  // a ruin, before the standing one in the island's rows
+    k.build(kKontor, 12, 8, 1);
+    REQUIRE(sim::destroy_building(k.world, k.buildings, 0, {2, 5}, &k.construction));
+    REQUIRE(k.world.city(0, 0) != nullptr);
+    CHECK(k.world.city(0, 0)->warehouse_x == 12);
+    CHECK(k.world.city(0, 0)->warehouse_y == 8);
+    CHECK(sim::further_kontor(k.world, k.buildings, 0, 0, {12, 1}));
+    // Only ruins left: the city goes, as without the setting.
+    KontorRow r;
+    r.build(kKontorDestroyed, 12, 1, 1);
+    REQUIRE(sim::destroy_building(r.world, r.buildings, 0, {2, 5}, &r.construction));
+    CHECK(r.world.city(0, 0) == nullptr);
 }
 
 TEST_CASE("military: natives curse who destroyed their village") {

@@ -117,7 +117,21 @@ inline constexpr std::uint8_t kCartStops = 4;
 [[nodiscard]] bool building_in_reach(const World& world, const assets::BuildingTable& buildings, std::uint16_t island,
                                      std::uint32_t bx, std::uint32_t by, std::int32_t wx, std::int32_t wy);
 
-/// The first city whose Kontor a ship at (wx, wy) can trade with, if any.
+/// Whether a ship at (wx, wy) reaches a Kontor of the city: its first one (City::warehouse_x/y)
+/// or, with Rules::more_kontors, a further standing one. Each is a port of the same warehouse.
+[[nodiscard]] bool city_kontor_in_reach(const World& world, const assets::BuildingTable& buildings, const City& city,
+                                        std::int32_t wx, std::int32_t wy);
+
+/// The origins of the city's ports: its first Kontor (City::warehouse_x/y) first, with
+/// Rules::more_kontors then its further standing ones in the island's rows. Empty without a Kontor.
+[[nodiscard]] std::vector<TilePos> city_kontors(const World& world, const assets::BuildingTable& buildings,
+                                                const City& city);
+
+/// The first city with a further Kontor (Rules::more_kontors), standing or a ruin, nullptr if
+/// none: the setting cannot be switched off under it (o1602-tool set-rules).
+[[nodiscard]] const City* city_with_further_kontors(const World& world, const assets::BuildingTable& buildings);
+
+/// The first city whose Kontor (city_kontor_in_reach) a ship at (wx, wy) can trade with, if any.
 [[nodiscard]] std::optional<std::size_t> kontor_in_reach(const World& world, const assets::BuildingTable& buildings,
                                                          std::int32_t wx, std::int32_t wy);
 
@@ -522,7 +536,10 @@ private:
     bool local_detour(Ship& ship);
     [[nodiscard]] bool at_target(const Ship& ship, const Target& target) const;
     [[nodiscard]] bool target_valid(const Target& target) const;
-    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> target_point(const Target& target) const;
+    /// The world tile a course to the target heads for from `ship`: for a city its Kontor nearest
+    /// in a straight line (with Rules::more_kontors one of several).
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> target_point(const Ship& ship,
+                                                                                    const Target& target) const;
     void update_island(Ship& ship);
     void explore_tick();
     void explore_step(Ship& ship);

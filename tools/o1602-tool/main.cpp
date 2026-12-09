@@ -54,6 +54,9 @@ int usage() {
         "                                                   N maps of templates with rivers, needs ANNO1602_DIR)\n"
         "  o1602-tool savegames                               (names from Game.dat, needs ANNO1602_DIR)\n"
         "  o1602-tool export    <in.gam|in.o1602> <out.gam> [--via-own]  (needs ANNO1602_DIR)\n"
+        "  o1602-tool set-rules <in.o1602> <out.o1602> --more-kontors on|off [--mods FOLDER]\n"
+        "                       (a copy of a savegame with a game setting changed, otherwise as saved;\n"
+        "                        out must not exist; needs ANNO1602_DIR; --mods: a game with packages)\n"
         "  o1602-tool new-world <out.gam|out.o1602> [--level 0-3] [--seed N] [--world WxH] [--players N]\n"
         "                       [--island-count C] [--villages C] [--volcano-islands C] [--island-sizes S]\n"
         "                       [--gold-islands N] [--together] [--island-shapes templates|mixed|own]\n"
@@ -206,6 +209,9 @@ int main(int argc, char** argv) {
     }
     if (command == "webm") {
         return cmd_webm(args);
+    }
+    if (command == "set-rules") {
+        return cmd_set_rules(args);
     }
     if (command == "state") {
         return cmd_state(args);
