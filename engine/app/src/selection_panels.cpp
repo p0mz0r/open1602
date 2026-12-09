@@ -375,6 +375,7 @@ public:
         m_kontor.set_scale(scale);
         m_lager.panel().set_scale(scale);
     }
+    [[nodiscard]] bool shows_stock() const override { return m_page == Page::Stock; }
     ui::Panel& panel() override {
         switch (m_page) {
             case Page::Kontor:
