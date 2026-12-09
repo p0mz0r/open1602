@@ -1275,7 +1275,7 @@ public:
             m_werft.set_visible(id, order);
             m_werft.set_faded(id, paused);  // as in the original: the ship and its progress faded while paused
         }
-        // Without its shadow (39014), which would show between the faded ship's pixels (#832).
+        // As in the original: no shadow (39014) under the paused ship; it would show between the faded ship's pixels.
         m_werft.set_visible(39014, order && !paused);
         // A spectator sees what is built and how far, without the buttons that order or cancel.
         m_werft.set_visible(39016, !order && !spectating(c));
