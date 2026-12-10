@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "banner_graphic.hpp"
+#include "catchment_view.hpp"
 #include "diplomacy_strip.hpp"
 #include "endless_setup.hpp"
 #include "names.hpp"
@@ -820,6 +821,20 @@ void Hud::found_kontor(std::uint32_t ship, std::uint32_t kontor) {
     m_founding_ship = ship;
 }
 
+bool Hud::clear_build_highlight() {
+    if (m_mode != kModeBuild || !m_build || m_build->popup_open() || m_selection.kind != Selection::Kind::Building ||
+        !m_simulation || !m_buildings || (m_units && !m_units->empty())) {
+        return false;
+    }
+    if (!catchment_circles(m_simulation->world(), *m_buildings, m_local, m_selection.island, m_selection.x,
+                           m_selection.y, false)) {
+        return false;
+    }
+    set_selection(Selection{});
+    m_build->set_highlight_cleared(true);
+    return true;
+}
+
 bool Hud::deselect_build_category() {
     if (m_menu_active || m_mode != kModeBuild || !m_build || m_founding_ship) {
         return false;
@@ -1366,6 +1381,9 @@ void Hud::reset_game() {
     m_events.clear();
     m_offers.clear();
     m_selection = Selection{};
+    if (m_build) {
+        m_build->set_highlight_cleared(false);
+    }
     close_question();
     m_help.reset();
     m_goods_open = false;

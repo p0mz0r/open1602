@@ -1281,10 +1281,14 @@ void MapInput::handle_event(const SDL_Event& event) {
                     (void)m_hud->mouse(static_cast<std::int32_t>(event.button.x),
                                        static_cast<std::int32_t>(event.button.y), true, ui::MouseButton::Right);
                 } else if (event.button.button == SDL_BUTTON_RIGHT) {
+                    if (m_hud->on_side_panel(static_cast<std::int32_t>(event.button.x),
+                                             static_cast<std::int32_t>(event.button.y)) &&
+                        m_hud->clear_build_highlight()) {
+                        break;
+                    }
                     // A right click on the minimap sends the selection there (ADR 0010), elsewhere on
-                    // the panel it goes back to the player status; from a page that leads somewhere
-                    // (a ship's exchange of goods, trade or route editor) a page back. In the build
-                    // menu it first only deselects the category, the menu stays (as in the original).
+                    // the panel it goes back to the player status or one page back (a ship's
+                    // exchange of goods, trade or route editor).
                     if (const auto t = m_hud->minimap_tile(static_cast<std::int32_t>(event.button.x),
                                                            static_cast<std::int32_t>(event.button.y))) {
                         order_to_tile(t->first, t->second, (SDL_GetModState() & SDL_KMOD_SHIFT) != 0);
@@ -1369,6 +1373,8 @@ void MapInput::handle_event(const SDL_Event& event) {
                         // As in the original: only the drag (a road, a field) is dropped, nothing
                         // is built when the left button goes up, and the build mode stays.
                         m_tool.release();
+                    } else if (m_hud && m_hud->clear_build_highlight()) {
+                        break;
                     } else if (m_original_mouse) {
                         cancel_action();
                     } else if (m_tool.mode() == BuildTool::Mode::Copy && m_tool.layout()) {

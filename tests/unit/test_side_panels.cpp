@@ -356,6 +356,18 @@ TEST_CASE("side panel build menu: a right click deselects the category, the menu
     CHECK(b.panel.current(b.available) == kDirtRoad);
 }
 
+TEST_CASE("side panel build menu: clearing a building highlight keeps the item until the next right click exits") {
+    Build b;
+    (void)b.press(kWorkshops);
+    REQUIRE(b.release_on(1).has_value());
+    b.panel.set_highlight_cleared(true);
+    b.refresh();
+    CHECK(shows(b.panel.panel(), "Schmied"));
+    CHECK(!b.panel.deselect());  // back to Player Status with the category remembered
+    b.panel.reselect();
+    CHECK(b.panel.deselect());  // a fresh visit has the usual category step
+}
+
 TEST_CASE("side panel build menu: the blueprint switch goes back to the building in hand and names it") {
     Build b;
     (void)b.press(kWorkshops);
