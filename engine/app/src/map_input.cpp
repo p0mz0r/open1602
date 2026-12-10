@@ -1551,6 +1551,25 @@ std::optional<render::TilePos> MapInput::tile_at_mouse() const {
     return tile_at(m_mouse_x, m_mouse_y);
 }
 
+std::optional<render::TilePos> MapInput::build_tile_at_mouse() const {
+    if (m_hud && m_hud->modal()) {
+        return std::nullopt;
+    }
+    // As in the original, a building to place is aimed at a flat meadow on every tile of an island
+    // (beaches, slopes and rocks included) and at the sea beyond: a beach's or a rock's own
+    // height and picture would put it a tile inland or behind the mountain.
+    const sim::World& w = world();
+    const std::int32_t tw = render::tile_width(m_camera.view().zoom);
+    const assets::BuildingType* land = m_buildings.by_id(assets::id::kMeadow);
+    const assets::BuildingType* sea = m_buildings.open_sea();
+    const std::int32_t land_height = land != nullptr ? land->posoffs * tw / 64 : 0;
+    const std::int32_t sea_height = sea != nullptr ? sea->posoffs * tw / 64 : 0;
+    return m_camera.ground_tile_at_screen(m_mouse_x, m_mouse_y, [&](render::TilePos t) {
+        return t.x < w.width() && t.y < w.height() && w.cell(t.x, t.y).island != sim::World::kSea ? land_height
+                                                                                                  : sea_height;
+    });
+}
+
 std::optional<ui::UnitRef> MapInput::unit_at_mouse() const {
     if (m_hud && m_hud->modal()) {
         return std::nullopt;
@@ -1574,7 +1593,7 @@ std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
             return BuildTool::Spot{hit->island, hit->local_x, hit->local_y};
         }
     }
-    const auto tile = tile_at_mouse();
+    const auto tile = m_tool.mode() == BuildTool::Mode::Build ? build_tile_at_mouse() : tile_at_mouse();
     if (!tile) {
         return std::nullopt;
     }
