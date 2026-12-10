@@ -23,6 +23,7 @@
 #include "o1602/assets/palette.hpp"
 #include "o1602/render/banner.hpp"
 #include "o1602/render/dither.hpp"
+#include "o1602/render/seasons.hpp"
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
 #include "o1602/render/unit_tint.hpp"
@@ -57,6 +58,15 @@ struct GraphicsOptions {
     /// Sprites of the terrain sheet (with the packages' images) drawn as tint templates, as first
     /// sprite and count: the units of packages with `tint = true` (WorldGraphics::template_tint).
     std::vector<std::pair<std::uint32_t, std::uint32_t>> template_sprites{};
+    /// The terrain sheet (with the packages' images) in the colours of this season (seasons.hpp);
+    /// the atlas's layout is the same in every season.
+    Season season = Season::Summer;
+    /// The nature among the terrain sheet's sprites (nature_sprites), for the season's colours.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> nature_sprites{};
+    /// The plain ground among them (ground_sprites): its grass colours change on buildings too.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites{};
+    /// The forest among them (forest_sprites): in winter its branches show through the snow.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites{};
 };
 
 struct WorldGraphics {
@@ -80,6 +90,8 @@ struct WorldGraphics {
     /// Shadows (SCHATTEN.BSH) and smoke (EFFEKTE.BSH) as the original draws them, for the classic
     /// graphics (WorldLayers::dither); empty unless GraphicsOptions::dither.
     Dither dither;
+    /// The season the terrain is coloured for (GraphicsOptions::season).
+    Season season = Season::Summer;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {
         return base[static_cast<std::size_t>(sheet)];

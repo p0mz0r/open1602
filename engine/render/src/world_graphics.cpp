@@ -309,11 +309,28 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
             pointers.push_back(sources.back().get());
         }
     }
+    // The terrain in the colours of the season (Open1602); what is made from it above keeps its own.
+    if (options.season != Season::Summer) {
+        const auto flags =
+            [count = pointers.front()->count()](const std::vector<std::pair<std::uint32_t, std::uint32_t>>& ranges) {
+                std::vector<bool> out(count, false);
+                for (const auto& [first, n] : ranges) {
+                    for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < out.size(); ++i) {
+                        out[i] = true;
+                    }
+                }
+                return out;
+            };
+        sources.push_back(std::make_unique<SeasonSource>(*pointers.front(), options.season,
+                                                         flags(options.nature_sprites), flags(options.ground_sprites),
+                                                         flags(options.forest_sprites)));
+        pointers.front() = sources.back().get();
+    }
     auto atlas = SpriteAtlas::build(std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel);
     if (!atlas) {
         return atlas.error();
     }
-    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}};
+    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}};
     for (std::size_t i = 0; i < loaded.size(); ++i) {
         const auto k = static_cast<std::size_t>(loaded[i].id);
         g.base[k] = g.atlas.sheet_base(i);
@@ -374,6 +391,7 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         g.dither.sheets.push_back(
             DitheredSheet{g.atlas.sheet_base(sheet), pointers[sheet]->count(), g.atlas.sheet_base(source)});
     }
+    g.season = options.season;
     return g;
 }
 

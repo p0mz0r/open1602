@@ -659,6 +659,9 @@ MapViewer::~MapViewer() {
     for (auto& g : m_graphics) {
         g.reset();
     }
+    for (auto& g : m_incoming) {
+        g.reset();
+    }
     m_sound.reset();
     m_window.reset();
     m_sdl.reset();
@@ -669,6 +672,13 @@ void MapViewer::start_preloading() {
     options.page_size = m_window->max_texture_size() >= 4096 ? 4096U : 2048U;
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
+    m_preload_season = wanted_season();
+    options.season = m_preload_season;
+    if (m_preload_season != render::Season::Summer) {
+        options.nature_sprites = render::nature_sprites(m_buildings);
+        options.ground_sprites = render::ground_sprites(m_buildings);
+        options.forest_sprites = render::forest_sprites(m_buildings);
+    }
     options.package_images = m_package_images;
     options.sprite_redirects = m_sprite_redirects;
     options.package_flags = m_package_flags;
@@ -708,7 +718,39 @@ annokit::core::Status MapViewer::ensure_graphics(render::Zoom zoom) {
     return install_graphics(zoom, std::move(prepared).value());
 }
 
+render::Season MapViewer::wanted_season() const {
+    if (!m_app_settings.display.seasons || m_editor || !m_state) {
+        return render::Season::Summer;
+    }
+    return render::season_at(m_state->simulation.game_time_ms());
+}
+
 void MapViewer::adopt_preloaded_graphics() {
+    if (m_preloader && wanted_season() != m_preload_season) {
+        // A new season (or the switch): its colours are made in the background; the map keeps the
+        // last ones until they are there, then they take their place (install_graphics).
+        start_preloading();
+    }
+    for (std::size_t z = 0; z < m_incoming.size(); ++z) {
+        auto& incoming = m_incoming[z];
+        if (!incoming) {
+            continue;
+        }
+        bool done = false;
+        if (auto status = incoming->renderer->upload_step(incoming->graphics.atlas, done); !status) {
+            std::fprintf(stderr, "error: %s\n", status.error().message.c_str());
+            incoming.reset();  // the level keeps the colours it has
+            continue;
+        }
+        if (done) {
+            std::fprintf(stderr, "%s: the season's colours in place (%zu page(s))\n",
+                         zoom_name(static_cast<render::Zoom>(z)), incoming->graphics.atlas.pages().size());
+            incoming->graphics.atlas.drop_pixels();
+            m_graphics[z] = std::exchange(incoming, std::nullopt);
+            m_graphics[z]->renderer->follow(m_graphics[z]->graphics.atlas);
+        }
+        break;  // one page or one swap a frame, whatever the zoom level
+    }
     while (auto ready = m_preloader->take_ready()) {
         auto& [zoom, prepared] = *ready;
         if (!prepared) {
@@ -719,7 +761,16 @@ void MapViewer::adopt_preloaded_graphics() {
             }
             continue;
         }
-        if (m_graphics[static_cast<std::size_t>(zoom)]) {
+        const auto& shown = m_graphics[static_cast<std::size_t>(zoom)];
+        if (shown && shown->graphics.season == prepared->graphics.season) {
+            continue;
+        }
+        if (shown) {
+            // Another season's colours: uploaded a page a frame while the map still shows the last
+            // ones, then they take their place (a whole level at once would stand the game still).
+            auto& incoming = m_incoming[static_cast<std::size_t>(zoom)];
+            incoming.emplace(ZoomGraphics{std::move(prepared->graphics), nullptr, std::move(prepared->hit_mask)});
+            incoming->renderer = std::make_unique<render::SdlSpriteRenderer>(m_window->sdl_renderer());
             continue;
         }
         if (m_sound) {
@@ -2676,6 +2727,9 @@ void MapViewer::reload_graphics() {
     // The world's sprites keep no pixels after the upload (drop_pixels): they are loaded again in
     // the background, the one shown first; until it is there the map stays black (FB-11).
     for (auto& g : m_graphics) {
+        g.reset();
+    }
+    for (auto& g : m_incoming) {
         g.reset();
     }
     m_preloader->request(render::preload_order(m_camera.view().zoom));
