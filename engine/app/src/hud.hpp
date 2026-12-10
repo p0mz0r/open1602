@@ -104,6 +104,9 @@ public:
     [[nodiscard]] double scale() const noexcept { return m_regions.scale; }
     /// Whether a point belongs to the frame (the map does not see the mouse there).
     [[nodiscard]] bool covers(std::int32_t x, std::int32_t y) const noexcept;
+    [[nodiscard]] bool on_side_panel(std::int32_t x, std::int32_t y) const noexcept {
+        return m_regions.side_panel.contains(x, y);
+    }
 
     /// The mouse in window pixels; returns what a click asked for. The right button reaches only
     /// the settings dialogs (a right click chooses a setting's previous value).
@@ -299,10 +302,10 @@ public:
     bool step_back();
     /// Commands the windows gave since the last call.
     [[nodiscard]] std::vector<sim::Command> take_commands() { return std::exchange(m_commands, {}); }
-    /// A right click on the build menu: its category is deselected (pop-up and building in hand
-    /// go), the build menu stays (as in the original). False outside the build menu, with no
-    /// category selected, or while a ship founds a Kontor.
+    /// True if the build menu consumed the right click by deselecting its category.
     bool deselect_build_category();
+    /// A right click in build mode first clears the selected building's visible catchment.
+    bool clear_build_highlight();
     /// Switches the mode (also from the keys); returns what the tool should do.
     std::optional<Action> set_mode(std::int32_t mode);
 
