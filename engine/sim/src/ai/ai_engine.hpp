@@ -103,6 +103,13 @@ struct WarGold {
 /// The stance towards a rival (ai_strategy.cpp).
 [[nodiscard]] StanceStep stance_step(const StanceInput& in);
 
+/// Open1602, the aggressor's surprise war (war_plan, ai_tables.hpp): whether a rival is one it
+/// would attack (near, a mood below kAggressorWarMood, a threat of at least kAggressorWarStrength
+/// percent of its own strength), and whether this look's chance, (level + 1) in kAggressorWarOdds,
+/// came up; drawn from a copy of `rng`.
+[[nodiscard]] bool aggressor_target(std::int32_t mood, bool near, std::uint32_t own, std::uint32_t theirs) noexcept;
+[[nodiscard]] bool aggressor_roll(Random rng, std::uint64_t now_ms, PlayerId player, std::uint8_t level) noexcept;
+
 /// What the survey of a city (task 8) found to clear away: exhausted mines, and sheep farms and
 /// small weavers for when cotton grows on the island.
 struct Cheats;      // ai_tables.hpp
@@ -442,8 +449,9 @@ public:
     [[nodiscard]] const Sheet& sheet() const noexcept { return m_sheet; }
 
     /// How many cities a computer founds at most (Rules::computer_cities): four as in the original,
-    /// or the world's islands shared among its players, by the difficulty.
-    [[nodiscard]] std::uint32_t city_limit() const;
+    /// or the world's islands shared among its players, by the difficulty; for the aggressor
+    /// (Open1602) up to kAggressorCityLimitMost whatever the difficulty.
+    [[nodiscard]] std::uint32_t city_limit(std::uint8_t character = character::kNone) const;
     /// How many cities `p` founds at most: the city limit, for an improved computer raised to what
     /// the game's victory asks (goal_city_count).
     [[nodiscard]] std::uint32_t city_room(const AiPlayer& p) const;

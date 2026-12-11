@@ -1229,6 +1229,42 @@ TEST_CASE("ai war plan: an improved computer ends its war once it could not sett
     CHECK(war_left(0, true));    // the original's computers: as before
 }
 
+TEST_CASE("ai war plan: tribute ends an aggressor's war, not a conqueror's") {
+    const auto war_left = [](std::uint8_t character, std::uint32_t tribute) {
+        Coast a;
+        a.world.player(kHuman)->money = 20000;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        if (tribute != 0) {
+            sim::DiplomacyOrder o{kHuman, kComputer, sim::DiplomacyOrder::Kind::Tribute};
+            o.gold = tribute;
+            REQUIRE(sim::apply_diplomacy(a.world, o));
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.strategy.character = character;
+        p.strategy.war_target = kHuman;
+        p.strategy.war_check_ms = ~std::uint64_t{0};  // no look due
+        engine.war_plan_for(p);
+        if (p.strategy.war_target == sim::kNoPlayer) {
+            // It offers peace.
+            CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace != sim::Treaty::None);
+        }
+        return p.strategy.war_target == kHuman;
+    };
+    namespace character = sim::ai::character;
+    CHECK(war_left(character::kAggressor, 0));
+    CHECK(!war_left(character::kAggressor, 10'000));
+    CHECK(war_left(character::kConqueror, 10'000));
+}
+
 TEST_CASE("ai landing: enemy soldiers inside an improved computer's city raise the army it arms to") {
     // Feedback 19 (K7): cavalry burnt a computer's city while it recruited nothing more; the armies
     // elsewhere set its target, the intruders did not. The same soldier just outside the city, in

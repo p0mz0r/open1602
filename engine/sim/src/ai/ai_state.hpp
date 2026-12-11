@@ -469,7 +469,8 @@ inline constexpr std::uint8_t kNone = 0;       ///< not drawn yet
 inline constexpr std::uint8_t kTrader = 1;     ///< economy and diplomacy
 inline constexpr std::uint8_t kConqueror = 2;  ///< military might
 inline constexpr std::uint8_t kSettler = 3;    ///< land and colonies
-inline constexpr std::uint8_t kCount = 3;
+inline constexpr std::uint8_t kAggressor = 4;  ///< many colonies and surprise wars (ai_tables.hpp)
+inline constexpr std::uint8_t kCount = 4;
 }  // namespace character
 
 namespace goal {

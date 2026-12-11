@@ -994,8 +994,9 @@ TEST_CASE("ai: a computer's first minutes give the same state on every platform"
     // Up to 16 cities on an island by default (only the rules' bytes); improved computers without
     // the original's gifts, setting their own taxes, seeing only what their ships saw; the
     // computers' state version 9 (fleet target hold, left islands). Improved computers' cities
-    // keep the figures of the statistics windows (their overview).
-    constexpr std::uint64_t kExpected = 0xe5bb67b33e28d788ULL;
+    // keep the figures of the statistics windows (their overview). The aggressor dealt out among
+    // the characters.
+    constexpr std::uint64_t kExpected = 0x7a383d0c8f97e52dULL;
     if (hash != kExpected) {
         std::printf("  state hash after 90 s: 0x%016llx\n", static_cast<unsigned long long>(hash));
     }
@@ -2871,6 +2872,34 @@ TEST_CASE("ai: how many cities a computer founds, four as in the original or sca
     CHECK(limit(30, 3, sim::Rules::original()) == 4);
 }
 
+TEST_CASE("ai: the aggressor founds up to 25 cities whatever the difficulty, still by the islands share") {
+    const auto limit = [](std::uint32_t islands, std::uint8_t difficulty) {
+        Game g(false);  // a big island and a rock: one island counts; two players
+        for (std::uint32_t i = 1; i < islands; ++i) {
+            sim::IslandMap map(1, 1);
+            sim::WorldIsland island{assets::IslandHeader{}, std::move(map), i, 85};
+            island.header.number = static_cast<std::uint8_t>(g.world.islands().size());
+            island.header.width = 31;
+            island.header.height = 31;
+            REQUIRE(g.world.add_island(std::move(island)).ok());
+        }
+        sim::World::GameSettings settings = g.world.game_settings();
+        settings.difficulty = difficulty;
+        g.world.set_game_settings(settings);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        const std::uint32_t others = engine.city_limit();
+        CHECK(engine.city_limit(sim::ai::character::kSettler) == others);
+        return std::pair{engine.city_limit(sim::ai::character::kAggressor), others};
+    };
+    CHECK((limit(60, 0) == std::pair{25U, 6U}));  // 30 islands each: 25 on the easiest level too
+    CHECK((limit(60, 3) == std::pair{25U, 12U}));
+    CHECK((limit(40, 0) == std::pair{20U, 6U}));  // the islands share
+    CHECK((limit(10, 1) == std::pair{5U, 5U}));
+    CHECK((limit(1, 3) == std::pair{4U, 4U}));  // few islands: four
+}
+
 namespace {
 
 /// Stone walls (a family of straight, curve, T and cross) and a gate, numbered on from the Kontor.
@@ -4257,6 +4286,31 @@ TEST_CASE("ai: an improved computer keeps pressing a rival until it likes it, th
         CHECK(sim::ai::stance_step(in).stance == stance::kNeutral);
         in.theirs = 20;
     }
+}
+
+TEST_CASE("ai: the aggressor attacks a near rival it does not like and that is not much weaker, now and then") {
+    // A near rival with a mood below 30 and at least 90% of its strength; a farther, liked (tribute)
+    // or weaker one is spared.
+    CHECK(sim::ai::aggressor_target(0, true, 100, 90));
+    CHECK(sim::ai::aggressor_target(29, true, 100, 200));
+    CHECK(!sim::ai::aggressor_target(30, true, 100, 90));
+    CHECK(!sim::ai::aggressor_target(0, false, 100, 90));
+    CHECK(!sim::ai::aggressor_target(0, true, 100, 89));
+    // The war comes at one look of many, more often on harder levels, the same for the same game.
+    const auto wars = [](std::uint8_t level) {
+        std::uint32_t n = 0;
+        for (std::uint64_t t = 0; t < 8000; ++t) {
+            n += sim::ai::aggressor_roll(sim::Random(1602, 8), t * 30'000, 1, level) ? 1U : 0U;
+        }
+        return n;
+    };
+    const std::uint32_t easy = wars(0);
+    const std::uint32_t hard = wars(3);
+    CHECK(easy > 50);  // 1 in 80: about 100
+    CHECK(easy < 200);
+    CHECK(hard > 2 * easy);  // 4 in 80: about 400
+    CHECK(hard < 600);
+    CHECK(wars(3) == hard);
 }
 
 TEST_CASE("ai: an improved computer goes to war below its gold reserve only on an income that carries the war") {

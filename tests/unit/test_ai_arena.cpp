@@ -676,8 +676,9 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
         // step, among the original's motives, with the ship kept for it; a crop only while the
         // island search can found a colony (D2). Another tavern, school or church while houses that
         // need it lack it, until its search found no site (PB.7c). One building task at a time: no
-        // second one takes over the search and reservation of the first (feedback 22).
-        test::check_golden("arena after an hour", s.state_hash(), 0x221d025ed577efd2ULL);
+        // second one takes over the search and reservation of the first (feedback 22). The aggressor
+        // dealt out among the characters.
+        test::check_golden("arena after an hour", s.state_hash(), 0xe40abf76227acaaeULL);
     }
 }
 
@@ -858,7 +859,7 @@ TEST_CASE("ai arena: improved computers draw a character and keep it through a s
         REQUIRE(view.size() == 2);
         for (const auto& v : view) {
             CHECK((v.character != 0) == !classic);
-            CHECK(v.character <= 3);
+            CHECK(v.character <= 4);
             CHECK(v.goal <= 3);
         }
         if (!classic) {
