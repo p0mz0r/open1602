@@ -393,7 +393,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         const auto inside = [&](std::size_t q) {
             return (colours[q] & colour) != 0 && (tiles || static_cast<float>(depth[q]) <= cap);
         };
-        std::fill(seen.begin(), seen.end(), 0);
+        std::fill(seen.begin(), seen.end(), std::uint8_t{0});
         for (std::size_t p = 0; p < n; ++p) {
             if (seen[p] != 0 || !inside(p)) {
                 continue;
@@ -409,7 +409,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         }
     }
     // Small gaps that a roof closes in on every side go under the snow too.
-    std::fill(seen.begin(), seen.end(), 0);
+    std::fill(seen.begin(), seen.end(), std::uint8_t{0});
     const auto gap = [&](std::size_t q) { return opaque(q) && roof[q] == 0; };
     const auto closed = [&] {
         return std::all_of(patch.begin(), patch.end(), [&](std::size_t q) {
