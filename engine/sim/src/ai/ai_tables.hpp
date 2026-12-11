@@ -184,6 +184,9 @@ inline constexpr std::int32_t kAggressorPeaceMood = 40;
 /// look, until kAggressorSettleFails looks in a row without progress.
 inline constexpr std::uint64_t kAggressorFoodRunwayMinutes = 20;
 inline constexpr std::uint8_t kAggressorSettleFails = 2;
+/// Its surprise war's gold (war_gold) counts cash and the net income of this many minutes, two of
+/// its war looks, towards the floor of its first landing.
+inline constexpr std::uint64_t kAggressorLandingMinutes = 20;
 
 /// The free land a colony's island must have (tiles): the search starts at kColonyNeed and lowers
 /// it down to kColonyFloor.

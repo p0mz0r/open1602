@@ -92,6 +92,7 @@ struct WarGold {
     std::int32_t arming_budget = 0;
     std::int64_t floor = 0;  ///< below the reserve: the broke line and the first landing's ship
     std::int32_t net_income = 0;
+    std::int64_t window = 0;  ///< Open1602: minutes of net income counted towards the floor (the aggressor)
 };
 
 /// Whether its income carries the army at war (ai_strategy.cpp).
@@ -639,6 +640,8 @@ public:
     /// A city's order asking for a colony (want_colony) and the logistics look's loading; for tests.
     bool want_colony_for(AiPlayer& p, std::uint8_t mode, bool food) { return want_colony(p, mode, false, food); }
     void continue_colony_load_for(AiPlayer& p) { continue_colony_load(p); }
+    /// The gold the budget keeps back (reserved); for tests.
+    [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
     /// Whether `p`'s budget carries a colony for room now (wants_room's test); for tests.
     [[nodiscard]] bool room_colony_affordable_for(const AiPlayer& p) const {
         return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p));
@@ -1107,6 +1110,10 @@ private:
     /// What holds wants_room back, nullptr for nothing: "not scaled", "no colonies", "stage",
     /// "settling", "pause", "city limit" or "budget".
     [[nodiscard]] const char* room_hold(const AiPlayer& p) const;
+    /// room_hold's checks before the gold, nullptr once only the gold can hold the colony back.
+    [[nodiscard]] const char* room_wait(const AiPlayer& p) const;
+    /// Open1602: whether the aggressor keeps its gold back for a room colony that waits for it alone.
+    [[nodiscard]] bool room_saving(const AiPlayer& p) const;
     /// Why want_colony last refused (the aggressor's room colony log): the check that returned,
     /// such as "spacing", "no colony plan", "no ship" or "cargo not ready"; "loading" for none.
     [[nodiscard]] const char* room_blocker() const;

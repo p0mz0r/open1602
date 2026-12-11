@@ -4369,6 +4369,30 @@ TEST_CASE("ai: an improved computer goes to war below its gold reserve only on a
     }
 }
 
+TEST_CASE("ai: the aggressor counts its landing's income towards the floor, never a falling one") {
+    // Gap A, lever 1: nine in ten of its surprise wars were held back with the floor out of reach in
+    // hand alone, the army carried and the income positive.
+    sim::ai::WarGold g;
+    g.improved = true;
+    g.money = 300;
+    g.reserve = 5000;
+    g.floor = 3300;
+    g.civil_income = 150;
+    g.arming_budget = 30;
+    g.net_income = 150;
+    CHECK(!sim::ai::war_gold(g));  // the others: cash alone
+    g.window = 20;
+    CHECK(sim::ai::war_gold(g));  // 300 + 20 x 150 = 3300
+    g.money = 299;
+    CHECK(!sim::ai::war_gold(g));
+    g.money = 300;
+    g.net_income = -1;  // a falling income counts for nothing, and holds the war back
+    CHECK(!sim::ai::war_gold(g));
+    g.net_income = 150;
+    g.military_cost = 31;  // nor without the army carried
+    CHECK(!sim::ai::war_gold(g));
+}
+
 TEST_CASE("ai view: own cities, and the others' only on islands the viewer discovered") {
     Game g;
     sim::City own;

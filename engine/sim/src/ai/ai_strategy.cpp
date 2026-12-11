@@ -955,6 +955,7 @@ WarGold Engine::war_gold_input(const AiPlayer& p) const {
     g.military_cost = military_cost(p);
     g.arming_budget = arming_budget(p);
     g.net_income = net_income(p);
+    g.window = aggressor(p) ? static_cast<std::int64_t>(kAggressorLandingMinutes) : 0;
     // The floor: the broke line, at which a war that has failed a look ends as soon as its gold
     // falls, and the ship of the first landing when it has none to carry it.
     g.floor = g.reserve;
@@ -1023,7 +1024,13 @@ bool war_gold(const WarGold& g) {
     // declares (war_carried), so a war passed here is carried there too.
     // Open1602: with gold for the first landing above the line at which the war would end at once,
     // and gold that does not fall: the broke test ends a war with its income below 0 under that line.
-    return !g.improved || g.money >= g.reserve || (g.money >= g.floor && g.net_income >= 0 && war_carried(g));
+    // Open1602: the aggressor counts the income of its landing's first `window` minutes too: its
+    // economy spent the gold as it came, and nine in ten of its surprise wars were held back with
+    // the floor out of reach in hand alone, the army carried and the income positive. Its war looks
+    // still end the war once the gold falls (broke).
+    return !g.improved || g.money >= g.reserve ||
+           (g.money + std::max<std::int64_t>(g.net_income, 0) * g.window >= g.floor && g.net_income >= 0 &&
+            war_carried(g));
 }
 
 void Engine::start_war(AiPlayer& p, PlayerId target) {

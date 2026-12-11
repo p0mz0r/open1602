@@ -672,7 +672,9 @@ game. The characters are dealt out: each computer gets one the fewest others hav
   construction (`room colony: ...` in the log), and a looser colony budget: the land gold (`land_colony_money`)
   in hand whatever its goal and half the budget's cushion (`cushion_minutes`), while the
   gold must still last now, at the delivery and at the horizon; the colony plan and the war's
-  test of a colony weigh it on the same budget. Its stances come about as everyone's, but its
+  test of a colony weigh it on the same budget. Once only the gold holds its room colony back
+  (and its income is positive), it keeps the colony's gold back from its other spending, houses
+  included, until the colony can be founded. Its stances come about as everyone's, but its
   wars do not follow them (below). Dealt in every new game of improved computers, whatever
   preset the other settings come from (`Rules::aggressors`, set when the game starts): a game
   saved before deals the three characters it dealt, and a game of the original's computers
@@ -719,7 +721,8 @@ a chance of one in 8 on the easiest level up to four in 8 on the hardest that it
 rival it likes less than 30, first the one nearest to 90% of its own strength (humans are spared
 on the easiest level); its supply, the army, the gold and the colony it could found come first,
 as above, except that its home city need not grow all the food it eats: a home stock that covers
-the shortfall for 20 minutes will do. Its mood here leaves trade out: trading with it does not
+the shortfall for 20 minutes will do, and towards its first landing's gold it counts its cash
+and 20 minutes of its income (never a falling one). Its mood here leaves trade out: trading with it does not
 spare a rival, tribute and gifts do. At each ten-minute look of its war its home's food must
 still last to the next look, else it offers peace; and a look that finds the colony unaffordable
 ends its war only from the second look in a row without progress, or when its army is no longer
@@ -731,7 +734,8 @@ While its offer waits it attacks that rival no more, nor joins an ally's war on 
 rival that appeased it. Until the peace is signed both sides are still at war: towers and ships
 fire on each other. With `O1602_AI_LOG` each look that holds its war back logs the first reason
 (`surprise war held back: ...`; its supply split into home missing, alcohol runway, cloth
-runway, home food and landing gold).
+runway, home food and landing gold). A room colony refused by `want_colony` logs the check that
+refused it, and a scenario that forbids colonies logs `room colony: no colonies`.
 
 **Alliances.** With improved computers (not `classic_ai`) players at peace can make an alliance:
 the diplomacy window's tribute page (and the strip of coats of arms) has a line below the

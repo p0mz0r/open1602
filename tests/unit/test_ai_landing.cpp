@@ -1511,6 +1511,43 @@ TEST_CASE(
     CHECK(asked.bricks == 0);
 }
 
+TEST_CASE("ai budget: an aggressor whose room colony waits for gold alone keeps its gold back for it") {
+    // Gap B, lever 2: its houses and workshops spent the gold as it came; the room colonies were
+    // refused for the gold in hand. The saved gold is the colony's own when the colony is weighed.
+    struct Saved {
+        std::int64_t reserved = 0;
+        bool colony = false;
+    };
+    const auto saved = [](std::int32_t money, std::uint32_t taxpayers, std::uint8_t character) {
+        Coast a;
+        a.world.player(kComputer)->money = money;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        a.world.city(0, 0)->inhabitants.assign(1, taxpayers);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kMain2;
+        p.strategy.character = character;
+        return Saved{engine.reserved_for(p), engine.room_colony_affordable_for(p)};
+    };
+    namespace character = sim::ai::character;
+    const Saved poor = saved(1000, 400, character::kAggressor);
+    CHECK(poor.reserved > 1000);  // all it has and more is the colony's
+    CHECK(!poor.colony);
+    CHECK(saved(1000, 0, character::kAggressor).reserved == 0);  // no income to save from
+    CHECK(saved(1000, 400, character::kSettler).reserved == 0);  // the others do not
+    const Saved rich = saved(20'000, 400, character::kAggressor);
+    CHECK(rich.reserved == poor.reserved);
+    CHECK(rich.colony);  // not held back by its own savings
+}
+
 TEST_CASE("ai war plan: an aggressor in debt gets no look of grace for a war that cannot settle") {
     // Review round 4: the grace weighed only the cash ahead; at -100 gold and 40 a minute it passed.
     using sim::ai::settle_grace;

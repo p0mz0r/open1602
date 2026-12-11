@@ -1599,7 +1599,7 @@ bool Engine::fertile_island_open(const AiPlayer& p, std::uint8_t crop) const {
 bool Engine::colony_affordable(const AiPlayer& p, std::uint8_t crop) const {
     // Whether the budget would found a colony for the crop now, as colony_plan weighs it; the
     // money a planned colony already holds back counts as free for it.
-    const Budget b = spend_budget(p, Spend::Colony, p.settle.plan_crop != 0 ? colony_money(p) : 0);
+    const Budget b = spend_budget(p, Spend::Colony, planned_colony_gold(p));
     return b.refusal(colony_commitment(p, crop)) == Refusal::None;
 }
 
@@ -1931,7 +1931,7 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     if (crops.empty()) {
         crops.push_back(kAnyCrop);  // the original then founds on any island
     }
-    const Budget b = spend_budget(p, Spend::Colony, s.plan_crop != 0 ? colony_money(p) : 0);
+    const Budget b = spend_budget(p, Spend::Colony, planned_colony_gold(p));
     std::vector<ColonyCandidate> weighed;
     bool plan_holds = false;
     // D2: a crop only while the search can found a colony for it, or without it (the search drops
@@ -2202,6 +2202,29 @@ bool Engine::wants_room(const AiPlayer& p) const {
 }
 
 const char* Engine::room_hold(const AiPlayer& p) const {
+    if (const char* wait = room_wait(p); wait != nullptr) {
+        return wait;
+    }
+    if (p.settle.ship != 0) {
+        return nullptr;  // the ship is being loaded: go on whatever the gold does meanwhile
+    }
+    // An improved rival settles for room once its budget carries a colony that opens no class.
+    if (rivals()) {
+        return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p)) ? nullptr : "budget";
+    }
+    const auto n = static_cast<std::int32_t>(p.cities);
+    return player(p).money >= kRoomMoney && net_income(p) >= kRoomIncome * n ? nullptr : "budget";
+}
+
+bool Engine::room_saving(const AiPlayer& p) const {
+    // Open1602: the aggressor whose room colony waits for its gold alone keeps that gold back
+    // (reserved), as colony_savings does for a crop: its houses and workshops took every coin as it
+    // came, and 19 in 20 of its room colonies' refusals were for the gold in hand (Refusal::Now).
+    return rivals() && aggressor(p) && p.settle.ship == 0 && p.settle.plan_crop == 0 && !p.settle.failed &&
+           room_wait(p) == nullptr && net_income(p) > 0;
+}
+
+const char* Engine::room_wait(const AiPlayer& p) const {
     // Not in the original: its computers found cities only for crops. Scaled, one whose towns
     // reached the citizens and earn well settles on, a city at a time with a pause between;
     // Open1602: the aggressor from its main city's second stage on.
@@ -2223,15 +2246,7 @@ const char* Engine::room_hold(const AiPlayer& p) const {
     if (p.cities >= city_room(p) && !freed_island(p)) {
         return "city limit";
     }
-    if (p.settle.ship != 0) {
-        return nullptr;  // the ship is being loaded: go on whatever the gold does meanwhile
-    }
-    // An improved rival settles for room once its budget carries a colony that opens no class.
-    if (rivals()) {
-        return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p)) ? nullptr : "budget";
-    }
-    const auto n = static_cast<std::int32_t>(p.cities);
-    return player(p).money >= kRoomMoney && net_income(p) >= kRoomIncome * n ? nullptr : "budget";
+    return nullptr;
 }
 
 const char* Engine::room_blocker() const {
