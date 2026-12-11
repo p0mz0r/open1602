@@ -19,12 +19,12 @@
 //                           [--tile X,Y] [--size WxH] [--owners]
 //                                                        render the world map or a part of it
 //   o1602-tool export, new-world, bench, scenario, smk, bk2, webm, state, check-mod,
-//   export-island, window-sheet see usage()
+//   export-island, window-sheet, season-sheet see usage()
 //
 // The palette defaults to $ANNO1602_DIR/TOOLGFX/STADTFLD.COL.
 //
 // The commands live in formats.cpp, mods.cpp, savegames.cpp, render.cpp, scenario.cpp, templates.cpp,
-// video.cpp and windows.cpp (declared in tool.hpp).
+// video.cpp, windows.cpp and seasons.cpp (declared in tool.hpp).
 
 #include <cstdio>
 #include <string>
@@ -136,6 +136,10 @@ int usage() {
         "                          the packages of that folder)\n"
         "  o1602-tool window-sheet <out dir> [--zoom 0|1|2]  (a picture per lit building: its sprites, and below\n"
         "                       them the windows found, in magenta; needs ANNO1602_DIR)\n"
+        "  o1602-tool season-sheet <out dir> [--zoom 0|1|2] [--season 0-3] [--nature]  (a picture per\n"
+        "                       building, with --nature per field, forest and coast: its sprites in summer,\n"
+        "                       below in the season, 3 winter by default; in winter also docks.png, a field\n"
+        "                       of docks in summer and in winter; needs ANNO1602_DIR)\n"
         "  o1602-tool check-mod <mods folder> [--json]  (reads its packages as the game does and lists\n"
         "                       every problem; exit code 1 if there is one; needs ANNO1602_DIR; --json:\n"
         "                       packages and problems as one JSON object, with file and line)\n"
@@ -196,6 +200,9 @@ int main(int argc, char** argv) {
     }
     if (command == "render-world") {
         return cmd_render_world(args);
+    }
+    if (command == "season-sheet") {
+        return cmd_season_sheet(args);
     }
     if (command == "window-sheet") {
         return cmd_window_sheet(args);

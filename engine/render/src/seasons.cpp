@@ -5,6 +5,9 @@
 #include <array>
 #include <cmath>
 #include <functional>
+#include <optional>
+#include <span>
+#include <string_view>
 
 #include "o1602/assets/building_looks.hpp"
 #include "o1602/assets/game_data.hpp"
@@ -209,6 +212,11 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites(const assets
                                   [](const assets::BuildingType& b) { return b.kind == assets::kind::kForest; });
 }
 
+std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites(const assets::BuildingTable& buildings) {
+    return building_sprite_ranges(buildings,
+                                  [](const assets::BuildingType& b) { return b.kind == assets::kind::kPier; });
+}
+
 std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(const assets::BuildingTable& buildings) {
     return building_sprite_ranges(buildings,
                                   [](const assets::BuildingType& b) { return b.kind == assets::kind::kGround; });
@@ -217,7 +225,7 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(const assets
 namespace {
 
 /// Mean of `weight` over the opaque pixels of each pixel's (2 r + 1)^2 neighbourhood.
-std::vector<float> around(const std::vector<float>& weight, const std::vector<std::uint8_t>& rgba, std::uint32_t width,
+std::vector<float> around(const std::vector<float>& weight, std::span<const std::uint8_t> rgba, std::uint32_t width,
                           std::uint32_t height, std::uint32_t r) {
     std::vector<float> out(weight.size(), 0.0F);
     for (std::uint32_t y = 0; y < height; ++y) {
@@ -239,11 +247,218 @@ std::vector<float> around(const std::vector<float>& weight, const std::vector<st
     return out;
 }
 
+/// A smooth noise 0 .. 1 at (u, v), in cells of the grid (bilinear between its corners), repeating
+/// every `period` cells in both directions.
+float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noexcept {
+    const auto corner = [&](std::int64_t cu, std::int64_t cv) {
+        const auto wrap = [&](std::int64_t c) { return static_cast<std::uint32_t>(((c % period) + period) % period); };
+        std::uint32_t h = wrap(cu) * 73856093U ^ wrap(cv) * 19349663U ^ seed * 0x9e3779b9U;
+        h ^= h >> 16U;
+        h *= 0x7feb352dU;
+        h ^= h >> 15U;
+        h *= 0x846ca68bU;
+        h ^= h >> 16U;
+        return static_cast<float>(h & 0xffffU) / 65535.0F;
+    };
+    const float fu = std::floor(u);
+    const float fv = std::floor(v);
+    const auto cu = static_cast<std::int64_t>(fu);
+    const auto cv = static_cast<std::int64_t>(fv);
+    const float tu = (u - fu) * (u - fu) * (3.0F - 2.0F * (u - fu));  // smoothstep: no creases
+    const float tv = (v - fv) * (v - fv) * (3.0F - 2.0F * (v - fv));
+    return mix(mix(corner(cu, cv), corner(cu + 1, cv), tu), mix(corner(cu, cv + 1), corner(cu + 1, cv + 1), tu), tv);
+}
+
+/// How much snow lies at the world pixel (x, y) of zoom level `zoom` on a dock, 0 .. 1: patches
+/// about half a tile across with ragged edges, bare stone between them, the pattern repeating
+/// every kDockPeriod tiles along both of the map's axes.
+float snow_patch(std::int64_t x, std::int64_t y, std::uint32_t zoom) noexcept {
+    const float tw = static_cast<float>(64U >> std::min(zoom, 2U));
+    const float th = tw / 2.0F;
+    // In tiles along the map's axes: a step of half a tile right and down is one along u.
+    const float u = static_cast<float>(x) / tw + static_cast<float>(y) / th;
+    const float v = static_cast<float>(y) / th - static_cast<float>(x) / tw;
+    constexpr auto kPeriod = static_cast<std::int64_t>(kDockPeriod);
+    const float noise =
+        0.7F * grid_noise(u * 2.0F, v * 2.0F, kPeriod * 2, 1) + 0.3F * grid_noise(u * 5.0F, v * 5.0F, kPeriod * 5, 2);
+    return std::clamp((noise - 0.36F) / 0.1F, 0.0F, 1.0F);
+}
+
+/// The colours a roof is made of: red tiles (in shade a dark red-brown), wooden shingles and boards,
+/// and slate (dark grey, a little blue or green; known by little colour at all, since the dark
+/// palette's slate is strongly saturated).
+enum RoofColour : std::uint8_t { kTiles = 1, kShingles = 2, kSlate = 4 };
+
+std::uint8_t roof_colours(const Hsv& c) noexcept {
+    std::uint8_t out = 0;
+    if ((c.h <= 22.0F || c.h >= 340.0F || (c.h <= 30.0F && c.v < 0.3F)) && c.s >= 0.4F && c.v >= 0.05F) {
+        out |= kTiles;
+    }
+    if (c.h >= 15.0F && c.h <= 40.0F && c.s >= 0.35F && c.v >= 0.12F && c.v <= 0.6F) {
+        out |= kShingles;
+    }
+    if (c.s * c.v <= 0.14F && c.v >= 0.08F && c.v <= 0.45F) {
+        out |= kSlate;
+    }
+    return out;
+}
+
 }  // namespace
 
+void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom) {
+    const std::size_t n = std::size_t{width} * height;
+    if (n == 0 || rgba.size() < n * 4) {
+        return;
+    }
+    // The rules in pixels of the largest pictures, halved with each zoom level.
+    const float scale = 1.0F / static_cast<float>(1U << std::min(zoom, 2U));
+    const auto px = [&](float v) { return std::max(1.0F, v * scale); };
+    const float sky = px(6.0F);    // a patch reaches the open sky: this near to it
+    const float cap = px(30.0F);   // slate and shingles take snow down to this far below the sky
+    const float fade = px(10.0F);  // thinning over the last pixels of it
+    const auto big = static_cast<std::size_t>(px(60.0F * scale));   // red tiles this many: a roof
+    const auto hole = static_cast<std::size_t>(px(12.0F * scale));  // a gap in a roof (a window, a few pixels)
+    const auto ground = static_cast<std::uint32_t>(px(24.0F));      // the rows of the plate at the foot
+
+    std::vector<std::uint8_t> colours(n, 0);
+    std::vector<float> value(n, 0.0F);
+    std::vector<std::uint32_t> depth(n, 0);  // opaque pixels above, up to the sky
+    const std::uint32_t top = height + 1;    // the top edge: the building may go on in the sprite above
+    for (std::uint32_t x = 0; x < width; ++x) {
+        std::uint32_t run = top;
+        for (std::uint32_t y = 0; y < height; ++y) {
+            const std::size_t p = std::size_t{y} * width + x;
+            if (rgba[p * 4 + 3] == 0) {
+                run = 0;
+                continue;
+            }
+            run = run >= top ? top : run + 1;
+            depth[p] = run;
+            const Hsv c = to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
+            value[p] = c.v;
+            if (y + ground < height) {
+                colours[p] = roof_colours(c);
+            }
+        }
+    }
+    // A narrow run of columns under the top edge between open ones (a slab's or roof's top corner
+    // touching it) is as deep as its neighbours, not covered: else a dark streak runs down the snow.
+    const auto narrow = static_cast<std::uint32_t>(px(4.0F));
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const std::size_t row = std::size_t{y} * width;
+        for (std::uint32_t x = 1; x < width; ++x) {
+            if (depth[row + x] != top || depth[row + x - 1] == top || rgba[(row + x - 1) * 4 + 3] == 0) {
+                continue;
+            }
+            std::uint32_t end = x;
+            while (end < width && depth[row + end] == top) {
+                ++end;
+            }
+            if (end < width && end - x <= narrow && rgba[(row + end) * 4 + 3] != 0) {
+                const std::uint32_t d = std::max(depth[row + x - 1], depth[row + end]);
+                std::fill(depth.begin() + static_cast<std::ptrdiff_t>(row + x),
+                          depth.begin() + static_cast<std::ptrdiff_t>(row + end), d);
+            }
+            x = end;
+        }
+    }
+    const auto opaque = [&](std::size_t p) { return rgba[p * 4 + 3] != 0; };
+
+    // The patches of each roof colour (4-neighbours) that are a roof.
+    std::vector<std::uint8_t> roof(n, 0);  // 1 snow by the depth, 2 full snow
+    std::vector<std::uint8_t> seen(n, 0);
+    std::vector<std::size_t> patch;
+    std::vector<std::size_t> stack;
+    const auto flood = [&](std::size_t start, const auto& inside) {
+        patch.clear();
+        stack.assign(1, start);
+        seen[start] = 1;
+        while (!stack.empty()) {
+            const std::size_t p = stack.back();
+            stack.pop_back();
+            patch.push_back(p);
+            const std::size_t x = p % width;
+            const std::size_t next[4] = {x > 0 ? p - 1 : n, x + 1 < width ? p + 1 : n, p >= width ? p - width : n,
+                                         p + width < n ? p + width : n};
+            for (const std::size_t q : next) {
+                if (q < n && seen[q] == 0 && inside(q)) {
+                    seen[q] = 1;
+                    stack.push_back(q);
+                }
+            }
+        }
+    };
+    for (const std::uint8_t colour : {kTiles, kShingles, kSlate}) {
+        const bool tiles = colour == kTiles;
+        const auto inside = [&](std::size_t q) {
+            return (colours[q] & colour) != 0 && (tiles || static_cast<float>(depth[q]) <= cap);
+        };
+        std::fill(seen.begin(), seen.end(), 0);
+        for (std::size_t p = 0; p < n; ++p) {
+            if (seen[p] != 0 || !inside(p)) {
+                continue;
+            }
+            flood(p, inside);
+            const bool open = std::any_of(patch.begin(), patch.end(),
+                                          [&](std::size_t q) { return static_cast<float>(depth[q]) <= sky; });
+            if (open || (tiles && patch.size() >= big)) {
+                for (const std::size_t q : patch) {
+                    roof[q] = std::max<std::uint8_t>(roof[q], tiles ? 2 : 1);
+                }
+            }
+        }
+    }
+    // Small gaps that a roof closes in on every side go under the snow too.
+    std::fill(seen.begin(), seen.end(), 0);
+    const auto gap = [&](std::size_t q) { return opaque(q) && roof[q] == 0; };
+    const auto closed = [&] {
+        return std::all_of(patch.begin(), patch.end(), [&](std::size_t q) {
+            const std::size_t x = q % width;
+            // The top edge closes too: the building goes on above (a column under a roof's top corner).
+            return x > 0 && x + 1 < width && q + width < n && (gap(q - 1) || roof[q - 1] != 0) &&
+                   (gap(q + 1) || roof[q + 1] != 0) && (q < width || gap(q - width) || roof[q - width] != 0) &&
+                   (gap(q + width) || roof[q + width] != 0);
+        });
+    };
+    for (std::size_t p = 0; p < n; ++p) {
+        if (seen[p] == 0 && gap(p)) {
+            flood(p, gap);
+            if (patch.size() <= hole && closed()) {
+                for (const std::size_t q : patch) {
+                    roof[q] = 2;
+                }
+            }
+        }
+    }
+    // And single pixels that most of their neighbours' snow surrounds.
+    std::vector<float> share(n, 0.0F);
+    for (std::size_t p = 0; p < n; ++p) {
+        share[p] = roof[p] != 0 ? 1.0F : 0.0F;
+    }
+    share = around(share, rgba, width, height, 1U);
+    for (std::size_t p = 0; p < n; ++p) {
+        if (!opaque(p) || (roof[p] == 0 && share[p] < 0.6F)) {
+            continue;
+        }
+        float thick = roof[p] == 2 ? 1.0F : std::clamp((cap - static_cast<float>(depth[p])) / fade, 0.0F, 1.0F);
+        const assets::Rgba c{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255};
+        const assets::Rgba white = to_rgba(snow(Hsv{0.0F, 0.0F, value[p]}), 255);
+        const assets::Rgba out = mix_rgb(c, white, 0.9F * thick);
+        rgba[p * 4] = out.r;
+        rgba[p * 4 + 1] = out.g;
+        rgba[p * 4 + 2] = out.b;
+    }
+}
+
 SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
-                           const std::vector<bool>& ground, std::vector<bool> forest)
-    : m_source(source), m_season(season), m_nature(std::move(nature)), m_forest(std::move(forest)) {
+                           const std::vector<bool>& ground, std::vector<bool> forest, std::uint32_t zoom,
+                           std::vector<bool> docks)
+    : m_source(source),
+      m_season(season),
+      m_zoom(zoom),
+      m_nature(std::move(nature)),
+      m_forest(std::move(forest)),
+      m_docks(std::move(docks)) {
     std::vector<std::uint8_t> rgba;
     for (std::uint32_t i = 0; i < ground.size() && i < source.count(); ++i) {
         if (!ground[i] || !source.pixels(i, rgba)) {
@@ -274,10 +489,26 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
     if (!m_source.pixels(i, rgba)) {
         return false;
     }
+    colour_grass(i, rgba);
+    if (m_season == Season::Winter && !(i < m_nature.size() && m_nature[i])) {
+        std::uint32_t width = 0;
+        std::uint32_t height = 0;
+        m_source.size(i, width, height);
+        if (std::size_t{width} * height * 4 == rgba.size()) {
+            const bool dock = i < m_docks.size() && m_docks[i];
+            if (!dock) {  // the docks' snow is in their pictures of their own (DockSnowSource)
+                snow_on_roofs(rgba, width, height, m_zoom);
+            }
+        }
+    }
+    return true;
+}
+
+void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
     const bool nature = i < m_nature.size() && m_nature[i];
     const bool forest = i < m_forest.size() && m_forest[i];
     if (!nature && m_grass.empty()) {
-        return true;  // no grass known: buildings and roads keep their colours
+        return;  // no grass known: buildings and roads keep their colours
     }
     const auto colour = [&](std::size_t p) { return assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255}; };
     const auto put = [&](std::size_t p, assets::Rgba c) {
@@ -290,14 +521,14 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
             put(p,
                 season_colour(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]}, m_season));
         }
-        return true;
+        return;
     }
     std::uint32_t width = 0;
     std::uint32_t height = 0;
     m_source.size(i, width, height);
     const std::size_t n = std::size_t{width} * height;
     if (n * 4 != rgba.size()) {
-        return true;  // shortcut: a sprite of another size stays as it is (none known)
+        return;  // shortcut: a sprite of another size stays as it is (none known)
     }
     // How much of the season each pixel takes, 0 .. 1. In nature snow lies where the greens are,
     // spread over their 3 x 3 neighbourhood: the dark pixels between the leaves and blades get
@@ -366,7 +597,108 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
             put(p, mix_rgb(nature ? to_rgba(winter_water(h), 255) : c, to_rgba(snow(h), 255), t));
         }
     }
+}
+
+DockSnowSource::DockSnowSource(const SpriteSource& winter,
+                               const std::vector<std::pair<std::uint32_t, std::uint32_t>>& docks, std::uint32_t zoom)
+    : m_winter(winter), m_zoom(zoom) {
+    for (const auto& [first, n] : docks) {
+        for (std::uint64_t i = first; i < std::uint64_t{first} + n && i < winter.count(); ++i) {
+            m_docks.push_back(static_cast<std::uint32_t>(i));
+        }
+    }
+}
+
+void DockSnowSource::size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const {
+    width = 0;
+    height = 0;
+    if (i < count()) {
+        m_winter.size(m_docks[i / kDockVariants], width, height);
+    }
+}
+
+bool DockSnowSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const {
+    if (i >= count() || !m_winter.pixels(m_docks[i / kDockVariants], rgba)) {
+        return false;
+    }
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    size(i, width, height);
+    // Variant (a, b): the dock a tiles along the map's one axis and b along the other from the
+    // pattern's origin, a step along an axis being half a tile across and down on the screen.
+    const auto a = static_cast<std::int64_t>(i % kDockVariants % kDockPeriod);
+    const auto b = static_cast<std::int64_t>(i % kDockVariants / kDockPeriod);
+    const std::int64_t half = std::int64_t{32} >> std::min(m_zoom, 2U);
+    const std::int64_t ox = (a - b) * half;  // the world pixel of the sprite's corner, in the pattern
+    const std::int64_t oy = (a + b) * half / 2;
+    // The snow lies on the dock's top, the tile's diamond from the sprite's top row down, seams and
+    // all; its dark sides share the colours of slate and stay bare.
+    const auto opaque_row = [&](std::uint32_t y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            if (rgba[(std::size_t{y} * width + x) * 4 + 3] != 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::uint32_t top = 0;
+    while (top < height && !opaque_row(top)) {
+        ++top;
+    }
+    const float half_w = static_cast<float>(width) / 2.0F;  // a dock is one tile wide
+    const float half_h = half_w / 2.0F;
+    for (std::uint32_t y = 0; y < height; ++y) {
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::size_t p = (std::size_t{y} * width + x) * 4;
+            const float dx = std::fabs(static_cast<float>(x) + 0.5F - half_w) / half_w;
+            const float dy = std::fabs(static_cast<float>(y) + 0.5F - static_cast<float>(top) - half_h) / half_h;
+            if (rgba[p + 3] == 0 || dx + dy > 1.0F) {
+                continue;
+            }
+            const float thick = snow_patch(ox + x, oy + y, m_zoom);
+            const assets::Rgba c{rgba[p], rgba[p + 1], rgba[p + 2], 255};
+            const assets::Rgba out = mix_rgb(c, to_rgba(snow(Hsv{0.0F, 0.0F, to_hsv(c).v}), 255), 0.9F * thick);
+            rgba[p] = out.r;
+            rgba[p + 1] = out.g;
+            rgba[p + 2] = out.b;
+        }
+    }
     return true;
+}
+
+DockSnowTable DockSnowSource::table(std::uint32_t base) const {
+    DockSnowTable out;
+    out.tile_width = std::int32_t{64} >> std::min(m_zoom, 2U);
+    for (std::size_t k = 0; k < m_docks.size(); ++k) {
+        out.first.emplace(m_docks[k], base + static_cast<std::uint32_t>(k) * kDockVariants);
+    }
+    return out;
+}
+
+void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table) {
+    if (table.first.empty()) {
+        return;
+    }
+    const std::int64_t tw = table.tile_width;
+    const std::int64_t th = tw / 2;
+    const auto floor_div = [](std::int64_t a, std::int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); };
+    const auto wrap = [](std::int64_t c) {
+        constexpr auto kPeriod = static_cast<std::int64_t>(kDockPeriod);
+        return ((c % kPeriod) + kPeriod) % kPeriod;
+    };
+    for (DrawCommand& c : map) {
+        if (c.overlay()) {
+            continue;
+        }
+        const auto it = table.first.find(c.sprite);
+        if (it == table.first.end()) {
+            continue;
+        }
+        // The dock's place along the map's axes, exact: neighbours differ by whole steps.
+        const std::int64_t u = floor_div(std::int64_t{c.x} * th + std::int64_t{c.y} * tw, tw * th);
+        const std::int64_t v = floor_div(std::int64_t{c.y} * tw - std::int64_t{c.x} * th, tw * th);
+        c.sprite = it->second + static_cast<std::uint32_t>(wrap(u) + wrap(v) * kDockPeriod);
+    }
 }
 
 }  // namespace o1602::render

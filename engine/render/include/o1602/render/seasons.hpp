@@ -1,20 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Seasons over the map (Open1602, off by default; DisplaySettings::seasons): the greens of the
-// terrain sheet fresher in spring, brown and orange in autumn and under snow in winter, the water
-// grey in winter; summer is the original's look. Taken from the game time alone, so every player
-// of a multiplayer game sees the same season and nothing in the simulation changes. A zoom level's
-// atlas is made in the colours of one season (GraphicsOptions::season) with the same layout as in
-// summer; at the change of season the next one is made in the background and takes its place.
+// terrain sheet fresher in spring, brown and orange in autumn and under snow in winter with snow on the roofs too, the
+// water grey in winter; summer is the original's look. Taken from the game time alone, so every player of a multiplayer
+// game sees the same season and nothing in the simulation changes. A zoom level's atlas is made in the colours of one
+// season (GraphicsOptions::season) with the same layout as in summer; at the change of season the next one is made in
+// the background and takes its place.
 #pragma once
 
 #include <cstdint>
 #include <functional>
+#include <span>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/palette.hpp"
+#include "o1602/render/island_renderer.hpp"
 #include "o1602/render/sprite_source.hpp"
 
 namespace o1602::render {
@@ -50,14 +53,29 @@ inline constexpr std::uint64_t kSeasonLengthMs = 30ULL * 60 * 1000;
 [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites(
     const assets::BuildingTable& buildings);
 
+/// The docks' (piers') sprites, in ranges like nature_sprites.
+[[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites(const assets::BuildingTable& buildings);
+
+/// Snow on the roofs of a building's RGBA sprite (`width` x `height`, alpha 0 or 255) of zoom level
+/// `zoom` (0: the largest pictures), for winter: found in the sprite itself, as the windows are.
+/// Red tiles anywhere in a large patch are a roof and lie wholly under snow. Slate and shingles
+/// share their colours with shaded walls and stone: they take snow only in a patch that reaches
+/// up to the open sky, thick at the top and thinning towards the eaves, so a wall below a roof
+/// or a gable keeps its colour. The ground at the sprite's foot (a building's plate, a road) is
+/// left to the grass's snow.
+void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom);
+
 /// The sprites of a source in the colours of a season; `nature` marks the nature sprites
 /// (nature_sprites), `ground` the plain ground's (ground_sprites) and `forest` the forest's
 /// (forest_sprites), one flag per sprite
-/// (missing ones count as none). Reads the ground's sprites once, for their grass colours.
+/// (missing ones count as none). Reads the ground's sprites once, for their grass colours. In
+/// winter the other sprites get snow on their roofs (snow_on_roofs) for zoom level `zoom`, but
+/// not the docks (`docks`, dock_sprites): theirs is in pictures of their own (DockSnowSource).
 class SeasonSource final : public SpriteSource {
 public:
     SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
-                 const std::vector<bool>& ground = {}, std::vector<bool> forest = {});
+                 const std::vector<bool>& ground = {}, std::vector<bool> forest = {}, std::uint32_t zoom = 0,
+                 std::vector<bool> docks = {});
     [[nodiscard]] std::uint32_t count() const override { return m_source.count(); }
     void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
         m_source.size(i, width, height);
@@ -65,14 +83,53 @@ public:
     bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
 
 private:
+    void colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba) const;
     static std::uint32_t rgb_key(assets::Rgba c) noexcept;
 
     const SpriteSource& m_source;
     Season m_season;
+    std::uint32_t m_zoom;
     std::vector<bool> m_nature;
     std::vector<bool> m_forest;
+    std::vector<bool> m_docks;
     std::vector<std::uint32_t> m_grass;       ///< the ground's grass colours (rgb_key), sorted
     std::vector<std::uint32_t> m_dark_grass;  ///< its dark greens (rgb_key), sorted
 };
+
+/// The docks in winter: a row of them along a coast all alike would show the same snow again and
+/// again, so each dock sprite has kDockVariants pictures, cut from one pattern of patches over the
+/// whole map that repeats every kDockPeriod tiles along both of its axes, and a dock is drawn in
+/// the one of its place (dock_snow_commands): the patches go on from one dock into the next.
+inline constexpr std::uint32_t kDockPeriod = 4;
+inline constexpr std::uint32_t kDockVariants = kDockPeriod * kDockPeriod;
+
+/// Where the docks' pictures lie in the atlas: each dock sprite's first one.
+struct DockSnowTable {
+    std::unordered_map<std::uint32_t, std::uint32_t> first;
+    std::int32_t tile_width = 64;  ///< of the zoom level, in pixels
+};
+
+/// The docks' sprites (dock_sprites) of the winter terrain `winter` in their kDockVariants
+/// pictures each, for zoom level `zoom`.
+class DockSnowSource final : public SpriteSource {
+public:
+    DockSnowSource(const SpriteSource& winter, const std::vector<std::pair<std::uint32_t, std::uint32_t>>& docks,
+                   std::uint32_t zoom);
+    [[nodiscard]] std::uint32_t count() const override {
+        return static_cast<std::uint32_t>(m_docks.size()) * kDockVariants;
+    }
+    void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override;
+    bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override;
+    /// The table with the pictures counted from this source's first at `base`.
+    [[nodiscard]] DockSnowTable table(std::uint32_t base) const;
+
+private:
+    const SpriteSource& m_winter;
+    std::uint32_t m_zoom;
+    std::vector<std::uint32_t> m_docks;
+};
+
+/// The docks of the map's commands drawn in the picture of their place (DockSnowTable).
+void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table);
 
 }  // namespace o1602::render

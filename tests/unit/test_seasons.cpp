@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Seasons over the map (render::season_at, season_colour, SeasonSource, SeasonSprites).
 
+#include <span>
 #include <vector>
 
 #include "../test_framework.hpp"
@@ -314,4 +315,59 @@ TEST_CASE("seasons: in winter a forest's dark branches show through the snow") {
     REQUIRE(render::SeasonSource(tree, render::Season::Winter, {true}, {}, {true}).pixels(0, forest));
     CHECK(forest[0] == meadow[0]);                // the leaves as white as a meadow's
     CHECK(forest[12 * 4] + 40 < meadow[12 * 4]);  // the branch darker than the snow around it
+}
+
+TEST_CASE("seasons: snow on red tiles and on slate under the sky, not on a wall below a roof") {
+    // 21 x 60, open sky above row 5. Left (x 0..9): red tiles over a dark grey wall; x 10 plaster;
+    // right (x 11..20): slate from the sky down to row 44; plaster below both, the plate at the foot.
+    constexpr std::uint32_t kW = 21;
+    constexpr std::uint32_t kH = 60;
+    constexpr assets::Rgba kSlate{60, 64, 72, 255};
+    constexpr assets::Rgba kPlaster{220, 210, 180, 255};
+    std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
+    const auto at = [&](std::uint32_t x, std::uint32_t y) { return (std::size_t{y} * kW + x) * 4; };
+    for (std::uint32_t y = 5; y < kH; ++y) {
+        for (std::uint32_t x = 0; x < kW; ++x) {
+            assets::Rgba c = kPlaster;
+            if (x < 10 && y < 25) {
+                c = kRoof;
+            } else if (x < 10 && y < 36) {
+                c = kSlate;  // a shaded wall in the slate's colours
+            } else if (x > 10 && y < 45) {
+                c = kSlate;
+            }
+            rgba[at(x, y)] = c.r;
+            rgba[at(x, y) + 1] = c.g;
+            rgba[at(x, y) + 2] = c.b;
+            rgba[at(x, y) + 3] = 255;
+        }
+    }
+    const std::vector<std::uint8_t> summer = rgba;
+    render::snow_on_roofs(rgba, kW, kH, 0);
+    CHECK(rgba[at(4, 15)] > 180);  // the tiles under snow
+    CHECK(rgba[at(4, 15) + 1] > 180);
+    CHECK(rgba[at(4, 30)] == summer[at(4, 30)]);    // the wall below them as it was
+    CHECK(rgba[at(15, 8)] > 150);                   // the slate at the top under snow
+    CHECK(rgba[at(15, 42)] == summer[at(15, 42)]);  // far below the sky bare
+    CHECK(rgba[at(10, 50)] == summer[at(10, 50)]);  // the plaster as it was
+}
+
+TEST_CASE("seasons: a dock in winter is drawn in the picture of its place, the pattern going on to its neighbours") {
+    render::DockSnowTable table;
+    table.first.emplace(5, 100);  // dock sprite 5: pictures 100 .. 115
+    table.tile_width = 64;
+    const auto drawn = [&](std::uint32_t sprite, std::int32_t x, std::int32_t y) {
+        render::DrawCommand c;
+        c.sprite = sprite;
+        c.x = x;
+        c.y = y;
+        render::dock_snow_commands(std::span<render::DrawCommand>(&c, 1), table);
+        return c.sprite;
+    };
+    CHECK(drawn(5, 0, 0) == 100);
+    CHECK(drawn(5, 32, 16) == 101);    // one step along the map's one axis
+    CHECK(drawn(5, -32, 16) == 104);   // and along the other
+    CHECK(drawn(5, 128, 64) == 100);   // the pattern repeats every kDockPeriod tiles
+    CHECK(drawn(5, -32, -16) == 103);  // also before the origin
+    CHECK(drawn(6, 32, 16) == 6);      // no dock: as it was
 }
