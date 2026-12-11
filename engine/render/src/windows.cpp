@@ -66,8 +66,10 @@ WindowRules WindowRules::for_zoom(std::uint32_t zoom) noexcept {
         rules.min_side = 1;
         rules.max_side = 6;
         rules.min_black = 0;  // the smaller pictures blend the black away
+        rules.min_cover = 2;
     } else if (zoom >= 2) {
         rules.min_black = 0;
+        rules.min_cover = 1;
         rules.min_area = 1;
         rules.max_area = 3;
         rules.min_side = 1;
@@ -139,6 +141,28 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
             static_cast<float>(pane.size()) < rules.min_fill * static_cast<float>(w * h)) {
             continue;
         }
+        // Under the open sky (a chimney's mouth): few opaque pixels above the pane's top in a column.
+        // The sprite's top edge counts as covered (the building goes on in the sprite above).
+        bool open_sky = false;
+        for (const std::size_t p : pane) {
+            const auto x = static_cast<std::uint32_t>(p % width);
+            auto y = static_cast<std::uint32_t>(p / width);
+            if (y > 0 && candidate[std::size_t{y - 1} * width + x] != 0) {
+                continue;  // not the pane's top in this column
+            }
+            std::uint32_t cover = 0;
+            while (y > 0 && cover < rules.min_cover && px[std::size_t{y - 1} * width + x].opaque) {
+                --y;
+                ++cover;
+            }
+            if (y > 0 && cover < rules.min_cover) {
+                open_sky = true;
+                break;
+            }
+        }
+        if (open_sky) {
+            continue;
+        }
         // The wall: the opaque pixels around the pane (8 neighbours). Around dark glass lighter than
         // it, around sunlit glass anything but glass.
         float glass_v = 0.0F;
@@ -202,6 +226,8 @@ std::uint32_t mix(std::uint32_t x) noexcept {
 constexpr std::uint32_t kHalo = 2;  ///< pixels of the faint glow on the wall around a lit pane
 /// Share of the panes lit in each picture.
 constexpr std::array<float, kWindowVariants> kLitShare{0.55F, 0.75F, 0.9F};
+/// The night_glow by which every window is lit; the first light up at 1.
+constexpr std::uint32_t kLastLit = 200;
 
 }  // namespace
 
@@ -327,7 +353,7 @@ WindowLightTable WindowLightSource::table(std::uint32_t base) const {
     return out;
 }
 
-void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table,
+void window_light_commands(std::span<const DrawCommand> map, const WindowLightTable& table, std::uint8_t glow,
                            std::vector<DrawCommand>& out) {
     out.clear();
     for (const DrawCommand& c : map) {
@@ -346,12 +372,15 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
         if (it == table.end()) {
             continue;
         }
+        const std::uint32_t place =
+            mix(static_cast<std::uint32_t>(c.x) * 73856093U ^ static_cast<std::uint32_t>(c.y) * 19349663U);
+        if (glow < 1 + (place >> 8U) % kLastLit) {
+            continue;  // not lit yet in the evening, or out already in the morning
+        }
         DrawCommand light = c;
         light.mode = DrawCommand::Mode::Normal;
         light.cut_bottom = 0;
-        light.sprite = it->second.first +
-                       mix(static_cast<std::uint32_t>(c.x) * 73856093U ^ static_cast<std::uint32_t>(c.y) * 19349663U) %
-                           kWindowVariants;
+        light.sprite = it->second.first + place % kWindowVariants;
         light.x = c.x + it->second.dx;
         light.y = c.y + it->second.dy;
         out.push_back(light);
