@@ -680,6 +680,7 @@ void MapViewer::start_preloading() {
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);
         options.forest_sprites = render::forest_sprites(m_buildings);
+        options.dock_sprites = render::dock_sprites(m_buildings);
     }
     options.package_images = m_package_images;
     options.sprite_redirects = m_sprite_redirects;
@@ -724,6 +725,20 @@ annokit::core::Status MapViewer::ensure_graphics(render::Zoom zoom) {
 }
 
 render::Season MapViewer::wanted_season() const {
+    // O1602_SEASON=spring|summer|autumn|winter: always that season (to look at one), even with the switch off.
+    static const std::optional<render::Season> forced = []() -> std::optional<render::Season> {
+        const auto value = annokit::core::environment_variable("O1602_SEASON");
+        constexpr std::array<std::string_view, 4> kNames{"spring", "summer", "autumn", "winter"};
+        for (std::size_t i = 0; value && i < kNames.size(); ++i) {
+            if (*value == kNames[i]) {
+                return static_cast<render::Season>(i);
+            }
+        }
+        return std::nullopt;
+    }();
+    if (forced && !m_editor && m_state) {
+        return *forced;
+    }
     if (!m_app_settings.display.seasons || m_editor || !m_state) {
         return render::Season::Summer;
     }
@@ -2028,6 +2043,7 @@ void MapViewer::render() {
                   [](const auto& a, const auto& b) { return a.first < b.first; });
         render::build_world_draw_list(m_state->world, m_buildings, m_clock, m_camera.view(), m_camera.viewport(),
                                       layers, m_commands, m_draw_scratch);
+        render::dock_snow_commands(m_commands, graphics->graphics.dock_snow);
         if (terrain_preview) {
             terrain_preview->cancel();
         }
