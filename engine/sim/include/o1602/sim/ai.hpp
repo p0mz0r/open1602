@@ -106,6 +106,10 @@ public:
         std::vector<City> plans;
     };
     [[nodiscard]] std::vector<View> view() const;
+    /// Open1602 (o1602-tool aggressor): gives the computer player `player` the character
+    /// `character` (as View::character, 1 up to 4); false for the pirates, a player without a
+    /// computer's state, or a character that is none.
+    bool set_character(PlayerId player, std::uint8_t character);
 
     /// Open1602 (PB.3): how the land of an improved computer's city is used (o1602-tool state
     /// --city-metrics; the original's computers have no zone): its town zone, the zone's free land, the part of it in

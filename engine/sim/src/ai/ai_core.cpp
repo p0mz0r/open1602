@@ -1581,6 +1581,19 @@ std::uint32_t ComputerPlayers::city_limit() const {
     return m_engine->city_limit();
 }
 
+bool ComputerPlayers::set_character(PlayerId player, std::uint8_t character) {
+    if (character == ai::character::kNone || character > ai::character::kCount) {
+        return false;
+    }
+    for (ai::AiPlayer& p : m_state->players) {
+        if (p.player == player && !p.pirates) {
+            p.strategy.character = character;
+            return true;
+        }
+    }
+    return false;
+}
+
 void ComputerPlayers::city_founded(std::uint16_t island, std::uint8_t city) {
     m_engine->city_founded(island, city);
 }

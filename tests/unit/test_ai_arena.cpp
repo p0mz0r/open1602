@@ -878,6 +878,35 @@ TEST_CASE("ai arena: improved computers draw a character and keep it through a s
     }
 }
 
+TEST_CASE("ai arena: a computer made an aggressor (o1602-tool aggressor) stays one through a save") {
+    Arena a;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 60'000);
+    CHECK(!s.computers().set_character(kFirst, 0));  // none is no character
+    CHECK(!s.computers().set_character(kFirst, 5));
+    CHECK(!s.computers().set_character(7, 4));  // no computer
+    REQUIRE(s.computers().set_character(kSecond, 4));
+    const auto bytes = sim::write_game(a.world, a.buildings, &s, sim::SaveOptions{false});
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, a.buildings, nullptr, &a.figures);
+    REQUIRE(loaded.ok());
+    sim::World world = std::move(loaded).value();
+    sim::Simulation back(world, a.buildings, a.figures);
+    CHECK(!back.state_damaged());
+    const auto character = [&](sim::PlayerId player) {
+        for (const auto& v : back.computers().view()) {
+            if (v.player == player) {
+                return v.character;
+            }
+        }
+        return std::uint8_t{0xFF};
+    };
+    CHECK(character(kFirst) != 4);
+    CHECK(character(kSecond) == 4);
+    run(back, 60'000);
+    CHECK(character(kSecond) == 4);
+}
+
 TEST_CASE("ai arena: a computer without ships or yard buys the cheapest ship on offer") {
     // The original's way out for a computer that lost its only ship and cannot plan a yard yet (no
     // weaving hut): the cheapest ship another player offers, while its money covers the price; at

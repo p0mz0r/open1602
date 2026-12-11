@@ -953,6 +953,92 @@ int cmd_set_rules(const Args& args) {
     return 0;
 }
 
+int cmd_aggressor(const Args& args) {
+    if (args.positional.empty() || args.positional.size() > 2 ||
+        (args.options.contains("--player") && !args.number("--player"))) {
+        return usage();
+    }
+    const fs::path in(args.positional[0]);
+    const bool write = args.positional.size() == 2;
+    const fs::path out = write ? fs::path(args.positional[1]) : fs::path();
+    std::error_code ec;
+    if (write && fs::exists(out, ec) && !args.flag("--overwrite")) {
+        std::fprintf(stderr, "error: %s exists; pass --overwrite to replace it\n", out.string().c_str());
+        return 1;
+    }
+    const auto mods = args.options.find("--mods");
+    auto own = read_own_save(in, mods != args.options.end() ? &mods->second : nullptr);
+    if (!own) {
+        std::fprintf(stderr, "error: %s is no savegame of Open1602 (.o1602)\n", in.string().c_str());
+        return 1;
+    }
+    if (!*own) {
+        return fail(own->error());
+    }
+    sim::World& world = (*own)->world;
+    if (!world.saved_rules()) {
+        std::fprintf(stderr, "error: %s keeps no game settings (a new game takes those of its start)\n",
+                     in.string().c_str());
+        return 1;
+    }
+    if (world.saved_rules()->bugs.classic_ai) {
+        std::fprintf(stderr,
+                     "error: %s plays with the original's computers (classic AI); only improved computers have a "
+                     "character\n",
+                     in.string().c_str());
+        return 1;
+    }
+    auto game = assets::GameDirectory::from_environment();
+    if (!game) {
+        return fail(game.error());
+    }
+    auto figures = assets::FigureTable::load(*game);
+    if (!figures) {
+        return fail(figures.error());
+    }
+    // The computers' state lives in the running game: loaded into a simulation (with the saved
+    // rules), changed there and saved with it, without running a tick.
+    sim::Simulation simulation(world, (*own)->buildings, *figures);
+    if (simulation.state_damaged()) {
+        std::fprintf(stderr, "error: the running game's state in %s could not be read\n", in.string().c_str());
+        return 1;
+    }
+    static constexpr std::array<std::string_view, 5> kCharacters = {"none yet", "trader", "conqueror", "settler",
+                                                                    "aggressor"};
+    constexpr std::uint8_t kAggressor = 4;  // ai::character::kAggressor
+    const std::optional<std::size_t> only = args.number("--player");
+    std::size_t switched = 0;
+    for (const sim::ComputerPlayers::View& v : simulation.computers().view()) {
+        const sim::Player* pl = world.player(v.player);
+        if (pl == nullptr || pl->role != sim::PlayerRole::Computer) {
+            continue;
+        }
+        const bool pick = write && (!only || *only == v.player) && v.character != kAggressor;
+        if (pick && simulation.computers().set_character(v.player, kAggressor)) {
+            ++switched;
+        }
+        std::printf("player %u: %s%s\n", static_cast<unsigned>(v.player),
+                    kCharacters[std::min<std::size_t>(v.character, kCharacters.size() - 1)].data(),
+                    pick ? " -> aggressor" : "");
+    }
+    if (!write) {
+        return 0;
+    }
+    if (only && switched == 0) {
+        std::fprintf(stderr, "error: player %zu is no computer player that is not an aggressor already\n", *only);
+        return 1;
+    }
+    auto bytes = sim::write_game(world, (*own)->buildings, &simulation);
+    if (!bytes) {
+        return fail(bytes.error());
+    }
+    if (auto status = annokit::core::write_file(out, *bytes); !status) {
+        return fail(status.error());
+    }
+    std::printf("%s: %zu computer players made aggressors\n", out.string().c_str(), switched);
+    return 0;
+}
+
 int cmd_state(const Args& args) {
     if (args.positional.size() != 1) {
         return usage();
