@@ -70,17 +70,19 @@ assets::BuildingTable make_buildings() {
 
 /// With `guns` the ship fires (a range and a reload time), as a warship in the game data; with
 /// `tower` a tower's figure (KANONTURM, 38) of that Hitpoint; with `slow` a second ship of the
-/// same kind (22) that sails at a 25th of its speed.
-assets::FigureTable make_figures(bool guns = false, const char* tower = nullptr, bool slow = false) {
+/// same kind (22) that sails at a 25th of its speed; `upkeep` what a soldier (kind 1) costs a minute.
+assets::FigureTable make_figures(bool guns = false, const char* tower = nullptr, bool slow = false,
+                                 const char* upkeep = "0") {
     const assets::CodPredefinedSymbol types[] = {{"FIGUR", 1}};
     const auto doc = assets::cod::parse(
-        std::string("Objekt: FIGUR\n"
-                    "  Nummer: 1\n  Kind: 1\n  Gfx: 0\n  Blocknr: 1\n  Speed: 260\n  Shotradius: 0.75\n"
-                    "  Maxstepcnt: 1\n  Rohstoff: 11\n  Rohmenge: 3\n  Worktime: 0.8\n  Shottime: 0.6\n"
-                    "  Maxenergy: 20\n  Hitpoint: 1.0\n"
-                    "  Nummer: 21\n  Gfx: 0\n  Blocknr: 2\n  Rotate: 1\n  Maxware: 4\n  Maxkanon: 6\n  Speed: 500\n"
-                    "  Drehtime: 0.13\n  Maxenergy: 50\n  Hitpoint: 2.0\n  Preis: 1000\n  Rohstoff: 23\n"
-                    "  Rohmenge: 25\n") +
+        std::string("Soldat: 1, ") + upkeep + "\n" +
+            std::string("Objekt: FIGUR\n"
+                        "  Nummer: 1\n  Kind: 1\n  Gfx: 0\n  Blocknr: 1\n  Speed: 260\n  Shotradius: 0.75\n"
+                        "  Maxstepcnt: 1\n  Rohstoff: 11\n  Rohmenge: 3\n  Worktime: 0.8\n  Shottime: 0.6\n"
+                        "  Maxenergy: 20\n  Hitpoint: 1.0\n"
+                        "  Nummer: 21\n  Gfx: 0\n  Blocknr: 2\n  Rotate: 1\n  Maxware: 4\n  Maxkanon: 6\n  Speed: 500\n"
+                        "  Drehtime: 0.13\n  Maxenergy: 50\n  Hitpoint: 2.0\n  Preis: 1000\n  Rohstoff: 23\n"
+                        "  Rohmenge: 25\n") +
             (guns ? "  Shotradius: 7\n  Shottime: 1.0\n  Worktime: 5.0\n" : "") +
             (slow ? std::string("  Nummer: 22\n  Gfx: 0\n  Blocknr: 2\n  Rotate: 1\n  Maxware: 4\n  Maxkanon: 6\n"
                                 "  Speed: 20\n  Drehtime: 0.13\n  Maxenergy: 50\n  Hitpoint: 2.0\n  Preis: 1000\n"
@@ -1282,34 +1284,99 @@ TEST_CASE("ai war plan: tribute ends an aggressor's war in a signed peace, not a
     }
 }
 
-TEST_CASE("ai budget: the aggressor founds a colony for room with less gold than a settler") {
+TEST_CASE("ai war plan: an appeased aggressor's own offer is signed by an angry computer, waits for a human") {
+    using Order = sim::DiplomacyOrder;
+    for (const bool computer_target : {false, true}) {
+        Coast a;
+        if (computer_target) {
+            a.world.player(kHuman)->role = sim::PlayerRole::Computer;
+        }
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        sim::Diplomacy& d = a.world.diplomacy();
+        REQUIRE(d.set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        Order tribute{kHuman, kComputer, Order::Kind::Tribute};
+        tribute.gold = 10'000;
+        a.world.player(kHuman)->money = 20'000;
+        REQUIRE(sim::apply_diplomacy(a.world, tribute));
+        d.relation(kHuman, kComputer).damage = 400;  // the target is angry with its attacker
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        state.players.resize(2);
+        sim::ai::AiPlayer& aggressor = state.players[0];
+        aggressor.player = kComputer;
+        aggressor.home_valid = true;
+        aggressor.home_island = 0;
+        aggressor.home_city = 0;
+        aggressor.strategy.character = sim::ai::character::kAggressor;
+        aggressor.strategy.war_target = kHuman;
+        aggressor.strategy.war_check_ms = ~std::uint64_t{0};
+        sim::ai::AiPlayer& target = state.players[1];
+        target.player = kHuman;
+        target.cities = 1;
+        target.strategy.character = sim::ai::character::kSettler;
+        engine.war_plan_for(aggressor);
+        REQUIRE(aggressor.strategy.war_target == sim::kNoPlayer);
+        REQUIRE(d.relation(kComputer, kHuman).peace == sim::Treaty::Offered);
+        // Pending: no attack on the target (target_scan) until it is signed.
+        CHECK(aggressor.strategy.appeased == kHuman);
+        engine.war_plan_for(aggressor);
+        CHECK(aggressor.strategy.appeased == kHuman);
+        if (computer_target) {
+            // Angry (mood -20 or less), it would refuse another computer's offer; the appeased
+            // aggressor's it signs at its next step.
+            CHECK(d.mood(a.world, kHuman, kComputer, 0, a.world.time_ms()) <= -20);
+            engine.diplomacy_for(target);
+        } else {
+            CHECK(d.relation(kComputer, kHuman).peace == sim::Treaty::Offered);  // the human decides
+            REQUIRE(sim::apply_diplomacy(a.world, Order{kHuman, kComputer, Order::Kind::Peace, sim::Treaty::Signed}));
+        }
+        CHECK(d.relation(kComputer, kHuman).peace == sim::Treaty::Signed);
+        CHECK(!d.hostile(kHuman, kComputer));
+        engine.war_plan_for(aggressor);
+        CHECK(aggressor.strategy.appeased == sim::kNoPlayer);
+    }
+}
+
+TEST_CASE("ai budget: the aggressor founds a colony with less gold than a settler, its plan on the same budget") {
     // The same computer, as a settler and as an aggressor: the least gold in hand its budget
-    // founds a colony for room with. The aggressor's budget still keeps a cushion.
-    const auto least_gold = [](std::uint8_t character) {
+    // founds a colony for room with, and the least its colony plan (and war_settles) takes a colony
+    // on with. Its soldiers' upkeep makes a cushion, which the aggressor's budget keeps thinner.
+    enum class Check { Room, Plan };
+    const auto least_gold = [](std::uint8_t character, Check check) {
         for (std::int32_t money = 0; money <= 20'000; money += 50) {
             Coast a;
             a.world.player(kComputer)->money = money;
             a.build(kKontor, 28, 14, kComputer, 0);
+            a.figures = make_figures(false, nullptr, false, "25");
+            for (std::int32_t k = 0; k < 8; ++k) {
+                a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+            }
             sim::Simulation s(a.world, a.buildings, a.figures);
             sim::ai::State state;
             sim::ai::Engine engine(s, state);
             sim::ai::AiPlayer p;
             p.player = kComputer;
             p.strategy.character = character;
-            if (engine.room_colony_affordable_for(p)) {
+            if (check == Check::Room ? engine.room_colony_affordable_for(p) : engine.colony_affordable_for(p)) {
                 return money;
             }
         }
         return -1;
     };
-    const std::int32_t settler = least_gold(sim::ai::character::kSettler);
-    const std::int32_t aggressor = least_gold(sim::ai::character::kAggressor);
+    const std::int32_t settler = least_gold(sim::ai::character::kSettler, Check::Room);
+    const std::int32_t aggressor = least_gold(sim::ai::character::kAggressor, Check::Room);
     CHECK(settler > 0);
     CHECK(aggressor > 0);
     CHECK(aggressor < settler);
-    // It still has the colony's gold in hand: the land gold, where the settler outside its goal of
-    // land waits for more.
-    CHECK(aggressor >= static_cast<std::int32_t>(sim::Balance{}.ai_land_colony_money));
+    // It still has the colony's gold in hand and a cushion: more than the land gold. It needs less
+    // than the settler by more than the two colony golds differ (3000 - 2000): a thinner cushion.
+    CHECK(aggressor > static_cast<std::int32_t>(sim::Balance{}.ai_land_colony_money));
+    CHECK(aggressor < settler - 1000);
+    // Its colony plan weighs the colony on the same budget: it takes it on with that gold too.
+    CHECK(least_gold(sim::ai::character::kAggressor, Check::Plan) == aggressor);
+    CHECK(least_gold(sim::ai::character::kSettler, Check::Plan) == settler);
 }
 
 TEST_CASE("ai landing: enemy soldiers inside an improved computer's city raise the army it arms to") {

@@ -669,11 +669,14 @@ game. The characters are dealt out: each computer gets one the fewest others hav
   limit only), with four minutes instead of ten between settlements, ten minutes instead of
   twenty between two foundings, and a looser colony budget: the land gold (`land_colony_money`)
   in hand whatever its goal and half the budget's cushion (`cushion_minutes`), while the
-  gold must still last now, at the delivery and at the horizon. Its stances come about as
-  everyone's, but its wars do not follow them (below). Dealt only in games started with it
-  (`Rules::aggressors`, on for new games): a game saved before deals the three characters it
-  dealt. `o1602-tool aggressor` lists a savegame's computers and makes them aggressors; a game
-  with an aggressor saves the computers' state in a version (21) that an Open1602 from before the
+  gold must still last now, at the delivery and at the horizon; the colony plan and the war's
+  test of a colony weigh it on the same budget. Its stances come about as everyone's, but its
+  wars do not follow them (below). Dealt in every new game of improved computers, whatever
+  preset the other settings come from (`Rules::aggressors`, set when the game starts): a game
+  saved before deals the three characters it dealt, and a game of the original's computers
+  (`classic_ai`) saves no such setting. `o1602-tool aggressor` lists a savegame's computers and
+  makes them aggressors (not a scripted faction's seats, which its scripts play); a game with an
+  aggressor saves the computers' state in a version (21) that an Open1602 from before the
   aggressor does not read: its computers then look at the world anew, as after loading a game of
   the original.
 
@@ -709,13 +712,17 @@ it as long as its mood is above -20. The original's computers never fight each o
 
 The aggressor plans its wars otherwise: whom it presses does not matter. Once twenty minutes
 have passed since its last war ended (from the start of the game it need not wait), at each look
-a chance of one in 80 on the easiest level up to four in 80 on the hardest that it attacks a near
-rival it likes less than 30 and that is at least 90% as strong as itself (humans are spared on the
-easiest level); the army, the gold and the colony it could found come first, as above. Tribute
+a chance of one in 8 on the easiest level up to four in 8 on the hardest that it attacks a near
+rival it likes less than 30, first the one nearest to 90% of its own strength (humans are spared
+on the easiest level); its supply, the army, the gold and the colony it could found come first, as above. Its
+mood here leaves trade out: trading with it does not spare a rival, tribute and gifts do. Tribute
 appeases it: a rival it likes from 30 on is no target, and at war it ends the war once its mood
 towards the target reaches 40: it signs the target's offer of peace, or offers peace itself, which
-a human accepts in the diplomacy window and a computer signs as above. Until the peace is signed
-both sides are still at war: towers and ships fire on each other.
+a human accepts in the diplomacy window and a computer signs whatever its mood, unless it wages
+its own war on the aggressor. While its offer waits it attacks that rival no more. Until the
+peace is signed both sides are still at war: towers and ships fire on each other. With
+`O1602_AI_LOG` each look that holds its war back logs the first reason (`surprise war held
+back: ...`).
 
 **Alliances.** With improved computers (not `classic_ai`) players at peace can make an alliance:
 the diplomacy window's tribute page (and the strip of coats of arms) has a line below the

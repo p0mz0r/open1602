@@ -517,9 +517,8 @@ void Engine::reset() {
     m_budgets.clear();
     for (std::size_t i = 0; i < m_world.players().size(); ++i) {
         const Player& pl = m_world.players()[i];
-        if ((pl.role != PlayerRole::Computer && m_world.behaviour(pl) != FactionBehaviour::Pirates) ||
-            m_world.faction(pl).scripted) {
-            continue;  // a scripted faction's players are its scripts' (Faction::scripted)
+        if (!built_in(pl)) {
+            continue;
         }
         AiPlayer p;
         p.player = static_cast<PlayerId>(i);
@@ -541,10 +540,20 @@ bool Engine::aggressor(const AiPlayer& p) const {
     return rivals() && p.strategy.character == character::kAggressor;
 }
 
+bool Engine::built_in(const Player& pl) const {
+    // A scripted faction's players are its scripts' (Faction::scripted).
+    return (pl.role == PlayerRole::Computer || m_world.behaviour(pl) == FactionBehaviour::Pirates) &&
+           !m_world.faction(pl).scripted;
+}
+
+bool Engine::appeasing(PlayerId aggressor, PlayerId by) const {
+    return std::ranges::any_of(m_state.players, [&](const AiPlayer& p) {
+        return p.player == aggressor && !p.pirates && p.strategy.appeased == by;
+    });
+}
+
 bool Engine::set_character(PlayerId player, std::uint8_t character) {
-    const Player* pl = m_world.player(player);
-    if (!rivals() || pl == nullptr || pl->role != PlayerRole::Computer || character == character::kNone ||
-        character > character::kCount) {
+    if (!rivals() || character == character::kNone || character > character::kCount) {
         return false;
     }
     if (!m_state.initialised) {
@@ -564,7 +573,8 @@ void Engine::adopt_new_computers() {
     // A slot the computer did not play before (a person's seat in a game saved after the host
     // left): it takes the slot on from what it finds there, as after loading a game of the original.
     for (std::size_t i = 0; i < m_world.players().size(); ++i) {
-        if (m_world.players()[i].role != PlayerRole::Computer) {
+        const Player& pl = m_world.players()[i];
+        if (pl.role != PlayerRole::Computer || !built_in(pl)) {
             continue;
         }
         const auto id = static_cast<PlayerId>(i);
@@ -617,6 +627,7 @@ bool Engine::accepts(const State& state) const {
         if (st.character > character::kCount || st.goal > goal::kLand || st.stances.size() > seen.size() ||
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
             (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
+            (st.appeased != kNoPlayer && (st.appeased >= seen.size() || st.appeased == p.player)) ||
             std::ranges::any_of(st.help_asks, [&](const auto& h) {
                 return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
             })) {

@@ -104,10 +104,11 @@ struct WarGold {
 [[nodiscard]] StanceStep stance_step(const StanceInput& in);
 
 /// Open1602, the aggressor's surprise war (war_plan, ai_tables.hpp): whether a rival is one it
-/// would attack (near, a mood below kAggressorWarMood, a threat of at least kAggressorWarStrength
-/// percent of its own strength), and whether this look's chance, (level + 1) in kAggressorWarOdds,
-/// came up; drawn from a copy of `rng`.
-[[nodiscard]] bool aggressor_target(std::int32_t mood, bool near, std::uint32_t own, std::uint32_t theirs) noexcept;
+/// would attack (near, a mood without trade below kAggressorWarMood), how it ranks one by its
+/// threat (first the one nearest to kAggressorWarStrength percent of its own strength), and
+/// whether this look's chance, (level + 1) in kAggressorWarOdds, came up; drawn from a copy of `rng`.
+[[nodiscard]] bool aggressor_target(std::int32_t mood, bool near) noexcept;
+[[nodiscard]] std::uint64_t aggressor_rank(std::uint32_t own, std::uint32_t theirs) noexcept;
 [[nodiscard]] bool aggressor_roll(Random rng, std::uint64_t now_ms, PlayerId player, std::uint8_t level) noexcept;
 
 /// What the survey of a city (task 8) found to clear away: exhausted mines, and sheep farms and
@@ -458,8 +459,14 @@ public:
     /// Open1602 (o1602-tool aggressor): gives the computer of seat `player` the `character`. A
     /// computer seat without a state yet (a person's seat in a game saved after the host left) is
     /// taken on first, as the next step would. False for the original's computers, the pirates, a
-    /// seat no computer plays and a character that is none.
+    /// seat no computer plays (built_in: also a scripted faction's) and a character that is none.
     bool set_character(PlayerId player, std::uint8_t character);
+    /// Whether the computer plays seat `pl`: a computer's or the pirates', not a scripted faction's
+    /// (Faction::scripted). Shared by reset and adopt_new_computers.
+    [[nodiscard]] bool built_in(const Player& pl) const;
+    /// Whether the computer of seat `aggressor` was appeased by `by` and offers it peace
+    /// (Strategy::appeased).
+    [[nodiscard]] bool appeasing(PlayerId aggressor, PlayerId by) const;
     /// How many cities `p` founds at most: the city limit, for an improved computer raised to what
     /// the game's victory asks (goal_city_count).
     [[nodiscard]] std::uint32_t city_room(const AiPlayer& p) const;
@@ -614,10 +621,15 @@ public:
     [[nodiscard]] std::uint32_t army_target_for(const AiPlayer& p) const { return army_target(p); }
     /// The war plan's step for tests (war_plan).
     void war_plan_for(AiPlayer& p) { war_plan(p, false); }
+    /// The diplomacy step for tests (diplomacy).
+    void diplomacy_for(AiPlayer& p) { diplomacy(p); }
     /// Whether `p`'s budget carries a colony for room now (wants_room's test); for tests.
     [[nodiscard]] bool room_colony_affordable_for(const AiPlayer& p) const {
         return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p));
     }
+    /// Whether `p`'s budget carries a colony now as its colony plan and war_settles weigh it
+    /// (colony_affordable); for tests.
+    [[nodiscard]] bool colony_affordable_for(const AiPlayer& p) const { return colony_affordable(p, 0); }
     [[nodiscard]] bool attack_ok_for(AiPlayer& p, const City& t) {
         std::size_t convoy = 1;
         return attack_ok(p, t, convoy);
@@ -1540,6 +1552,10 @@ private:
     /// Whether the budget allows the plan (Budget::allows); a refusal is logged as `what`. `own` is
     /// gold that reserved() keeps for this very plan, not counted twice.
     [[nodiscard]] bool can_commit(const AiPlayer& p, const Commitment& c, Spend what, std::int64_t own = 0) const;
+    /// The budget a plan of `what` is weighed with, `own` its gold that reserved() keeps: the
+    /// aggressor's colonies on a thinner cushion. Shared by can_commit, colony_affordable and
+    /// colony_plan, so that what one of them carries the others do.
+    [[nodiscard]] Budget spend_budget(const AiPlayer& p, Spend what, std::int64_t own) const;
     /// The gold reserved() keeps for the colony plan (colony_plan), which a colony's budget test
     /// counts as its own.
     [[nodiscard]] std::int64_t planned_colony_gold(const AiPlayer& p) const;

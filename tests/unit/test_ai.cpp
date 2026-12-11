@@ -1000,7 +1000,7 @@ TEST_CASE("ai: a computer's first minutes give the same state on every platform"
         // computers' state version 9 (fleet target hold, left islands). Improved computers' cities
         // keep the figures of the statistics windows (their overview). With
         // Rules::aggressors (its key in the rules) the aggressor dealt out among the characters.
-        const std::uint64_t kExpected = aggressors ? 0xd00ed856223276cbULL : 0xe5bb67b33e28d788ULL;
+        const std::uint64_t kExpected = aggressors ? 0xc55e6244c5a51ba3ULL : 0xe5bb67b33e28d788ULL;
         if (hash != kExpected) {
             std::printf("  state hash after 90 s: 0x%016llx\n", static_cast<unsigned long long>(hash));
         }
@@ -4292,14 +4292,17 @@ TEST_CASE("ai: an improved computer keeps pressing a rival until it likes it, th
     }
 }
 
-TEST_CASE("ai: the aggressor attacks a near rival it does not like and that is not much weaker, now and then") {
-    // A near rival with a mood below 30 and at least 90% of its strength; a farther, liked (tribute)
-    // or weaker one is spared.
-    CHECK(sim::ai::aggressor_target(0, true, 100, 90));
-    CHECK(sim::ai::aggressor_target(29, true, 100, 200));
-    CHECK(!sim::ai::aggressor_target(30, true, 100, 90));
-    CHECK(!sim::ai::aggressor_target(0, false, 100, 90));
-    CHECK(!sim::ai::aggressor_target(0, true, 100, 89));
+TEST_CASE("ai: the aggressor attacks a near rival it does not like, first one about as strong, now and then") {
+    // A near rival with a mood below 30 (trade left out); a farther or liked (tribute) one is spared.
+    // Of several, first the one nearest to 90% of its strength.
+    CHECK(sim::ai::aggressor_target(0, true));
+    CHECK(sim::ai::aggressor_target(29, true));
+    CHECK(!sim::ai::aggressor_target(30, true));
+    CHECK(!sim::ai::aggressor_target(0, false));
+    // Ranked by strength: first a rival of 90 percent of its own, then the nearer to that.
+    CHECK(sim::ai::aggressor_rank(100, 90) > sim::ai::aggressor_rank(100, 100));
+    CHECK(sim::ai::aggressor_rank(100, 100) > sim::ai::aggressor_rank(100, 60));
+    CHECK(sim::ai::aggressor_rank(100, 80) == sim::ai::aggressor_rank(100, 100));
     // The war comes at one look of many, more often on harder levels, the same for the same game.
     const auto wars = [](std::uint8_t level) {
         std::uint32_t n = 0;
@@ -4310,10 +4313,10 @@ TEST_CASE("ai: the aggressor attacks a near rival it does not like and that is n
     };
     const std::uint32_t easy = wars(0);
     const std::uint32_t hard = wars(3);
-    CHECK(easy > 50);  // 1 in 80: about 100
-    CHECK(easy < 200);
-    CHECK(hard > 2 * easy);  // 4 in 80: about 400
-    CHECK(hard < 600);
+    CHECK(easy > 700);  // 1 in 8: about 1000
+    CHECK(easy < 1300);
+    CHECK(hard > 2 * easy);  // 4 in 8: about 4000
+    CHECK(hard < 4600);
     CHECK(wars(3) == hard);
 }
 

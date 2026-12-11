@@ -1599,10 +1599,7 @@ bool Engine::fertile_island_open(const AiPlayer& p, std::uint8_t crop) const {
 bool Engine::colony_affordable(const AiPlayer& p, std::uint8_t crop) const {
     // Whether the budget would found a colony for the crop now, as colony_plan weighs it; the
     // money a planned colony already holds back counts as free for it.
-    Budget b = gold_budget(p);
-    if (p.settle.plan_crop != 0) {
-        b.reserved -= colony_money(p);
-    }
+    const Budget b = spend_budget(p, Spend::Colony, p.settle.plan_crop != 0 ? colony_money(p) : 0);
     return b.refusal(colony_commitment(p, crop)) == Refusal::None;
 }
 
@@ -1934,10 +1931,7 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     if (crops.empty()) {
         crops.push_back(kAnyCrop);  // the original then founds on any island
     }
-    Budget b = gold_budget(p);
-    if (s.plan_crop != 0) {
-        b.reserved -= colony_money(p);
-    }
+    const Budget b = spend_budget(p, Spend::Colony, s.plan_crop != 0 ? colony_money(p) : 0);
     std::vector<ColonyCandidate> weighed;
     bool plan_holds = false;
     // D2: a crop only while the search can found a colony for it, or without it (the search drops

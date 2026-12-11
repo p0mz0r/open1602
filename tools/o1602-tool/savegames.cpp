@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "mod_rules.hpp"
+#include "publish.hpp"
 #include "tool.hpp"
 
 #include "annokit/core/file.hpp"
@@ -1023,10 +1024,20 @@ int cmd_aggressor(const Args& args) {
         std::fprintf(stderr, "error: player %zu is no computer player\n", *only);
         return 1;
     }
+    // A scripted faction's seat is its scripts' (Faction::scripted), not the computers'.
+    const auto scripted = [&](std::size_t i) { return world.faction(world.players()[i]).scripted; };
+    if (only && scripted(*only)) {
+        std::fprintf(stderr, "error: player %zu is played by its faction's scripts\n", *only);
+        return 1;
+    }
     std::size_t switched = 0;
     for (std::size_t i = 0; i < world.players().size(); ++i) {
         const auto id = static_cast<sim::PlayerId>(i);
         if (world.players()[i].role != sim::PlayerRole::Computer) {
+            continue;
+        }
+        if (scripted(i)) {
+            std::printf("player %zu: scripted, no character\n", i);
             continue;
         }
         const std::optional<std::uint8_t> was = character(id);
@@ -1050,26 +1061,12 @@ int cmd_aggressor(const Args& args) {
     if (!bytes) {
         return fail(bytes.error());
     }
-    if (args.flag("--overwrite")) {
-        // The old file or the whole new one, never half of it (also when out is in).
-        if (auto status = annokit::core::write_file_atomic(out, *bytes); !status) {
-            return fail(status.error());
-        }
-    } else {
-        // Written beside, then linked in under its name only if nothing is there by now.
-        fs::path part = out;
-        part += ".part";
-        if (auto status = annokit::core::write_file(part, *bytes); !status) {
-            return fail(status.error());
-        }
-        fs::create_hard_link(part, out, ec);
-        std::error_code removed;
-        fs::remove(part, removed);
-        if (ec) {
-            std::fprintf(stderr, "error: %s: %s; pass --overwrite to replace it\n", out.string().c_str(),
-                         ec.message().c_str());
-            return 1;
-        }
+    // Written whole under a name of its own beside it, then moved in: over a file there only with
+    // --overwrite (the old file or the whole new one, also when out is in).
+    if (auto status = publish_file(out, *bytes, args.flag("--overwrite")); !status) {
+        std::fprintf(stderr, "error: %s%s\n", status.error().message.c_str(),
+                     args.flag("--overwrite") ? "" : "; pass --overwrite to replace it");
+        return 1;
     }
     std::printf("%s: %zu computer players made aggressors\n", out.string().c_str(), switched);
     return 0;

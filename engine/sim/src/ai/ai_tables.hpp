@@ -162,17 +162,18 @@ inline constexpr std::uint64_t kRoomPauseMs = 600'000;
 inline constexpr std::uint32_t kAggressorCityLimitMost = 25;
 inline constexpr std::uint64_t kAggressorRoomPauseMs = 240'000;
 inline constexpr std::uint64_t kAggressorColonySpacingMs = 10 * 60'000;
-/// Its budget (can_commit) keeps a cushion of Balance::ai_budget_cushion_minutes divided by this for
-/// a colony, and it founds one with Balance::ai_land_colony_money in hand whatever its goal
+/// Its budget (spend_budget) keeps a cushion of Balance::ai_budget_cushion_minutes divided by this
+/// for a colony, and it founds one with Balance::ai_land_colony_money in hand whatever its goal
 /// (colony_money).
 inline constexpr std::uint32_t kAggressorCushionDivisor = 2;
 /// Its wars come as a surprise, not from pressure: after kAggressorWarRestMs of peace, at each look
 /// of its strategy a chance of (difficulty + 1) in kAggressorWarOdds that it attacks a near rival it
-/// likes less than kAggressorWarMood and that is at least kAggressorWarStrength percent as strong
-/// as itself (aggressor_war). Tribute appeases it: before the war the mood rises above
-/// kAggressorWarMood, at war it offers peace once the mood reaches kAggressorPeaceMood.
+/// likes less than kAggressorWarMood, first the one nearest to kAggressorWarStrength percent of its
+/// own strength (aggressor_target, aggressor_rank). Its moods leave trade out: tribute and gifts
+/// appease it, trade alone does not. Before the war the mood rises above kAggressorWarMood, at war
+/// it offers peace once the mood reaches kAggressorPeaceMood.
 inline constexpr std::uint64_t kAggressorWarRestMs = 1'200'000;
-inline constexpr std::uint32_t kAggressorWarOdds = 80;
+inline constexpr std::uint32_t kAggressorWarOdds = 8;
 inline constexpr std::int32_t kAggressorWarMood = 30;
 inline constexpr std::uint32_t kAggressorWarStrength = 90;
 inline constexpr std::int32_t kAggressorPeaceMood = 40;

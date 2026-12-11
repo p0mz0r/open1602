@@ -26,6 +26,7 @@
 #include "o1602/assets/figure_table.hpp"
 #include "o1602/sim/ai.hpp"
 #include "o1602/sim/construction.hpp"
+#include "o1602/sim/faction.hpp"
 #include "o1602/sim/logistics.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/simulation.hpp"
@@ -682,7 +683,7 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // building task at a time: no second one takes over the search and reservation of the first (feedback 22).
             // With Rules::aggressors (its key in the rules) the aggressor dealt out among the characters.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0xce5719ee13519816ULL : 0x221d025ed577efd2ULL);
+                               s.state_hash(), aggressors ? 0x53e5a1ce37a63311ULL : 0x221d025ed577efd2ULL);
         }
     }
 }
@@ -921,6 +922,44 @@ TEST_CASE("ai arena: a computer made an aggressor (o1602-tool aggressor) stays o
     sim::Simulation sc(c.world, c.buildings, c.figures, classic);
     run(sc, 60'000);
     CHECK(!sc.computers().set_character(kSecond, 4));
+    // A scripted faction's seat is its scripts', not the computers': no state is made for it.
+    Arena f;
+    std::vector<sim::Faction> factions = sim::base_factions();
+    sim::Faction scripted = factions[sim::faction::kSettlers];
+    scripted.scripted = true;
+    factions.push_back(scripted);
+    f.world.set_factions(factions);
+    f.world.player(kSecond)->faction = static_cast<sim::FactionId>(factions.size() - 1);
+    sim::Simulation sf(f.world, f.buildings, f.figures);
+    CHECK(!sf.computers().set_character(kSecond, 4));
+    CHECK(sf.computers().set_character(kFirst, 4));
+    CHECK(std::ranges::none_of(sf.computers().view(), [](const auto& v) { return v.player == kSecond; }));
+}
+
+TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, a new improved game turns it on") {
+    // A classic game started from the improved defaults (the setting on) keeps the bytes and the
+    // hash of one from before the setting (legacy golden).
+    std::uint64_t hashes[2] = {};
+    for (const bool aggressors : {false, true}) {
+        Arena a;
+        sim::Rules rules;
+        rules.bugs.classic_ai = true;
+        rules.aggressors = aggressors;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        run(s, 60'000);
+        hashes[aggressors ? 1 : 0] = s.state_hash();
+    }
+    CHECK(hashes[0] == hashes[1]);
+    test::check_golden("classic arena after a minute", hashes[1], 0xcdb891027135e365ULL);
+    // A new game of improved computers deals the aggressor, also from the original's preset with
+    // improved computers chosen; the original's computers never.
+    sim::Rules preset = sim::Rules::original();
+    preset.bugs.classic_ai = false;
+    CHECK(preset.started().aggressors);
+    CHECK(!sim::Rules::original().started().aggressors);
+    sim::Rules classic;
+    classic.bugs.classic_ai = true;
+    CHECK(!classic.started().aggressors);
 }
 
 TEST_CASE("ai arena: a computer without ships or yard buys the cheapest ship on offer") {

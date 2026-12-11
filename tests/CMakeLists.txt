@@ -57,6 +57,8 @@ add_executable(o1602_tests
     unit/test_island_shapes.cpp
     unit/test_construction.cpp
     unit/test_build_tool.cpp
+    unit/test_tool_publish.cpp
+    ${PROJECT_SOURCE_DIR}/tools/o1602-tool/publish.cpp
     unit/test_order_questions.cpp
     unit/test_name_edit.cpp
     unit/test_names.cpp

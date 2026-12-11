@@ -443,6 +443,9 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithWithdrawnOffers) {
         a(p.strategy.offers_withdrawn);
     }
+    if (a.version() >= kStateWithAggressor) {
+        a(p.strategy.appeased);
+    }
 }
 
 template <class A>

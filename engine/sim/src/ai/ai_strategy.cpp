@@ -588,6 +588,11 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // progress, or in debt, it offers peace and keeps the peace for half an hour.
     Strategy& st = p.strategy;
     const std::uint8_t level = difficulty();
+    // Open1602: an appeasement holds while the peace the aggressor offered stands; signed, or
+    // refused with a declaration of war, it is over.
+    if (st.appeased != kNoPlayer && m_world.diplomacy().relation(p.player, st.appeased).peace != Treaty::Offered) {
+        st.appeased = kNoPlayer;
+    }
     if (st.war_target != kNoPlayer) {
         const Player* t = m_world.player(st.war_target);
         if (t == nullptr || t->status != PlayerStatus::Playing || own_city_count(st.war_target) == 0) {
@@ -599,10 +604,11 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             return;
         }
         // Open1602: the aggressor can be appeased (tribute): it offers peace once it likes its
-        // target well enough, and signs the target's offer then (diplomacy).
+        // target well enough, and signs the target's offer then (diplomacy). Its own offer stands
+        // with no attack on the target until it is signed (target_scan); a computer signs it.
         if (aggressor(p)) {
             const PlayerId b = st.war_target;
-            const std::int32_t mood = m_world.diplomacy().mood(m_world, p.player, b, 0, now_ms());
+            const std::int32_t mood = m_world.diplomacy().mood(m_world, p.player, b, 0, now_ms(), false);
             if (mood >= kAggressorPeaceMood) {
                 log(p, "appeased by player %u (mood %d)", b, mood);
                 end_war(p, "appeased");  // offers peace, unless the target has offered it
@@ -613,6 +619,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
                     o.kind = DiplomacyOrder::Kind::Peace;
                     o.value = Treaty::Signed;
                     execute(o);
+                }
+                if (m_world.diplomacy().relation(p.player, b).peace == Treaty::Offered) {
+                    st.appeased = b;
                 }
                 return;
             }
@@ -658,9 +667,24 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     const bool surprise = aggressor(p);
     const bool willing = surprise || st.character == character::kConqueror ||
                          (st.character == character::kSettler && level >= 2) || level >= 3;
-    if (!willing || broke || p.max_stage < stage::kMain || !war_supplied(p) ||
-        (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < (surprise ? kAggressorWarRestMs : kWarRestMs)) ||
-        player(p).scenario.has(scenario_flag::kPassive)) {
+    // The aggressor's look logs the first check that holds its war back (the measurement of the
+    // surprise wars).
+    const auto held = [&](const char* why) {
+        if (surprise) {
+            log(p, "surprise war held back: %s", why);
+        }
+    };
+    const char* const blocked =
+        !willing                     ? "unwilling"
+        : broke                      ? "out of gold"
+        : p.max_stage < stage::kMain ? "no main city"
+        : !war_supplied(p)           ? "supplies"
+        : st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < (surprise ? kAggressorWarRestMs : kWarRestMs)
+            ? "rest after a war"
+        : player(p).scenario.has(scenario_flag::kPassive) ? "passive"
+                                                          : nullptr;
+    if (blocked != nullptr) {
+        held(blocked);
         return;
     }
     // Open1602: an improved computer starts a war only when it could found a colony on the island
@@ -671,6 +695,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // Merlin (2026-11-24): an island its war frees it may settle above its city limit, so with the
     // scaled limit the limit no longer stops the war.
     if (rivals() && !war_settles(settle_room(p), colony_affordable(p, kAnyCrop))) {
+        held("could not settle what it razes");
         return;
     }
     const Balance& bal = m_world.balance();
@@ -679,6 +704,8 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     std::uint64_t best_ratio = 0;
     bool best_motive = false;
     const Diplomacy& d = m_world.diplomacy();
+    std::uint32_t far = 0;
+    std::uint32_t liked = 0;
     for (std::size_t bi = 0; bi < st.stances.size(); ++bi) {
         const auto b = static_cast<PlayerId>(bi);
         const Player* pl = m_world.player(b);
@@ -691,14 +718,20 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             }
         } else if (b == p.player || pl->status != PlayerStatus::Playing ||
                    (pl->role != PlayerRole::Human && pl->role != PlayerRole::Computer) ||
-                   m_world.behaviour(*pl) != FactionBehaviour::Settlers || d.allied(p.player, b) ||
-                   !aggressor_target(d.mood(m_world, p.player, b, 0, now_ms()), rival_near(p, b, nullptr), own,
-                                     view(p).threat(b))) {
-            // Open1602: the aggressor's candidates are near rivals it does not like and that are not
-            // clearly weaker, instead of those it presses.
+                   m_world.behaviour(*pl) != FactionBehaviour::Settlers || d.allied(p.player, b) || b == st.appeased) {
+            continue;
+        } else if (const bool near = rival_near(p, b, nullptr);
+                   !aggressor_target(d.mood(m_world, p.player, b, 0, now_ms(), false), near)) {
+            // Open1602: the aggressor's candidates are near rivals it does not like, instead of
+            // those it presses; trade alone does not make it like one, tribute and gifts do.
+            ++(near ? liked : far);
             continue;
         }
-        const std::uint64_t ratio = std::uint64_t{own} * 1000U / std::max<std::uint32_t>(1, view(p).threat(b));
+        // The aggressor picks the rival nearest to its kind of fight, one about as strong as itself
+        // (aggressor_rank); the others the weakest they press.
+        const std::uint64_t ratio = surprise
+                                        ? aggressor_rank(own, view(p).threat(b))
+                                        : std::uint64_t{own} * 1000U / std::max<std::uint32_t>(1, view(p).threat(b));
         // Open1602 (Merlin, 2026-11-23): an improved computer that has to plant a good on
         // half-fertile land, with no free island to grow it fully, turns its war on a rival that
         // holds such an island (holds_wanted_crop) before any other it presses.
@@ -710,6 +743,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         }
     }
     if (best == kNoPlayer) {
+        if (surprise) {
+            log(p, "surprise war held back: no target (%u far, %u liked)", far, liked);
+        }
         return;
     }
     // An army of soldiers, not the cannons of its ships: the war is won on land.
@@ -720,17 +756,21 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         if (pays_upkeep(m_world, player(p))) {
             const std::int64_t per_unit = unit_upkeep_estimate(p);
             if (per_unit * std::max<std::uint32_t>(units, bal.ai_war_units) > arming_budget(p)) {
+                held("an army its economy does not carry");
                 return;
             }
         }
+        held("arming");
         st.war_arming = true;
         return;
     }
     if (!war_carried(p)) {
+        held("a war its economy does not carry");
         return;
     }
     // Open1602: the aggressor's war comes as a surprise, at one look of many.
     if (surprise && !aggressor_roll(rng(), now_ms(), p.player, level)) {
+        held("the roll");
         return;
     }
     log(p, "declares war on player %u (war plan, %u soldiers, strength %u against %u%s)", best, units, own,
@@ -905,9 +945,15 @@ bool Engine::war_carried(const AiPlayer& p) const {
     return ai::war_carried(war_gold_input(p));
 }
 
-bool aggressor_target(std::int32_t mood, bool near, std::uint32_t own, std::uint32_t theirs) noexcept {
-    return near && mood < kAggressorWarMood &&
-           std::uint64_t{theirs} * 100U >= std::uint64_t{own} * kAggressorWarStrength;
+bool aggressor_target(std::int32_t mood, bool near) noexcept {
+    return near && mood < kAggressorWarMood;
+}
+
+std::uint64_t aggressor_rank(std::uint32_t own, std::uint32_t theirs) noexcept {
+    // Highest for a rival of kAggressorWarStrength percent of its own strength, lower the further
+    // off either way.
+    const std::int64_t gap = std::int64_t{theirs} * 100 - std::int64_t{own} * kAggressorWarStrength;
+    return ~std::uint64_t{0} - static_cast<std::uint64_t>(gap < 0 ? -gap : gap);
 }
 
 bool aggressor_roll(Random rng, std::uint64_t now_ms, PlayerId player, std::uint8_t level) noexcept {

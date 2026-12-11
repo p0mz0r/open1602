@@ -266,8 +266,9 @@ void write_rules(Writer& out, const Rules& r) {
         values.emplace_back(kShipHolds, 1U);
     }
     // The aggressor only when it can be dealt: the games of the versions before it, which have no
-    // key, dealt three characters (read_rules).
-    if (r.aggressors) {
+    // key, dealt three characters (read_rules); the original's computers have no character, so a
+    // classic game keeps its bytes whatever the setting says.
+    if (r.aggressors && !r.bugs.classic_ai) {
         values.emplace_back(kAggressors, 1U);
     }
     // Rarer eruptions and outbreaks only when not the original's: the original's way keeps the

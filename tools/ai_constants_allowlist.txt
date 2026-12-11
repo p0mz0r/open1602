@@ -122,13 +122,13 @@ kAggressorCushionDivisor | engine/sim/src/ai/ai_tables.hpp | derived from: half 
 2 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorCushionDivisor, half the budget's cushion for the aggressor's colonies
 kAggressorWarRestMs | engine/sim/src/ai/ai_tables.hpp | derived from: the user's shorter rest between the aggressor's wars, 20 minutes within the agreed 15 to 20, against kWarRestMs' 30
 1'200'000 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorWarRestMs, 20 minutes in game milliseconds
-kAggressorWarOdds | engine/sim/src/ai/ai_tables.hpp | derived from: the user's surprise war at about one look in 20 on the hardest level: (3 + 1) in 80, one in 80 on the easiest
-80 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorWarOdds, (difficulty + 1) in 80 gives the agreed one in 20 on the hardest level
+kAggressorWarOdds | engine/sim/src/ai/ai_tables.hpp | derived from: measured: the supply, gold and army checks before the roll let an aggressor reach it a few times in a game of hours (bench of review round 2), so (difficulty + 1) in 8 gives some surprise wars a game, not one each look
+8 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorWarOdds, (difficulty + 1) in 8 at the looks that pass every other check
 kAggressorWarMood | engine/sim/src/ai/ai_tables.hpp | derived from: the mood below which the user's aggressor picks a target (about 30), above kPartnerMood's 20 so that a partner's mood alone does not spare a rival, below the tribute's reach
 30 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorWarMood, the agreed target mood
-kAggressorWarStrength | engine/sim/src/ai/ai_tables.hpp | derived from: the user's target strength, at least about 90 percent of the aggressor's own
+kAggressorWarStrength | engine/sim/src/ai/ai_tables.hpp | derived from: the user's target strength, about 90 percent of the aggressor's own, the rank's best (aggressor_rank); it ranks the targets, it does not filter them
 90 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorWarStrength, the agreed 90 percent
 kAggressorPeaceMood | engine/sim/src/ai/ai_tables.hpp | derived from: the mood at which the user's aggressor is appeased at war (about 40), above kAggressorWarMood so that an appeased rival is no target again at once
 40 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorPeaceMood, the agreed appeasement mood
-100 | engine/sim/src/ai/ai_strategy.cpp | derived from: the percent scale of kAggressorWarStrength, in aggressor_target (theirs * 100 >= own * percent)
+100 | engine/sim/src/ai/ai_strategy.cpp | derived from: the percent scale of kAggressorWarStrength, in aggressor_rank (theirs * 100 - own * percent)
 kStateWithAggressor | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 21 (kStateWithWithdrawnOffers + 1), written while a computer is an aggressor
