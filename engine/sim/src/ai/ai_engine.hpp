@@ -647,9 +647,10 @@ public:
     [[nodiscard]] bool room_colony_affordable_for(const AiPlayer& p) const {
         return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p));
     }
-    /// Whether `p`'s budget carries a colony now as its colony plan and war_settles weigh it
+    /// Whether `p`'s budget carries a colony now as its colony plan weighs it
     /// (colony_affordable); for tests.
     [[nodiscard]] bool colony_affordable_for(const AiPlayer& p) const { return colony_affordable(p, 0); }
+    [[nodiscard]] bool war_colony_affordable_for(const AiPlayer& p) const { return war_colony_affordable(p); }
     [[nodiscard]] bool attack_ok_for(AiPlayer& p, const City& t) {
         std::size_t convoy = 1;
         return attack_ok(p, t, convoy);
@@ -1139,6 +1140,7 @@ private:
     [[nodiscard]] bool fertile_island_open(const AiPlayer& p, std::uint8_t crop) const;
     /// Improved computers: its budget would found a colony for `crop` now.
     [[nodiscard]] bool colony_affordable(const AiPlayer& p, std::uint8_t crop) const;
+    [[nodiscard]] bool war_colony_affordable(const AiPlayer& p) const;
     /// Improved computers: an island it knows grows `crop` fully and has no city yet.
     [[nodiscard]] bool fertile_island_free(const AiPlayer& p, std::uint8_t crop) const;
     /// Improved computers: `b` holds a city on an island that grows fully a crop whose good the

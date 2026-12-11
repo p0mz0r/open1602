@@ -674,7 +674,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             // cash lasts to the next look, until kAggressorSettleFails looks in a row without
             // progress: its own mobilising made the colony's budget fail. Solvent now, by the test
             // of a look without progress (short_of_gold after war_fails).
-            if (rivals() && !war_settles(settle_room(p), colony_affordable(p, kAnyCrop))) {
+            if (rivals() && !war_settles(settle_room(p), war_colony_affordable(p))) {
                 const Budget b = gold_budget(p);
                 if (settle_grace(aggressor(p), st.war_fails, war_carried(p), short_of_gold(p), b.cash, b.net,
                                  static_cast<std::int64_t>(kLookMinutes))) {
@@ -724,7 +724,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // limit.
     // Merlin (2026-11-24): an island its war frees it may settle above its city limit, so with the
     // scaled limit the limit no longer stops the war.
-    if (rivals() && !war_settles(settle_room(p), colony_affordable(p, kAnyCrop))) {
+    if (rivals() && !war_settles(settle_room(p), war_colony_affordable(p))) {
         held("could not settle what it razes");
         return;
     }
@@ -859,6 +859,20 @@ bool Engine::settle_room(const AiPlayer& p) const {
 
 bool Engine::stock_covers(std::uint32_t shortfall, std::uint64_t held, std::uint64_t minutes) noexcept {
     return held >= std::uint64_t{shortfall} * minutes;
+}
+
+bool Engine::war_colony_affordable(const AiPlayer& p) const {
+    const Budget b = spend_budget(p, Spend::Colony, planned_colony_gold(p));
+    const Commitment c = colony_commitment(p, kAnyCrop);
+    if (b.allows(c)) {
+        return true;
+    }
+    // Only the war decision may wait for a room colony's savings until the first war look.
+    // Founding still needs cash now; delivery and horizon retain their original forecasts.
+    constexpr std::uint64_t kLookMinutes = kWarCheckMs / 60'000;
+    return aggressor(p) && room_saving(p) &&
+           b.at(c, 0) + std::int64_t{earned_income(p)} * static_cast<std::int64_t>(kLookMinutes) >= b.cushion() &&
+           b.at(c, std::min(c.delay, b.horizon)) >= b.cushion() && b.at(c, b.horizon) >= b.cushion();
 }
 
 bool Engine::war_settles(bool room, bool affordable) noexcept {

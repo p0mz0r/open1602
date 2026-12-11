@@ -1602,9 +1602,16 @@ TEST_CASE("ai budget: an aggressor whose room colony waits for gold alone keeps 
         std::int64_t reserved = 0;
         bool colony = false;
         std::int64_t switched = 0;  // reserved once it is a settler again
+        bool war_colony = false;
     };
-    const auto saved = [](std::int32_t money, std::uint32_t taxpayers, std::uint8_t character, World world) {
+    const auto saved = [](std::int32_t money, std::uint32_t taxpayers, std::uint8_t character, World world,
+                          std::uint32_t horizon = 0) {
         Coast a;
+        if (horizon != 0) {
+            sim::Balance balance = a.world.balance();
+            balance.ai_budget_horizon_minutes = horizon;
+            a.world.set_balance(balance);
+        }
         a.world.player(kComputer)->money = money;
         a.build(kKontor, 28, 14, kComputer, 0);
         if (world == World::Blocked) {
@@ -1630,6 +1637,7 @@ TEST_CASE("ai budget: an aggressor whose room colony waits for gold alone keeps 
         p.max_stage = sim::ai::stage::kMain2;
         p.strategy.character = character;
         Saved r{engine.reserved_for(p), engine.room_colony_affordable_for(p), 0};
+        r.war_colony = engine.war_colony_affordable_for(p);
         p.strategy.character = sim::ai::character::kSettler;
         r.switched = engine.reserved_for(p);
         return r;
@@ -1638,6 +1646,12 @@ TEST_CASE("ai budget: an aggressor whose room colony waits for gold alone keeps 
     const Saved poor = saved(1000, 400, character::kAggressor, World::Open);
     CHECK(poor.reserved > 1000);  // all it has and more is the colony's
     CHECK(!poor.colony);
+    CHECK(poor.war_colony);  // the war can wait for savings, actual founding cannot
+    CHECK(!saved(1000, 400, character::kAggressor, World::Open, 2).war_colony);  // delivery still fails
+    CHECK(!saved(0, 40, character::kAggressor, World::Open).war_colony);
+    CHECK(!saved(1000, 400, character::kSettler, World::Open).war_colony);
+    CHECK(!saved(1000, 400, character::kAggressor, World::Blocked).war_colony);
+    CHECK(!saved(1000, 400, character::kAggressor, World::Capped).war_colony);
     CHECK(poor.switched == 0);                                                     // a settler again: nothing kept back
     CHECK(saved(1000, 0, character::kAggressor, World::Open).reserved == 0);       // no income to save from
     CHECK(saved(1000, 400, character::kSettler, World::Open).reserved == 0);       // the others do not

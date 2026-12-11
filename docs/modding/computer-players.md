@@ -671,8 +671,10 @@ game. The characters are dealt out: each computer gets one the fewest others hav
   only from the citizens), asked for at every look of its home city before its routine
   construction (`room colony: ...` in the log), and a looser colony budget: the land gold (`land_colony_money`)
   in hand whatever its goal and half the budget's cushion (`cushion_minutes`), while the
-  gold must still last now, at the delivery and at the horizon; the colony plan and the war's
-  test of a colony weigh it on the same budget. Once only the gold holds its room colony back
+  gold must still last now, at the delivery and at the horizon. For the war decision only,
+  a room colony it is saving for may count ten minutes of income including trade towards
+  the cash needed now; delivery and horizon must still pass their unchanged forecasts.
+  Actually founding the colony still needs all three checks. Once only the gold holds its room colony back
   (below its city limit, with an island to found it on, and its income with its trade
   positive), it keeps the colony's gold back from its other spending, houses
   included, until the colony can be founded. Its stances come about as everyone's, but its
