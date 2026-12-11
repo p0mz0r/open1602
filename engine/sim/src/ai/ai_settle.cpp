@@ -2154,7 +2154,7 @@ std::uint32_t Engine::city_room(const AiPlayer& p) const {
     if (!rivals()) {
         return city_limit();
     }
-    const std::uint32_t limit = city_limit(p.strategy.character);
+    const std::uint32_t limit = city_limit(aggressor(p));
     const VictoryConditions& v = m_sim.rules().victory;
     std::int32_t mission = 0;
     if (const MissionId m = player(p).mission; m < m_world.missions().size()) {
@@ -2173,7 +2173,7 @@ std::uint32_t Engine::goal_city_count(std::uint32_t islands, std::uint8_t percen
     return std::max(share, static_cast<std::uint32_t>(std::max(mission_min, 0)));
 }
 
-std::uint32_t Engine::city_limit(std::uint8_t character) const {
+std::uint32_t Engine::city_limit(bool aggressor) const {
     if (m_sim.rules().computer_cities == ComputerCities::Original) {
         return kOriginalCityLimit;
     }
@@ -2186,7 +2186,7 @@ std::uint32_t Engine::city_limit(std::uint8_t character) const {
         players += (pl.role == PlayerRole::Human || pl.role == PlayerRole::Computer) && pl.active() ? 1U : 0U;
     }
     // Open1602: the aggressor settles on whatever the difficulty.
-    const std::uint32_t most = character == character::kAggressor
+    const std::uint32_t most = aggressor
                                    ? kAggressorCityLimitMost
                                    : kCityLimitMost[std::min<std::size_t>(difficulty(), kCityLimitMost.size() - 1)];
     return std::clamp(islands / std::max(players, 1U), kOriginalCityLimit, most);
@@ -2212,8 +2212,7 @@ bool Engine::wants_room(const AiPlayer& p) const {
     if (p.cities == 0 || p.max_stage < stage::kCitizens || p.settle.active) {
         return false;
     }
-    const bool aggressor = p.strategy.character == character::kAggressor;
-    if (now_ms() - p.settle.last_ms < (aggressor ? kAggressorRoomPauseMs : kRoomPauseMs) ||
+    if (now_ms() - p.settle.last_ms < (aggressor(p) ? kAggressorRoomPauseMs : kRoomPauseMs) ||
         (p.cities >= city_room(p) && !freed_island(p))) {
         return false;
     }
@@ -2270,9 +2269,8 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
     // Open1602: an improved computer founds one colony after the other: the next only once the
     // last one's costs show in its income (kColonySpacingMs). Three founded within forty minutes
     // spent the gold of a lone home city, whose income then could not carry them.
-    const bool aggressor = p.strategy.character == character::kAggressor;
     if (rivals() && n >= 2 &&
-        now_ms() - p.settle.last_ms < (aggressor ? kAggressorColonySpacingMs : kColonySpacingMs)) {
+        now_ms() - p.settle.last_ms < (aggressor(p) ? kAggressorColonySpacingMs : kColonySpacingMs)) {
         return false;
     }
     std::vector<std::uint8_t> wanted{ware::kWineField};

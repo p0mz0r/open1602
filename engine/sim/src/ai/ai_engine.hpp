@@ -449,9 +449,17 @@ public:
     [[nodiscard]] const Sheet& sheet() const noexcept { return m_sheet; }
 
     /// How many cities a computer founds at most (Rules::computer_cities): four as in the original,
-    /// or the world's islands shared among its players, by the difficulty; for the aggressor
+    /// or the world's islands shared among its players, by the difficulty; for an `aggressor`
     /// (Open1602) up to kAggressorCityLimitMost whatever the difficulty.
-    [[nodiscard]] std::uint32_t city_limit(std::uint8_t character = character::kNone) const;
+    [[nodiscard]] std::uint32_t city_limit(bool aggressor = false) const;
+    /// Open1602: whether `p` is an improved computer with the aggressor's character; the
+    /// original's computers have no character, whatever a state says (Rules::bugs.classic_ai).
+    [[nodiscard]] bool aggressor(const AiPlayer& p) const;
+    /// Open1602 (o1602-tool aggressor): gives the computer of seat `player` the `character`. A
+    /// computer seat without a state yet (a person's seat in a game saved after the host left) is
+    /// taken on first, as the next step would. False for the original's computers, the pirates, a
+    /// seat no computer plays and a character that is none.
+    bool set_character(PlayerId player, std::uint8_t character);
     /// How many cities `p` founds at most: the city limit, for an improved computer raised to what
     /// the game's victory asks (goal_city_count).
     [[nodiscard]] std::uint32_t city_room(const AiPlayer& p) const;
@@ -606,6 +614,10 @@ public:
     [[nodiscard]] std::uint32_t army_target_for(const AiPlayer& p) const { return army_target(p); }
     /// The war plan's step for tests (war_plan).
     void war_plan_for(AiPlayer& p) { war_plan(p, false); }
+    /// Whether `p`'s budget carries a colony for room now (wants_room's test); for tests.
+    [[nodiscard]] bool room_colony_affordable_for(const AiPlayer& p) const {
+        return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p));
+    }
     [[nodiscard]] bool attack_ok_for(AiPlayer& p, const City& t) {
         std::size_t convoy = 1;
         return attack_ok(p, t, convoy);

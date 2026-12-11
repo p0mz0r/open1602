@@ -1587,7 +1587,7 @@ void Engine::update_fleet_target(AiPlayer& p) {
     const auto n = static_cast<std::int32_t>(p.cities);
     p.ships_per_city = n > 1 ? std::max(1, ships / n + 1) : ships;
     // At most four as in the original, or as many as the computer may found (Rules::computer_cities).
-    std::int32_t t = std::min(n, static_cast<std::int32_t>(city_limit(p.strategy.character)));
+    std::int32_t t = std::min(n, static_cast<std::int32_t>(city_limit(aggressor(p))));
     std::int32_t supply = 0;
     if (rivals()) {
         // Open1602: an improved computer keeps one ship to guard each city and as many more as its

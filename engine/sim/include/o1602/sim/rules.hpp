@@ -382,6 +382,12 @@ struct Rules {
     /// more, as the small one does. On by default; the original's settings keep the original's holds.
     bool large_ship_holds = true;
 
+    /// Open1602: improved computers can be dealt the aggressor (docs/modding/computer-players.md)
+    /// besides the trader, the conqueror and the settler. On for new games; a game saved before
+    /// the setting (without its key) deals the three it dealt, so that it goes on as it was. Off
+    /// with the original's settings.
+    bool aggressors = true;
+
     /// Which towns are discovered from the start (players, natives, pirates) or only by ship.
     Reveal reveal = Reveal::Original;
 
@@ -447,6 +453,7 @@ struct Rules {
         r.more_kontors = false;
         r.wider_hunting = false;
         r.large_ship_holds = false;
+        r.aggressors = false;
         r.reveal = Reveal::Original;
         r.map_visibility = MapVisibility::All;
         r.fertile_fields = false;

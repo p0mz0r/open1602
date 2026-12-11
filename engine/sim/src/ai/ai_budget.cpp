@@ -165,6 +165,11 @@ std::int64_t Engine::planned_colony_gold(const AiPlayer& p) const {
 bool Engine::can_commit(const AiPlayer& p, const Commitment& c, Spend what, std::int64_t own) const {
     Budget b = gold_budget(p);
     b.reserved -= own;
+    // Open1602: the aggressor founds its colonies on a thinner cushion; the gold still has to
+    // last now, at the delivery and at the horizon.
+    if (aggressor(p) && (what == Spend::Colony || what == Spend::RoomColony || what == Spend::GoalColony)) {
+        b.cushion_minutes /= kAggressorCushionDivisor;
+    }
     const Refusal r = b.refusal(c);
     if (r != Refusal::None && logging()) {
         // Logged once a game minute per kind of plan, to measure which check refuses what.

@@ -983,25 +983,30 @@ TEST_CASE("ai: two runs of the same game stay the same, tick by tick") {
 // CI (GCC, Clang, MSVC, Apple Clang), so a difference between compilers or standard libraries shows
 // here. A change that alters the game on purpose updates the number, and says why in its PR.
 TEST_CASE("ai: a computer's first minutes give the same state on every platform") {
-    Game g;
-    sim::Simulation s(g.world, g.buildings, g.figures);
-    run(s, 90'000);
-    const std::uint64_t hash = s.state_hash();
-    // Names left empty without Text.cod (MD-10); SIMU in parts (DS-3); tiles by blocks (TB-26); a ship
-    // whose goods do not fit at home is free again; the computers' state version 4 (a search's target);
-    // the revised bread chain by default; the computers' state version 5 (the slots counted).
-    // The wider hunter's hut by default. The military's state version 4 (the unit that goes first).
-    // Up to 16 cities on an island by default (only the rules' bytes); improved computers without
-    // the original's gifts, setting their own taxes, seeing only what their ships saw; the
-    // computers' state version 9 (fleet target hold, left islands). Improved computers' cities
-    // keep the figures of the statistics windows (their overview). The aggressor dealt out among
-    // the characters.
-    constexpr std::uint64_t kExpected = 0x7a383d0c8f97e52dULL;
-    if (hash != kExpected) {
-        std::printf("  state hash after 90 s: 0x%016llx\n", static_cast<unsigned long long>(hash));
+    // Rules::aggressors off: the three characters of the games saved before the aggressor.
+    for (const bool aggressors : {false, true}) {
+        sim::Rules rules;
+        rules.aggressors = aggressors;
+        Game g;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        run(s, 90'000);
+        const std::uint64_t hash = s.state_hash();
+        // Names left empty without Text.cod (MD-10); SIMU in parts (DS-3); tiles by blocks (TB-26); a ship
+        // whose goods do not fit at home is free again; the computers' state version 4 (a search's target);
+        // the revised bread chain by default; the computers' state version 5 (the slots counted).
+        // The wider hunter's hut by default. The military's state version 4 (the unit that goes first).
+        // Up to 16 cities on an island by default (only the rules' bytes); improved computers without
+        // the original's gifts, setting their own taxes, seeing only what their ships saw; the
+        // computers' state version 9 (fleet target hold, left islands). Improved computers' cities
+        // keep the figures of the statistics windows (their overview). With
+        // Rules::aggressors (its key in the rules) the aggressor dealt out among the characters.
+        const std::uint64_t kExpected = aggressors ? 0xd00ed856223276cbULL : 0xe5bb67b33e28d788ULL;
+        if (hash != kExpected) {
+            std::printf("  state hash after 90 s: 0x%016llx\n", static_cast<unsigned long long>(hash));
+        }
+        CHECK(hash == kExpected);
+        CHECK(g.cities_of(kComputer) == 1);
     }
-    CHECK(hash == kExpected);
-    CHECK(g.cities_of(kComputer) == 1);
 }
 
 TEST_CASE("ai: the fingerprint with the blocks' hashes kept is the one taken anew while the computer builds (TB-26)") {
@@ -2890,8 +2895,7 @@ TEST_CASE("ai: the aggressor founds up to 25 cities whatever the difficulty, sti
         sim::ai::State state;
         sim::ai::Engine engine(s, state);
         const std::uint32_t others = engine.city_limit();
-        CHECK(engine.city_limit(sim::ai::character::kSettler) == others);
-        return std::pair{engine.city_limit(sim::ai::character::kAggressor), others};
+        return std::pair{engine.city_limit(true), others};
     };
     CHECK((limit(60, 0) == std::pair{25U, 6U}));  // 30 islands each: 25 on the easiest level too
     CHECK((limit(60, 3) == std::pair{25U, 12U}));

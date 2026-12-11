@@ -954,7 +954,11 @@ int cmd_set_rules(const Args& args) {
 }
 
 int cmd_aggressor(const Args& args) {
-    if (args.positional.empty() || args.positional.size() > 2 ||
+    // Only its own options: a mistyped --player would otherwise make every computer an aggressor.
+    const bool known = std::ranges::all_of(args.options, [](const auto& o) {
+        return o.first == "--player" || o.first == "--overwrite" || o.first == "--mods";
+    });
+    if (!known || args.positional.empty() || args.positional.size() > 2 ||
         (args.options.contains("--player") && !args.number("--player"))) {
         return usage();
     }
@@ -1006,34 +1010,66 @@ int cmd_aggressor(const Args& args) {
     static constexpr std::array<std::string_view, 5> kCharacters = {"none yet", "trader", "conqueror", "settler",
                                                                     "aggressor"};
     constexpr std::uint8_t kAggressor = 4;  // ai::character::kAggressor
+    const auto character = [&](sim::PlayerId player) -> std::optional<std::uint8_t> {
+        for (const sim::ComputerPlayers::View& v : simulation.computers().view()) {
+            if (v.player == player) {
+                return v.character;
+            }
+        }
+        return std::nullopt;  // a computer seat without a state yet (a game saved after the host left)
+    };
     const std::optional<std::size_t> only = args.number("--player");
+    if (only && (*only >= world.players().size() || world.players()[*only].role != sim::PlayerRole::Computer)) {
+        std::fprintf(stderr, "error: player %zu is no computer player\n", *only);
+        return 1;
+    }
     std::size_t switched = 0;
-    for (const sim::ComputerPlayers::View& v : simulation.computers().view()) {
-        const sim::Player* pl = world.player(v.player);
-        if (pl == nullptr || pl->role != sim::PlayerRole::Computer) {
+    for (std::size_t i = 0; i < world.players().size(); ++i) {
+        const auto id = static_cast<sim::PlayerId>(i);
+        if (world.players()[i].role != sim::PlayerRole::Computer) {
             continue;
         }
-        const bool pick = write && (!only || *only == v.player) && v.character != kAggressor;
-        if (pick && simulation.computers().set_character(v.player, kAggressor)) {
+        const std::optional<std::uint8_t> was = character(id);
+        const bool pick = write && (!only || *only == i) && was != kAggressor;
+        if (pick) {
+            // A seat without a state is taken on first, as the computers' next step would.
+            if (!simulation.computers().set_character(id, kAggressor)) {
+                std::fprintf(stderr, "error: player %zu could not be made an aggressor\n", i);
+                return 1;
+            }
             ++switched;
         }
-        std::printf("player %u: %s%s\n", static_cast<unsigned>(v.player),
-                    kCharacters[std::min<std::size_t>(v.character, kCharacters.size() - 1)].data(),
+        std::printf("player %zu: %s%s\n", i,
+                    was ? kCharacters[std::min<std::size_t>(*was, kCharacters.size() - 1)].data() : "no state yet",
                     pick ? " -> aggressor" : "");
     }
     if (!write) {
         return 0;
     }
-    if (only && switched == 0) {
-        std::fprintf(stderr, "error: player %zu is no computer player that is not an aggressor already\n", *only);
-        return 1;
-    }
     auto bytes = sim::write_game(world, (*own)->buildings, &simulation);
     if (!bytes) {
         return fail(bytes.error());
     }
-    if (auto status = annokit::core::write_file(out, *bytes); !status) {
-        return fail(status.error());
+    if (args.flag("--overwrite")) {
+        // The old file or the whole new one, never half of it (also when out is in).
+        if (auto status = annokit::core::write_file_atomic(out, *bytes); !status) {
+            return fail(status.error());
+        }
+    } else {
+        // Written beside, then linked in under its name only if nothing is there by now.
+        fs::path part = out;
+        part += ".part";
+        if (auto status = annokit::core::write_file(part, *bytes); !status) {
+            return fail(status.error());
+        }
+        fs::create_hard_link(part, out, ec);
+        std::error_code removed;
+        fs::remove(part, removed);
+        if (ec) {
+            std::fprintf(stderr, "error: %s: %s; pass --overwrite to replace it\n", out.string().c_str(),
+                         ec.message().c_str());
+            return 1;
+        }
     }
     std::printf("%s: %zu computer players made aggressors\n", out.string().c_str(), switched);
     return 0;

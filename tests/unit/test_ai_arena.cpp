@@ -635,50 +635,55 @@ TEST_CASE("ai arena: a game saved while the computers build goes on as if never 
 TEST_CASE("ai arena: an hour of two computers develops the same on every platform (golden hash)") {
     const auto minutes_text = annokit::core::environment_variable("O1602_DETERMINISM_MINUTES");
     const unsigned long minutes = minutes_text ? std::stoul(*minutes_text) : 60UL;
-    Arena a;
-    sim::Simulation s(a.world, a.buildings, a.figures);
-    std::string out;
-    for (unsigned long minute = 1; minute <= minutes; ++minute) {
-        if (minute % 10 == 0) {
-            // Half a minute, then through a savegame, then the other half on both.
-            run(s, 30'000);
-            const auto bytes = sim::write_game(a.world, a.buildings, &s, sim::SaveOptions{false});
-            REQUIRE(bytes.ok());
-            auto loaded = sim::read_game(*bytes, a.buildings, nullptr, &a.figures);
-            REQUIRE(loaded.ok());
-            sim::World world = std::move(loaded).value();
-            sim::Simulation copy(world, a.buildings, a.figures);
-            run(s, 30'000);
-            run(copy, 30'000);
-            CHECK(copy.state_hash() == s.state_hash());
-        } else {
-            run(s, 60'000);
+    // Rules::aggressors off: the three characters of the games saved before the aggressor.
+    for (const bool aggressors : {false, true}) {
+        sim::Rules rules;
+        rules.aggressors = aggressors;
+        Arena a;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        std::string out;
+        for (unsigned long minute = 1; minute <= minutes; ++minute) {
+            if (minute % 10 == 0) {
+                // Half a minute, then through a savegame, then the other half on both.
+                run(s, 30'000);
+                const auto bytes = sim::write_game(a.world, a.buildings, &s, sim::SaveOptions{false});
+                REQUIRE(bytes.ok());
+                auto loaded = sim::read_game(*bytes, a.buildings, nullptr, &a.figures);
+                REQUIRE(loaded.ok());
+                sim::World world = std::move(loaded).value();
+                sim::Simulation copy(world, a.buildings, a.figures, rules);
+                run(s, 30'000);
+                run(copy, 30'000);
+                CHECK(copy.state_hash() == s.state_hash());
+            } else {
+                run(s, 60'000);
+            }
+            char line[64];
+            std::snprintf(line, sizeof line, "%3lu %016llx\n", minute, static_cast<unsigned long long>(s.state_hash()));
+            out += line;
         }
-        char line[64];
-        std::snprintf(line, sizeof line, "%3lu %016llx\n", minute, static_cast<unsigned long long>(s.state_hash()));
-        out += line;
-    }
-    CHECK(!s.state_damaged());
-    CHECK(a.houses(kFirst) >= 100);
-    CHECK(a.houses(kSecond) >= 100);
-    if (const auto path = annokit::core::environment_variable("O1602_HASH_OUT")) {
-        std::ofstream(*path, std::ios::binary) << out;
-    }
-    if (minutes == 60) {
-        // The computers' state version 4 (a search's target); the revised bread chain by default;
-        // a woodcutter where trees are few when no place has many; public buildings amid the houses,
-        // with a little chance. The military's state version 4 (the unit that goes first); chasing
-        // leaves half the way searches of a tick to units with a way to go; up to 16 cities on an island
-        // by default (only the rules' bytes); town zones and styles (state version 8); improved
-        // computers without the original's gifts, setting their own taxes, moving on with less gold, seeing only what
-        // their ships saw; saving for a colony whose crop none of their islands grows. Their
-        // cities keep the figures of the statistics windows (their overview). One colony decision a
-        // step, among the original's motives, with the ship kept for it; a crop only while the
-        // island search can found a colony (D2). Another tavern, school or church while houses that
-        // need it lack it, until its search found no site (PB.7c). One building task at a time: no
-        // second one takes over the search and reservation of the first (feedback 22). The aggressor
-        // dealt out among the characters.
-        test::check_golden("arena after an hour", s.state_hash(), 0xe40abf76227acaaeULL);
+        CHECK(!s.state_damaged());
+        CHECK(a.houses(kFirst) >= 100);
+        CHECK(a.houses(kSecond) >= 100);
+        if (const auto path = annokit::core::environment_variable("O1602_HASH_OUT")) {
+            std::ofstream(*path, std::ios::binary) << out;
+        }
+        if (minutes == 60) {
+            // The computers' state version 4 (a search's target); the revised bread chain by default;
+            // a woodcutter where trees are few when no place has many; public buildings amid the houses,
+            // with a little chance. The military's state version 4 (the unit that goes first); chasing
+            // leaves half the way searches of a tick to units with a way to go; up to 16 cities on an island
+            // by default (only the rules' bytes); town zones and styles (state version 8); improved
+            // computers without the original's gifts, setting their own taxes, moving on with less gold, seeing only
+            // what their ships saw; saving for a colony whose crop none of their islands grows. Their cities keep the
+            // figures of the statistics windows (their overview). One colony decision a step, among the original's
+            // motives, with the ship kept for it; a crop only while the island search can found a colony (D2). Another
+            // tavern, school or church while houses that need it lack it, until its search found no site (PB.7c). One
+            // building task at a time: no second one takes over the search and reservation of the first (feedback 22).
+            // With Rules::aggressors (its key in the rules) the aggressor dealt out among the characters.
+            test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
+                               s.state_hash(), aggressors ? 0xce5719ee13519816ULL : 0x221d025ed577efd2ULL);
+        }
     }
 }
 
@@ -787,11 +792,13 @@ TEST_CASE("ai arena: an improved computer's alliance offer stands through a dip 
     REQUIRE(d.relation(kFirst, kSecond).alliance == sim::Treaty::None);
     // Withdrawn, it offers that partner no alliance for an hour, even when it likes it again; the
     // pause outlasts a save.
-    CHECK(s.computers().state_version() == 20);
+    // 21 with an aggressor among the two.
+    const std::uint16_t version = s.computers().state_version();
+    CHECK(version >= 20);
     const std::vector<std::uint8_t> bytes = saved(s.computers());
     annokit::core::ByteReader in(bytes);
     sim::ComputerPlayers computers(s);
-    REQUIRE(computers.load(in, 20).ok());
+    REQUIRE(computers.load(in, version).ok());
     CHECK(saved(computers) == bytes);
     const auto offered_within = [&](int minutes) {
         for (int step = 0; step < minutes * 6; ++step) {
@@ -886,6 +893,8 @@ TEST_CASE("ai arena: a computer made an aggressor (o1602-tool aggressor) stays o
     CHECK(!s.computers().set_character(kFirst, 5));
     CHECK(!s.computers().set_character(7, 4));  // no computer
     REQUIRE(s.computers().set_character(kSecond, 4));
+    // Written in a version the versions before the aggressor skip (their computers start anew).
+    CHECK(s.computers().state_version() == 21);
     const auto bytes = sim::write_game(a.world, a.buildings, &s, sim::SaveOptions{false});
     REQUIRE(bytes.ok());
     auto loaded = sim::read_game(*bytes, a.buildings, nullptr, &a.figures);
@@ -905,6 +914,13 @@ TEST_CASE("ai arena: a computer made an aggressor (o1602-tool aggressor) stays o
     CHECK(character(kSecond) == 4);
     run(back, 60'000);
     CHECK(character(kSecond) == 4);
+    // The original's computers have no character.
+    Arena c;
+    sim::Rules classic;
+    classic.bugs.classic_ai = true;
+    sim::Simulation sc(c.world, c.buildings, c.figures, classic);
+    run(sc, 60'000);
+    CHECK(!sc.computers().set_character(kSecond, 4));
 }
 
 TEST_CASE("ai arena: a computer without ships or yard buys the cheapest ship on offer") {

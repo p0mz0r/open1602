@@ -164,7 +164,8 @@ std::uint8_t Engine::stance_of(const AiPlayer& p, PlayerId other) const {
 
 std::int32_t Engine::colony_money(const AiPlayer& p) const {
     const std::uint8_t g = p.strategy.goal;
-    if (rivals() && (g == goal::kLand || g == goal::kGold)) {
+    // Open1602: the aggressor goes after land with that gold whatever its goal.
+    if (rivals() && (g == goal::kLand || g == goal::kGold || aggressor(p))) {
         return static_cast<std::int32_t>(std::min<std::uint32_t>(m_world.balance().ai_land_colony_money, 3000));
     }
     return 3000;
@@ -223,9 +224,12 @@ void Engine::plan_strategy(AiPlayer& p) {
                 ++taken[o.strategy.character];
             }
         }
-        const std::uint32_t fewest = *std::min_element(taken.begin() + 1, taken.end());
+        // Open1602: the aggressor only in games that deal it (Rules::aggressors); a game saved before
+        // deals the three it dealt.
+        const std::uint8_t dealt = m_sim.rules().aggressors ? character::kCount : character::kSettler;
+        const std::uint32_t fewest = *std::min_element(taken.begin() + 1, taken.begin() + 1 + dealt);
         std::vector<std::uint8_t> open;
-        for (std::uint8_t c = 1; c <= character::kCount; ++c) {
+        for (std::uint8_t c = 1; c <= dealt; ++c) {
             if (taken[c] == fewest) {
                 open.push_back(c);
             }
@@ -379,8 +383,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     } else if (aristocrats_near && !p.present[kSlotGoldMine]) {
         g = goal::kGold;
     } else if (p.cities < city_room(p) &&
-               (st.character == character::kSettler || st.character == character::kAggressor ||
-                (money >= 8000 && p.cities < 3)) &&
+               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && p.cities < 3)) &&
                p.max_stage >= stage::kMain2) {
         g = goal::kLand;
     }
@@ -597,11 +600,20 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         }
         // Open1602: the aggressor can be appeased (tribute): it offers peace once it likes its
         // target well enough, and signs the target's offer then (diplomacy).
-        if (st.character == character::kAggressor) {
-            const std::int32_t mood = m_world.diplomacy().mood(m_world, p.player, st.war_target, 0, now_ms());
+        if (aggressor(p)) {
+            const PlayerId b = st.war_target;
+            const std::int32_t mood = m_world.diplomacy().mood(m_world, p.player, b, 0, now_ms());
             if (mood >= kAggressorPeaceMood) {
-                log(p, "appeased by player %u (mood %d)", st.war_target, mood);
-                end_war(p, "appeased");
+                log(p, "appeased by player %u (mood %d)", b, mood);
+                end_war(p, "appeased");  // offers peace, unless the target has offered it
+                if (m_world.diplomacy().relation(p.player, b).peace == Treaty::Received) {
+                    DiplomacyOrder o;
+                    o.player = p.player;
+                    o.partner = b;
+                    o.kind = DiplomacyOrder::Kind::Peace;
+                    o.value = Treaty::Signed;
+                    execute(o);
+                }
                 return;
             }
         }
@@ -643,11 +655,11 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // the gold are there.
     st.war_arming = false;
     // Open1602: the aggressor wages its surprise wars on any level, after a shorter rest.
-    const bool aggressor = st.character == character::kAggressor;
-    const bool willing = aggressor || st.character == character::kConqueror ||
+    const bool surprise = aggressor(p);
+    const bool willing = surprise || st.character == character::kConqueror ||
                          (st.character == character::kSettler && level >= 2) || level >= 3;
     if (!willing || broke || p.max_stage < stage::kMain || !war_supplied(p) ||
-        (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < (aggressor ? kAggressorWarRestMs : kWarRestMs)) ||
+        (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < (surprise ? kAggressorWarRestMs : kWarRestMs)) ||
         player(p).scenario.has(scenario_flag::kPassive)) {
         return;
     }
@@ -673,7 +685,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         if (pl == nullptr || (pl->role == PlayerRole::Human && level == 0)) {
             continue;
         }
-        if (!aggressor) {
+        if (!surprise) {
             if (st.stances[bi] != stance::kPressure) {
                 continue;
             }
@@ -718,7 +730,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         return;
     }
     // Open1602: the aggressor's war comes as a surprise, at one look of many.
-    if (aggressor && !aggressor_roll(rng(), now_ms(), p.player, level)) {
+    if (surprise && !aggressor_roll(rng(), now_ms(), p.player, level)) {
         return;
     }
     log(p, "declares war on player %u (war plan, %u soldiers, strength %u against %u%s)", best, units, own,

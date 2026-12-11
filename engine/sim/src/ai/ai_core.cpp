@@ -537,6 +537,29 @@ void Engine::reset() {
     m_state.initialised = true;
 }
 
+bool Engine::aggressor(const AiPlayer& p) const {
+    return rivals() && p.strategy.character == character::kAggressor;
+}
+
+bool Engine::set_character(PlayerId player, std::uint8_t character) {
+    const Player* pl = m_world.player(player);
+    if (!rivals() || pl == nullptr || pl->role != PlayerRole::Computer || character == character::kNone ||
+        character > character::kCount) {
+        return false;
+    }
+    if (!m_state.initialised) {
+        reset();
+    }
+    adopt_new_computers();
+    for (AiPlayer& p : m_state.players) {
+        if (p.player == player && !p.pirates) {
+            p.strategy.character = character;
+            return true;
+        }
+    }
+    return false;
+}
+
 void Engine::adopt_new_computers() {
     // A slot the computer did not play before (a person's seat in a game saved after the host
     // left): it takes the slot on from what it finds there, as after loading a game of the original.
@@ -1467,6 +1490,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     for (const ai::AiPlayer& p : m_state->players) {
+        if (p.strategy.character == ai::character::kAggressor) {
+            return static_cast<std::uint16_t>(ai::kStateWithAggressor);
+        }
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
         if (!p.strategy.offers_withdrawn.empty()) {
             return static_cast<std::uint16_t>(ai::kStateWithWithdrawnOffers);
         }
@@ -1582,16 +1610,7 @@ std::uint32_t ComputerPlayers::city_limit() const {
 }
 
 bool ComputerPlayers::set_character(PlayerId player, std::uint8_t character) {
-    if (character == ai::character::kNone || character > ai::character::kCount) {
-        return false;
-    }
-    for (ai::AiPlayer& p : m_state->players) {
-        if (p.player == player && !p.pirates) {
-            p.strategy.character = character;
-            return true;
-        }
-    }
-    return false;
+    return m_engine->set_character(player, character);
 }
 
 void ComputerPlayers::city_founded(std::uint16_t island, std::uint8_t city) {

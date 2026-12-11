@@ -15,6 +15,7 @@
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/cod.hpp"
 #include "o1602/assets/figure_table.hpp"
+#include "o1602/sim/balance.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/world.hpp"
 
@@ -1229,10 +1230,15 @@ TEST_CASE("ai war plan: an improved computer ends its war once it could not sett
     CHECK(war_left(0, true));    // the original's computers: as before
 }
 
-TEST_CASE("ai war plan: tribute ends an aggressor's war, not a conqueror's") {
-    const auto war_left = [](std::uint8_t character, std::uint32_t tribute) {
+TEST_CASE("ai war plan: tribute ends an aggressor's war in a signed peace, not a conqueror's") {
+    // `computer_target`: the target is a computer that offered peace first, which the aggressor
+    // signs; a human accepts the aggressor's offer.
+    const auto war_left = [](std::uint8_t character, std::uint32_t tribute, bool computer_target) {
         Coast a;
         a.world.player(kHuman)->money = 20000;
+        if (computer_target) {
+            a.world.player(kHuman)->role = sim::PlayerRole::Computer;
+        }
         a.build(kKontor, 28, 14, kComputer, 0);
         a.build(kKontor, 0, 14, kHuman, 1);
         REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
@@ -1240,6 +1246,10 @@ TEST_CASE("ai war plan: tribute ends an aggressor's war, not a conqueror's") {
             sim::DiplomacyOrder o{kHuman, kComputer, sim::DiplomacyOrder::Kind::Tribute};
             o.gold = tribute;
             REQUIRE(sim::apply_diplomacy(a.world, o));
+        }
+        using Order = sim::DiplomacyOrder;
+        if (computer_target) {
+            REQUIRE(sim::apply_diplomacy(a.world, Order{kHuman, kComputer, Order::Kind::Peace, sim::Treaty::Offered}));
         }
         sim::Simulation s(a.world, a.buildings, a.figures);
         sim::ai::State state;
@@ -1253,16 +1263,53 @@ TEST_CASE("ai war plan: tribute ends an aggressor's war, not a conqueror's") {
         p.strategy.war_target = kHuman;
         p.strategy.war_check_ms = ~std::uint64_t{0};  // no look due
         engine.war_plan_for(p);
+        if (p.strategy.war_target == sim::kNoPlayer && !computer_target) {
+            // It offers peace; the human accepts.
+            CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace == sim::Treaty::Offered);
+            CHECK(sim::apply_diplomacy(a.world, Order{kHuman, kComputer, Order::Kind::Peace, sim::Treaty::Signed}));
+        }
         if (p.strategy.war_target == sim::kNoPlayer) {
-            // It offers peace.
-            CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace != sim::Treaty::None);
+            CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace == sim::Treaty::Signed);
+            CHECK(!a.world.diplomacy().hostile(kHuman, kComputer));
         }
         return p.strategy.war_target == kHuman;
     };
     namespace character = sim::ai::character;
-    CHECK(war_left(character::kAggressor, 0));
-    CHECK(!war_left(character::kAggressor, 10'000));
-    CHECK(war_left(character::kConqueror, 10'000));
+    for (const bool computer_target : {false, true}) {
+        CHECK(war_left(character::kAggressor, 0, computer_target));
+        CHECK(!war_left(character::kAggressor, 10'000, computer_target));
+        CHECK(war_left(character::kConqueror, 10'000, computer_target));
+    }
+}
+
+TEST_CASE("ai budget: the aggressor founds a colony for room with less gold than a settler") {
+    // The same computer, as a settler and as an aggressor: the least gold in hand its budget
+    // founds a colony for room with. The aggressor's budget still keeps a cushion.
+    const auto least_gold = [](std::uint8_t character) {
+        for (std::int32_t money = 0; money <= 20'000; money += 50) {
+            Coast a;
+            a.world.player(kComputer)->money = money;
+            a.build(kKontor, 28, 14, kComputer, 0);
+            sim::Simulation s(a.world, a.buildings, a.figures);
+            sim::ai::State state;
+            sim::ai::Engine engine(s, state);
+            sim::ai::AiPlayer p;
+            p.player = kComputer;
+            p.strategy.character = character;
+            if (engine.room_colony_affordable_for(p)) {
+                return money;
+            }
+        }
+        return -1;
+    };
+    const std::int32_t settler = least_gold(sim::ai::character::kSettler);
+    const std::int32_t aggressor = least_gold(sim::ai::character::kAggressor);
+    CHECK(settler > 0);
+    CHECK(aggressor > 0);
+    CHECK(aggressor < settler);
+    // It still has the colony's gold in hand: the land gold, where the settler outside its goal of
+    // land waits for more.
+    CHECK(aggressor >= static_cast<std::int32_t>(sim::Balance{}.ai_land_colony_money));
 }
 
 TEST_CASE("ai landing: enemy soldiers inside an improved computer's city raise the army it arms to") {

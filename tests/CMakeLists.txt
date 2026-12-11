@@ -266,6 +266,8 @@ if(TARGET o1602-tool)
         ARGS aggressor "${_files}/world.gam")
     o1602_tool_test(aggressor-exists 1 STDERR "^error: [^\\n]*world.gam exists; pass --overwrite"
         ARGS aggressor "${_files}/haeuser.cod" "${_files}/world.gam")
+    o1602_tool_test(aggressor-unknown-option 2 STDERR "^usage:\\n"
+        ARGS aggressor "${_files}/world.gam" "${_files}/aggressor-out.o1602" --plyer 2)
     # Commands that need the installation say so.
     o1602_tool_test(new-world-without-data 1
         STDERR "^error: [^\\n]*does not look like an Anno 1602 installation \\(missing haeuser.cod\\)\\n$"

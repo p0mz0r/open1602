@@ -162,6 +162,10 @@ inline constexpr std::uint64_t kRoomPauseMs = 600'000;
 inline constexpr std::uint32_t kAggressorCityLimitMost = 25;
 inline constexpr std::uint64_t kAggressorRoomPauseMs = 240'000;
 inline constexpr std::uint64_t kAggressorColonySpacingMs = 10 * 60'000;
+/// Its budget (can_commit) keeps a cushion of Balance::ai_budget_cushion_minutes divided by this for
+/// a colony, and it founds one with Balance::ai_land_colony_money in hand whatever its goal
+/// (colony_money).
+inline constexpr std::uint32_t kAggressorCushionDivisor = 2;
 /// Its wars come as a surprise, not from pressure: after kAggressorWarRestMs of peace, at each look
 /// of its strategy a chance of (difficulty + 1) in kAggressorWarOdds that it attacks a near rival it
 /// likes less than kAggressorWarMood and that is at least kAggressorWarStrength percent as strong

@@ -28,7 +28,9 @@ namespace o1602::net {
 /// The first three bytes of a Hello (its type and this version) never change, so that a computer of
 /// another version is told so (RefuseReason::Version) rather than refused as nonsense (MS-22).
 /// 37: Rules::more_kontors (further Kontors of a city), which a build of 36 would not play.
-inline constexpr std::uint16_t kProtocolVersion = 37;
+/// 38: the aggressor among the improved computers' characters (Rules::aggressors), which a build of
+/// 37 would deal otherwise.
+inline constexpr std::uint16_t kProtocolVersion = 38;
 
 /// The port Open1602 hosts on unless told otherwise (annokit::net::enet_listen).
 inline constexpr std::uint16_t kDefaultPort = 16020;

@@ -23,7 +23,7 @@ namespace o1602::sim::ai {
 /// attack plans and the islands' state byte. 3 added the deferred yard request (GB-2). 4 added the
 /// target of a search (Search::target_x/target_y, task kClaimLand). 5 added the slots of the
 /// packages' producers (kSlots and up, ai_chains.hpp). Every version from kFirstStateVersion on loads.
-inline constexpr std::uint32_t kStateVersion = 20;
+/// The newest is kStateVersion, below the versions' list.
 inline constexpr std::uint32_t kStateWithPackageSlots = 5;
 /// Version 6: a city record's flags and a search's service as 64 bits, for the public buildings of a
 /// kind of their own above the second. The computers write it only when one of those needs it.
@@ -70,6 +70,11 @@ inline constexpr std::uint32_t kStateWithHelpAsks = 19;
 /// Version 20: when an improved computer last withdrew an alliance offer, by partner
 /// (Strategy::offers_withdrawn). Written only while it has some.
 inline constexpr std::uint32_t kStateWithWithdrawnOffers = 20;
+/// Version 21: the aggressor (character::kAggressor), which the versions before do not know: written
+/// only while a computer has it, so that an older Open1602 skips the computers' state (the part is
+/// optional) and its computers look at the world anew instead of refusing the game.
+inline constexpr std::uint32_t kStateWithAggressor = kStateWithWithdrawnOffers + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithAggressor;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -470,7 +475,7 @@ inline constexpr std::uint8_t kTrader = 1;     ///< economy and diplomacy
 inline constexpr std::uint8_t kConqueror = 2;  ///< military might
 inline constexpr std::uint8_t kSettler = 3;    ///< land and colonies
 inline constexpr std::uint8_t kAggressor = 4;  ///< many colonies and surprise wars (ai_tables.hpp)
-inline constexpr std::uint8_t kCount = 4;
+inline constexpr std::uint8_t kCount = kAggressor;
 }  // namespace character
 
 namespace goal {
