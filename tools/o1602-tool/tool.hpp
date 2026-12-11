@@ -33,6 +33,7 @@ inline constexpr std::string_view kFlags[] = {
     "--ai-no-raw-colonies",
     "--buildings",
     "--json",
+    "--nature",
     "--no-template",
     "--original-data",
     "--original-limits",
@@ -166,6 +167,9 @@ int cmd_scenario(const Args& args);
 
 // windows.cpp
 int cmd_window_sheet(const Args& args);
+
+// seasons.cpp
+int cmd_season_sheet(const Args& args);
 
 // templates.cpp
 int cmd_template_stats(const Args& args);

@@ -68,6 +68,8 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites{};
     /// The forest among them (forest_sprites): in winter its branches show through the snow.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites{};
+    /// The docks among them (dock_sprites): in winter in pictures of their own (DockSnowSource).
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites{};
     /// The sprites of the buildings lit at night (lit_sprites): their lit windows join the atlas
     /// (WorldGraphics::window_lights), found in the summer colours.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> lit_sprites{};
@@ -98,6 +100,8 @@ struct WorldGraphics {
     Season season = Season::Summer;
     /// The lit windows of the terrain sprites (GraphicsOptions::lit_sprites).
     WindowLightTable window_lights;
+    /// The docks' snowy pictures in winter (GraphicsOptions::dock_sprites), else empty.
+    DockSnowTable dock_snow;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {
         return base[static_cast<std::size_t>(sheet)];
