@@ -467,6 +467,8 @@ public:
     /// Whether the computer of seat `aggressor` was appeased by `by` and offers it peace
     /// (Strategy::appeased).
     [[nodiscard]] bool appeasing(PlayerId aggressor, PlayerId by) const;
+    /// Whether `b` appeased `p` and its peace offer to `b` waits (Strategy::appeased).
+    [[nodiscard]] bool appeased_by(const AiPlayer& p, PlayerId b) const;
     /// How many cities `p` founds at most: the city limit, for an improved computer raised to what
     /// the game's victory asks (goal_city_count).
     [[nodiscard]] std::uint32_t city_room(const AiPlayer& p) const;

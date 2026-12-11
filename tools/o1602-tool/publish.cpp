@@ -18,6 +18,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+// windows.h first
+#include <io.h>
 #else
 #include <unistd.h>
 #endif
@@ -30,7 +32,8 @@ using annokit::core::make_error;
 
 namespace {
 
-/// Moves `from` to `to` in one step; over a file there only with `replace`.
+/// Moves `from` to `to` in one step; over a file there only with `replace`. Once `to` holds the
+/// new bytes it is done: a staging name left behind is only reported.
 std::error_code move_in(const fs::path& from, const fs::path& to, bool replace) {
 #if defined(_WIN32)
     const DWORD flags = MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0);
@@ -45,7 +48,12 @@ std::error_code move_in(const fs::path& from, const fs::path& to, bool replace) 
     } else if (::link(from.c_str(), to.c_str()) != 0) {  // fails when `to` exists
         ec = {errno, std::generic_category()};
     } else {
-        fs::remove(from, ec);
+        std::error_code left;
+        fs::remove(from, left);
+        if (left) {
+            std::fprintf(stderr, "warning: %s could not be removed: %s\n", annokit::core::path_to_utf8(from).c_str(),
+                         left.message().c_str());
+        }
     }
     return ec;
 #endif
@@ -67,7 +75,14 @@ annokit::core::Status publish_file(const fs::path& out, std::span<const std::uin
         if (f == nullptr) {
             continue;  // a name taken; another one
         }
+        // On the disk before it takes the name: a replaced file is the old one or the whole new one.
         bool ok = data.empty() || std::fwrite(data.data(), 1, data.size(), f) == data.size();
+        ok = std::fflush(f) == 0 && ok;
+#if defined(_WIN32)
+        ok = _commit(_fileno(f)) == 0 && ok;
+#else
+        ok = ::fsync(fileno(f)) == 0 && ok;
+#endif
         ok = std::fclose(f) == 0 && ok;
         std::error_code ec;
         if (!ok) {

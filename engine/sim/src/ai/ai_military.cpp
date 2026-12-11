@@ -3050,7 +3050,7 @@ void Engine::target_scan(AiPlayer& p) {
     if (o == nullptr || t.owner == p.player || !knows_island(p, t.island)) {
         return;  // improved computers attack only cities on islands they discovered
     }
-    if (p.strategy.appeased == t.owner) {
+    if (appeased_by(p, t.owner)) {
         return;  // Open1602: an appeased aggressor's peace offer stands (war_plan)
     }
     const bool at_peace = m_world.diplomacy().relation(p.player, t.owner).peace == Treaty::Signed;

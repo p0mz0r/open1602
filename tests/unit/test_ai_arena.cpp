@@ -15,9 +15,11 @@
 #include <string>
 #include <vector>
 
+#include "../../engine/sim/src/ai/ai_archive.hpp"
 #include "../test_framework.hpp"
 #include "golden.hpp"
 
+#include "annokit/core/byte_reader.hpp"
 #include "annokit/core/byte_writer.hpp"
 #include "annokit/core/file.hpp"
 
@@ -30,6 +32,7 @@
 #include "o1602/sim/logistics.hpp"
 #include "o1602/sim/save_game.hpp"
 #include "o1602/sim/simulation.hpp"
+#include "o1602/sim/state_io.hpp"
 
 using namespace o1602;
 
@@ -683,7 +686,7 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // building task at a time: no second one takes over the search and reservation of the first (feedback 22).
             // With Rules::aggressors (its key in the rules) the aggressor dealt out among the characters.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0x53e5a1ce37a63311ULL : 0x221d025ed577efd2ULL);
+                               s.state_hash(), aggressors ? 0xb11a065a99c9ce54ULL : 0x221d025ed577efd2ULL);
         }
     }
 }
@@ -960,6 +963,69 @@ TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, 
     sim::Rules classic;
     classic.bugs.classic_ai = true;
     CHECK(!classic.started().aggressors);
+}
+
+TEST_CASE("ai arena: the computers' state of version 21 (944a9cb1) loads and saves the same bytes") {
+    // Written by the aggressor's first version, before the appeasements that wait (version 22).
+    const auto bytes = annokit::core::read_file(std::filesystem::path(O1602_TEST_SAVES) / "aist-v21.bin");
+    REQUIRE(bytes.ok());
+    Arena a;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::ComputerPlayers computers(s);
+    annokit::core::ByteReader in(*bytes);
+    REQUIRE(computers.load(in, 21).ok());
+    CHECK(computers.state_version() == 21);
+    CHECK(saved(computers) == *bytes);
+    CHECK(std::ranges::any_of(computers.view(), [](const auto& v) { return v.player == kSecond && v.character == 4; }));
+}
+
+TEST_CASE("ai arena: an aggressor's waiting appeasements go through a save, and are forgotten with the character") {
+    Arena a;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 60'000);
+    REQUIRE(s.computers().set_character(kSecond, 4));
+    // The state, with the first computer's appeasement waiting, read back into the game.
+    const auto state_of = [&] {
+        const std::vector<std::uint8_t> now = saved(s.computers());  // at state_version()
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::State state;
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+        return state;
+    };
+    sim::ai::State state = state_of();
+    for (sim::ai::AiPlayer& p : state.players) {
+        if (p.player == kSecond) {
+            p.strategy.appeased = {kFirst};
+        }
+    }
+    annokit::core::ByteWriter out;
+    sim::ai::Saver saver(out, sim::ComputerPlayers::max_state_version());
+    saver(state);
+    const std::vector<std::uint8_t> bytes = out.take();
+    annokit::core::ByteReader in(bytes);
+    REQUIRE(s.computers().load(in, sim::ComputerPlayers::max_state_version()).ok());
+    const auto appeased = [&] {
+        for (const sim::ai::AiPlayer& p : state_of().players) {
+            if (p.player == kSecond) {
+                return p.strategy.appeased;
+            }
+        }
+        return std::vector<sim::PlayerId>{};
+    };
+    CHECK(s.computers().state_version() == 22);
+    CHECK(appeased() == std::vector<sim::PlayerId>{kFirst});
+    // A trader now: the appeasement is gone, from the game and from its save.
+    REQUIRE(s.computers().set_character(kSecond, 1));
+    CHECK(s.computers().state_version() < 21);
+    CHECK(appeased().empty());
+    REQUIRE(s.computers().set_character(kSecond, 4));
+    CHECK(s.computers().state_version() == 21);  // an aggressor again, with none waiting
+    // A person's seat keeps its computer state for a later takeover, but takes no character.
+    a.world.player(kFirst)->role = sim::PlayerRole::Human;
+    CHECK(!s.computers().set_character(kFirst, 4));
 }
 
 TEST_CASE("ai arena: a computer without ships or yard buys the cheapest ship on offer") {

@@ -30,7 +30,9 @@ namespace o1602::net {
 /// 37: Rules::more_kontors (further Kontors of a city), which a build of 36 would not play.
 /// 38: the aggressor among the improved computers' characters (Rules::aggressors), which a build of
 /// 37 would deal otherwise.
-inline constexpr std::uint16_t kProtocolVersion = 38;
+/// 39: the aggressor's wars and appeasement as they are now (mood without trade, the strength a
+/// rank, pending appeasements), which a build of 38 would play otherwise.
+inline constexpr std::uint16_t kProtocolVersion = 39;
 
 /// The port Open1602 hosts on unless told otherwise (annokit::net::enet_listen).
 inline constexpr std::uint16_t kDefaultPort = 16020;

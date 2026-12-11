@@ -676,9 +676,10 @@ game. The characters are dealt out: each computer gets one the fewest others hav
   saved before deals the three characters it dealt, and a game of the original's computers
   (`classic_ai`) saves no such setting. `o1602-tool aggressor` lists a savegame's computers and
   makes them aggressors (not a scripted faction's seats, which its scripts play); a game with an
-  aggressor saves the computers' state in a version (21) that an Open1602 from before the
-  aggressor does not read: its computers then look at the world anew, as after loading a game of
-  the original.
+  aggressor saves the computers' state in a version (21, or 22 while an appeasement waits) that
+  an Open1602 from before does not read: its computers then look at the world anew, as after
+  loading a game of the original. Made a trader, conqueror or settler again, it forgets the
+  appeasements that wait.
 
 Every minute on the easiest level, ten seconds sooner per level (`[computer_strategy]` in
 [balance.md](balance.md)), a computer looks at every rival, human or computer:
@@ -719,7 +720,8 @@ mood here leaves trade out: trading with it does not spare a rival, tribute and 
 appeases it: a rival it likes from 30 on is no target, and at war it ends the war once its mood
 towards the target reaches 40: it signs the target's offer of peace, or offers peace itself, which
 a human accepts in the diplomacy window and a computer signs whatever its mood, unless it wages
-its own war on the aggressor. While its offer waits it attacks that rival no more. Until the
+its own war on the aggressor. While its offer waits it attacks that rival no more, nor joins an
+ally's war on it, for every rival that appeased it. Until the
 peace is signed both sides are still at war: towers and ships fire on each other. With
 `O1602_AI_LOG` each look that holds its war back logs the first reason (`surprise war held
 back: ...`).

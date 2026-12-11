@@ -1320,9 +1320,9 @@ TEST_CASE("ai war plan: an appeased aggressor's own offer is signed by an angry 
         REQUIRE(aggressor.strategy.war_target == sim::kNoPlayer);
         REQUIRE(d.relation(kComputer, kHuman).peace == sim::Treaty::Offered);
         // Pending: no attack on the target (target_scan) until it is signed.
-        CHECK(aggressor.strategy.appeased == kHuman);
+        CHECK(engine.appeased_by(aggressor, kHuman));
         engine.war_plan_for(aggressor);
-        CHECK(aggressor.strategy.appeased == kHuman);
+        CHECK(engine.appeased_by(aggressor, kHuman));
         if (computer_target) {
             // Angry (mood -20 or less), it would refuse another computer's offer; the appeased
             // aggressor's it signs at its next step.
@@ -1335,8 +1335,65 @@ TEST_CASE("ai war plan: an appeased aggressor's own offer is signed by an angry 
         CHECK(d.relation(kComputer, kHuman).peace == sim::Treaty::Signed);
         CHECK(!d.hostile(kHuman, kComputer));
         engine.war_plan_for(aggressor);
-        CHECK(aggressor.strategy.appeased == sim::kNoPlayer);
+        CHECK(aggressor.strategy.appeased.empty());
     }
+}
+
+TEST_CASE("ai war plan: an aggressor appeased by two players waits for each one's peace on its own") {
+    // A human leaves the aggressor's offer open; a later war on a computer, appeased too, keeps
+    // the human's appeasement, and the computer's signed peace ends only its own.
+    using Order = sim::DiplomacyOrder;
+    constexpr sim::PlayerId kThird = 2;
+    Coast a;
+    std::vector<sim::Player> players = a.world.players();
+    players.emplace_back();
+    players[kThird].role = sim::PlayerRole::Computer;
+    a.world.set_players(players);
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kKontor, 0, 14, kHuman, 1);
+    REQUIRE(a.world.island(1).map.place(*a.buildings.by_id(kKontor), 0, 24, 0, 0, kThird, 2).ok());
+    sim::City third;
+    third.island = 1;
+    third.index = 2;
+    third.owner = kThird;
+    a.world.add_city(third);
+    sim::Diplomacy& d = a.world.diplomacy();
+    for (const sim::PlayerId b : {kHuman, kThird}) {
+        REQUIRE(d.set_peace(a.world, b, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.player(b)->money = 20'000;
+        Order tribute{b, kComputer, Order::Kind::Tribute};
+        tribute.gold = 10'000;
+        REQUIRE(sim::apply_diplomacy(a.world, tribute));
+    }
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    state.players.resize(2);
+    sim::ai::AiPlayer& aggressor = state.players[0];
+    aggressor.player = kComputer;
+    aggressor.home_valid = true;
+    aggressor.home_island = 0;
+    aggressor.home_city = 0;
+    aggressor.strategy.character = sim::ai::character::kAggressor;
+    aggressor.strategy.war_check_ms = ~std::uint64_t{0};
+    sim::ai::AiPlayer& target = state.players[1];
+    target.player = kThird;
+    target.cities = 1;
+    target.strategy.character = sim::ai::character::kSettler;
+    aggressor.strategy.war_target = kHuman;
+    engine.war_plan_for(aggressor);
+    REQUIRE(aggressor.strategy.war_target == sim::kNoPlayer);
+    CHECK(engine.appeased_by(aggressor, kHuman));
+    aggressor.strategy.war_target = kThird;
+    engine.war_plan_for(aggressor);
+    REQUIRE(aggressor.strategy.war_target == sim::kNoPlayer);
+    CHECK(engine.appeased_by(aggressor, kHuman));
+    CHECK(engine.appeased_by(aggressor, kThird));
+    engine.diplomacy_for(target);  // the computer signs
+    REQUIRE(d.relation(kComputer, kThird).peace == sim::Treaty::Signed);
+    engine.war_plan_for(aggressor);
+    CHECK(engine.appeased_by(aggressor, kHuman));  // the human's offer still waits
+    CHECK(!engine.appeased_by(aggressor, kThird));
 }
 
 TEST_CASE("ai budget: the aggressor founds a colony with less gold than a settler, its plan on the same budget") {

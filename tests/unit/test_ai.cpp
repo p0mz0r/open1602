@@ -1000,7 +1000,7 @@ TEST_CASE("ai: a computer's first minutes give the same state on every platform"
         // computers' state version 9 (fleet target hold, left islands). Improved computers' cities
         // keep the figures of the statistics windows (their overview). With
         // Rules::aggressors (its key in the rules) the aggressor dealt out among the characters.
-        const std::uint64_t kExpected = aggressors ? 0xc55e6244c5a51ba3ULL : 0xe5bb67b33e28d788ULL;
+        const std::uint64_t kExpected = aggressors ? 0xd00ed856223276cbULL : 0xe5bb67b33e28d788ULL;
         if (hash != kExpected) {
             std::printf("  state hash after 90 s: 0x%016llx\n", static_cast<unsigned long long>(hash));
         }

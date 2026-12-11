@@ -70,11 +70,14 @@ inline constexpr std::uint32_t kStateWithHelpAsks = 19;
 /// Version 20: when an improved computer last withdrew an alliance offer, by partner
 /// (Strategy::offers_withdrawn). Written only while it has some.
 inline constexpr std::uint32_t kStateWithWithdrawnOffers = 20;
-/// Version 21: the aggressor (character::kAggressor), which the versions before do not know, and
-/// whom it was appeased by (Strategy::appeased): written only while a computer has it, so that an older Open1602 skips
-/// the computers' state (the part is optional) and its computers look at the world anew instead of refusing the game.
+/// Version 21: the aggressor (character::kAggressor), which the versions before do not know: written
+/// only while a computer has it, so that an older Open1602 skips the computers' state (the part is
+/// optional) and its computers look at the world anew instead of refusing the game.
 inline constexpr std::uint32_t kStateWithAggressor = kStateWithWithdrawnOffers + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithAggressor;
+/// Version 22: whom an aggressor was appeased by while its peace offers wait (Strategy::appeased),
+/// written only while one waits.
+inline constexpr std::uint32_t kStateWithAppeasement = kStateWithAggressor + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithAppeasement;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -525,9 +528,9 @@ struct Strategy {
     /// Open1602 (feedback 19): the partners it withdrew an alliance offer from, by game time; it
     /// offers them none again for an hour (state 20).
     std::vector<std::pair<std::uint32_t, std::uint64_t>> offers_withdrawn;
-    /// Open1602: the player that appeased the aggressor, while the peace it offered is not signed
-    /// yet: no new attack on it meanwhile, and a computer signs that offer (state 21).
-    PlayerId appeased = kNoPlayer;
+    /// Open1602: the players that appeased the aggressor, while the peace it offered each is not
+    /// signed yet: no new attack on them meanwhile, and a computer signs that offer (state 22).
+    std::vector<PlayerId> appeased;
 };
 
 struct AiPlayer {

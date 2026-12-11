@@ -132,3 +132,4 @@ kAggressorPeaceMood | engine/sim/src/ai/ai_tables.hpp | derived from: the mood a
 40 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorPeaceMood, the agreed appeasement mood
 100 | engine/sim/src/ai/ai_strategy.cpp | derived from: the percent scale of kAggressorWarStrength, in aggressor_rank (theirs * 100 - own * percent)
 kStateWithAggressor | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 21 (kStateWithWithdrawnOffers + 1), written while a computer is an aggressor
+kStateWithAppeasement | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 22 (kStateWithAggressor + 1), written while an aggressor's appeasement waits

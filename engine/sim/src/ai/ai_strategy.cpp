@@ -588,11 +588,10 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     // progress, or in debt, it offers peace and keeps the peace for half an hour.
     Strategy& st = p.strategy;
     const std::uint8_t level = difficulty();
-    // Open1602: an appeasement holds while the peace the aggressor offered stands; signed, or
-    // refused with a declaration of war, it is over.
-    if (st.appeased != kNoPlayer && m_world.diplomacy().relation(p.player, st.appeased).peace != Treaty::Offered) {
-        st.appeased = kNoPlayer;
-    }
+    // Open1602: an appeasement holds while the peace the aggressor offered that player stands;
+    // signed, or refused with a declaration of war, it is over.
+    std::erase_if(st.appeased,
+                  [&](PlayerId b) { return m_world.diplomacy().relation(p.player, b).peace != Treaty::Offered; });
     if (st.war_target != kNoPlayer) {
         const Player* t = m_world.player(st.war_target);
         if (t == nullptr || t->status != PlayerStatus::Playing || own_city_count(st.war_target) == 0) {
@@ -620,8 +619,8 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
                     o.value = Treaty::Signed;
                     execute(o);
                 }
-                if (m_world.diplomacy().relation(p.player, b).peace == Treaty::Offered) {
-                    st.appeased = b;
+                if (m_world.diplomacy().relation(p.player, b).peace == Treaty::Offered && !appeased_by(p, b)) {
+                    st.appeased.push_back(b);
                 }
                 return;
             }
@@ -718,7 +717,7 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             }
         } else if (b == p.player || pl->status != PlayerStatus::Playing ||
                    (pl->role != PlayerRole::Human && pl->role != PlayerRole::Computer) ||
-                   m_world.behaviour(*pl) != FactionBehaviour::Settlers || d.allied(p.player, b) || b == st.appeased) {
+                   m_world.behaviour(*pl) != FactionBehaviour::Settlers || d.allied(p.player, b) || appeased_by(p, b)) {
             continue;
         } else if (const bool near = rival_near(p, b, nullptr);
                    !aggressor_target(d.mood(m_world, p.player, b, 0, now_ms(), false), near)) {
@@ -1119,7 +1118,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
             }
             // Its ally was attacked within the last half hour: it joins that war, unless it rests
             // after a war of its own (as before a war plan).
-            if (st.war_target == kNoPlayer && !broke && !resting && !d.allied(p.player, x) &&
+            // Not on a player that appeased it while its peace offer waits.
+            if (st.war_target == kNoPlayer && !broke && !resting && !d.allied(p.player, x) && !appeased_by(p, x) &&
                 d.relation(p.player, x).peace != Treaty::None && asked(a, x) && war_supplied(p)) {
                 log(p, "joins its ally %u in the war on player %u", a, x);
                 start_war(p, x);

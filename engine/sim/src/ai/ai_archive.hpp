@@ -443,7 +443,7 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithWithdrawnOffers) {
         a(p.strategy.offers_withdrawn);
     }
-    if (a.version() >= kStateWithAggressor) {
+    if (a.version() >= kStateWithAppeasement) {
         a(p.strategy.appeased);
     }
 }
