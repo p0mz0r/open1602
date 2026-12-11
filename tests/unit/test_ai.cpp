@@ -4380,12 +4380,21 @@ TEST_CASE("ai: the aggressor counts its landing's income towards the floor, neve
     g.civil_income = 150;
     g.arming_budget = 30;
     g.net_income = 150;
+    g.earned_income = 150;
     CHECK(!sim::ai::war_gold(g));  // the others: cash alone
     g.window = 20;
     CHECK(sim::ai::war_gold(g));  // 300 + 20 x 150 = 3300
     g.money = 299;
     CHECK(!sim::ai::war_gold(g));
     g.money = 300;
+    g.earned_income = -1;  // review round 5: purchases beyond the taxes, the gold falls
+    CHECK(!sim::ai::war_gold(g));
+    g.earned_income = 100;  // the window counts the income with the trade
+    CHECK(!sim::ai::war_gold(g));
+    g.money = 1300;
+    CHECK(sim::ai::war_gold(g));
+    g.money = 300;
+    g.earned_income = 150;
     g.net_income = -1;  // a falling income counts for nothing, and holds the war back
     CHECK(!sim::ai::war_gold(g));
     g.net_income = 150;

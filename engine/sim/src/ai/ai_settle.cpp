@@ -289,6 +289,14 @@ bool Engine::colony_island(AiPlayer& p, std::uint16_t i, std::uint8_t crop, std:
     if (!(island_allowed(p, i) || island_contested(p, i)) || !knows_island(p, i) || left_lately(p, i)) {
         return false;
     }
+    return colony_island_open(p, i, crop, need, for_goal);
+}
+
+bool Engine::colony_island_open(const AiPlayer& p, std::uint16_t i, std::uint8_t crop, std::int32_t need,
+                                bool for_goal) const {
+    if (!(island_allowed(p, i) || island_contested(p, i)) || !knows_island(p, i)) {
+        return false;
+    }
     // Above its city limit, only an island its war freed (Merlin, 2026-11-24).
     if (rivals() && !beyond_limit(p.cities < city_room(p), freed_island(p),
                                   std::ranges::find(p.strategy.freed_islands, i) != p.strategy.freed_islands.end())) {
@@ -2220,8 +2228,33 @@ bool Engine::room_saving(const AiPlayer& p) const {
     // Open1602: the aggressor whose room colony waits for its gold alone keeps that gold back
     // (reserved), as colony_savings does for a crop: its houses and workshops took every coin as it
     // came, and 19 in 20 of its room colonies' refusals were for the gold in hand (Refusal::Now).
+    // Only below its city limit, as want_colony founds (an island its war freed does not do), with
+    // an island the search could found it on (room_feasible), and gold that comes in with its trade.
     return rivals() && aggressor(p) && p.settle.ship == 0 && p.settle.plan_crop == 0 && !p.settle.failed &&
-           room_wait(p) == nullptr && net_income(p) > 0;
+           room_wait(p) == nullptr && p.cities < city_room(p) && earned_income(p) > 0 && room_feasible(p);
+}
+
+bool Engine::room_feasible(const AiPlayer& p) const {
+    // colony_reachable's test for a colony on any island, without its bookkeeping (left_lately):
+    // asked by every budget of the step, worked out once a step.
+    if (m_room_feasible.size() <= p.player) {
+        m_room_feasible.resize(std::size_t{p.player} + 1);
+    }
+    RoomFeasible& f = m_room_feasible[p.player];
+    if (f.valid && f.ms == now_ms()) {
+        return f.value;
+    }
+    f.valid = true;
+    f.ms = now_ms();
+    f.value = false;
+    const std::size_t n = m_world.islands().size();  // ai-view: Regel: the islands on the map
+    for (std::size_t k = 0; k < n && !f.value; ++k) {
+        const auto i = static_cast<std::uint16_t>(k);
+        const bool left = std::ranges::any_of(
+            p.left_islands, [&](const auto& e) { return e.first == i && now_ms() - e.second < kLeftIslandMs; });
+        f.value = (!left && colony_island_open(p, i, 0, kColonyFloor, false)) || explore_candidate(p, i, 0);
+    }
+    return f.value;
 }
 
 const char* Engine::room_wait(const AiPlayer& p) const {
@@ -2378,10 +2411,10 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
         return true;
     }
     const std::uint8_t plan = p.settle.plan_crop;
-    // Open1602: the load the ship was called for, whichever city's order asks now.
+    // Open1602: the aggressor's ship loads what it was called for, whichever city's order asks now.
     return prepare_colony_ship(
         p, planned && plan != 0 ? (plan == kAnyCrop ? std::uint8_t{0} : plan) : choose_colony_crop(p),
-        classic() ? food : p.settle.load_food);
+        !classic() && aggressor(p) ? p.settle.load_food : food);
 }
 
 bool Engine::colony_loading(AiPlayer& p) {
@@ -2553,6 +2586,15 @@ void Engine::continue_colony_load(AiPlayer& p) {
             send_to_city(p, *ship, *home);
         }
         return;
+    }
+    // Open1602: the aggressor's ship called for food its home can no longer spare (spare_food) loads
+    // bricks instead, once the home holds them; else it waits until colony_load_timeout frees it.
+    const auto& mat = m_buildings.materials();
+    const std::uint8_t food = m_buildings.food_ware();
+    if (aggressor(p) && s.load_food && ship->load(food) < colony_load(15) * kTon - colony_load(15) * kTon / 10 &&
+        spare_food(*home) == 0 && home->stock(mat.bricks) + ship->load(mat.bricks) >= colony_full_load()) {
+        log(p, "colony ship %u: its home spares no food, bricks instead", ship->id);
+        s.load_food = false;
     }
     if (!load_colony_ship(p, *home, *ship, s.load_food, choose_colony_crop(p))) {
         const auto& m = m_buildings.materials();

@@ -1487,6 +1487,9 @@ TEST_CASE(
         p.cities = 1;
         p.max_stage = sim::ai::stage::kMain2;
         p.strategy.character = sim::ai::character::kAggressor;
+        p.has_city = true;  // the home city's order asks
+        p.island = 0;
+        p.city = 0;
         REQUIRE(engine.room_colony_for(p));  // the ship is called; it is there already
         sim::Ship& called = *a.world.ship(a.world.ships().front().id);
         called.target = {};
@@ -1511,17 +1514,105 @@ TEST_CASE(
     CHECK(asked.bricks == 0);
 }
 
+TEST_CASE(
+    "ai settle: only the aggressor's colony ship keeps its load against a later order, and turns to bricks once its "
+    "food is gone") {
+    // Review round 5: the load the ship was called for holds for the aggressor only, the others
+    // load what the order asking now wants, as before, in either order of the asks; and the
+    // aggressor's ship called for food its home can no longer spare loads bricks instead of waiting.
+    struct Loaded {
+        std::uint32_t food = 0;
+        std::uint32_t bricks = 0;
+    };
+    // `room_first`: the room colony's order (food) calls the ship, the crop order (bricks) asks
+    // next; else the other way round. `hungry_later`: the home starts eating before the loading.
+    const auto load = [](std::uint8_t character, bool room_first, bool hungry_later) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        const std::uint8_t food = a.buildings.food_ware();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, food}) {
+            if (home.goods.size() <= w) {
+                home.goods.resize(std::size_t{w} + 1, 0);
+            }
+            home.goods[w] = 40 * 32;
+        }
+        home.inhabitants.assign(1, 0);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kCitizens;  // the room colony's stage for every character
+        p.strategy.character = character;
+        p.has_city = true;  // the home city's order asks
+        p.island = 0;
+        p.city = 0;
+        sim::Ship& called = *a.world.ship(a.world.ships().front().id);
+        const auto arrive = [&] {
+            called.target = {};
+            called.motion = {};
+        };
+        REQUIRE(engine.want_colony_for(p, room_first ? 0 : 3, room_first));
+        arrive();
+        if (hungry_later) {
+            home.inhabitants.assign(1, 2000);  // the logistics look loads before any order asks again
+        } else {
+            engine.want_colony_for(p, room_first ? 3 : 0, !room_first);
+        }
+        engine.continue_colony_load_for(p);
+        return Loaded{called.load(food) / 32, called.load(m.bricks) / 32};
+    };
+    namespace character = sim::ai::character;
+    for (const bool room_first : {true, false}) {
+        const Loaded aggressor = load(character::kAggressor, room_first, false);
+        const Loaded settler = load(character::kSettler, room_first, false);
+        // The aggressor: what the first ask called it for, nothing else. The settler, as before:
+        // what the last ask wants too.
+        CHECK((aggressor.food != 0) == room_first);
+        CHECK((aggressor.bricks != 0) == !room_first);
+        CHECK((room_first ? settler.bricks : settler.food) != 0);
+    }
+    // Called for food, its home then eats it all: bricks instead.
+    const Loaded turned = load(character::kAggressor, true, true);
+    CHECK(turned.food == 0);
+    CHECK(turned.bricks != 0);
+}
+
 TEST_CASE("ai budget: an aggressor whose room colony waits for gold alone keeps its gold back for it") {
     // Gap B, lever 2: its houses and workshops spent the gold as it came; the room colonies were
     // refused for the gold in hand. The saved gold is the colony's own when the colony is weighed.
+    // Review round 5: only for a colony want_colony could found: an island to found it on, below
+    // the city limit (an island its war freed does not do), and only while it is the aggressor.
+    enum class World { Open, Blocked, Capped, CappedFreed };
     struct Saved {
         std::int64_t reserved = 0;
         bool colony = false;
+        std::int64_t switched = 0;  // reserved once it is a settler again
     };
-    const auto saved = [](std::int32_t money, std::uint32_t taxpayers, std::uint8_t character) {
+    const auto saved = [](std::int32_t money, std::uint32_t taxpayers, std::uint8_t character, World world) {
         Coast a;
         a.world.player(kComputer)->money = money;
         a.build(kKontor, 28, 14, kComputer, 0);
+        if (world == World::Blocked) {
+            a.build(kKontor, 0, 14, kHuman, 1);  // the only other island is the human's
+        }
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;  // large enough for a colony
+        a.world.island(1).header.template_size = 2;
         a.world.set_time_ms(3'600'000);
         sim::Simulation s(a.world, a.buildings, a.figures);
         a.world.city(0, 0)->inhabitants.assign(1, taxpayers);
@@ -1532,18 +1623,28 @@ TEST_CASE("ai budget: an aggressor whose room colony waits for gold alone keeps 
         p.home_valid = true;
         p.home_island = 0;
         p.home_city = 0;
-        p.cities = 1;
+        p.cities = world == World::Capped || world == World::CappedFreed ? 99 : 1;
+        if (world == World::CappedFreed) {
+            p.strategy.freed_islands.push_back(1);
+        }
         p.max_stage = sim::ai::stage::kMain2;
         p.strategy.character = character;
-        return Saved{engine.reserved_for(p), engine.room_colony_affordable_for(p)};
+        Saved r{engine.reserved_for(p), engine.room_colony_affordable_for(p), 0};
+        p.strategy.character = sim::ai::character::kSettler;
+        r.switched = engine.reserved_for(p);
+        return r;
     };
     namespace character = sim::ai::character;
-    const Saved poor = saved(1000, 400, character::kAggressor);
+    const Saved poor = saved(1000, 400, character::kAggressor, World::Open);
     CHECK(poor.reserved > 1000);  // all it has and more is the colony's
     CHECK(!poor.colony);
-    CHECK(saved(1000, 0, character::kAggressor).reserved == 0);  // no income to save from
-    CHECK(saved(1000, 400, character::kSettler).reserved == 0);  // the others do not
-    const Saved rich = saved(20'000, 400, character::kAggressor);
+    CHECK(poor.switched == 0);                                                     // a settler again: nothing kept back
+    CHECK(saved(1000, 0, character::kAggressor, World::Open).reserved == 0);       // no income to save from
+    CHECK(saved(1000, 400, character::kSettler, World::Open).reserved == 0);       // the others do not
+    CHECK(saved(1000, 400, character::kAggressor, World::Blocked).reserved == 0);  // no island for it
+    CHECK(saved(1000, 400, character::kAggressor, World::Capped).reserved == 0);   // at its city limit
+    CHECK(saved(1000, 400, character::kAggressor, World::CappedFreed).reserved == 0);  // a freed island too
+    const Saved rich = saved(20'000, 400, character::kAggressor, World::Open);
     CHECK(rich.reserved == poor.reserved);
     CHECK(rich.colony);  // not held back by its own savings
 }

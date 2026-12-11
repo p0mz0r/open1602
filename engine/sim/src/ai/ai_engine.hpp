@@ -92,7 +92,8 @@ struct WarGold {
     std::int32_t arming_budget = 0;
     std::int64_t floor = 0;  ///< below the reserve: the broke line and the first landing's ship
     std::int32_t net_income = 0;
-    std::int64_t window = 0;  ///< Open1602: minutes of net income counted towards the floor (the aggressor)
+    std::int64_t window = 0;         ///< Open1602: minutes of earned income counted towards the floor (the aggressor)
+    std::int32_t earned_income = 0;  ///< net_income with the trade (earned_income), for the window
 };
 
 /// Whether its income carries the army at war (ai_strategy.cpp).
@@ -1043,6 +1044,9 @@ private:
     /// Open1602 (D2): whether pick_island's search can found a colony for `crop` (0: any), on an
     /// island it takes or one it still explores.
     [[nodiscard]] bool colony_reachable(AiPlayer& p, std::uint8_t crop);
+    /// colony_island's test without the islands left lately.
+    [[nodiscard]] bool colony_island_open(const AiPlayer& p, std::uint16_t island, std::uint8_t crop, std::int32_t need,
+                                          bool for_goal) const;
     /// Whether explore_next would sail to `island` while the search looks for `crop` (0: any).
     [[nodiscard]] bool explore_candidate(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const;
     /// The open water on the rim of the island's rectangle nearest to the ship, if nearer than
@@ -1114,6 +1118,9 @@ private:
     [[nodiscard]] const char* room_wait(const AiPlayer& p) const;
     /// Open1602: whether the aggressor keeps its gold back for a room colony that waits for it alone.
     [[nodiscard]] bool room_saving(const AiPlayer& p) const;
+    /// Whether some island could take the aggressor's room colony (colony_reachable without its
+    /// bookkeeping); once a step.
+    [[nodiscard]] bool room_feasible(const AiPlayer& p) const;
     /// Why want_colony last refused (the aggressor's room colony log): the check that returned,
     /// such as "spacing", "no colony plan", "no ship" or "cargo not ready"; "loading" for none.
     [[nodiscard]] const char* room_blocker() const;
@@ -2074,6 +2081,13 @@ private:
     mutable std::vector<std::array<std::uint64_t, kSpends>> m_refusals_logged;
     mutable std::vector<std::uint64_t> m_room_logged;  ///< by player, the game minute of log_room's line
     const char* m_colony_refusal = "loading";          ///< want_colony's last refusal (only the log)
+    /// room_feasible's answer per player, worked out once a step.
+    struct RoomFeasible {
+        bool valid = false;
+        std::uint64_t ms = 0;
+        bool value = false;
+    };
+    mutable std::vector<RoomFeasible> m_room_feasible;
     /// Why need_shipyard() builds no yard: the last reason logged per player (only the log).
     enum class YardWait : std::uint8_t {
         Unlogged,

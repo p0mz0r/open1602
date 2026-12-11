@@ -922,7 +922,7 @@ const char* Engine::war_supply_gap(AiPlayer& p) {
     }
     const WarGold g = war_gold_input(p);
     // Each time the floor alone starts to hold it back (only the log).
-    const bool floor_only = g.money < g.reserve && g.money < g.floor && g.net_income >= 0 && ai::war_carried(g);
+    const bool floor_only = !war_gold(g) && g.money < g.reserve && g.net_income >= 0 && ai::war_carried(g);
     if (m_floor_logged.size() <= p.player) {
         m_floor_logged.resize(std::size_t{p.player} + 1, false);
     }
@@ -956,6 +956,7 @@ WarGold Engine::war_gold_input(const AiPlayer& p) const {
     g.arming_budget = arming_budget(p);
     g.net_income = net_income(p);
     g.window = aggressor(p) ? static_cast<std::int64_t>(kAggressorLandingMinutes) : 0;
+    g.earned_income = earned_income(p);
     // The floor: the broke line, at which a war that has failed a look ends as soon as its gold
     // falls, and the ship of the first landing when it has none to carry it.
     g.floor = g.reserve;
@@ -1028,8 +1029,10 @@ bool war_gold(const WarGold& g) {
     // economy spent the gold as it came, and nine in ten of its surprise wars were held back with
     // the floor out of reach in hand alone, the army carried and the income positive. Its war looks
     // still end the war once the gold falls (broke).
+    // The window counts the income with the trade (earned_income): purchases that outrun the taxes
+    // make the gold fall whatever the cities earn.
     return !g.improved || g.money >= g.reserve ||
-           (g.money + std::max<std::int64_t>(g.net_income, 0) * g.window >= g.floor && g.net_income >= 0 &&
+           (g.money + std::max<std::int64_t>(g.earned_income, 0) * g.window >= g.floor && g.net_income >= 0 &&
             war_carried(g));
 }
 

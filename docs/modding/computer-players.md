@@ -673,7 +673,8 @@ game. The characters are dealt out: each computer gets one the fewest others hav
   in hand whatever its goal and half the budget's cushion (`cushion_minutes`), while the
   gold must still last now, at the delivery and at the horizon; the colony plan and the war's
   test of a colony weigh it on the same budget. Once only the gold holds its room colony back
-  (and its income is positive), it keeps the colony's gold back from its other spending, houses
+  (below its city limit, with an island to found it on, and its income with its trade
+  positive), it keeps the colony's gold back from its other spending, houses
   included, until the colony can be founded. Its stances come about as everyone's, but its
   wars do not follow them (below). Dealt in every new game of improved computers, whatever
   preset the other settings come from (`Rules::aggressors`, set when the game starts): a game
@@ -722,7 +723,7 @@ rival it likes less than 30, first the one nearest to 90% of its own strength (h
 on the easiest level); its supply, the army, the gold and the colony it could found come first,
 as above, except that its home city need not grow all the food it eats: a home stock that covers
 the shortfall for 20 minutes will do, and towards its first landing's gold it counts its cash
-and 20 minutes of its income (never a falling one). Its mood here leaves trade out: trading with it does not
+and 20 minutes of its income with its trade (never a falling one). Its mood here leaves trade out: trading with it does not
 spare a rival, tribute and gifts do. At each ten-minute look of its war its home's food must
 still last to the next look, else it offers peace; and a look that finds the colony unaffordable
 ends its war only from the second look in a row without progress, or when its army is no longer

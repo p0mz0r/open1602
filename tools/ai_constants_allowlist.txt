@@ -139,3 +139,4 @@ kAggressorFoodRunwayMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: tw
 20 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorFoodRunwayMinutes, the agreed 20 minutes
 kAggressorSettleFails | engine/sim/src/ai/ai_tables.hpp | derived from: the agreed second look without progress at which the aggressor's war that cannot settle what it razes ends
 kAggressorLandingMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: two war looks (kWarCheckMs), as kAggressorFoodRunwayMinutes; 30 only moved the holds to war_settles in the benches
+10 | engine/sim/src/ai/ai_settle.cpp | derived from: the nine tenths load_colony_ship sets out with (enough - enough / 10), in continue_colony_load's turn to bricks
