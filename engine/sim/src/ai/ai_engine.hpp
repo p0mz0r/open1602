@@ -99,6 +99,11 @@ struct WarGold {
 /// Whether war_supplied's gold term passes: the reserve in hand, or (Open1602) an income that carries
 /// the war; the original's computers pass it always, as war_supplied does.
 [[nodiscard]] bool war_gold(const WarGold& g);
+/// Open1602: whether the aggressor's war that could not settle what it razes gets another look:
+/// fewer than kAggressorSettleFails looks without progress, its army carried, solvent now and its
+/// `cash` lasting `minutes` at `net` (ai_strategy.cpp).
+[[nodiscard]] bool settle_grace(bool aggressor, std::uint8_t fails, bool carried, bool broke, std::int64_t cash,
+                                std::int64_t net, std::int64_t minutes) noexcept;
 
 /// The stance towards a rival (ai_strategy.cpp).
 [[nodiscard]] StanceStep stance_step(const StanceInput& in);
@@ -628,9 +633,12 @@ public:
     /// The aggressor's room colony at its home city's look (the planner's early colony block); for
     /// tests: whether it wants one and want_colony took it on.
     [[nodiscard]] bool room_colony_for(AiPlayer& p) {
-        return room_hold(p) == nullptr && want_colony(p, 0, false, true);
+        return room_hold(p) == nullptr && want_colony(p, 0, false, colony_load_in_stock(p, true));
     }
     [[nodiscard]] const char* room_hold_for(const AiPlayer& p) const { return room_hold(p); }
+    /// A city's order asking for a colony (want_colony) and the logistics look's loading; for tests.
+    bool want_colony_for(AiPlayer& p, std::uint8_t mode, bool food) { return want_colony(p, mode, false, food); }
+    void continue_colony_load_for(AiPlayer& p) { continue_colony_load(p); }
     /// Whether `p`'s budget carries a colony for room now (wants_room's test); for tests.
     [[nodiscard]] bool room_colony_affordable_for(const AiPlayer& p) const {
         return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p));
@@ -1096,12 +1104,12 @@ private:
     /// Open1602 (Rules::computer_cities scaled): a computer whose cities run well wants a further
     /// island for room to grow, though every crop it asks for grows already.
     [[nodiscard]] bool wants_room(const AiPlayer& p) const;
-    /// What holds wants_room back, nullptr for nothing: "not scaled", "stage", "settling", "pause",
-    /// "city limit" or "budget".
+    /// What holds wants_room back, nullptr for nothing: "not scaled", "no colonies", "stage",
+    /// "settling", "pause", "city limit" or "budget".
     [[nodiscard]] const char* room_hold(const AiPlayer& p) const;
-    /// Why want_colony refused a room colony it was asked for (the aggressor's log): "search
-    /// failed", "spacing", "no colony plan", "no ship", "cargo not ready" or "loading".
-    [[nodiscard]] const char* room_blocker(AiPlayer& p);
+    /// Why want_colony last refused (the aggressor's room colony log): the check that returned,
+    /// such as "spacing", "no colony plan", "no ship" or "cargo not ready"; "loading" for none.
+    [[nodiscard]] const char* room_blocker() const;
     /// Logs the state of the aggressor's room colony, once a game minute (logging only).
     void log_room(const AiPlayer& p, const char* what) const;
     /// Improved computers: an island its war freed has no city yet.
@@ -1132,6 +1140,8 @@ private:
     void continue_colony_load(AiPlayer& p);
     /// Open1602: whether the current city holds a colony ship's whole load.
     [[nodiscard]] bool colony_load_in_stock(AiPlayer& p, bool food);
+    /// Open1602: the food a city can give away and still last kFoodAheadMinutes at its shortfall.
+    [[nodiscard]] std::uint32_t spare_food(const City& c) const;
     /// Open1602: whether the colony ship already holds part of its load.
     [[nodiscard]] bool colony_loading(AiPlayer& p);
     /// The tons of a ware a colony ship sets out with, of the original's `tons`.
@@ -1359,6 +1369,8 @@ private:
     [[nodiscard]] std::int32_t unit_upkeep_estimate(const AiPlayer& p) const;
     /// Whether a war it wages or fears allows a deficit for a while.
     [[nodiscard]] bool war_economy(const AiPlayer& p) const;
+    /// In debt, or losing gold with little left; a war that gets somewhere allows more (war_economy).
+    [[nodiscard]] bool short_of_gold(const AiPlayer& p) const;
     [[nodiscard]] bool incomes_ok(const AiPlayer& p, std::int32_t minimum) const;
     [[nodiscard]] std::int32_t land_rank(const AiPlayer& p) const;
     bool plan_building(AiPlayer& p, std::uint8_t task, const assets::BuildingType& b, std::uint8_t slot, bool force,
@@ -2054,6 +2066,7 @@ private:
     /// The game minute of the last refusal logged, per player and kind of plan (only the log).
     mutable std::vector<std::array<std::uint64_t, kSpends>> m_refusals_logged;
     mutable std::vector<std::uint64_t> m_room_logged;  ///< by player, the game minute of log_room's line
+    const char* m_colony_refusal = "loading";          ///< want_colony's last refusal (only the log)
     /// Why need_shipyard() builds no yard: the last reason logged per player (only the log).
     enum class YardWait : std::uint8_t {
         Unlogged,

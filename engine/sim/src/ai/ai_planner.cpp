@@ -1428,14 +1428,15 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     // the load, the coast and the ship are want_colony's as for any colony.
     if (&c == home_city(p) && aggressor(p)) {
         const char* hold = room_hold(p);
-        if (hold == nullptr && want_colony(p, 0, false, true)) {
+        // Food as the load only while the home keeps its own (spare_food), else bricks.
+        if (hold == nullptr && want_colony(p, 0, false, colony_load_in_stock(p, true))) {
             if (logging()) {
                 log_room(p, "under way");
             }
             return;
         }
         if (logging()) {
-            log_room(p, hold != nullptr ? hold : room_blocker(p));
+            log_room(p, hold != nullptr ? hold : room_blocker());
         }
     }
     // Open1602: a farm without room for its fields moves (move_farm_later).

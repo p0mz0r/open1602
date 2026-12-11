@@ -2208,6 +2208,9 @@ const char* Engine::room_hold(const AiPlayer& p) const {
     if (m_sim.rules().computer_cities != ComputerCities::Scaled || p.pirates || tutorial()) {
         return "not scaled";
     }
+    if (player(p).scenario.has(scenario_flag::kNoColonies)) {
+        return "no colonies";
+    }
     if (p.cities == 0 || p.max_stage < (aggressor(p) ? stage::kMain2 : stage::kCitizens)) {
         return "stage";
     }
@@ -2231,22 +2234,9 @@ const char* Engine::room_hold(const AiPlayer& p) const {
     return player(p).money >= kRoomMoney && net_income(p) >= kRoomIncome * n ? nullptr : "budget";
 }
 
-const char* Engine::room_blocker(AiPlayer& p) {
+const char* Engine::room_blocker() const {
     // After want_colony refused a room colony it wanted: the measurement of the aggressor's growth.
-    const Settlement& s = p.settle;
-    if (s.failed) {
-        return "search failed";
-    }
-    if (p.cities >= 2 && now_ms() - s.last_ms < kAggressorColonySpacingMs) {
-        return "spacing";
-    }
-    if (s.plan_crop == 0 && s.ship == 0) {
-        return "no colony plan";
-    }
-    if (s.ship == 0) {
-        return colony_load_in_stock(p, true) ? "no ship" : "cargo not ready";
-    }
-    return "loading";
+    return m_colony_refusal;
 }
 
 void Engine::log_room(const AiPlayer& p, const char* what) const {
@@ -2262,12 +2252,18 @@ void Engine::log_room(const AiPlayer& p, const char* what) const {
 }
 
 bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) {
+    // Why it refused, for the aggressor's room colony log (room_blocker).
+    const auto refuse = [this](const char* why) {
+        m_colony_refusal = why;
+        return false;
+    };
+    m_colony_refusal = "loading";
     // A scenario can forbid further cities.
     if (player(p).scenario.has(scenario_flag::kNoColonies)) {
-        return false;
+        return refuse("no colonies");
     }
     if (now_ms() - p.settle.last_ms < (rivals() && p.settle.failed ? search_pause(true) : kColonyCooldownMs)) {
-        return false;
+        return refuse("search failed");
     }
     // Open1602: an improved computer founds a colony only with the gold to build it up; founded
     // with its last gold, the colony stood empty and was given up. An improved rival founds one
@@ -2282,13 +2278,13 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
     const bool planned = rivals() && !p.pirates;
     if (planned && p.settle.ship == 0 && !p.settle.active) {
     } else if (!classic() && player(p).money < colony_money(p)) {
-        return false;
+        return refuse("gold");
     }
     const std::uint32_t n = p.cities;
     // The original's computers found a further colony only while their cities earn more than they
     // cost, or with 15,001 gold in hand.
     if (classic() && n >= 2 && net_income(p) <= static_cast<std::int32_t>(50 * n) && player(p).money < 15001) {
-        return false;
+        return refuse("income");
     }
     if (p.settle.active && !p.settle.sailing && !classic() && !p.settle.failed) {
         // Open1602: the loaded ship looks for its island at every look of the city's order, not
@@ -2298,14 +2294,14 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
         return p.stack.size() > before;
     }
     if (p.settle.active || n >= city_room(p)) {
-        return false;
+        return refuse("settling");
     }
     // Open1602: an improved computer founds one colony after the other: the next only once the
     // last one's costs show in its income (kColonySpacingMs). Three founded within forty minutes
     // spent the gold of a lone home city, whose income then could not carry them.
     if (rivals() && n >= 2 &&
         now_ms() - p.settle.last_ms < (aggressor(p) ? kAggressorColonySpacingMs : kColonySpacingMs)) {
-        return false;
+        return refuse("spacing");
     }
     std::vector<std::uint8_t> wanted{ware::kWineField};
     if (mode >= 2) {
@@ -2327,33 +2323,33 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
         all = all && crop_available(p, crop);
     }
     if (all && !force && !wants_room(p)) {
-        return false;
+        return refuse("no need");
     }
     // G4b: the order asks; the plan decides which colony, if any.
     if (planned) {
         colony_plan(p, true);
         if (p.settle.plan_crop == 0 && p.settle.ship == 0) {
-            return false;
+            return refuse("no colony plan");
         }
     }
     const std::uint32_t ship = colony_ship_candidate(p);
     if (ship == 0) {
         p.settle.ship = 0;
         p.settle.load_ms = 0;
-        return false;
+        return refuse("no ship");
     }
     if (!classic() && p.settle.ship == ship && !colony_load_in_stock(p, p.settle.load_food) && !colony_loading(p)) {
         // Called from another city's order, which does not hold the load: the ship goes back to work.
         p.settle.ship = 0;
         p.settle.load_ms = 0;
-        return false;
+        return refuse("cargo not ready");
     }
     if (p.settle.ship != ship) {
         // Open1602: an improved computer calls the ship home only once the city holds the load; the
         // original called it at once, and a city short of tools or bricks kept it idle at the Kontor
         // for good, away from every other job.
         if (!classic() && !colony_load_in_stock(p, food)) {
-            return false;
+            return refuse("cargo not ready");
         }
         log(p, "colony (mode %u): ship %u goes home to load", mode, ship);
         // First call: the ship goes to the home city to load.
@@ -2367,8 +2363,10 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
         return true;
     }
     const std::uint8_t plan = p.settle.plan_crop;
+    // Open1602: the load the ship was called for, whichever city's order asks now.
     return prepare_colony_ship(
-        p, planned && plan != 0 ? (plan == kAnyCrop ? std::uint8_t{0} : plan) : choose_colony_crop(p), food);
+        p, planned && plan != 0 ? (plan == kAnyCrop ? std::uint8_t{0} : plan) : choose_colony_crop(p),
+        classic() ? food : p.settle.load_food);
 }
 
 bool Engine::colony_loading(AiPlayer& p) {
@@ -2400,8 +2398,19 @@ bool Engine::colony_load_in_stock(AiPlayer& p, bool food) {
     }
     const auto& m = m_buildings.materials();
     const std::uint32_t full = colony_full_load();
+    // Open1602: the aggressor's home keeps its food for kFoodAheadMinutes (spare_food).
+    const std::uint32_t meals = aggressor(p) ? spare_food(*c) : c->stock(m_buildings.food_ware());
     return c->stock(m.wood) >= full && c->stock(m.tools) >= full &&
-           (food ? c->stock(m_buildings.food_ware()) >= colony_load(15) * kTon : c->stock(m.bricks) >= full);
+           (food ? meals >= colony_load(15) * kTon : c->stock(m.bricks) >= full);
+}
+
+std::uint32_t Engine::spare_food(const City& c) const {
+    // What the city keeps: its shortfall for kFoodAheadMinutes (food_behind).
+    const std::uint8_t food = m_buildings.food_ware();
+    const std::uint32_t made = supply(c, food);
+    const std::uint32_t eaten = demand(c, food);
+    const std::uint64_t keep = made < eaten ? std::uint64_t{eaten - made} * kFoodAheadMinutes : 0;
+    return c.stock(food) > keep ? static_cast<std::uint32_t>(c.stock(food) - keep) : 0;
 }
 
 bool Engine::prepare_colony_ship(AiPlayer& p, std::uint8_t crop, bool food) {
@@ -2479,7 +2488,7 @@ bool Engine::load_colony_ship(AiPlayer& p, City& c, Ship& ship, bool food, std::
         }
         // Open1602: an improved computer loads what the city has; the original leaves it min_city, so
         // a city short of tools kept its ship waiting at the Kontor.
-        const std::uint32_t stock = c.stock(w);
+        const std::uint32_t stock = w == food_ware && aggressor(p) ? spare_food(c) : c.stock(w);
         if (stock >= min_city || (!classic() && stock != 0)) {
             CargoTransfer t;
             t.player = p.player;

@@ -372,7 +372,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     }
     // In debt, or losing gold with little left. Open1602: a war that gets somewhere, or a threat,
     // is worth a deficit for a while and a small debt (war_economy).
-    const bool broke = war_economy(p) ? money < kWarDebt : money < 0 || (net_income(p) < 0 && money < kBrokeCash);
+    const bool broke = short_of_gold(p);
     war_plan(p, broke);
     alliances(p, st.next_ms - now_ms(), broke);
     if (broke) {
@@ -481,6 +481,16 @@ void Engine::restructure(AiPlayer& p) {
     p.left_islands.emplace_back(worst->island, std::max<std::uint64_t>(now, 1));
     log(p, "in debt (gold %d, income %d): gives up city %u/%u, which costs %d a minute", player(p).money, -deficit,
         worst->island, worst->city, -worst_net);
+}
+
+bool Engine::short_of_gold(const AiPlayer& p) const {
+    const std::int32_t money = player(p).money;
+    return war_economy(p) ? money < kWarDebt : money < 0 || (net_income(p) < 0 && money < kBrokeCash);
+}
+
+bool settle_grace(bool aggressor, std::uint8_t fails, bool carried, bool broke, std::int64_t cash, std::int64_t net,
+                  std::int64_t minutes) noexcept {
+    return aggressor && fails < kAggressorSettleFails && carried && !broke && cash + net * minutes >= 0;
 }
 
 bool Engine::war_economy(const AiPlayer& p) const {
@@ -650,10 +660,10 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
                 return;
             }
             // Open1602: the aggressor's home food, made up from its stock, has to last to the next
-            // look.
+            // look; without a home there is none.
             constexpr std::uint64_t kLookMinutes = kWarCheckMs / 60'000;
             if (const City* home = home_city(p);
-                aggressor(p) && home != nullptr && !home_food_lasts(p, *home, kLookMinutes)) {
+                aggressor(p) && (home == nullptr || !home_food_lasts(p, *home, kLookMinutes))) {
                 end_war(p, "its home's food runs short");
                 return;
             }
@@ -662,11 +672,12 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             // gained nothing, the attackers' budgets refused a colony within ten minutes of the
             // razing in 21 of 28 razings. The aggressor goes on while its army is carried and its
             // cash lasts to the next look, until kAggressorSettleFails looks in a row without
-            // progress: its own mobilising made the colony's budget fail.
+            // progress: its own mobilising made the colony's budget fail. Solvent now, by the test
+            // of a look without progress (short_of_gold after war_fails).
             if (rivals() && !war_settles(settle_room(p), colony_affordable(p, kAnyCrop))) {
                 const Budget b = gold_budget(p);
-                if (aggressor(p) && st.war_fails < kAggressorSettleFails && war_carried(p) &&
-                    b.cash + b.net * static_cast<std::int64_t>(kLookMinutes) >= 0) {
+                if (settle_grace(aggressor(p), st.war_fails, war_carried(p), short_of_gold(p), b.cash, b.net,
+                                 static_cast<std::int64_t>(kLookMinutes))) {
                     log(p, "war on player %u goes on, though it could not settle what it razes now", st.war_target);
                 } else {
                     end_war(p, "could not settle what it razes");

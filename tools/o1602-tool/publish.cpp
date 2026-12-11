@@ -21,6 +21,7 @@
 // windows.h first
 #include <io.h>
 #else
+#include <fcntl.h>
 #include <unistd.h>
 #endif
 
@@ -53,6 +54,19 @@ std::error_code move_in(const fs::path& from, const fs::path& to, bool replace) 
         if (left) {
             std::fprintf(stderr, "warning: %s could not be removed: %s\n", annokit::core::path_to_utf8(from).c_str(),
                          left.message().c_str());
+        }
+    }
+    if (!ec) {
+        // The new name on the disk too: some file systems keep a directory entry only once the
+        // directory is synced. The file is in place either way, so a failure is only reported.
+        const fs::path dir = to.has_parent_path() ? to.parent_path() : fs::path(".");
+        const int fd = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY);
+        if (fd < 0 || ::fsync(fd) != 0) {
+            std::fprintf(stderr, "warning: %s could not be synced: %s\n", annokit::core::path_to_utf8(dir).c_str(),
+                         std::generic_category().message(errno).c_str());
+        }
+        if (fd >= 0) {
+            ::close(fd);
         }
     }
     return ec;
