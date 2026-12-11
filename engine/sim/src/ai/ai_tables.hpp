@@ -177,6 +177,13 @@ inline constexpr std::uint32_t kAggressorWarOdds = 8;
 inline constexpr std::int32_t kAggressorWarMood = 30;
 inline constexpr std::uint32_t kAggressorWarStrength = 90;
 inline constexpr std::int32_t kAggressorPeaceMood = 40;
+/// Its wars need no home food production of its own: a home stock that covers the shortfall for
+/// kAggressorFoodRunwayMinutes passes (home_food_lasts), and at each look of a war (every ten
+/// minutes) the stock must still cover the next look's. At a look that finds the colony
+/// unaffordable (war_settles) it goes on while its army is carried and its cash lasts to the next
+/// look, until kAggressorSettleFails looks in a row without progress.
+inline constexpr std::uint64_t kAggressorFoodRunwayMinutes = 20;
+inline constexpr std::uint8_t kAggressorSettleFails = 2;
 
 /// The free land a colony's island must have (tiles): the search starts at kColonyNeed and lowers
 /// it down to kColonyFloor.

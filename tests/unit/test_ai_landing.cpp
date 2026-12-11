@@ -1396,6 +1396,51 @@ TEST_CASE("ai war plan: an aggressor appeased by two players waits for each one'
     CHECK(!engine.appeased_by(aggressor, kThird));
 }
 
+TEST_CASE("ai settle: an aggressor's home at the main city's second stage takes a room colony on, a settler's waits") {
+    // A home that earns (no costs, gold in hand), every crop it asks for grown, the second island
+    // free and known, a free ship and the colony's load in store.
+    const auto room = [](std::uint8_t character) -> std::string {
+        Coast a;
+        a.world.player(kComputer)->money = 20'000;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;  // large enough for a first colony (size class 2)
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        // After the game's start, which holds a city to what its warehouse takes.
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+            if (home.goods.size() <= w) {
+                home.goods.resize(std::size_t{w} + 1, 0);
+            }
+            home.goods[w] = 40 * 32;
+        }
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kMain2;
+        p.strategy.character = character;
+        if (engine.room_colony_for(p)) {
+            return "taken on";
+        }
+        const char* hold = engine.room_hold_for(p);
+        return hold != nullptr ? hold : "refused";
+    };
+    CHECK(room(sim::ai::character::kAggressor) == "taken on");
+    CHECK(room(sim::ai::character::kSettler) == "stage");  // from the citizens on
+}
+
 TEST_CASE("ai budget: the aggressor founds a colony with less gold than a settler, its plan on the same budget") {
     // The same computer, as a settler and as an aggressor: the least gold in hand its budget
     // founds a colony for room with, and the least its colony plan (and war_settles) takes a colony

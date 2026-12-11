@@ -133,3 +133,8 @@ kAggressorPeaceMood | engine/sim/src/ai/ai_tables.hpp | derived from: the mood a
 100 | engine/sim/src/ai/ai_strategy.cpp | derived from: the percent scale of kAggressorWarStrength, in aggressor_rank (theirs * 100 - own * percent)
 kStateWithAggressor | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 21 (kStateWithWithdrawnOffers + 1), written while a computer is an aggressor
 kStateWithAppeasement | engine/sim/src/ai/ai_state.hpp | derived from: the name of AIST version 22 (kStateWithAggressor + 1), written while an aggressor's appeasement waits
+kLookMinutes | engine/sim/src/ai/ai_strategy.cpp | derived from: kWarCheckMs in minutes, the span of one war look
+60'000 | engine/sim/src/ai/ai_strategy.cpp | derived from: the milliseconds of a minute, turning kWarCheckMs into kLookMinutes
+kAggressorFoodRunwayMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: two war looks (kWarCheckMs), the agreed 20-minute home food stock of the aggressor's surprise war
+20 | engine/sim/src/ai/ai_tables.hpp | derived from: kAggressorFoodRunwayMinutes, the agreed 20 minutes
+kAggressorSettleFails | engine/sim/src/ai/ai_tables.hpp | derived from: the agreed second look without progress at which the aggressor's war that cannot settle what it razes ends

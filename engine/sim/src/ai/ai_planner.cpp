@@ -1423,6 +1423,21 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
         want_colony(p, 3, false, false)) {
         return;
     }
+    // Open1602: the aggressor asks for its room colony at every look of its home city, after the
+    // food it lacks and before its routine construction; the budget, the city limit, the spacing,
+    // the load, the coast and the ship are want_colony's as for any colony.
+    if (&c == home_city(p) && aggressor(p)) {
+        const char* hold = room_hold(p);
+        if (hold == nullptr && want_colony(p, 0, false, true)) {
+            if (logging()) {
+                log_room(p, "under way");
+            }
+            return;
+        }
+        if (logging()) {
+            log_room(p, hold != nullptr ? hold : room_blocker(p));
+        }
+    }
     // Open1602: a farm without room for its fields moves (move_farm_later).
     if (r.move_x >= 0 && !classic() && relocate_farm(p, c, r)) {
         return;

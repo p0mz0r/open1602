@@ -2198,27 +2198,67 @@ bool Engine::beyond_limit(bool below_limit, bool freed, bool chosen_freed) noexc
 }
 
 bool Engine::wants_room(const AiPlayer& p) const {
+    return room_hold(p) == nullptr;
+}
+
+const char* Engine::room_hold(const AiPlayer& p) const {
     // Not in the original: its computers found cities only for crops. Scaled, one whose towns
-    // reached the citizens and earn well settles on, a city at a time with a pause between.
+    // reached the citizens and earn well settles on, a city at a time with a pause between;
+    // Open1602: the aggressor from its main city's second stage on.
     if (m_sim.rules().computer_cities != ComputerCities::Scaled || p.pirates || tutorial()) {
-        return false;
+        return "not scaled";
     }
-    if (p.cities == 0 || p.max_stage < stage::kCitizens || p.settle.active) {
-        return false;
+    if (p.cities == 0 || p.max_stage < (aggressor(p) ? stage::kMain2 : stage::kCitizens)) {
+        return "stage";
     }
-    if (now_ms() - p.settle.last_ms < (aggressor(p) ? kAggressorRoomPauseMs : kRoomPauseMs) ||
-        (p.cities >= city_room(p) && !freed_island(p))) {
-        return false;
+    if (p.settle.active) {
+        return "settling";
+    }
+    if (now_ms() - p.settle.last_ms < (aggressor(p) ? kAggressorRoomPauseMs : kRoomPauseMs)) {
+        return "pause";
+    }
+    if (p.cities >= city_room(p) && !freed_island(p)) {
+        return "city limit";
     }
     if (p.settle.ship != 0) {
-        return true;  // the ship is being loaded: go on whatever the gold does meanwhile
+        return nullptr;  // the ship is being loaded: go on whatever the gold does meanwhile
     }
     // An improved rival settles for room once its budget carries a colony that opens no class.
     if (rivals()) {
-        return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p));
+        return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p)) ? nullptr : "budget";
     }
     const auto n = static_cast<std::int32_t>(p.cities);
-    return player(p).money >= kRoomMoney && net_income(p) >= kRoomIncome * n;
+    return player(p).money >= kRoomMoney && net_income(p) >= kRoomIncome * n ? nullptr : "budget";
+}
+
+const char* Engine::room_blocker(AiPlayer& p) {
+    // After want_colony refused a room colony it wanted: the measurement of the aggressor's growth.
+    const Settlement& s = p.settle;
+    if (s.failed) {
+        return "search failed";
+    }
+    if (p.cities >= 2 && now_ms() - s.last_ms < kAggressorColonySpacingMs) {
+        return "spacing";
+    }
+    if (s.plan_crop == 0 && s.ship == 0) {
+        return "no colony plan";
+    }
+    if (s.ship == 0) {
+        return colony_load_in_stock(p, true) ? "no ship" : "cargo not ready";
+    }
+    return "loading";
+}
+
+void Engine::log_room(const AiPlayer& p, const char* what) const {
+    // Once a game minute: the first state of the aggressor's room colony in it.
+    if (m_room_logged.size() <= p.player) {
+        m_room_logged.resize(std::size_t{p.player} + 1, 0);
+    }
+    const std::uint64_t minute = now_ms() / 60'000 + 1;
+    if (m_room_logged[p.player] != minute) {
+        m_room_logged[p.player] = minute;
+        log(p, "room colony: %s", what);
+    }
 }
 
 bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) {

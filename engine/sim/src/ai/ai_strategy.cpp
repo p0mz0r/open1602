@@ -649,12 +649,28 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
                 end_war(p, "no progress");
                 return;
             }
+            // Open1602: the aggressor's home food, made up from its stock, has to last to the next
+            // look.
+            constexpr std::uint64_t kLookMinutes = kWarCheckMs / 60'000;
+            if (const City* home = home_city(p);
+                aggressor(p) && home != nullptr && !home_food_lasts(p, *home, kLookMinutes)) {
+                end_war(p, "its home's food runs short");
+                return;
+            }
             // Open1602 (gate f36): the test the war was started with holds at each look. Once the
             // computer could no longer settle what it razes, it stops: of the wars that razed and
             // gained nothing, the attackers' budgets refused a colony within ten minutes of the
-            // razing in 21 of 28 razings.
+            // razing in 21 of 28 razings. The aggressor goes on while its army is carried and its
+            // cash lasts to the next look, until kAggressorSettleFails looks in a row without
+            // progress: its own mobilising made the colony's budget fail.
             if (rivals() && !war_settles(settle_room(p), colony_affordable(p, kAnyCrop))) {
-                end_war(p, "could not settle what it razes");
+                const Budget b = gold_budget(p);
+                if (aggressor(p) && st.war_fails < kAggressorSettleFails && war_carried(p) &&
+                    b.cash + b.net * static_cast<std::int64_t>(kLookMinutes) >= 0) {
+                    log(p, "war on player %u goes on, though it could not settle what it razes now", st.war_target);
+                } else {
+                    end_war(p, "could not settle what it razes");
+                }
             }
         }
         return;
@@ -673,15 +689,19 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
             log(p, "surprise war held back: %s", why);
         }
     };
-    const char* const blocked =
-        !willing                     ? "unwilling"
-        : broke                      ? "out of gold"
-        : p.max_stage < stage::kMain ? "no main city"
-        : !war_supplied(p)           ? "supplies"
-        : st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < (surprise ? kAggressorWarRestMs : kWarRestMs)
-            ? "rest after a war"
-        : player(p).scenario.has(scenario_flag::kPassive) ? "passive"
-                                                          : nullptr;
+    const char* blocked = !willing                     ? "unwilling"
+                          : broke                      ? "out of gold"
+                          : p.max_stage < stage::kMain ? "no main city"
+                                                       : nullptr;
+    if (blocked == nullptr) {
+        blocked = war_supply_gap(p);
+    }
+    if (blocked == nullptr) {
+        blocked = st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < (surprise ? kAggressorWarRestMs : kWarRestMs)
+                      ? "rest after a war"
+                  : player(p).scenario.has(scenario_flag::kPassive) ? "passive"
+                                                                    : nullptr;
+    }
     if (blocked != nullptr) {
         held(blocked);
         return;
@@ -843,18 +863,35 @@ bool Engine::crop_war_motive(bool lacking, bool settles, bool free) noexcept {
 }
 
 bool Engine::war_supplied(AiPlayer& p) {
+    return war_supply_gap(p) == nullptr;
+}
+
+bool Engine::home_food_lasts(const AiPlayer& p, const City& home, std::uint64_t minutes) const {
+    // The home city grows the food it eats; Open1602: the aggressor's home may make up the rest
+    // from its stock for `minutes`.
+    const std::uint8_t food = m_buildings.food_ware();
+    const std::uint32_t eaten = demand(home, food);
+    const std::uint32_t grown = supply(home, food);
+    const std::uint32_t shortfall = eaten > grown ? eaten - grown : 0;
+    return home_fed(aggressor(p), shortfall, home.stock(food), minutes);
+}
+
+bool Engine::home_fed(bool aggressor, std::uint32_t shortfall, std::uint64_t held, std::uint64_t minutes) noexcept {
+    return aggressor ? stock_covers(shortfall, held, minutes) : shortfall == 0;
+}
+
+const char* Engine::war_supply_gap(AiPlayer& p) {
     // Open1602: an improved computer starts or joins a war only while its own supply holds: its
     // cities make the alcohol and cloth they use, its home city grows the food it eats, and it
     // keeps five times its war reserve in gold. Of the computers that fell into debt on their own
     // in long games, nearly half had started wars with their supply already failing.
     if (!rivals()) {
-        return true;
+        return nullptr;
     }
     const City* home = home_city(p);
     if (home == nullptr) {
-        return false;
+        return "home missing";
     }
-    const std::uint8_t food = m_buildings.food_ware();
     // Open1602 (lever S): a shortfall of alcohol or cloth the cities' stock covers for a war's
     // shortest span (kPartyRunwayMinutes, its kWarFails looks) does not hold the war back; each
     // look weighs it anew. Of the long passive stretches in gate f32, every one was held back here
@@ -866,11 +903,11 @@ bool Engine::war_supplied(AiPlayer& p) {
             held += c.owner == p.player ? c.stock(w) : 0;
         }
         if (!stock_covers(critical_short(p.player, w), held, war_minutes)) {
-            return false;
+            return w == ware::kAlcohol ? "alcohol runway" : "cloth runway";
         }
     }
-    if (supply(*home, food) < demand(*home, food)) {
-        return false;
+    if (!home_food_lasts(p, *home, kAggressorFoodRunwayMinutes)) {
+        return "home food";
     }
     const WarGold g = war_gold_input(p);
     // Each time the floor alone starts to hold it back (only the log).
@@ -884,17 +921,17 @@ bool Engine::war_supplied(AiPlayer& p) {
     }
     m_floor_logged[p.player] = floor_only;
     if (g.money >= g.reserve) {
-        return true;
+        return nullptr;
     }
     if (!war_gold(g)) {
-        return false;
+        return "landing gold";
     }
     log(p,
         "gold passes by income (cash %lld of %lld, floor %lld = broke line %d + ship %lld, upkeep %d, income %d, net "
         "%d)",
         static_cast<long long>(g.money), static_cast<long long>(g.reserve), static_cast<long long>(g.floor), kBrokeCash,
         static_cast<long long>(g.floor - kBrokeCash), g.military_cost, g.civil_income, g.net_income);
-    return true;
+    return nullptr;
 }
 
 WarGold Engine::war_gold_input(const AiPlayer& p) const {

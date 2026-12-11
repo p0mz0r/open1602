@@ -625,6 +625,12 @@ public:
     void war_plan_for(AiPlayer& p) { war_plan(p, false); }
     /// The diplomacy step for tests (diplomacy).
     void diplomacy_for(AiPlayer& p) { diplomacy(p); }
+    /// The aggressor's room colony at its home city's look (the planner's early colony block); for
+    /// tests: whether it wants one and want_colony took it on.
+    [[nodiscard]] bool room_colony_for(AiPlayer& p) {
+        return room_hold(p) == nullptr && want_colony(p, 0, false, true);
+    }
+    [[nodiscard]] const char* room_hold_for(const AiPlayer& p) const { return room_hold(p); }
     /// Whether `p`'s budget carries a colony for room now (wants_room's test); for tests.
     [[nodiscard]] bool room_colony_affordable_for(const AiPlayer& p) const {
         return can_commit(p, colony_commitment(p, 0), Spend::RoomColony, planned_colony_gold(p));
@@ -737,6 +743,10 @@ public:
     [[nodiscard]] static bool war_settles(bool room, bool affordable) noexcept;
     /// Whether `held` of a good (1/32 t) covers a `shortfall` (1/32 t a minute) for `minutes`.
     [[nodiscard]] static bool stock_covers(std::uint32_t shortfall, std::uint64_t held, std::uint64_t minutes) noexcept;
+    /// Whether a home short `shortfall` of food a minute still feeds itself: the aggressor's from
+    /// its stock `held` for `minutes`, any other's only without a shortfall.
+    [[nodiscard]] static bool home_fed(bool aggressor, std::uint32_t shortfall, std::uint64_t held,
+                                       std::uint64_t minutes) noexcept;
     /// Improved computers: a war for a crop island makes sense when the cities lack the crop's good
     /// (`lacking`), the computer could found the colony on the freed island (`settles`: below its
     /// city limit and the budget accepts it), and no free island grows the crop (`free`).
@@ -1086,6 +1096,14 @@ private:
     /// Open1602 (Rules::computer_cities scaled): a computer whose cities run well wants a further
     /// island for room to grow, though every crop it asks for grows already.
     [[nodiscard]] bool wants_room(const AiPlayer& p) const;
+    /// What holds wants_room back, nullptr for nothing: "not scaled", "stage", "settling", "pause",
+    /// "city limit" or "budget".
+    [[nodiscard]] const char* room_hold(const AiPlayer& p) const;
+    /// Why want_colony refused a room colony it was asked for (the aggressor's log): "search
+    /// failed", "spacing", "no colony plan", "no ship", "cargo not ready" or "loading".
+    [[nodiscard]] const char* room_blocker(AiPlayer& p);
+    /// Logs the state of the aggressor's room colony, once a game minute (logging only).
+    void log_room(const AiPlayer& p, const char* what) const;
     /// Improved computers: an island its war freed has no city yet.
     [[nodiscard]] bool freed_island(const AiPlayer& p) const;
     /// The owner of another city on `island` that leaves no room to found beside it, or kNoPlayer;
@@ -1216,6 +1234,12 @@ private:
     [[nodiscard]] std::int64_t colony_savings(AiPlayer& p);
     /// Improved computers: its supply and gold carry a war it would start or join.
     [[nodiscard]] bool war_supplied(AiPlayer& p);
+    /// What holds war_supplied back, nullptr for nothing: "home missing", "alcohol runway", "cloth
+    /// runway", "home food" or "landing gold" (the aggressor's log of its surprise wars).
+    [[nodiscard]] const char* war_supply_gap(AiPlayer& p);
+    /// Whether the home city grows the food it eats; Open1602: the aggressor's while its stock
+    /// covers the shortfall for `minutes` (kAggressorFoodRunwayMinutes).
+    [[nodiscard]] bool home_food_lasts(const AiPlayer& p, const City& home, std::uint64_t minutes) const;
     /// Whether `p` has room to settle an island its war frees (war_settles' `room`).
     [[nodiscard]] bool settle_room(const AiPlayer& p) const;
     /// Open1602: whether its income carries the army at war (civil income, upkeep within arming_budget).
@@ -2029,6 +2053,7 @@ private:
     [[nodiscard]] HomeBuildValue best_home_build(const AiPlayer& p) const;
     /// The game minute of the last refusal logged, per player and kind of plan (only the log).
     mutable std::vector<std::array<std::uint64_t, kSpends>> m_refusals_logged;
+    mutable std::vector<std::uint64_t> m_room_logged;  ///< by player, the game minute of log_room's line
     /// Why need_shipyard() builds no yard: the last reason logged per player (only the log).
     enum class YardWait : std::uint8_t {
         Unlogged,
