@@ -1761,55 +1761,150 @@ TEST_CASE(
     CHECK(after_timeout(true, character::kSettler).ship != 0);
 }
 
+TEST_CASE("ai settle: an aggressor's colony loading lost before its timeout frees its plan and gold") {
+    // Review round 7: a ship sunk or taken, or a home whose cargo ran out before any loading, ended
+    // the loading without drop_colony_load, and the plan kept its ship and its gold.
+    enum class Loss { kSunk, kTaken, kCargoGone };
+    const auto after_loss = [](Loss loss, std::uint8_t character) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+            if (home.goods.size() <= w) {
+                home.goods.resize(std::size_t{w} + 1, 0);
+            }
+            home.goods[w] = 40 * 32;
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kCitizens;
+        p.strategy.character = character;
+        REQUIRE(engine.want_colony_for(p, 0, true));  // the ship is called, the plan made
+        REQUIRE(p.settle.ship != 0);
+        REQUIRE(p.settle.load_ms != 0);
+        REQUIRE(p.settle.plan_crop != 0);
+        p.settle.plan_ship = p.settle.ship;  // and kept for it
+        sim::Ship& called = *a.world.ship(p.settle.ship);
+        REQUIRE(called.load(m.wood) == 0);  // nothing aboard yet
+        a.world.set_time_ms(3'600'000 + 60'000);
+        if (loss == Loss::kSunk) {
+            called.sinking = true;
+            engine.continue_colony_load_for(p);
+        } else if (loss == Loss::kTaken) {
+            called.owner = kHuman;
+            engine.continue_colony_load_for(p);
+        } else {
+            home.goods[m.wood] = 0;
+            home.goods[m.tools] = 0;
+            engine.want_colony_for(p, 0, true);
+        }
+        return p.settle;
+    };
+    namespace character = sim::ai::character;
+    for (const Loss loss : {Loss::kSunk, Loss::kTaken, Loss::kCargoGone}) {
+        const sim::ai::Settlement s = after_loss(loss, character::kAggressor);
+        CHECK(s.ship == 0);
+        CHECK(s.load_ms == 0);
+        CHECK(s.plan_crop == 0);
+        CHECK(s.plan_ship == 0);
+        CHECK(s.last_ms == 3'600'000 + 60'000);  // the pause before the next
+        // The others as before: the ship goes, the plan stays.
+        const sim::ai::Settlement settler = after_loss(loss, character::kSettler);
+        CHECK(settler.ship == 0);
+        CHECK(settler.plan_crop != 0);
+    }
+}
+
 TEST_CASE("ai settle: an aggressor's colony ship turning to bricks gives the food aboard back first") {
     // Review round 6: the food already aboard stayed, and a ship of three holds (wood, tools, food)
     // had none left for the bricks; a larger one sailed off with food its home could not spare.
-    Coast a(0, -1, "1.3");
-    a.build(kKontor, 28, 14, kComputer, 0);
-    a.build(kMarket, 18, 14, kComputer, 0);
-    sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
-    ship.cargo.resize(3);
-    a.world.add_ship(ship);
-    a.world.island(1).discover(kComputer);
-    a.world.island(1).header.template_number = 1;
-    a.world.island(1).header.template_size = 2;
-    a.world.set_time_ms(3'600'000);
-    sim::Simulation s(a.world, a.buildings, a.figures);
-    sim::City& home = *a.world.city(0, 0);
-    const auto& m = a.buildings.materials();
-    const std::uint8_t food = a.buildings.food_ware();
-    for (const std::uint8_t w : {m.wood, m.tools, m.bricks, food}) {
-        if (home.goods.size() <= w) {
-            home.goods.resize(std::size_t{w} + 1, 0);
+    // Review round 7: with another own Kontor in reach too, the food went to the first in world
+    // order; a ship away from home gives nothing back.
+    enum class Where { kHome, kTwoPorts, kAway };
+    const auto rebook = [](Where where) {
+        Coast a(0, -1, "1.3");
+        if (where == Where::kTwoPorts) {
+            a.build(kKontor, 28, 18, kComputer, 0, 1);  // first in world order, in reach as well
         }
-        home.goods[w] = 40 * 32;
+        a.build(kKontor, 28, 14, kComputer, 0, 0);
+        a.build(kMarket, 18, 14, kComputer, 0, 0);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(3);
+        a.world.add_ship(ship);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        const std::uint8_t food = a.buildings.food_ware();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, food}) {
+            if (home.goods.size() <= w) {
+                home.goods.resize(std::size_t{w} + 1, 0);
+            }
+            home.goods[w] = 40 * 32;
+        }
+        home.inhabitants.assign(1, 0);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kMain2;
+        p.strategy.character = sim::ai::character::kAggressor;
+        REQUIRE(engine.want_colony_for(p, 0, true));  // called for food
+        sim::Ship& called = *a.world.ship(a.world.ships().front().id);
+        called.target = {};
+        called.motion = {};
+        called.cargo.resize(3);     // three holds
+        home.goods[food] = 5 * 32;  // eaten meanwhile: five tons go aboard
+        engine.continue_colony_load_for(p);
+        REQUIRE(called.load(food) == 5 * 32);
+        REQUIRE(called.load(m.bricks) == 0);
+        if (where == Where::kAway) {
+            called.x = 41;
+            called.y = 45;
+            called.target = {};
+        }
+        home.inhabitants.assign(1, 2000);  // now it needs all it has
+        engine.continue_colony_load_for(p);
+        const sim::City* other = a.world.city(0, 1);
+        return std::make_tuple(called.load(food), home.stock(food), other != nullptr ? other->stock(food) : 0U,
+                               called.load(m.bricks), p.settle.load_food);
+    };
+    for (const Where where : {Where::kHome, Where::kTwoPorts}) {
+        const auto [aboard, at_home, at_other, bricks, load_food] = rebook(where);
+        CHECK(aboard == 0);  // given back, to the home
+        CHECK(at_home == 5 * 32);
+        CHECK(at_other == 0);
+        CHECK(bricks != 0);  // in the hold the food left
+        CHECK(!load_food);
     }
-    home.inhabitants.assign(1, 0);
-    sim::ai::State state;
-    sim::ai::Engine engine(s, state);
-    sim::ai::AiPlayer p;
-    p.player = kComputer;
-    p.home_valid = true;
-    p.home_island = 0;
-    p.home_city = 0;
-    p.cities = 1;
-    p.max_stage = sim::ai::stage::kMain2;
-    p.strategy.character = sim::ai::character::kAggressor;
-    REQUIRE(engine.want_colony_for(p, 0, true));  // called for food
-    sim::Ship& called = *a.world.ship(a.world.ships().front().id);
-    called.target = {};
-    called.motion = {};
-    called.cargo.resize(3);     // three holds
-    home.goods[food] = 5 * 32;  // eaten meanwhile: five tons go aboard
-    engine.continue_colony_load_for(p);
-    REQUIRE(called.load(food) == 5 * 32);
-    REQUIRE(called.load(m.bricks) == 0);
-    home.inhabitants.assign(1, 2000);  // now it needs all it has
-    engine.continue_colony_load_for(p);
-    CHECK(called.load(food) == 0);  // given back
-    CHECK(home.stock(food) == 5 * 32);
-    CHECK(called.load(m.bricks) != 0);  // in the hold the food left
-    CHECK(!p.settle.load_food);
+    const auto [aboard, at_home, at_other, bricks, load_food] = rebook(Where::kAway);
+    CHECK(aboard == 5 * 32);  // away from home: nothing given back yet
+    CHECK(at_home == 0);
+    CHECK(bricks == 0);
+    CHECK(load_food);
 }
 
 TEST_CASE("ai war plan: an aggressor in debt gets no look of grace for a war that cannot settle") {

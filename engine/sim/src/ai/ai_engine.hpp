@@ -1546,6 +1546,9 @@ private:
     /// Gives a colony ship's loading up: the ship back to work, the pause before the next, and the
     /// aggressor's plan with its kept ship and gold.
     void drop_colony_load(AiPlayer& p, const char* why);
+    /// A pending loading given up before its timeout: the aggressor's through drop_colony_load,
+    /// every other computer's ship only let go (and its timer cleared with `clear_timer`).
+    void cancel_colony_load(AiPlayer& p, const char* why, bool clear_timer);
     ShipNote& note(AiPlayer& p, std::uint32_t ship);
     void forget_ships(AiPlayer& p);
     [[nodiscard]] const assets::FigureType* ship_type(const Ship& s) const;

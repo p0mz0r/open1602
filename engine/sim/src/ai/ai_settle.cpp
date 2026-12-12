@@ -61,7 +61,7 @@ Ship* Engine::settle_ship(AiPlayer& p) {
     }
     Ship* s = m_world.ship(p.settle.ship);
     if (s == nullptr || s->owner != p.player || s->sinking) {
-        p.settle.ship = 0;
+        cancel_colony_load(p, "ship lost", false);
         return nullptr;
     }
     return s;
@@ -2382,14 +2382,12 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
     }
     const std::uint32_t ship = colony_ship_candidate(p);
     if (ship == 0) {
-        p.settle.ship = 0;
-        p.settle.load_ms = 0;
+        cancel_colony_load(p, "no ship", true);
         return refuse("no ship");
     }
     if (!classic() && p.settle.ship == ship && !colony_load_in_stock(p, p.settle.load_food) && !colony_loading(p)) {
         // Called from another city's order, which does not hold the load: the ship goes back to work.
-        p.settle.ship = 0;
-        p.settle.load_ms = 0;
+        cancel_colony_load(p, "cargo not ready", true);
         return refuse("cargo not ready");
     }
     if (p.settle.ship != ship) {
@@ -2544,6 +2542,11 @@ bool Engine::load_colony_ship(AiPlayer& p, City& c, Ship& ship, bool food, std::
             t.ware = w;
             t.to_ship = true;
             t.amount = classic() ? amount : std::min(stock, enough - ship.load(w));  // all at once
+            // Open1602: from this city's Kontor, not another own one in reach (Fleet::transfer).
+            if (!classic()) {
+                t.kontor_island = c.island;
+                t.kontor_city = c.index;
+            }
             execute(t);
         }
         return false;
@@ -2603,6 +2606,9 @@ void Engine::continue_colony_load(AiPlayer& p) {
             t.ware = food;
             t.to_ship = false;
             t.amount = aboard;
+            // Into the home's Kontor, not another own one in reach (Fleet::transfer).
+            t.kontor_island = home->island;
+            t.kontor_city = home->index;
             execute(t);
         }
         const bool hold = std::ranges::any_of(ship->cargo, [&](const CargoSlot& h) {

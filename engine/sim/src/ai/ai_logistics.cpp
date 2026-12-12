@@ -242,6 +242,20 @@ void Engine::colony_load_timeout(AiPlayer& p) {
     drop_colony_load(p, "timeout");
 }
 
+void Engine::cancel_colony_load(AiPlayer& p, const char* why, bool clear_timer) {
+    // A pending loading given up before its timeout. Open1602: the aggressor's frees its plan and
+    // gold the same way (drop_colony_load); every other computer only lets the ship go.
+    Settlement& s = p.settle;
+    if (aggressor(p) && s.load_ms != 0 && !s.active) {
+        drop_colony_load(p, why);
+        return;
+    }
+    s.ship = 0;
+    if (clear_timer) {
+        s.load_ms = 0;
+    }
+}
+
 void Engine::drop_colony_load(AiPlayer& p, const char* why) {
     // The ship goes back to work and the next colony starts over after the pause (last_ms). Open1602:
     // the aggressor's plan goes with it, its kept ship and the gold reserved for it included; a plan
