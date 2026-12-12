@@ -641,6 +641,7 @@ public:
     /// A city's order asking for a colony (want_colony) and the logistics look's loading; for tests.
     bool want_colony_for(AiPlayer& p, std::uint8_t mode, bool food) { return want_colony(p, mode, false, food); }
     void continue_colony_load_for(AiPlayer& p) { continue_colony_load(p); }
+    void logistics_for(AiPlayer& p) { logistics(p); }
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
     /// Whether `p`'s budget carries a colony for room now (wants_room's test); for tests.
@@ -1047,7 +1048,7 @@ private:
     [[nodiscard]] bool colony_reachable(AiPlayer& p, std::uint8_t crop);
     /// colony_island's test without the islands left lately.
     [[nodiscard]] bool colony_island_open(const AiPlayer& p, std::uint16_t island, std::uint8_t crop, std::int32_t need,
-                                          bool for_goal) const;
+                                          bool for_goal, bool below_limit) const;
     /// Whether explore_next would sail to `island` while the search looks for `crop` (0: any).
     [[nodiscard]] bool explore_candidate(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const;
     /// The open water on the rim of the island's rectangle nearest to the ship, if nearer than
@@ -1542,6 +1543,9 @@ private:
     void logistics(AiPlayer& p);
     /// Open1602: frees a colony ship that waited too long for its load.
     void colony_load_timeout(AiPlayer& p);
+    /// Gives a colony ship's loading up: the ship back to work, the pause before the next, and the
+    /// aggressor's plan with its kept ship and gold.
+    void drop_colony_load(AiPlayer& p, const char* why);
     ShipNote& note(AiPlayer& p, std::uint32_t ship);
     void forget_ships(AiPlayer& p);
     [[nodiscard]] const assets::FigureType* ship_type(const Ship& s) const;

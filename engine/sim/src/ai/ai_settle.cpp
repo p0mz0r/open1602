@@ -289,24 +289,16 @@ bool Engine::colony_island(AiPlayer& p, std::uint16_t i, std::uint8_t crop, std:
     if (!(island_allowed(p, i) || island_contested(p, i)) || !knows_island(p, i) || left_lately(p, i)) {
         return false;
     }
-    return colony_island_open(p, i, crop, need, for_goal);
+    return colony_island_open(p, i, crop, need, for_goal, !rivals() || p.cities < city_room(p));
 }
 
-bool Engine::colony_island_open(const AiPlayer& p, std::uint16_t i, std::uint8_t crop, std::int32_t need,
-                                bool for_goal) const {
-    if (!(island_allowed(p, i) || island_contested(p, i)) || !knows_island(p, i)) {
-        return false;
-    }
+bool Engine::colony_island_open(const AiPlayer& p, std::uint16_t i, std::uint8_t crop, std::int32_t need, bool for_goal,
+                                bool below_limit) const {
+    // After colony_island's own tests (allowed, known, not left lately); the cheap tests first, the
+    // landing's free land (blocker) last.
     // Above its city limit, only an island its war freed (Merlin, 2026-11-24).
-    if (rivals() && !beyond_limit(p.cities < city_room(p), freed_island(p),
+    if (rivals() && !beyond_limit(below_limit, freed_island(p),
                                   std::ranges::find(p.strategy.freed_islands, i) != p.strategy.freed_islands.end())) {
-        return false;
-    }
-    // Open1602 (gate f32): an improved computer picks no island whose cities would make its ship
-    // turn back at landing (blocker); it came back to the same one after every pause.
-    // Feedback 18, K10: with the free land the landing tests (room_beside); with room taken as
-    // given, the ship sailed to an island whose landing then turned it back.
-    if (rivals() && blocker(p, i, room_beside(free_land(i, MapCell::kNoCity, nullptr))) != kNoPlayer) {
         return false;
     }
     // A colony for the goal's ore takes a small vein too (as crop_available counts it), if it is
@@ -319,16 +311,18 @@ bool Engine::colony_island_open(const AiPlayer& p, std::uint16_t i, std::uint8_t
     if (for_goal && !view(p).free_deposit(i, crop)) {
         return false;  // every vein lies in someone's land already
     }
-    const bool islet = gold_islet(p, i);
-    if (island_size(i) < colony_size_class(p.cities) && !islet) {
-        return false;
-    }
     // The free land task 2 counts never exceeds the island's rectangle (TB-13).
     const IslandMap& map = island_of(i).map;
-    if (std::int64_t{map.width()} * std::int64_t{map.height()} < std::int64_t{need} && !islet) {
+    const bool small = island_size(i) < colony_size_class(p.cities);
+    const bool narrow = std::int64_t{map.width()} * std::int64_t{map.height()} < std::int64_t{need};
+    if ((small || narrow) && !gold_islet(p, i)) {
         return false;
     }
-    return true;
+    // Open1602 (gate f32): an improved computer picks no island whose cities would make its ship
+    // turn back at landing (blocker); it came back to the same one after every pause.
+    // Feedback 18, K10: with the free land the landing tests (room_beside); with room taken as
+    // given, the ship sailed to an island whose landing then turned it back.
+    return !rivals() || blocker(p, i, room_beside(free_land(i, MapCell::kNoCity, nullptr))) == kNoPlayer;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2247,12 +2241,18 @@ bool Engine::room_feasible(const AiPlayer& p) const {
     f.valid = true;
     f.ms = now_ms();
     f.value = false;
+    // room_saving asks only below the city limit.
     const std::size_t n = m_world.islands().size();  // ai-view: Regel: the islands on the map
     for (std::size_t k = 0; k < n && !f.value; ++k) {
         const auto i = static_cast<std::uint16_t>(k);
-        const bool left = std::ranges::any_of(
-            p.left_islands, [&](const auto& e) { return e.first == i && now_ms() - e.second < kLeftIslandMs; });
-        f.value = (!left && colony_island_open(p, i, 0, kColonyFloor, false)) || explore_candidate(p, i, 0);
+        if (explore_candidate(p, i, 0)) {
+            f.value = true;
+        } else if ((island_allowed(p, i) || island_contested(p, i)) && knows_island(p, i) &&
+                   std::ranges::none_of(p.left_islands, [&](const auto& e) {
+                       return e.first == i && now_ms() - e.second < kLeftIslandMs;
+                   })) {
+            f.value = colony_island_open(p, i, 0, kColonyFloor, false, true);
+        }
     }
     return f.value;
 }
@@ -2591,9 +2591,28 @@ void Engine::continue_colony_load(AiPlayer& p) {
     // bricks instead, once the home holds them; else it waits until colony_load_timeout frees it.
     const auto& mat = m_buildings.materials();
     const std::uint8_t food = m_buildings.food_ware();
+    // The food already aboard goes back into the warehouse; without a hold for the bricks then the
+    // loading is given up (drop_colony_load).
     if (aggressor(p) && s.load_food && ship->load(food) < colony_load(15) * kTon - colony_load(15) * kTon / 10 &&
         spare_food(*home) == 0 && home->stock(mat.bricks) + ship->load(mat.bricks) >= colony_full_load()) {
         log(p, "colony ship %u: its home spares no food, bricks instead", ship->id);
+        if (const std::uint32_t aboard = ship->load(food); aboard != 0) {
+            CargoTransfer t;
+            t.player = p.player;
+            t.ship = ship->id;
+            t.ware = food;
+            t.to_ship = false;
+            t.amount = aboard;
+            execute(t);
+        }
+        const bool hold = std::ranges::any_of(ship->cargo, [&](const CargoSlot& h) {
+            return h.ware == mat.bricks || !assets::is_good_number(h.ware) || h.amount == 0;
+        });
+        if (ship->load(food) != 0 || !hold) {
+            unload_at(*home, *ship, false, false);
+            drop_colony_load(p, "no hold for the bricks");
+            return;
+        }
         s.load_food = false;
     }
     if (!load_colony_ship(p, *home, *ship, s.load_food, choose_colony_crop(p))) {

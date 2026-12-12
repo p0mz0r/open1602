@@ -239,6 +239,20 @@ void Engine::colony_load_timeout(AiPlayer& p) {
     }
     log(p, "colony ship %u: no load after %llu min, back to work", s.ship,
         static_cast<unsigned long long>((now_ms() - s.load_ms) / 60'000));
+    drop_colony_load(p, "timeout");
+}
+
+void Engine::drop_colony_load(AiPlayer& p, const char* why) {
+    // The ship goes back to work and the next colony starts over after the pause (last_ms). Open1602:
+    // the aggressor's plan goes with it, its kept ship and the gold reserved for it included; a plan
+    // that held them kept the ship from every job and the gold from every build.
+    Settlement& s = p.settle;
+    if (aggressor(p) && (s.plan_crop != 0 || s.plan_ship != 0)) {
+        log(p, "colony plan dropped (crop %u): %s", unsigned{s.plan_crop}, why);
+        s.plan_crop = 0;
+        s.plan_ms = 0;
+        s.plan_ship = 0;
+    }
     s.ship = 0;
     s.load_ms = 0;
     s.last_ms = now_ms();
@@ -247,6 +261,10 @@ void Engine::colony_load_timeout(AiPlayer& p) {
 void Engine::logistics(AiPlayer& p) {
     // A scenario can keep the computer's ships out of supply and patrols.
     if (p.pirates || player(p).scenario.has(scenario_flag::kNoFleet)) {
+        // Open1602: the aggressor's colony ship, which want_colony books there too, still times out.
+        if (aggressor(p)) {
+            colony_load_timeout(p);
+        }
         return;
     }
     forget_ships(p);

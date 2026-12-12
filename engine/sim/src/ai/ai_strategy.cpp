@@ -667,6 +667,13 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
                 end_war(p, "its home's food runs short");
                 return;
             }
+            // Open1602: the aggressor in debt by the test of this look (short_of_gold after
+            // war_fails; a look with progress keeps the war's allowance) ends its war, whatever
+            // colony its savings may yet carry (war_colony_affordable).
+            if (aggressor(p) && short_of_gold(p)) {
+                end_war(p, "out of gold");
+                return;
+            }
             // Open1602 (gate f36): the test the war was started with holds at each look. Once the
             // computer could no longer settle what it razes, it stops: of the wars that razed and
             // gained nothing, the attackers' budgets refused a colony within ten minutes of the
