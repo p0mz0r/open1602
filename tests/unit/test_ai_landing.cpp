@@ -109,8 +109,10 @@ struct Coast {
     sim::World world{100, 50};
 
     /// `human_beach`: the column of the human's beach, -1 for none; `human_river`: a column of
-    /// water across the human's island, -1 for none; `food`: what an inhabitant eats (make_buildings).
-    explicit Coast(std::int32_t human_beach = 0, std::int32_t human_river = -1, const std::string& food = "")
+    /// water across the human's island, -1 for none; `food`: what an inhabitant eats (make_buildings);
+    /// `second_x`: where the second island begins (44 leaves a channel of four tiles).
+    explicit Coast(std::int32_t human_beach = 0, std::int32_t human_river = -1, const std::string& food = "",
+                   std::uint32_t second_x = 60)
         : buildings(make_buildings(food)) {
         std::vector<sim::Player> players(2);
         players[kHuman].role = sim::PlayerRole::Human;
@@ -118,7 +120,7 @@ struct Coast {
         players[kComputer].money = 20000;
         world.set_players(players);
         add_island(10, 10, 29);
-        add_island(60, 10, human_beach, human_river);
+        add_island(second_x, 10, human_beach, human_river);
     }
 
     void add_island(std::uint32_t at_x, std::uint32_t at_y, std::int32_t beach, std::int32_t river = -1) {
@@ -1759,6 +1761,93 @@ TEST_CASE(
     // The others as before: the plan stays, and without a fleet nothing times out.
     CHECK(after_timeout(false, character::kSettler).plan_crop != 0);
     CHECK(after_timeout(true, character::kSettler).ship != 0);
+}
+
+TEST_CASE("ai settle: only the aggressor loads its colony ship from its home Kontor with another own one in reach") {
+    // Review round 8: the home Kontor named for every improved computer changed the others; they
+    // keep the first own Kontor in reach (Fleet::transfer), the aggressor loads from home.
+    const auto wood_aboard = [](std::uint8_t character) {
+        Coast a(0, -1, "1.3", 44);                 // a channel of four tiles between the islands
+        a.build(kKontor, 1, 14, kComputer, 1, 1);  // first in world order, empty, in reach across it
+        a.build(kKontor, 28, 14, kComputer, 0, 0);
+        a.build(kMarket, 18, 14, kComputer, 0, 0);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks}) {
+            if (home.goods.size() <= w) {
+                home.goods.resize(std::size_t{w} + 1, 0);
+            }
+            home.goods[w] = 40 * 32;
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 2;
+        p.max_stage = sim::ai::stage::kCitizens;
+        p.strategy.character = character;
+        p.settle.ship = a.world.ships().front().id;  // booked and at home
+        p.settle.load_ms = 3'600'000;
+        p.settle.load_food = false;
+        engine.continue_colony_load_for(p);
+        return a.world.ship(p.settle.ship)->load(m.wood);
+    };
+    CHECK(wood_aboard(sim::ai::character::kSettler) == 0);  // as before: the empty first Kontor
+    CHECK(wood_aboard(sim::ai::character::kAggressor) != 0);
+}
+
+TEST_CASE("ai settle: a city order that finds the aggressor's ship lost books no other one") {
+    // Review round 8: the order's ship search noticed the loss, dropped plan and gold, and booked a
+    // second idle ship at once, without a plan and inside the pause.
+    Coast a(0, -1, "1.3");
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kMarket, 18, 14, kComputer, 0);
+    for (const std::uint32_t y : {25U, 30U}) {
+        sim::Ship ship = sim::make_ship("Ship", 41, y, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+    }
+    a.world.island(1).discover(kComputer);
+    a.world.island(1).header.template_number = 1;
+    a.world.island(1).header.template_size = 2;
+    a.world.set_time_ms(3'600'000);
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::City& home = *a.world.city(0, 0);
+    const auto& m = a.buildings.materials();
+    for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+        if (home.goods.size() <= w) {
+            home.goods.resize(std::size_t{w} + 1, 0);
+        }
+        home.goods[w] = 40 * 32;
+    }
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.home_valid = true;
+    p.home_island = 0;
+    p.home_city = 0;
+    p.cities = 1;
+    p.max_stage = sim::ai::stage::kCitizens;
+    p.strategy.character = sim::ai::character::kAggressor;
+    REQUIRE(engine.want_colony_for(p, 0, true));
+    const std::uint32_t booked = p.settle.ship;
+    REQUIRE(booked != 0);
+    REQUIRE(p.settle.plan_crop != 0);
+    a.world.ship(booked)->owner = kHuman;  // taken
+    a.world.set_time_ms(3'600'000 + 60'000);
+    CHECK(!engine.want_colony_for(p, 0, true));  // the order notices it
+    CHECK(p.settle.ship == 0);                   // and books no other ship
+    CHECK(p.settle.plan_crop == 0);
+    CHECK(p.settle.last_ms == 3'600'000 + 60'000);
 }
 
 TEST_CASE("ai settle: an aggressor's colony loading lost before its timeout frees its plan and gold") {

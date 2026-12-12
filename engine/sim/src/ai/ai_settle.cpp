@@ -2310,6 +2310,11 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
     if (player(p).scenario.has(scenario_flag::kNoColonies)) {
         return refuse("no colonies");
     }
+    // Open1602: the aggressor's booked ship lost (settle_ship) gives its loading up before the
+    // pause and the plan are weighed, so the same order books no other ship without either.
+    if (aggressor(p) && !p.settle.active) {
+        static_cast<void>(settle_ship(p));
+    }
     if (now_ms() - p.settle.last_ms < (rivals() && p.settle.failed ? search_pause(true) : kColonyCooldownMs)) {
         return refuse("search failed");
     }
@@ -2542,8 +2547,9 @@ bool Engine::load_colony_ship(AiPlayer& p, City& c, Ship& ship, bool food, std::
             t.ware = w;
             t.to_ship = true;
             t.amount = classic() ? amount : std::min(stock, enough - ship.load(w));  // all at once
-            // Open1602: from this city's Kontor, not another own one in reach (Fleet::transfer).
-            if (!classic()) {
+            // Open1602: the aggressor's from this city's Kontor, not another own one in reach
+            // (Fleet::transfer). The others keep the first own Kontor in reach, as before.
+            if (aggressor(p)) {
                 t.kontor_island = c.island;
                 t.kontor_city = c.index;
             }
@@ -2606,7 +2612,8 @@ void Engine::continue_colony_load(AiPlayer& p) {
             t.ware = food;
             t.to_ship = false;
             t.amount = aboard;
-            // Into the home's Kontor, not another own one in reach (Fleet::transfer).
+            // Into the home's Kontor, not another own one in reach (Fleet::transfer); the
+            // aggressor's only (see load_colony_ship).
             t.kontor_island = home->island;
             t.kontor_city = home->index;
             execute(t);
