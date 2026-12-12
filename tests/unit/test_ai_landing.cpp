@@ -1296,7 +1296,8 @@ TEST_CASE("ai settle: an improved computer loads its colony ship from the home's
     sim::City& home = *a.world.city(0, 0);
     const std::uint8_t wood = a.buildings.materials().wood;
     home.ensure_ware(wood);
-    home.goods[wood] = 40 * 32;
+    constexpr std::uint32_t kAtHome = 40 * 32;
+    home.goods[wood] = kAtHome;
     sim::ai::State state;
     sim::ai::Engine engine(s, state);
     sim::ai::AiPlayer p;
@@ -1305,5 +1306,5 @@ TEST_CASE("ai settle: an improved computer loads its colony ship from the home's
     REQUIRE(sim::city_kontor_in_reach(a.world, a.buildings, *a.world.city(0, 1), ship.x, ship.y));
     engine.load_colony_ship_for(p, home, ship, false);
     CHECK(ship.load(wood) != 0);
-    CHECK(home.stock(wood) < 40 * 32);
+    CHECK(home.stock(wood) < kAtHome);
 }
