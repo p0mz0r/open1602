@@ -1769,47 +1769,6 @@ TEST_CASE(
     CHECK(after_timeout(true, character::kSettler).ship != 0);
 }
 
-TEST_CASE("ai settle: only the aggressor loads its colony ship from its home Kontor with another own one in reach") {
-    // Review round 8: the home Kontor named for every improved computer changed the others; they
-    // keep the first own Kontor in reach (Fleet::transfer), the aggressor loads from home.
-    const auto wood_aboard = [](std::uint8_t character) {
-        Coast a(0, -1, "1.3", 44);                 // a channel of four tiles between the islands
-        a.build(kKontor, 1, 14, kComputer, 1, 1);  // first in world order, empty, in reach across it
-        a.build(kKontor, 28, 14, kComputer, 0, 0);
-        a.build(kMarket, 18, 14, kComputer, 0, 0);
-        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
-        ship.cargo.resize(4);
-        a.world.add_ship(ship);
-        a.world.set_time_ms(3'600'000);
-        sim::Simulation s(a.world, a.buildings, a.figures);
-        sim::City& home = *a.world.city(0, 0);
-        const auto& m = a.buildings.materials();
-        for (const std::uint8_t w : {m.wood, m.tools, m.bricks}) {
-            if (home.goods.size() <= w) {
-                home.goods.resize(std::size_t{w} + 1, 0);
-            }
-            home.goods[w] = 40 * 32;
-        }
-        sim::ai::State state;
-        sim::ai::Engine engine(s, state);
-        sim::ai::AiPlayer p;
-        p.player = kComputer;
-        p.home_valid = true;
-        p.home_island = 0;
-        p.home_city = 0;
-        p.cities = 2;
-        p.max_stage = sim::ai::stage::kCitizens;
-        p.strategy.character = character;
-        p.settle.ship = a.world.ships().front().id;  // booked and at home
-        p.settle.load_ms = 3'600'000;
-        p.settle.load_food = false;
-        engine.continue_colony_load_for(p);
-        return a.world.ship(p.settle.ship)->load(m.wood);
-    };
-    CHECK(wood_aboard(sim::ai::character::kSettler) == 0);  // as before: the empty first Kontor
-    CHECK(wood_aboard(sim::ai::character::kAggressor) != 0);
-}
-
 TEST_CASE("ai settle: a city order that finds the aggressor's ship lost books no other one") {
     // Review round 8: the order's ship search noticed the loss, dropped plan and gold, and booked a
     // second idle ship at once, without a plan and inside the pause.
@@ -2851,4 +2810,35 @@ TEST_CASE("ai landing: an aggressor raids only markets on a shared island but ca
         CHECK(ordered(role, true, kHuman) == 0);
         CHECK(ordered(role, true, kHuman, true) > 0);
     }
+}
+
+TEST_CASE("ai settle: an improved computer loads its colony ship from the home's Kontor, not another in reach") {
+    // #872: with two own Kontors in the ship's reach the transfer took the first in world order,
+    // empty here, and the colony waited for wood that lay at home.
+    Coast a;
+    REQUIRE(a.world.island(0).map.place(*a.buildings.by_id(kKontor), 28, 18, 0, 0, kComputer, 1).ok());
+    sim::City other;
+    other.island = 0;
+    other.index = 1;
+    other.owner = kComputer;
+    other.warehouse_x = 28;
+    other.warehouse_y = 18;
+    a.world.add_city(other);  // first in world order
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.world.add_ship(sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2));
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::City& home = *a.world.city(0, 0);
+    const std::uint8_t wood = a.buildings.materials().wood;
+    home.ensure_ware(wood);
+    constexpr std::uint32_t kAtHome = 40 * 32;
+    home.goods[wood] = kAtHome;
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    sim::Ship& ship = a.world.ships().front();
+    REQUIRE(sim::city_kontor_in_reach(a.world, a.buildings, *a.world.city(0, 1), ship.x, ship.y));
+    engine.load_colony_ship_for(p, home, ship, false);
+    CHECK(ship.load(wood) != 0);
+    CHECK(home.stock(wood) < kAtHome);
 }

@@ -24,6 +24,7 @@
 #include "o1602/ui/build_menu.hpp"
 #include "o1602/ui/form.hpp"
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/pointer_targets.hpp"
 
 namespace o1602::app {
 
@@ -629,6 +630,12 @@ bool MapInput::cheat_key(int pressed, int scancode, std::uint16_t mod) {
             k = Key::ShiftH;
         } else if (key == SDLK_K) {
             k = Key::ShiftK;
+        } else if (key == SDLK_W) {
+            k = Key::ShiftW;
+        } else if (key == SDLK_N) {
+            k = Key::ShiftN;
+        } else if (key == SDLK_J) {
+            k = Key::ShiftJ;
         }
     }
     if (!k) {
@@ -652,6 +659,15 @@ bool MapInput::cheat_key(int pressed, int scancode, std::uint16_t mod) {
     const CheatConsole::Result r = m_cheats.key(*k, digit, simulation().cheats_allowed(local()), local(), target);
     if (r.order) {
         submit({*r.order}, false, false);
+    }
+    if (r.weather) {
+        m_host.cycle_weather();
+    }
+    if (r.hour) {
+        m_host.cycle_hour();
+    }
+    if (r.season) {
+        m_host.cycle_season();
     }
     return r.taken;
 }
@@ -691,6 +707,19 @@ void MapInput::scroll_with_keys(std::uint32_t delta_ms) {
         const double distance = kScrollSpeed * (fast ? 3.0 : 1.0) * delta_ms / 1000.0;
         m_camera.scroll(dx * distance, dy * distance);
     }
+}
+
+bool MapInput::window_takes_input() const noexcept {
+    return m_hud != nullptr && (m_hud->menu_active() || m_hud->modal());
+}
+
+void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
+    if ((x == 0.0 && y == 0.0) || (m_hud && (m_hud->menu_active() || m_hud->modal() || m_hud->typing()))) {
+        return;
+    }
+    const bool fast = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+    const double distance = kScrollSpeed * (fast ? 3.0 : 1.0) * delta_ms / 1000.0;
+    m_camera.scroll(x * distance, y * distance);
 }
 
 bool MapInput::edge_scroll_paused() const noexcept {
@@ -1224,6 +1253,8 @@ void MapInput::handle_event(const SDL_Event& event) {
             }
             break;
         case SDL_EVENT_MOUSE_MOTION:
+            ui::begin_pointer_targets(static_cast<std::int32_t>(event.motion.x),
+                                      static_cast<std::int32_t>(event.motion.y));
             m_mouse_x = static_cast<double>(event.motion.x);
             m_mouse_y = static_cast<double>(event.motion.y);
             if (m_hud) {

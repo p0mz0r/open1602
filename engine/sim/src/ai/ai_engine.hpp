@@ -630,6 +630,8 @@ public:
     void war_plan_for(AiPlayer& p) { war_plan(p, false); }
     /// One recruitment step for tests.
     void recruit_for(AiPlayer& p) { recruit(p); }
+    /// Loading a colony ship from city `c` for tests (load_colony_ship).
+    void load_colony_ship_for(AiPlayer& p, City& c, Ship& ship, bool food) { load_colony_ship(p, c, ship, food, 0); }
     /// The diplomacy step for tests (diplomacy).
     void diplomacy_for(AiPlayer& p) { diplomacy(p); }
     /// The aggressor's room colony at its home city's look (the planner's early colony block); for
@@ -1359,6 +1361,8 @@ private:
     [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);
+    /// Improved computers: a tailor where the cloth store is full and the people (or the next rise) wear clothes.
+    bool tailor_for_cloth(AiPlayer& p, const City& c, const CityPlan& r);
     bool iron_tools(AiPlayer& p);
     bool weapons(AiPlayer& p);
     bool luxury(AiPlayer& p, std::uint32_t n, bool exclusive);
@@ -1451,6 +1455,9 @@ private:
     bool search_fisher(AiPlayer& p);
     /// The shoals, markets and other huts around a fishing hut's site (search_fisher).
     [[nodiscard]] Acc fisher_site(AiPlayer& p, std::int32_t cx, std::int32_t cy);
+    /// Whether the rectangle covers a road or bridge of the player's city.
+    [[nodiscard]] bool covers_road(const AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t w,
+                                   std::int32_t h) const;
     bool search_shipyard(AiPlayer& p);
     bool search_mine(AiPlayer& p, std::uint8_t ware);
     bool search_mine_wide(AiPlayer& p, std::uint8_t ware);
@@ -1903,7 +1910,12 @@ private:
     bool reachable_goals(const AiPlayer& a, std::uint16_t island, const City& hostile,
                          const std::vector<std::uint32_t>& soldiers,
                          std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const;
-    /// Open1602: the tree, field, wall, gate or building of `hostile`'s owner that stands first on
+    /// Open1602 (issue 874): the rotation of a gate in place of `a`'s own wall at (x, y) of
+    /// `island` where it runs straight, so that its soldiers walled in get out; none elsewhere.
+    [[nodiscard]] std::optional<std::uint8_t> own_gate(const AiPlayer& a, std::uint16_t island, std::int32_t x,
+                                                       std::int32_t y) const;
+    /// Open1602: the tree, field, wall, gate or building of `hostile`'s owner (or a wall of `a`'s
+    /// own, own_gate) that stands first on
     /// the cheapest way from the tiles in `reach` to a tile with a goal (`goal_at` >= 0), by its
     /// origin; none if no way leads there.
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> way_in(

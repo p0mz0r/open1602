@@ -2547,9 +2547,8 @@ bool Engine::load_colony_ship(AiPlayer& p, City& c, Ship& ship, bool food, std::
             t.ware = w;
             t.to_ship = true;
             t.amount = classic() ? amount : std::min(stock, enough - ship.load(w));  // all at once
-            // Open1602: the aggressor's from this city's Kontor, not another own one in reach
-            // (Fleet::transfer). The others keep the first own Kontor in reach, as before.
-            if (aggressor(p)) {
+            // Open1602: from this city's Kontor, not another own one in reach (Fleet::transfer).
+            if (!classic()) {
                 t.kontor_island = c.island;
                 t.kontor_city = c.index;
             }

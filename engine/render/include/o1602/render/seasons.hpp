@@ -29,6 +29,17 @@ inline constexpr std::uint64_t kSeasonLengthMs = 30ULL * 60 * 1000;
 
 [[nodiscard]] Season season_at(std::uint64_t game_time_ms) noexcept;
 
+/// A day of the calendar the seasons follow: spring is March to May, summer June to August, autumn
+/// September to November and winter December to February (no leap years); a game starts on 1 March.
+struct CalendarDay {
+    std::uint8_t month = 3;  ///< 1 (January) .. 12
+    std::uint8_t day = 1;    ///< 1 .. 31
+};
+
+/// The day at `game_time_ms`: a season's days are spread evenly over its game time, so a new
+/// season begins on the first of its first month.
+[[nodiscard]] CalendarDay calendar_day(std::uint64_t game_time_ms) noexcept;
+
 /// A colour of the original's summer in `season`: greens and blues change, everything else stays
 /// (roofs, walls, roads, rock and sand keep their colours).
 [[nodiscard]] assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept;
@@ -58,11 +69,13 @@ inline constexpr std::uint64_t kSeasonLengthMs = 30ULL * 60 * 1000;
 
 /// Snow on the roofs of a building's RGBA sprite (`width` x `height`, alpha 0 or 255) of zoom level
 /// `zoom` (0: the largest pictures), for winter: found in the sprite itself, as the windows are.
-/// Red tiles anywhere in a large patch are a roof and lie wholly under snow. Slate and shingles
-/// share their colours with shaded walls and stone: they take snow only in a patch that reaches
-/// up to the open sky, thick at the top and thinning towards the eaves, so a wall below a roof
-/// or a gable keeps its colour. The ground at the sprite's foot (a building's plate, a road) is
-/// left to the grass's snow.
+/// Red tiles anywhere in a large patch are a roof and lie wholly under snow. Slate, blue roofs and
+/// shingles share their colours with shaded walls and stone: snow lies on them from where they
+/// meet the open sky down over the roof's colour (the colour around each pixel) as far as it goes
+/// on smoothly, to a depth below the sky (only the tops of wood: palisades and walls of planks
+/// share its colour), thinning there, so a wall below a roof or a gable keeps its colour. Its
+/// edges are soft. The ground at the sprite's foot (a building's plate, a road) is left to the
+/// grass's snow.
 void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, std::uint32_t zoom);
 
 /// The sprites of a source in the colours of a season; `nature` marks the nature sprites
@@ -97,9 +110,10 @@ private:
 };
 
 /// The docks in winter: a row of them along a coast all alike would show the same snow again and
-/// again, so each dock sprite has kDockVariants pictures, cut from one pattern of patches over the
-/// whole map that repeats every kDockPeriod tiles along both of its axes, and a dock is drawn in
-/// the one of its place (dock_snow_commands): the patches go on from one dock into the next.
+/// again, so each dock sprite has kDockVariants pictures, cut from one pattern of snow (a thin
+/// cover in soft drifts) over the whole map that repeats every kDockPeriod tiles along both of its
+/// axes, and a dock is drawn in the one of its place (dock_snow_commands): the drifts go on from
+/// one dock into the next.
 inline constexpr std::uint32_t kDockPeriod = 4;
 inline constexpr std::uint32_t kDockVariants = kDockPeriod * kDockPeriod;
 

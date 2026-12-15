@@ -42,6 +42,7 @@ add_executable(o1602_tests
     unit/test_seasons.cpp
     unit/test_windows.cpp
     unit/test_weather.cpp
+    unit/test_weather_sounds.cpp
     unit/test_world_plan.cpp
     unit/test_figures.cpp
     unit/test_production.cpp
@@ -76,6 +77,7 @@ add_executable(o1602_tests
     unit/test_messages.cpp
     unit/test_map_gestures.cpp
     unit/test_key_help.cpp
+    unit/test_gamepad.cpp
     unit/test_keys_menu.cpp
     unit/test_selection.cpp
     unit/test_minimap_sweep.cpp

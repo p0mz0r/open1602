@@ -180,6 +180,20 @@ constexpr assets::Rgba kBlueprintMark{90, 150, 255, 100};
 constexpr int kTickBudgetMs = 25;
 /// The status line under a still mouse is worked out again this often (FB-1).
 constexpr std::uint64_t kTileStatusMs = 100;
+/// The renderer draws textures of one byte per pixel with a palette.
+bool indexed_textures([[maybe_unused]] SDL_Renderer* renderer) {
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    const auto* formats = static_cast<const SDL_PixelFormat*>(SDL_GetPointerProperty(
+        SDL_GetRendererProperties(renderer), SDL_PROP_RENDERER_TEXTURE_FORMATS_POINTER, nullptr));
+    for (; formats != nullptr && *formats != SDL_PIXELFORMAT_UNKNOWN; ++formats) {
+        if (*formats == SDL_PIXELFORMAT_INDEX8) {
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
 const char* zoom_name(render::Zoom zoom) {
     switch (zoom) {
         case render::Zoom::Large:
@@ -672,6 +686,7 @@ MapViewer::~MapViewer() {
 void MapViewer::start_preloading() {
     render::GraphicsOptions options;
     options.page_size = m_window->max_texture_size() >= 4096 ? 4096U : 2048U;
+    options.indexed_pages = m_app_settings.display.indexed_textures && indexed_textures(m_window->sdl_renderer());
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
     m_preload_season = wanted_season();
@@ -688,6 +703,7 @@ void MapViewer::start_preloading() {
     options.template_sprites = assets::tint_template_sprites(m_own_units, m_figures, m_own_ships);
     if (m_app_settings.display.day_night) {
         options.lit_sprites = render::lit_sprites(m_buildings);
+        options.dark_glass_sprites = render::dark_glass_sprites(m_buildings);
     }
     // The thread works on its own copies: nothing it reads changes under it.
     m_preloader = std::make_unique<render::GraphicsPreloader>(
@@ -724,18 +740,24 @@ annokit::core::Status MapViewer::ensure_graphics(render::Zoom zoom) {
     return install_graphics(zoom, std::move(prepared).value());
 }
 
+namespace {
+constexpr std::array<std::string_view, 4> kSeasonNames{"spring", "summer", "autumn", "winter"};  // render::Season
+}  // namespace
+
 render::Season MapViewer::wanted_season() const {
     // O1602_SEASON=spring|summer|autumn|winter: always that season (to look at one), even with the switch off.
     static const std::optional<render::Season> forced = []() -> std::optional<render::Season> {
         const auto value = annokit::core::environment_variable("O1602_SEASON");
-        constexpr std::array<std::string_view, 4> kNames{"spring", "summer", "autumn", "winter"};
-        for (std::size_t i = 0; value && i < kNames.size(); ++i) {
-            if (*value == kNames[i]) {
+        for (std::size_t i = 0; value && i < kSeasonNames.size(); ++i) {
+            if (*value == kSeasonNames[i]) {
                 return static_cast<render::Season>(i);
             }
         }
         return std::nullopt;
     }();
+    if (m_season_cheat && !m_editor && m_state) {
+        return *m_season_cheat;
+    }
     if (forced && !m_editor && m_state) {
         return *forced;
     }
@@ -812,11 +834,14 @@ annokit::core::Status MapViewer::install_graphics(render::Zoom zoom, render::Pre
         slot.reset();
         return status;
     }
+    const auto& pages = slot->graphics.atlas.pages();
+    const auto indexed = std::count_if(pages.begin(), pages.end(), [](const auto& page) { return page.indexed; });
     slot->graphics.atlas.drop_pixels();
     std::fprintf(stderr,
-                 "%s: %zu sprites in %zu page(s) of %u px, figure masks %zu KB, made in %u ms, upload %llu ms\n",
-                 zoom_name(zoom), slot->graphics.atlas.sprite_count(), slot->graphics.atlas.pages().size(),
-                 slot->graphics.atlas.page_size(), slot->hit_mask.bytes() / 1024, made_ms,
+                 "%s: %zu sprites in %zu page(s) of %u px, %td of them indexed, figure masks %zu KB, made in %u ms, "
+                 "upload %llu ms\n",
+                 zoom_name(zoom), slot->graphics.atlas.sprite_count(), pages.size(), slot->graphics.atlas.page_size(),
+                 indexed, slot->hit_mask.bytes() / 1024, made_ms,
                  static_cast<unsigned long long>(annokit::platform::real_ticks_ms() - start));
     return annokit::core::Ok{};
 }
@@ -895,6 +920,13 @@ int MapViewer::run() {
                     e.type = SDL_EVENT_TEXT_INPUT;
                     e.text.text = in.text.c_str();  // the options outlive the event
                     break;
+                case ViewerOptions::ScriptedInput::Kind::PadDown:
+                case ViewerOptions::ScriptedInput::Kind::PadUp:
+                    m_gamepad.script_button(in.key, in.kind == ViewerOptions::ScriptedInput::Kind::PadDown);
+                    continue;  // the controller sends its own events
+                case ViewerOptions::ScriptedInput::Kind::PadAxis:
+                    m_gamepad.script_axis(in.key, static_cast<std::int16_t>(in.x));
+                    continue;
                 case ViewerOptions::ScriptedInput::Kind::Wheel:
                     e.type = SDL_EVENT_MOUSE_WHEEL;
                     e.wheel.y = static_cast<float>(in.key);
@@ -909,6 +941,9 @@ int MapViewer::run() {
             m_running = false;  // SIGTERM and the like: ended as by the close button, settings kept
         }
         while (SDL_PollEvent(&event)) {
+            if (m_gamepad.handle(event, *m_input, m_window->sdl_window())) {
+                continue;  // its clicks and keys come back as events of the mouse and the keys
+            }
             switch (m_video->route(event, m_hud.get())) {
                 case VideoController::Input::Game:
                     handle_event(event);
@@ -927,6 +962,7 @@ int MapViewer::run() {
         const std::uint64_t now = annokit::platform::ticks_ms();
         const auto delta = static_cast<std::uint32_t>(std::min<std::uint64_t>(now - last, 1000));
         last = now;
+        m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         // A video that starts now plays in the minimap's window only while one is on screen.
         const bool video = m_video->frame(now, m_hud && !m_hud->menu_active());
         update_cursor(video && m_video->full_screen());
@@ -1581,7 +1617,18 @@ void MapViewer::render() {
     SDL_Renderer* r = m_window->sdl_renderer();
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
-    if (m_hud && m_hud->menu_active()) {
+    // The rain is heard only over a running game's map: not behind the menus (the main menu after
+    // leaving a game), not in the editor, not with the precipitation off. A thunder still due stays
+    // with the game it belongs to.
+    const bool in_menu = m_hud && m_hud->menu_active();
+    const bool map_weather = !in_menu && !m_editor && m_app_settings.display.precipitation && m_state;
+    if (m_sound) {
+        m_sound->set_rain(render::rain_heard(m_rain_shown, map_weather, m_state && m_state->simulation.paused()));
+    }
+    if (!map_weather) {
+        m_thunder_due.reset();
+    }
+    if (in_menu) {
         m_hud->draw_menu();
         if (m_video->in_frame()) {
             m_video->draw_in(m_hud->menu_video_rect());
@@ -2049,11 +2096,15 @@ void MapViewer::render() {
         }
         preview.restore();
         draw_map(*graphics);
-        if (m_app_settings.display.day_night && !m_editor) {
-            draw_day_light(*graphics);
+        const bool day_night = m_app_settings.display.day_night && !m_editor;
+        if (day_night) {
+            draw_day_light();
         }
         if (m_app_settings.display.precipitation && !m_editor) {
             draw_weather();
+        }
+        if (day_night) {  // after the weather: the lit windows keep their full colour in rain and snow
+            draw_window_lights(*graphics);
         }
         draw_unit_arms();
         draw_editor_marks();
@@ -2233,7 +2284,12 @@ void MapViewer::update_ambient() {
                           island.y + island.map.height() > y0;
     }
     m_ambient.frame(m_state->world, m_buildings, m_figures, view);
-    m_sound->scenery(m_ambient.take_sounds());
+    std::vector<render::AmbientSound> sounds = m_ambient.take_sounds();
+    if (m_app_settings.display.precipitation && !m_editor && m_rain_shown + m_snow_shown > 0.1F) {
+        std::erase_if(sounds,
+                      [](const render::AmbientSound& s) { return s.kind == render::AmbientSound::Kind::Birds; });
+    }
+    m_sound->scenery(sounds);
 }
 
 void MapViewer::place_listener() {
@@ -2531,16 +2587,27 @@ void MapViewer::draw_corner_info() {
     m_hud->draw_over_map(items);
 }
 
-void MapViewer::draw_day_light(ZoomGraphics& graphics) {
-    // The hour's light over the map, then the lit windows, hidden where something stands before
-    // them, drawn as the map was; the interface drawn after it stays as it is.
-    const std::uint64_t now = m_state->simulation.game_time_ms();
-    m_day_light->draw(render::day_light(now));
-    const std::uint8_t glow = render::night_glow(now);
+std::uint64_t MapViewer::day_light_time() const {
+    // The forced hours (Shift+N) in thousandths of the day: full day, the orange hour, deep night,
+    // the dawn.
+    static constexpr std::array<std::uint64_t, 5> kHour{0, 300, 620, 780, 960};
+    return m_hour_cheat == HourCheat::Off ? m_state->simulation.game_time_ms()
+                                          : kHour[static_cast<std::size_t>(m_hour_cheat)] * render::kDayLengthMs / 1000;
+}
+
+void MapViewer::draw_day_light() {
+    // The hour's light over the map; the interface drawn after it stays as it is.
+    m_day_light->draw(render::day_light(day_light_time()));
+}
+
+void MapViewer::draw_window_lights(ZoomGraphics& graphics) {
+    // The lit windows, hidden where something stands before them, drawn as the map was.
+    const std::uint8_t glow = render::night_glow(day_light_time());
     if (glow == 0) {
         return;
     }
-    render::window_light_commands(m_commands, graphics.graphics.window_lights, glow, m_light_commands);
+    render::window_light_commands(m_commands, graphics.graphics.window_lights, glow, m_camera.view().zoom,
+                                  m_light_commands);
     if (m_light_canvas->begin(m_map_plan)) {
         graphics.renderer->draw(m_light_commands, m_map_origin_x, m_map_origin_y, m_map_scale);
         m_light_canvas->end_added(render::window_light_strength(glow));
@@ -2549,18 +2616,113 @@ void MapViewer::draw_day_light(ZoomGraphics& graphics) {
 
 void MapViewer::draw_weather() {
     // Whether it rains comes from the game time (the same for every player), the drops' fall from
-    // the real time, so they keep falling while the game is paused.
-    const float strength = render::precipitation(m_state->simulation.game_time_ms());
-    const bool snow = wanted_season() == render::Season::Winter;
-    std::int32_t w = 0;
-    std::int32_t h = 0;
-    m_window->output_size(w, h);
-    if (m_hud) {  // the game view starts at the window's corner; drops under the panel are never seen
-        w = std::min(w, m_hud->game_view().w);
-        h = std::min(h, m_hud->game_view().h);
+    // the weather's clock: the real time, stopped while the game is paused.
+    const std::uint64_t now = annokit::platform::real_ticks_ms();
+    const std::uint64_t delta = m_weather_real_ms == 0 ? 0 : now - m_weather_real_ms;
+    m_weather_real_ms = now;
+    if (!m_state->simulation.paused()) {
+        m_weather_ms += delta;
     }
-    render::falling_drops(strength, snow, annokit::platform::real_ticks_ms(), w, h, m_drops);
-    m_weather->draw(strength, snow, m_drops);
+    float strength = render::precipitation(m_state->simulation.game_time_ms());
+    bool storm = render::thunderstorm(m_state->simulation.game_time_ms());
+    bool snow = wanted_season() == render::Season::Winter;
+    switch (m_weather_cheat) {
+        case WeatherCheat::Off:
+            break;
+        case WeatherCheat::Rain:
+        case WeatherCheat::Storm:
+        case WeatherCheat::Snow:
+            strength = 1.0F;
+            snow = m_weather_cheat == WeatherCheat::Snow;
+            storm = m_weather_cheat == WeatherCheat::Storm;
+            break;
+        case WeatherCheat::Dry:
+            strength = 0.0F;
+            break;
+    }
+    // Rain and snow ease in and out over a few seconds, also when the season turns one into the
+    // other; they stand while the game is paused.
+    const bool paused = m_state->simulation.paused();
+    const std::uint64_t step = paused ? 0 : delta;
+    constexpr float kChangePerSecond = 0.4F;
+    m_rain_shown = render::approach(m_rain_shown, snow ? 0.0F : strength, kChangePerSecond, step);
+    m_snow_shown = render::approach(m_snow_shown, snow ? strength : 0.0F, kChangePerSecond, step);
+    m_storm_shown = render::approach(m_storm_shown, storm && !snow ? 1.0F : 0.0F, kChangePerSecond, step);
+    // Lightning in a thunderstorm of rain; its thunder follows the later, the farther it struck.
+    const std::uint64_t game_ms = m_state->simulation.game_time_ms();
+    if (m_lightning_checked > game_ms) {
+        m_lightning_checked = game_ms;  // another game
+    }
+    const auto strike = render::lightning(m_lightning_checked, game_ms, m_weather_cheat == WeatherCheat::Storm);
+    m_lightning_checked = game_ms;
+    if (strike && m_rain_shown > 0.5F && m_weather_cheat != WeatherCheat::Dry) {
+        m_strike = strike;
+        m_strike_ms = m_weather_ms;
+        m_thunder_due = m_weather_ms + 300 + static_cast<std::uint64_t>(3500.0F * strike->distance);
+    }
+    if (m_thunder_due && m_strike && m_weather_ms >= *m_thunder_due) {
+        const float far = m_strike->distance;
+        // shortcut: the thunder pans by the strike's game time, not a place on the map; good
+        // enough for a sound with no place.
+        const float pan = 0.6F * (static_cast<float>(m_strike->game_ms % 1000) / 500.0F - 1.0F);
+        m_sound->thunder(far < 0.35F, 1.0F - 0.6F * far, pan);
+        m_thunder_due.reset();
+    }
+    render::DropView view;
+    m_window->output_size(view.width, view.height);
+    if (m_hud) {  // the game view starts at the window's corner; drops under the panel are never seen
+        view.width = std::min(view.width, m_hud->game_view().w);
+        view.height = std::min(view.height, m_hud->game_view().h);
+    }
+    // The drops keep their place over the map: they move with the screen point of the map's corner.
+    double ax = 0.0;
+    double ay = 0.0;
+    m_camera.world_to_screen(0.0, 0.0, ax, ay);
+    view.anchor_x = static_cast<float>(ax);
+    view.anchor_y = static_cast<float>(ay);
+    view.scale = render::drop_scale(m_camera.magnification(), static_cast<double>(m_display_pixel_scale));
+    render::falling_drops(m_rain_shown * (1.0F + 0.7F * m_storm_shown), false, m_weather_ms, view, m_drops);
+    render::falling_drops(m_snow_shown, true, m_weather_ms, view, m_flakes);
+    m_weather->draw(m_rain_shown, m_drops, m_snow_shown, m_flakes, m_storm_shown);
+    if (m_strike) {
+        m_weather->flash(render::lightning_flash(m_weather_ms - m_strike_ms, m_strike->distance));
+    }
+}
+
+void MapViewer::cycle_weather() {
+    static constexpr std::array<std::pair<WeatherCheat, const char*>, 5> kNext{{
+        {WeatherCheat::Rain, "notice.weather_rain"},
+        {WeatherCheat::Storm, "notice.weather_storm"},
+        {WeatherCheat::Snow, "notice.weather_snow"},
+        {WeatherCheat::Dry, "notice.weather_dry"},
+        {WeatherCheat::Off, "notice.weather_off"},
+    }};
+    const auto& [next, key] = kNext[static_cast<std::size_t>(m_weather_cheat)];
+    m_weather_cheat = next;
+    notify(ui::tr(key), key);
+}
+
+void MapViewer::cycle_hour() {
+    static constexpr std::array<std::pair<HourCheat, const char*>, 5> kNext{{
+        {HourCheat::Day, "notice.hour_day"},
+        {HourCheat::Evening, "notice.hour_evening"},
+        {HourCheat::Night, "notice.hour_night"},
+        {HourCheat::Dawn, "notice.hour_dawn"},
+        {HourCheat::Off, "notice.hour_off"},
+    }};
+    const auto& [next, key] = kNext[static_cast<std::size_t>(m_hour_cheat)];
+    m_hour_cheat = next;
+    notify(ui::tr(key), key);
+}
+
+void MapViewer::cycle_season() {
+    // As it comes, then spring, summer, autumn, winter (render::Season's order), then as it comes again.
+    static constexpr std::array<const char*, 4> kNotice{"notice.season_spring", "notice.season_summer",
+                                                        "notice.season_autumn", "notice.season_winter"};
+    const std::size_t next = m_season_cheat ? static_cast<std::size_t>(*m_season_cheat) + 1 : 0;
+    m_season_cheat = next < kNotice.size() ? std::optional(static_cast<render::Season>(next)) : std::nullopt;
+    const char* key = m_season_cheat ? kNotice[next] : "notice.season_off";
+    notify(ui::tr(key), key);
 }
 
 void MapViewer::draw_map(ZoomGraphics& graphics) {
@@ -2794,6 +2956,12 @@ Hud::Resources MapViewer::resources() const {
     }
     if (m_pending_bill) {
         r.money_cost = m_pending_bill->money;
+    }
+    if (m_app_settings.display.seasons && m_app_settings.display.show_date && !m_editor) {
+        const std::uint64_t now = m_state->simulation.game_time_ms();
+        const render::CalendarDay day = render::calendar_day(now);
+        r.date = ui::tr("date.day", {std::to_string(day.day), ui::tr("date.month." + std::to_string(day.month))});
+        r.season = ui::tr("season." + std::string(kSeasonNames[static_cast<std::size_t>(wanted_season())]));
     }
     // The city on the tile under the mouse.
     const auto tile = m_input->tile_at_mouse();
@@ -3103,7 +3271,8 @@ std::string MapViewer::debug_title(double fps) {
     char scale[32];
     std::snprintf(scale, sizeof scale, " x%.2f%s", m_camera.scale(), m_map_canvas->used() ? " (canvas)" : "");
     std::string title = "Open1602 - " + game_title() + " | " + zoom_name(view.zoom) + scale + " | rotation " +
-                        std::to_string(view.rotation);
+                        std::to_string(view.rotation) + " | " +
+                        std::string(kSeasonNames[static_cast<std::size_t>(wanted_season())]);
     if (const auto tile = m_input->tile_at_mouse()) {
         title += " | tile " + std::to_string(tile->x) + "," + std::to_string(tile->y);
         const auto& cell = m_state->world.cell(tile->x, tile->y);

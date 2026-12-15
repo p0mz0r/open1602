@@ -108,10 +108,18 @@ Hsv snow(const Hsv& c) noexcept {
     return Hsv{210.0F, c.s * 0.12F, 0.6F + 0.38F * c.v};
 }
 
-/// Cold, grey water in winter, by how blue the colour is.
-Hsv winter_water(const Hsv& c) noexcept {
+/// The water, by how blue the colour is, `cold` of the way (0 .. 1) from the original's summer
+/// turquoise to winter's deep, cold blue.
+Hsv cold_water(const Hsv& c, float cold) noexcept {
     const float coloured = std::clamp((c.s - 0.12F) / 0.15F, 0.0F, 1.0F);
-    return mix(c, Hsv{205.0F, c.s * 0.6F, c.v * 0.92F}, band(c.h, 170.0F, 255.0F, 15.0F) * coloured);
+    return mix(c, Hsv{222.0F, c.s * 0.85F, c.v * 0.85F}, cold * band(c.h, 170.0F, 255.0F, 15.0F) * coloured);
+}
+
+/// Grass in autumn: the greens less saturated, darker and a little brownish (dry olive).
+assets::Rgba dry_grass(assets::Rgba colour) noexcept {
+    const Hsv c = to_hsv(colour);
+    const Hsv dry{55.0F + (c.h - 100.0F) * 0.5F, c.s * 0.62F, c.v * 0.75F};
+    return mix_rgb(colour, to_rgba(dry, colour.a), green_weight(c));
 }
 
 /// Conifer needles (the bluer greens up to teal) in autumn: darker and less blue, so the conifers
@@ -128,6 +136,35 @@ Season season_at(std::uint64_t game_time_ms) noexcept {
     return static_cast<Season>(game_time_ms / kSeasonLengthMs % 4);
 }
 
+CalendarDay calendar_day(std::uint64_t game_time_ms) noexcept {
+    struct Month {
+        std::uint8_t number;
+        std::uint32_t days;
+    };
+    // Three months to a season, spring's first.
+    static constexpr std::array<Month, 12> kMonths{{{3, 31},
+                                                    {4, 30},
+                                                    {5, 31},
+                                                    {6, 30},
+                                                    {7, 31},
+                                                    {8, 31},
+                                                    {9, 30},
+                                                    {10, 31},
+                                                    {11, 30},
+                                                    {12, 31},
+                                                    {1, 31},
+                                                    {2, 28}}};
+    const std::span<const Month> months(&kMonths[game_time_ms / kSeasonLengthMs % 4 * 3], 3);
+    const std::uint64_t days = std::uint64_t{months[0].days} + months[1].days + months[2].days;
+    auto day = static_cast<std::uint32_t>(game_time_ms % kSeasonLengthMs * days / kSeasonLengthMs);
+    std::size_t m = 0;
+    while (m < 2 && day >= months[m].days) {
+        day -= months[m].days;
+        ++m;
+    }
+    return CalendarDay{months[m].number, static_cast<std::uint8_t>(day + 1)};
+}
+
 assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
     if (season == Season::Summer || colour.a == 0) {
         return colour;
@@ -136,13 +173,13 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
     const float green = green_weight(c);
     Hsv out = c;
     if (season == Season::Autumn && green <= 0.0F) {
-        return autumn_needles(colour, c);
+        return autumn_needles(to_rgba(cold_water(c, 0.5F), colour.a), c);  // the water half way to winter
     }
     if (green > 0.0F) {
         Hsv to = c;
         switch (season) {
             case Season::Spring:  // fresher, a little yellower and brighter
-                to = Hsv{c.h - (c.h - 85.0F) * 0.5F, c.s * 1.2F, c.v * 1.12F};
+                to = Hsv{c.h - (c.h - 85.0F) * 0.6F, c.s * 1.45F, c.v * 1.35F};
                 break;
             case Season::Autumn: {  // dark leaves red-brown, light ones golden
                 const float leaves = band(c.h, 0.0F, 140.0F, 15.0F);
@@ -158,7 +195,7 @@ assets::Rgba season_colour(assets::Rgba colour, Season season) noexcept {
         return mix_rgb(colour, to_rgba(to, colour.a), green);
     }
     if (season == Season::Winter) {
-        out = winter_water(c);
+        out = cold_water(c, 1.0F);
     }
     return to_rgba(out, colour.a);
 }
@@ -269,9 +306,9 @@ float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noex
     return mix(mix(corner(cu, cv), corner(cu + 1, cv), tu), mix(corner(cu, cv + 1), corner(cu + 1, cv + 1), tu), tv);
 }
 
-/// How much snow lies at the world pixel (x, y) of zoom level `zoom` on a dock, 0 .. 1: patches
-/// about half a tile across with ragged edges, bare stone between them, the pattern repeating
-/// every kDockPeriod tiles along both of the map's axes.
+/// How much snow lies at the world pixel (x, y) of zoom level `zoom` on a dock, 0 .. 1: a thin, even
+/// cover, a little thicker and thinner in soft drifts about a tile across (the planks show through
+/// it), the pattern repeating every kDockPeriod tiles along both of the map's axes.
 float snow_patch(std::int64_t x, std::int64_t y, std::uint32_t zoom) noexcept {
     const float tw = static_cast<float>(64U >> std::min(zoom, 2U));
     const float th = tw / 2.0F;
@@ -279,28 +316,37 @@ float snow_patch(std::int64_t x, std::int64_t y, std::uint32_t zoom) noexcept {
     const float u = static_cast<float>(x) / tw + static_cast<float>(y) / th;
     const float v = static_cast<float>(y) / th - static_cast<float>(x) / tw;
     constexpr auto kPeriod = static_cast<std::int64_t>(kDockPeriod);
-    const float noise =
-        0.7F * grid_noise(u * 2.0F, v * 2.0F, kPeriod * 2, 1) + 0.3F * grid_noise(u * 5.0F, v * 5.0F, kPeriod * 5, 2);
-    return std::clamp((noise - 0.36F) / 0.1F, 0.0F, 1.0F);
+    const float noise = 0.7F * grid_noise(u, v, kPeriod, 1) + 0.3F * grid_noise(u * 2.0F, v * 2.0F, kPeriod * 2, 2);
+    return 0.55F + 0.3F * std::clamp((noise - 0.3F) / 0.4F, 0.0F, 1.0F);
 }
 
 /// The colours a roof is made of: red tiles (in shade a dark red-brown), wooden shingles and boards,
-/// and slate (dark grey, a little blue or green; known by little colour at all, since the dark
-/// palette's slate is strongly saturated).
-enum RoofColour : std::uint8_t { kTiles = 1, kShingles = 2, kSlate = 4 };
+/// slate (dark grey, a little blue or green; known by little colour at all, since the dark
+/// palette's slate is strongly saturated) and blue (painted roofs, near white where lit). Tiles are
+/// told by a pixel's own colour, the others by the colour around it (their pixels are noisy).
+enum RoofColour : std::uint8_t { kShingles = 1, kSlate = 2, kBlue = 4 };
+
+bool red_tiles(const Hsv& c) noexcept {
+    return (c.h <= 22.0F || c.h >= 340.0F || (c.h <= 30.0F && c.v < 0.3F)) && c.s >= 0.4F && c.v >= 0.05F;
+}
 
 std::uint8_t roof_colours(const Hsv& c) noexcept {
     std::uint8_t out = 0;
-    if ((c.h <= 22.0F || c.h >= 340.0F || (c.h <= 30.0F && c.v < 0.3F)) && c.s >= 0.4F && c.v >= 0.05F) {
-        out |= kTiles;
-    }
-    if (c.h >= 15.0F && c.h <= 40.0F && c.s >= 0.35F && c.v >= 0.12F && c.v <= 0.6F) {
+    if (c.h >= 15.0F && c.h <= 40.0F && c.s >= 0.3F && c.v >= 0.12F && c.v <= 0.6F) {
         out |= kShingles;
     }
-    if (c.s * c.v <= 0.14F && c.v >= 0.08F && c.v <= 0.45F) {
+    if (c.s * c.v <= 0.12F && c.v <= 0.4F) {
         out |= kSlate;
     }
+    if (c.v >= 0.3F && ((c.h >= 185.0F && c.h <= 240.0F && c.s >= 0.1F) || (c.v >= 0.7F && c.s <= 0.25F))) {
+        out |= kBlue;  // near white only where it joins a blue roof (see the seeds)
+    }
     return out;
+}
+
+/// A seed of blue: blue itself, not the near white of its highlights.
+bool blue_seed(const Hsv& c) noexcept {
+    return c.h >= 185.0F && c.h <= 240.0F && c.s >= 0.1F && c.v >= 0.3F;
 }
 
 }  // namespace
@@ -313,15 +359,22 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
     // The rules in pixels of the largest pictures, halved with each zoom level.
     const float scale = 1.0F / static_cast<float>(1U << std::min(zoom, 2U));
     const auto px = [&](float v) { return std::max(1.0F, v * scale); };
-    const float sky = px(6.0F);    // a patch reaches the open sky: this near to it
-    const float cap = px(30.0F);   // slate and shingles take snow down to this far below the sky
-    const float fade = px(10.0F);  // thinning over the last pixels of it
+    const float sky = px(6.0F);    // a roof reaches the open sky: this near to it
+    const float wide = px(4.0F);   // along this many columns at least (not a wall's edge under an eave)
+    const float deep = px(40.0F);  // slate and blue take snow down to this far below the sky
+    const float fade = px(6.0F);   // thinning over the last pixels of it
+    const float wood = px(26.0F);  // shingles and boards (walls of planks, palisades too): only their tops
+    const float wood_fade = px(6.0F);
     const auto big = static_cast<std::size_t>(px(60.0F * scale));   // red tiles this many: a roof
     const auto hole = static_cast<std::size_t>(px(12.0F * scale));  // a gap in a roof (a window, a few pixels)
     const auto ground = static_cast<std::uint32_t>(px(24.0F));      // the rows of the plate at the foot
+    constexpr float kStep = 0.04F;   // a roof's colour (around a pixel) changes this little from pixel to pixel
+    constexpr float kRange = 0.12F;  // and this little from where it meets the sky (slate)
 
-    std::vector<std::uint8_t> colours(n, 0);
+    std::vector<std::uint8_t> tiles(n, 0);
     std::vector<float> value(n, 0.0F);
+    std::array<std::vector<float>, 3> channel{std::vector<float>(n, 0.0F), std::vector<float>(n, 0.0F),
+                                              std::vector<float>(n, 0.0F)};
     std::vector<std::uint32_t> depth(n, 0);  // opaque pixels above, up to the sky
     const std::uint32_t top = height + 1;    // the top edge: the building may go on in the sprite above
     for (std::uint32_t x = 0; x < width; ++x) {
@@ -334,11 +387,12 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             }
             run = run >= top ? top : run + 1;
             depth[p] = run;
+            for (std::size_t k = 0; k < 3; ++k) {
+                channel[k][p] = static_cast<float>(rgba[p * 4 + k]) / 255.0F;
+            }
             const Hsv c = to_hsv(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
             value[p] = c.v;
-            if (y + ground < height) {
-                colours[p] = roof_colours(c);
-            }
+            tiles[p] = y + ground < height && red_tiles(c) ? 1 : 0;
         }
     }
     // A narrow run of columns under the top edge between open ones (a slab's or roof's top corner
@@ -363,12 +417,32 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         }
     }
     const auto opaque = [&](std::size_t p) { return rgba[p * 4 + 3] != 0; };
+    // The colour around each pixel and what roof it is of.
+    for (std::vector<float>& c : channel) {
+        c = around(c, rgba, width, height, 2U);
+    }
+    std::vector<std::uint8_t> colours(n, 0);
+    std::vector<std::uint8_t> blue_seeds(n, 0);
+    for (std::size_t p = 0; p < n; ++p) {
+        if (opaque(p) && p / width + ground < height) {
+            const auto byte = [&](std::size_t k) {
+                return static_cast<std::uint8_t>(std::lround(std::clamp(channel[k][p], 0.0F, 1.0F) * 255.0F));
+            };
+            const Hsv c = to_hsv(assets::Rgba{byte(0), byte(1), byte(2), 255});
+            colours[p] = roof_colours(c);
+            blue_seeds[p] = blue_seed(c) ? 1 : 0;
+        }
+    }
+    const auto apart = [&](std::size_t p, std::size_t q, float most) {
+        return std::max({std::fabs(channel[0][p] - channel[0][q]), std::fabs(channel[1][p] - channel[1][q]),
+                         std::fabs(channel[2][p] - channel[2][q])}) > most;
+    };
 
-    // The patches of each roof colour (4-neighbours) that are a roof.
-    std::vector<std::uint8_t> roof(n, 0);  // 1 snow by the depth, 2 full snow
+    std::vector<float> roof(n, 0.0F);  // how thick the snow lies, 0 .. 1
     std::vector<std::uint8_t> seen(n, 0);
     std::vector<std::size_t> patch;
     std::vector<std::size_t> stack;
+    // The pixels (4-neighbours) from `start` on that `inside(from, to)` lets in.
     const auto flood = [&](std::size_t start, const auto& inside) {
         patch.clear();
         stack.assign(1, start);
@@ -381,66 +455,103 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             const std::size_t next[4] = {x > 0 ? p - 1 : n, x + 1 < width ? p + 1 : n, p >= width ? p - width : n,
                                          p + width < n ? p + width : n};
             for (const std::size_t q : next) {
-                if (q < n && seen[q] == 0 && inside(q)) {
+                if (q < n && seen[q] == 0 && inside(p, q)) {
                     seen[q] = 1;
                     stack.push_back(q);
                 }
             }
         }
     };
-    for (const std::uint8_t colour : {kTiles, kShingles, kSlate}) {
-        const bool tiles = colour == kTiles;
-        const auto inside = [&](std::size_t q) {
-            return (colours[q] & colour) != 0 && (tiles || static_cast<float>(depth[q]) <= cap);
+    // Red tiles: a patch reaching the sky or a large one is a roof, wholly under snow.
+    for (std::size_t p = 0; p < n; ++p) {
+        if (seen[p] != 0 || tiles[p] == 0) {
+            continue;
+        }
+        flood(p, [&](std::size_t, std::size_t q) { return tiles[q] != 0; });
+        const bool open =
+            std::any_of(patch.begin(), patch.end(), [&](std::size_t q) { return static_cast<float>(depth[q]) <= sky; });
+        if (open || patch.size() >= big) {
+            for (const std::size_t q : patch) {
+                roof[q] = 1.0F;
+            }
+        }
+    }
+    const std::vector<float> tiled = roof;
+    // The others: from where they meet the sky down over the colour of the roof there, as far as it
+    // goes on smoothly, thinning towards the depth of their kind.
+    for (const std::uint8_t colour : {kSlate, kBlue, kShingles}) {
+        const float most = colour == kShingles ? wood : deep;
+        const float thin = colour == kShingles ? wood_fade : fade;
+        // Blue runs from white to dark blue, wood from light to shade: only slate keeps to one colour.
+        const float range = colour == kSlate ? kRange : 1.0F;
+        const auto is = [&](std::size_t q) {
+            return (colours[q] & colour) != 0 && static_cast<float>(depth[q]) <= most;
+        };
+        const auto seed = [&](std::size_t q) {
+            return is(q) && static_cast<float>(depth[q]) <= sky && (colour != kBlue || blue_seeds[q] != 0);
         };
         std::fill(seen.begin(), seen.end(), std::uint8_t{0});
+        std::vector<std::uint8_t> seeds(n, 0);
         for (std::size_t p = 0; p < n; ++p) {
-            if (seen[p] != 0 || !inside(p)) {
+            if (seen[p] != 0 || !seed(p)) {
                 continue;
             }
-            flood(p, inside);
-            const bool open = std::any_of(patch.begin(), patch.end(),
-                                          [&](std::size_t q) { return static_cast<float>(depth[q]) <= sky; });
-            if (open || (tiles && patch.size() >= big)) {
+            flood(p, [&](std::size_t, std::size_t q) { return seed(q); });
+            const auto [left, right] = std::minmax_element(
+                patch.begin(), patch.end(), [&](std::size_t a, std::size_t b) { return a % width < b % width; });
+            if (static_cast<float>(*right % width - *left % width + 1) >= wide) {
                 for (const std::size_t q : patch) {
-                    roof[q] = std::max<std::uint8_t>(roof[q], tiles ? 2 : 1);
+                    seeds[q] = 1;
                 }
+            }
+        }
+        std::fill(seen.begin(), seen.end(), std::uint8_t{0});
+        for (std::size_t p = 0; p < n; ++p) {
+            if (seen[p] != 0 || seeds[p] == 0) {
+                continue;
+            }
+            flood(p, [&](std::size_t from, std::size_t q) {
+                return is(q) && !apart(from, q, kStep) && !apart(p, q, range);
+            });
+            for (const std::size_t q : patch) {
+                roof[q] = std::max(roof[q], std::clamp((most - static_cast<float>(depth[q])) / thin, 0.0F, 1.0F));
             }
         }
     }
     // Small gaps that a roof closes in on every side go under the snow too.
     std::fill(seen.begin(), seen.end(), std::uint8_t{0});
-    const auto gap = [&](std::size_t q) { return opaque(q) && roof[q] == 0; };
+    const auto gap = [&](std::size_t q) { return opaque(q) && roof[q] == 0.0F; };
     const auto closed = [&] {
         return std::all_of(patch.begin(), patch.end(), [&](std::size_t q) {
             const std::size_t x = q % width;
             // The top edge closes too: the building goes on above (a column under a roof's top corner).
-            return x > 0 && x + 1 < width && q + width < n && (gap(q - 1) || roof[q - 1] != 0) &&
-                   (gap(q + 1) || roof[q + 1] != 0) && (q < width || gap(q - width) || roof[q - width] != 0) &&
-                   (gap(q + width) || roof[q + width] != 0);
+            return x > 0 && x + 1 < width && q + width < n && (gap(q - 1) || roof[q - 1] != 0.0F) &&
+                   (gap(q + 1) || roof[q + 1] != 0.0F) && (q < width || gap(q - width) || roof[q - width] != 0.0F) &&
+                   (gap(q + width) || roof[q + width] != 0.0F);
         });
     };
     for (std::size_t p = 0; p < n; ++p) {
         if (seen[p] == 0 && gap(p)) {
-            flood(p, gap);
+            flood(p, [&](std::size_t, std::size_t q) { return gap(q); });
             if (patch.size() <= hole && closed()) {
                 for (const std::size_t q : patch) {
-                    roof[q] = 2;
+                    roof[q] = 1.0F;
                 }
             }
         }
     }
-    // And single pixels that most of their neighbours' snow surrounds.
-    std::vector<float> share(n, 0.0F);
+    // Soft edges: each pixel's snow the mean of its neighbours'. The red tiles' stay sharp, as they
+    // were: a pixel mostly among them (a speck of another colour) wholly under snow.
+    const std::vector<float> among_tiles = around(tiled, rgba, width, height, 1U);
     for (std::size_t p = 0; p < n; ++p) {
-        share[p] = roof[p] != 0 ? 1.0F : 0.0F;
+        roof[p] = tiled[p] != 0.0F ? 0.0F : roof[p];
     }
-    share = around(share, rgba, width, height, 1U);
+    const std::vector<float> soft = around(roof, rgba, width, height, 1U);
     for (std::size_t p = 0; p < n; ++p) {
-        if (!opaque(p) || (roof[p] == 0 && share[p] < 0.6F)) {
+        const float thick = tiled[p] != 0.0F || among_tiles[p] >= 0.6F ? 1.0F : soft[p];
+        if (!opaque(p) || thick <= 0.0F) {
             continue;
         }
-        float thick = roof[p] == 2 ? 1.0F : std::clamp((cap - static_cast<float>(depth[p])) / fade, 0.0F, 1.0F);
         const assets::Rgba c{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255};
         const assets::Rgba white = to_rgba(snow(Hsv{0.0F, 0.0F, value[p]}), 255);
         const assets::Rgba out = mix_rgb(c, white, 0.9F * thick);
@@ -517,9 +628,35 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
         rgba[p * 4 + 2] = c.b;
     };
     if (nature && m_season != Season::Winter) {
+        // In autumn the trees turn golden; meadows and fields dry to olive, the water cools.
+        const bool autumn = m_season == Season::Autumn;
+        // In the forest the ground between the trees dries as the meadow does: a wide patch almost
+        // wholly in the meadow's own grass colours (the crowns share some of them, mixed with others).
+        std::vector<float> ground;
+        std::vector<float> grass;
+        if (autumn && forest && !m_grass.empty()) {
+            std::uint32_t width = 0;
+            std::uint32_t height = 0;
+            m_source.size(i, width, height);
+            if (std::size_t{width} * height * 4 == rgba.size()) {
+                grass.assign(std::size_t{width} * height, 0.0F);
+                for (std::size_t p = 0; p < grass.size(); ++p) {
+                    grass[p] =
+                        rgba[p * 4 + 3] != 0 && std::binary_search(m_grass.begin(), m_grass.end(), rgb_key(colour(p)))
+                            ? 1.0F
+                            : 0.0F;
+                }
+                ground = around(grass, rgba, width, height, 3U);
+            }
+        }
         for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
+            const assets::Rgba c{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]};
+            if (!ground.empty() && grass[p] > 0.0F && ground[p] >= 0.8F) {
+                put(p, dry_grass(c));  // the forest's grass
+                continue;
+            }
             put(p,
-                season_colour(assets::Rgba{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]}, m_season));
+                autumn && !forest ? dry_grass(to_rgba(cold_water(to_hsv(c), 0.5F), c.a)) : season_colour(c, m_season));
         }
         return;
     }
@@ -578,6 +715,30 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
                                   std::clamp((near[p] - 0.15F) / 0.15F, 0.0F, 1.0F));
         }
     }
+    if (!nature && m_season == Season::Autumn) {
+        // The building's own greens that touch its grass (the dark band at a farm's foot) dry with
+        // it: spread from the grass through the strong greens next to it. Slate and grey roofs are
+        // no strong green, and a roof's green speck touches no grass.
+        std::vector<std::size_t> todo;
+        for (std::size_t p = 0; p < n; ++p) {
+            if (covered[p] >= 0.5F) {
+                todo.push_back(p);
+            }
+        }
+        while (!todo.empty()) {
+            const std::size_t p = todo.back();
+            todo.pop_back();
+            const std::size_t x = p % width;
+            const std::array<std::size_t, 4> next{x > 0 ? p - 1 : p, x + 1 < width ? p + 1 : p,
+                                                  p >= width ? p - width : p, p + width < n ? p + width : p};
+            for (const std::size_t q : next) {
+                if (q != p && covered[q] < 1.0F && rgba[q * 4 + 3] != 0 && green_weight(to_hsv(colour(q))) >= 0.5F) {
+                    covered[q] = 1.0F;
+                    todo.push_back(q);
+                }
+            }
+        }
+    }
     // A few pixels left in the middle of the change (flowers, leaves) go with their neighbours.
     const std::vector<float> filled = around(covered, rgba, width, height, 1U);
     for (std::size_t p = 0; p < n; ++p) {
@@ -592,9 +753,9 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
             t = std::min(t, 0.45F + 0.55F * std::clamp((h.v - 0.2F) / 0.25F, 0.0F, 1.0F));
         }
         if (m_season != Season::Winter) {  // a building's grass in the colours of the season
-            put(p, mix_rgb(c, season_colour(c, m_season), t));
+            put(p, mix_rgb(c, m_season == Season::Autumn ? dry_grass(c) : season_colour(c, m_season), t));
         } else {
-            put(p, mix_rgb(nature ? to_rgba(winter_water(h), 255) : c, to_rgba(snow(h), 255), t));
+            put(p, mix_rgb(nature ? to_rgba(cold_water(h, 1.0F), 255) : c, to_rgba(snow(h), 255), t));
         }
     }
 }

@@ -70,6 +70,27 @@ TEST_CASE("cheat console: with the cheats on, gold, goods, cannons and the volca
     CHECK(cannons->op == Op::Goods);
     CHECK(cannons->ware == 13);
     CHECK(c.key(Key::V, 0, true, 0, city).order->op == Op::Volcano);
+    // Shift+W: the weather on this computer only, no order for the game.
+    CHECK(!c.key(Key::ShiftW, 0, false, 0, city).taken);
+    const auto weather = c.key(Key::ShiftW, 0, true, 0, city);
+    CHECK(weather.taken);
+    CHECK(weather.weather);
+    CHECK(!weather.order.has_value());
+    // Shift+N: the hour of the day on this computer only, likewise.
+    CHECK(!c.key(Key::ShiftN, 0, false, 0, city).taken);
+    const auto hour = c.key(Key::ShiftN, 0, true, 0, city);
+    CHECK(hour.taken);
+    CHECK(hour.hour);
+    CHECK(!hour.weather);
+    CHECK(!hour.order.has_value());
+    // Shift+J: the season on this computer only, likewise.
+    CHECK(!c.key(Key::ShiftJ, 0, false, 0, city).taken);
+    const auto season = c.key(Key::ShiftJ, 0, true, 0, city);
+    CHECK(season.taken);
+    CHECK(season.season);
+    CHECK(!season.hour);
+    CHECK(!season.weather);
+    CHECK(!season.order.has_value());
 
     // A ware's number, then "a": 5 t of it; 0: gold.
     c.key(Key::Open, 0, true, 0, city);

@@ -85,6 +85,12 @@ public:
         virtual void toggle_fullscreen() = 0;
         /// The Pause key: the original's pause with its video (without videos the game still stops).
         virtual void toggle_pause_video() = 0;
+        /// Shift+W with the cheats on: the next forced weather (rain, storm, snow, sunshine, as it comes).
+        virtual void cycle_weather() = 0;
+        /// Shift+N with the cheats on: the next forced hour (evening, night, dawn, as it comes).
+        virtual void cycle_hour() = 0;
+        /// Shift+J with the cheats on: the next forced season (spring to winter, as it comes).
+        virtual void cycle_season() = 0;
         /// A short note in the status line (EventPresenter::notify).
         virtual void notify(std::string text, std::string_view log) = 0;
         /// A key of the editor (undo, redo, save) while it runs.
@@ -163,6 +169,15 @@ public:
     void release_left() noexcept { m_left_down = false; }
     /// Every frame: the map scrolls while its keys are held.
     void scroll_with_keys(std::uint32_t delta_ms);
+    /// Every frame: the map scrolls by a gamepad's stick (`x`, `y` each -1..1) at the keys' speed,
+    /// faster with Shift, unless a menu, a window over the map or typing takes the input.
+    void scroll_with_pad(double x, double y, std::uint32_t delta_ms);
+    /// A menu, a question or a window over the map takes the input (the D-pad moves between its
+    /// buttons).
+    [[nodiscard]] bool window_takes_input() const noexcept;
+    /// Where the game is for the keys now (building, units selected, the editor or else).
+    [[nodiscard]] ui::KeyContext key_context() const;
+    [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }
     /// Every frame with edge scrolling on: the map scrolls at `speed_percent` of the keys' speed
     /// while the mouse rests at the screen's edge, where it cannot leave the window
     /// (Window::mouse_confined), and no window or menu takes the mouse.
@@ -253,7 +268,6 @@ private:
     /// Writes the key settings file: the defaults as comments, what differs from them as lines.
     void save_key_settings() const;
     void handle_key(int key, int scancode, std::uint16_t mod);
-    [[nodiscard]] ui::KeyContext key_context() const;
     void run_action(const ui::KeyBinding& binding);
     /// Switches the panel to a mode (and what that asks of the viewer).
     void set_mode(std::int32_t mode);

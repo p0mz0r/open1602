@@ -45,6 +45,21 @@ notice.reload_multiplayer = In a game with other people the mods cannot be read 
 notice.screenshot_failed = Screenshot failed: {1}
 notice.gates_closed = City gates closed: foreign soldiers cannot pass.
 notice.gates_opened = City gates open.
+notice.weather_rain = Weather: always rain.
+notice.weather_storm = Weather: always a thunderstorm.
+notice.weather_snow = Weather: always snow.
+notice.weather_dry = Weather: always sunshine.
+notice.weather_off = Weather: as it comes.
+notice.hour_day = Time of day: always day.
+notice.hour_evening = Time of day: always evening.
+notice.hour_night = Time of day: always night.
+notice.hour_dawn = Time of day: always dawn.
+notice.hour_off = Time of day: as it comes.
+notice.season_spring = Season: always spring.
+notice.season_summer = Season: always summer.
+notice.season_autumn = Season: always autumn.
+notice.season_winter = Season: always winter.
+notice.season_off = Season: as it comes.
 
 # Menus and savegames
 # {1}: the number of the scenario's variant
@@ -66,7 +81,7 @@ save.time = {1}:{2} h
 
 # Key overview (F1)
 keys.title = Keys
-keys.footer = Tab or left / right arrow: change page; click outside or F1 closes
+keys.footer = Tab or left / right arrow: change page; click outside or F1 closes; controller: A on a tab, B closes
 keys.page.map_game = Map & game
 keys.page.windows = Windows
 keys.page.building = Building
@@ -79,6 +94,35 @@ keys.heading.building = While building
 keys.heading.groups = Groups and selection
 keys.heading.units = Ships and units selected
 keys.heading.view = Display
+keys.page.gamepad = Controller
+keys.heading.pad_pointer = Pointer and map
+keys.heading.pad_buttons = Buttons
+keys.pad.left_stick = Left stick
+keys.pad.right_stick = Right stick
+keys.pad.pointer = Move the mouse pointer
+keys.pad.scroll = Scroll the map
+keys.pad.left_click = Left click: select, build, press a button; hold and move: drag a frame
+keys.pad.right_click = Right click: order to the target
+keys.pad.shift = Hold: Shift (keep building, add to the selection, append orders)
+# Button names (A, B, X and Y as printed on the controller; on PlayStation cross, circle, square and triangle)
+keys.pad.a = A
+keys.pad.b = B
+keys.pad.x = X
+keys.pad.y = Y
+keys.pad.back = Back
+keys.pad.start = Start
+keys.pad.left_stick_press = Left stick press
+keys.pad.right_stick_press = Right stick press
+keys.pad.lb = LB
+keys.pad.rb = RB
+keys.pad.lt = LT
+keys.pad.rt = RT
+keys.pad.dpad = D-pad
+keys.pad.navigate = Pointer to the next button that way (in menus and windows without LB)
+keys.pad.dpad_up = D-pad up
+keys.pad.dpad_down = D-pad down
+keys.pad.dpad_left = D-pad left
+keys.pad.dpad_right = D-pad right
 keys.page.editor = Editor
 # The window "Key settings" (keys_menu.cpp), opened from the window "Settings"
 keys.settings.title = Key settings
@@ -1024,6 +1068,7 @@ display.graphics_classic = as in the original
 display.graphics_modern = modern
 display.day_night = Day and night
 display.seasons = Seasons
+display.show_date = Show the date
 display.precipitation = Rain and snow
 display.autosave = Autosave
 display.minutes = {1} min
@@ -2228,3 +2273,22 @@ update.offer_install = Install now
 update.offer_download = Release page
 update.offer_later = Later
 update.offer_skip = Skip this version
+
+# The date at the top right of the map ({1} the day, {2} the month) and the season under the mouse
+date.day = {2} {1}
+date.month.1 = January
+date.month.2 = February
+date.month.3 = March
+date.month.4 = April
+date.month.5 = May
+date.month.6 = June
+date.month.7 = July
+date.month.8 = August
+date.month.9 = September
+date.month.10 = October
+date.month.11 = November
+date.month.12 = December
+season.spring = Spring
+season.summer = Summer
+season.autumn = Autumn
+season.winter = Winter
