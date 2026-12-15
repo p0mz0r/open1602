@@ -15,6 +15,7 @@
 
 #include "annokit/core/byte_reader.hpp"
 #include "annokit/core/byte_writer.hpp"
+
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/cod.hpp"
 #include "o1602/assets/figure_table.hpp"
@@ -2166,21 +2167,49 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
     // gold, which still stages; Colony: the same gold kept for a colony under way, which does not.
     // Outpost: the rival's city has a Kontor and no market, nothing a raid goes for; MarketLost: its
     // market is gone before the landing, which is called off.
-    enum class Change { None, Defenders, Tribute, Passive, Easy, Hidden, Broke, Alliance, Rival, Lost, Merchant, Castle, Tower,
-                        Scout, Supply, Urgent, Reserved, Defence, Distant,
-                        OpenWar, Again, Saved, Lean, Colony, Funded, Short, Timeout, Floor, Outpost, MarketLost };
+    enum class Change {
+        None,
+        Defenders,
+        Tribute,
+        Passive,
+        Easy,
+        Hidden,
+        Broke,
+        Alliance,
+        Rival,
+        Lost,
+        Merchant,
+        Castle,
+        Tower,
+        Scout,
+        Supply,
+        Urgent,
+        Reserved,
+        Defence,
+        Distant,
+        OpenWar,
+        Again,
+        Saved,
+        Lean,
+        Colony,
+        Funded,
+        Short,
+        Timeout,
+        Floor,
+        Outpost,
+        MarketLost
+    };
     const auto expedition = [](sim::PlayerRole role, Change change) {
         Coast a;
-        const bool deficit = change == Change::Funded || change == Change::Short || change == Change::Timeout ||
-                             change == Change::Floor;
+        const bool deficit =
+            change == Change::Funded || change == Change::Short || change == Change::Timeout || change == Change::Floor;
         if (deficit) {
             // Three soldiers aboard cost 75 per minute. Leave 2,000 after ten minutes.
             a.figures = make_figures(false, nullptr, false, "25");
             a.world.player(kComputer)->money = change == Change::Short ? 2749 : 2750;
         }
-        const bool borrowed = change == Change::Scout || change == Change::Supply ||
-                              change == Change::Distant || change == Change::Urgent ||
-                              change == Change::Reserved || change == Change::Defence;
+        const bool borrowed = change == Change::Scout || change == Change::Supply || change == Change::Distant ||
+                              change == Change::Urgent || change == Change::Reserved || change == Change::Defence;
         if (change == Change::Tower) {
             a.figures = make_figures(true, "8.0");
         }
@@ -2234,8 +2263,9 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
         REQUIRE(s.execute(scout).accepted);
         const bool open = change == Change::OpenWar;
         if (open) {
-            REQUIRE(s.execute(sim::DiplomacyOrder{kHuman, kComputer, sim::DiplomacyOrder::Kind::Peace, sim::Treaty::None})
-                        .accepted);
+            REQUIRE(
+                s.execute(sim::DiplomacyOrder{kHuman, kComputer, sim::DiplomacyOrder::Kind::Peace, sim::Treaty::None})
+                    .accepted);
         }
         sim::ai::State state;
         sim::ai::Engine engine(s, state);
@@ -2506,13 +2536,13 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
         CHECK(targets_kontor());
     };
     for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
-        for (auto change : {Change::None, Change::Defenders, Change::Tribute, Change::Passive, Change::Easy,
-                            Change::Hidden, Change::Broke, Change::Alliance, Change::Rival, Change::Lost,
-                            Change::Scout, Change::Supply, Change::Urgent, Change::Reserved,
-                            Change::Defence, Change::Distant,
-                            Change::Merchant, Change::Castle, Change::Tower, Change::OpenWar, Change::Again,
-                            Change::Saved, Change::Lean, Change::Colony, Change::Funded, Change::Short, Change::Timeout, Change::Floor,
-                            Change::Outpost, Change::MarketLost}) {
+        for (auto change :
+             {Change::None,    Change::Defenders, Change::Tribute,  Change::Passive,  Change::Easy,
+              Change::Hidden,  Change::Broke,     Change::Alliance, Change::Rival,    Change::Lost,
+              Change::Scout,   Change::Supply,    Change::Urgent,   Change::Reserved, Change::Defence,
+              Change::Distant, Change::Merchant,  Change::Castle,   Change::Tower,    Change::OpenWar,
+              Change::Again,   Change::Saved,     Change::Lean,     Change::Colony,   Change::Funded,
+              Change::Short,   Change::Timeout,   Change::Floor,    Change::Outpost,  Change::MarketLost}) {
             expedition(role, change);
         }
     }

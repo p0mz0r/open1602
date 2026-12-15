@@ -82,7 +82,7 @@ struct StanceStep {
 inline constexpr std::uint32_t kLandingHolds = 3;
 inline constexpr std::size_t kAttackTries = 3;
 inline constexpr std::uint32_t kExpedition = 4;  ///< standing party at the boarding port
-inline constexpr std::uint32_t kRaidParty = 2;  ///< enough against an exposed outpost
+inline constexpr std::uint32_t kRaidParty = 2;   ///< enough against an exposed outpost
 
 /// What war_supplied's gold term and war_carried read.
 struct WarGold {
@@ -647,7 +647,9 @@ public:
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
     [[nodiscard]] bool conquest_ready_for(AiPlayer& p) { return conquest_ready(p); }
-    [[nodiscard]] std::int64_t dominance_bonus_for(const AiPlayer& p, PlayerId b) const { return dominance_bonus(p, b); }
+    [[nodiscard]] std::int64_t dominance_bonus_for(const AiPlayer& p, PlayerId b) const {
+        return dominance_bonus(p, b);
+    }
     [[nodiscard]] WarGold war_gold_for(const AiPlayer& p) const { return war_gold_input(p); }
     /// Whether `p`'s budget carries a colony for room now (wants_room's test); for tests.
     [[nodiscard]] bool room_colony_affordable_for(const AiPlayer& p) const {

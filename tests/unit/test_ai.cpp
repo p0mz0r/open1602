@@ -3715,9 +3715,10 @@ TEST_CASE("ai: a computer's growing home city builds a castle, the original's on
             "  Objekt: HAUS_PRODTYP\n    Kind: 15\n    Maxware: 3\n  EndObj\n"
             "  Objekt: HAUS_BAUKOST\n    Money: 500\n  EndObj\n";
         if (priority && mode != Castle::Failed) {
-            buildings += "  @Nummer: 14\n  Id: 20313\n  Kind: 14\n  Gfx: 110\n  Size: 3, 3\n"
-                         "  Objekt: HAUS_PRODTYP\n    Kind: 15\n    Maxware: 3\n  EndObj\n"
-                         "  Objekt: HAUS_BAUKOST\n    Money: 60000\n  EndObj\n";
+            buildings +=
+                "  @Nummer: 14\n  Id: 20313\n  Kind: 14\n  Gfx: 110\n  Size: 3, 3\n"
+                "  Objekt: HAUS_PRODTYP\n    Kind: 15\n    Maxware: 3\n  EndObj\n"
+                "  Objekt: HAUS_BAUKOST\n    Money: 60000\n  EndObj\n";
         }
         g.buildings = make_buildings(buildings);
         if (mode == Castle::Upkeep) {

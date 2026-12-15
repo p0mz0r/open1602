@@ -25,7 +25,7 @@ constexpr std::uint32_t kNearSeconds = 240;  // a rival whose city lies within f
 constexpr std::int32_t kPartnerMood = 20;    // a friendlier mood makes a partner
 constexpr std::int32_t kHostileMood = -60;   // an angrier one an enemy
 constexpr std::uint32_t kMinStrategyMs = 10'000;
-constexpr std::uint64_t kWarCheckMs = 600'000;   // a war plan is looked at every ten minutes
+constexpr std::uint64_t kWarCheckMs = 600'000;  // a war plan is looked at every ten minutes
 constexpr std::int64_t kLookMinutes = kWarCheckMs / 60'000;
 constexpr std::uint8_t kWarFails = 3;            // ... and given up after three looks without progress
 constexpr std::uint64_t kWarRestMs = 1'800'000;  // half an hour of peace before the next war
@@ -609,8 +609,12 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     const std::uint8_t level = difficulty();
     if (logging() && aggressor(p)) {
         const City* port = staging_city(p);
-        log(p, "surprise check %s port %zu island %u", st.war_target != kNoPlayer ? "war" : broke ? "broke" :
-            p.max_stage < stage::kMain ? "early" : player(p).scenario.has(scenario_flag::kPassive) ? "passive" : "scan",
+        log(p, "surprise check %s port %zu island %u",
+            st.war_target != kNoPlayer                        ? "war"
+            : broke                                           ? "broke"
+            : p.max_stage < stage::kMain                      ? "early"
+            : player(p).scenario.has(scenario_flag::kPassive) ? "passive"
+                                                              : "scan",
             port ? boarders(p, *port).size() : 0U, port ? soldiers_on_island(p.player, port->island) : 0U);
     }
     // Open1602: an appeasement holds while the peace the aggressor offered that player stands;
@@ -721,8 +725,8 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         stage_attack(p);
         return;
     }
-    const bool willing = st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) ||
-                         level >= 3;
+    const bool willing =
+        st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) || level >= 3;
     if (!willing || !war_supplied(p) || (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < kWarRestMs)) {
         return;
     }
@@ -1000,7 +1004,8 @@ bool Engine::surprise_target(const AiPlayer& p, PlayerId b) const {
            // At peace or already at war (one that declared, or ignores its peace offer): the same
            // rules for either role. On the easiest level a human at peace is spared.
            (pl->role == PlayerRole::Computer ||
-            (pl->role == PlayerRole::Human && (difficulty() != 0 || d.relation(p.player, b).peace != Treaty::Signed))) &&
+            (pl->role == PlayerRole::Human &&
+             (difficulty() != 0 || d.relation(p.player, b).peace != Treaty::Signed))) &&
            m_world.behaviour(*pl) == FactionBehaviour::Settlers && !d.allied(p.player, b) && !appeased_by(p, b) &&
            d.mood(m_world, p.player, b, 0, now_ms(), false) < kAggressorWarMood;
 }
@@ -1019,7 +1024,8 @@ std::int64_t Engine::dominance_bonus(const AiPlayer& p, PlayerId b) const {
     for (std::size_t i = 0; i < m_world.players().size(); ++i) {
         const auto o = static_cast<PlayerId>(i);
         const Player& pl = m_world.players()[i];  // ai-view: Regel: public status and faction
-        if (o == p.player || pl.status != PlayerStatus::Playing || m_world.behaviour(pl) != FactionBehaviour::Settlers) {
+        if (o == p.player || pl.status != PlayerStatus::Playing ||
+            m_world.behaviour(pl) != FactionBehaviour::Settlers) {
             continue;
         }
         if (const std::uint32_t m = war_measure(p, o); m != 0) {
@@ -1085,9 +1091,8 @@ void Engine::stage_attack(AiPlayer& p) {
         }
     };
     const bool rest = st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < war_rest_ms(p);
-    if (std::ranges::any_of(p.ships, [](const ShipNote& n) {
-            return n.mission == kMissionStage || n.mission == kMissionSurprise;
-        })) {
+    if (std::ranges::any_of(
+            p.ships, [](const ShipNote& n) { return n.mission == kMissionStage || n.mission == kMissionSurprise; })) {
         stop("mission");
         return;
     }
@@ -1148,18 +1153,19 @@ void Engine::stage_attack(AiPlayer& p) {
         // Dominance: a rival above the average known power is a target worth more (dominance_bonus).
         const std::int64_t dominance = dominance_bonus(p, b);
         // Third-party treaties are private. Use allies' requests and troops seen on foreign islands.
-        const bool distracted = std::ranges::any_of(st.help_asks, [&](const auto& h) {
-            return h.first % kHelpKey == b && h.second + kHelpMs > now_ms();
-        }) || std::ranges::any_of(m_world.cities(), [&](const City& other) {  // ai-view: gesehen: city_known below
-            return city_known(p, other) && other.owner != b && view(p).seen_soldiers_on(b, other.island) != 0 &&
-                   std::ranges::none_of(cities, [&](const City* own) { return own->island == other.island; });
-        });
+        const bool distracted =
+            std::ranges::any_of(
+                st.help_asks,
+                [&](const auto& h) { return h.first % kHelpKey == b && h.second + kHelpMs > now_ms(); }) ||
+            std::ranges::any_of(m_world.cities(), [&](const City& other) {  // ai-view: gesehen: city_known below
+                return city_known(p, other) && other.owner != b && view(p).seen_soldiers_on(b, other.island) != 0 &&
+                       std::ranges::none_of(cities, [&](const City* own) { return own->island == other.island; });
+            });
         for (const City* c : cities) {
             const auto travel = sail_seconds(p, from, city_point(*c));
             const auto guards = view(p).seen_soldiers_on(b, c->island);
-            if (travel > kNearSeconds || guards >= std::max(kRaidParty, party) ||
-                attack_tries(p, *c) >= kAttackTries || attack_targets(*c).empty() ||
-                (!conquest && market_count(*c, false) == 0)) {
+            if (travel > kNearSeconds || guards >= std::max(kRaidParty, party) || attack_tries(p, *c) >= kAttackTries ||
+                attack_targets(*c).empty() || (!conquest && market_count(*c, false) == 0)) {
                 continue;
             }
             const bool resource = view(p).grows(c->island, ware::kOre) || view(p).grows(c->island, ware::kGold) ||
@@ -1167,8 +1173,8 @@ void Engine::stage_attack(AiPlayer& p) {
                                   view(p).grows(c->island, ware::kTobaccoField);
             // Score in sailing seconds. A resource offsets one guard, distraction half the near radius.
             const std::int64_t score = 40 * static_cast<std::int64_t>(cities.size()) + (resource ? 100 : 0) +
-                                       (distracted ? 120 : 0) + std::min(population(*c), 200U) - travel - 100LL * guards -
-                                       retaliation + dominance;
+                                       (distracted ? 120 : 0) + std::min(population(*c), 200U) - travel -
+                                       100LL * guards - retaliation + dominance;
             if (score > best_score) {
                 if (party >= kRaidParty && !surprise_beach(p, *c)) {
                     continue;
@@ -1184,8 +1190,8 @@ void Engine::stage_attack(AiPlayer& p) {
         return;
     }
     if (party < kRaidParty) {
-        log(p, "surprise war held back: %s (%u available)",
-            available < kRaidParty ? "arming" : "no transport", available);
+        log(p, "surprise war held back: %s (%u available)", available < kRaidParty ? "arming" : "no transport",
+            available);
         return;
     }
     log(p, "surprise target city %u/%u of player %u: score %lld, dominance %lld (power %u)", best->island, best->index,
@@ -1375,7 +1381,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
             // Not on a player that appeased it while its peace offer waits.
             if (aggressor(p)) {
                 const auto role = m_world.player(x)->role;  // ai-view: Regel: public role
-                if (player(p).scenario.has(scenario_flag::kPassive) || (difficulty() == 0 && role == PlayerRole::Human)) {
+                if (player(p).scenario.has(scenario_flag::kPassive) ||
+                    (difficulty() == 0 && role == PlayerRole::Human)) {
                     continue;
                 }
             }
