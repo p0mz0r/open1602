@@ -259,8 +259,9 @@ std::uint32_t Engine::army_target(const AiPlayer& p, bool whole) const {
     // that two aggressors do not outbid each other into debt.
     std::uint32_t best = 0;
     const bool scaled = !aggressor(p) || aggressor_solvent(p);
-    for (std::size_t h = 0; h < m_world.players().size() && scaled; ++h) {
-        const Player& pl = m_world.players()[h];
+    const auto& players = m_world.players();  // ai-view: Regel: public role, status and faction
+    for (std::size_t h = 0; h < players.size() && scaled; ++h) {
+        const Player& pl = players[h];
         if (aggressor(p) ? h == p.player || (pl.role != PlayerRole::Human && pl.role != PlayerRole::Computer) ||
                                pl.status != PlayerStatus::Playing || m_world.behaviour(pl) != FactionBehaviour::Settlers
                          : pl.role != PlayerRole::Human) {
@@ -1450,7 +1451,7 @@ void Engine::missions(AiPlayer& p) {
                                                                                                 : nullptr;
                     if (logging() && aboard < kRaidParty && home) {
                         unsigned spots = 0, buildings = 0, enemies = 0, ships = 0, other = 0;
-                        for (const Soldier& u : m_world.soldiers()) {
+                        for (const Soldier& u : m_world.soldiers()) {  // ai-view: Buchung: log own troops
                             if (u.owner != p.player || u.island != home->island || u.away()) {
                                 continue;
                             }
@@ -3076,7 +3077,7 @@ std::uint32_t Engine::expedition_size(const AiPlayer& p, const City& port, bool 
         }
     }
     if (include_incoming) {
-        for (Soldier& s : m_world.soldiers()) {
+        for (const Soldier& s : m_world.soldiers()) {  // ai-view: eigen: own soldiers walking to the port
             if (s.owner == p.player && s.island == port.island && !s.away() && s.target == rally &&
                 std::ranges::find(near, &s) == near.end()) {
                 ++count;
@@ -3523,7 +3524,7 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         std::ranges::stable_sort(hostiles, [&](const City* l, const City* r) { return rank(l) < rank(r); });
     }
     const bool home_island =
-        std::ranges::any_of(m_world.cities(), [&](const City& o) { return o.island == island && o.owner == a.player; });
+        std::ranges::any_of(view(a).own_cities(), [&](const City* o) { return o->island == island; });
     for (const City* hc : hostiles) {
         const City& c = *hc;
         goals.clear();

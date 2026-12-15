@@ -1021,9 +1021,10 @@ std::int64_t Engine::dominance_bonus(const AiPlayer& p, PlayerId b) const {
     // distance and guards still decide between them.
     std::uint64_t sum = 0;
     std::uint64_t n = 0;
-    for (std::size_t i = 0; i < m_world.players().size(); ++i) {
+    const auto& players = m_world.players();  // ai-view: Regel: public status and faction
+    for (std::size_t i = 0; i < players.size(); ++i) {
         const auto o = static_cast<PlayerId>(i);
-        const Player& pl = m_world.players()[i];  // ai-view: Regel: public status and faction
+        const Player& pl = players[i];
         if (o == p.player || pl.status != PlayerStatus::Playing ||
             m_world.behaviour(pl) != FactionBehaviour::Settlers) {
             continue;
@@ -1159,7 +1160,7 @@ void Engine::stage_attack(AiPlayer& p) {
                 [&](const auto& h) { return h.first % kHelpKey == b && h.second + kHelpMs > now_ms(); }) ||
             std::ranges::any_of(m_world.cities(), [&](const City& other) {  // ai-view: gesehen: city_known below
                 return city_known(p, other) && other.owner != b && view(p).seen_soldiers_on(b, other.island) != 0 &&
-                       std::ranges::none_of(cities, [&](const City* own) { return own->island == other.island; });
+                       std::ranges::none_of(cities, [&](const City* city) { return city->island == other.island; });
             });
         for (const City* c : cities) {
             const auto travel = sail_seconds(p, from, city_point(*c));
@@ -1285,11 +1286,14 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
         o.target = target;
         execute(o);
     };
-    const auto settler = [&](PlayerId b) {
+    const auto settler = [&](PlayerId b) -> const Player* {
         const Player* pl = m_world.player(b);
-        return pl != nullptr && pl->status == PlayerStatus::Playing &&
-               (pl->role == PlayerRole::Human || pl->role == PlayerRole::Computer) &&
-               m_world.behaviour(*pl) == FactionBehaviour::Settlers;
+        if (pl == nullptr || pl->status != PlayerStatus::Playing ||
+            (pl->role != PlayerRole::Human && pl->role != PlayerRole::Computer) ||
+            m_world.behaviour(*pl) != FactionBehaviour::Settlers) {
+            return nullptr;
+        }
+        return pl;
     };
     // Whether x declared war on a within `within` and the war goes on.
     const auto declared_on = [&](PlayerId a, PlayerId x, std::uint64_t within) {
@@ -1368,7 +1372,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
         }
         for (std::size_t xi = 0; xi < players; ++xi) {
             const auto x = static_cast<PlayerId>(xi);
-            if (x == p.player || x == a || !settler(x)) {
+            const Player* rival = settler(x);
+            if (x == p.player || x == a || rival == nullptr) {
                 continue;
             }
             // Attacked since its last look: it asks each ally once.
@@ -1380,9 +1385,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
             // after a war of its own (as before a war plan).
             // Not on a player that appeased it while its peace offer waits.
             if (aggressor(p)) {
-                const auto role = m_world.player(x)->role;  // ai-view: Regel: public role
                 if (player(p).scenario.has(scenario_flag::kPassive) ||
-                    (difficulty() == 0 && role == PlayerRole::Human)) {
+                    (difficulty() == 0 && rival->role == PlayerRole::Human)) {
                     continue;
                 }
             }
