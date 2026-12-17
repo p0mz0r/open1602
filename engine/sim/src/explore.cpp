@@ -13,7 +13,7 @@ namespace o1602::sim {
 
 namespace {
 
-constexpr std::int32_t kIslandReach = 24;  // tiles looked for the land of an island
+constexpr std::int32_t kIslandReach = 24;       // tiles looked for the land of an island
 constexpr std::uint8_t kExploreSteps = 11;      // steps after the click
 constexpr std::uint32_t kExploreStepMs = 1500;  // timer type 2, 15 tenths
 constexpr std::uint8_t kCropsStep = 10;         // 3.0 s after the click
