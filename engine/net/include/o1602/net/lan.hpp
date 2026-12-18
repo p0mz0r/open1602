@@ -52,9 +52,10 @@ struct GameInfo {
 /// The host's end: answers searches with the game it describes.
 class LanBeacon {
 public:
-    /// Listens on `port` of every address; an error if the port is taken (another host on this
-    /// computer: its game can still be joined by address).
-    [[nodiscard]] static annokit::core::Result<std::unique_ptr<LanBeacon>> open(std::uint16_t port = kDiscoveryPort);
+    /// Listens on `port` of every address (`reach`); an error if the port is taken (another host on
+    /// this computer: its game can still be joined by address).
+    [[nodiscard]] static annokit::core::Result<std::unique_ptr<LanBeacon>> open(
+        std::uint16_t port = kDiscoveryPort, annokit::net::Reach reach = annokit::net::Reach::Network);
     virtual ~LanBeacon() = default;
 
     virtual void set_info(GameInfo info) = 0;
@@ -76,8 +77,9 @@ struct FoundGame {
 /// The end of a computer looking for games.
 class LanBrowser {
 public:
-    /// Asks hosts on their discovery port `port`.
-    [[nodiscard]] static annokit::core::Result<std::unique_ptr<LanBrowser>> open(std::uint16_t port = kDiscoveryPort);
+    /// Asks hosts on their discovery port `port`; with Reach::ThisComputer only those on this computer.
+    [[nodiscard]] static annokit::core::Result<std::unique_ptr<LanBrowser>> open(
+        std::uint16_t port = kDiscoveryPort, annokit::net::Reach reach = annokit::net::Reach::Network);
     virtual ~LanBrowser() = default;
 
     /// Asks the local network, and the hosts at `addresses` (names or IPv4 addresses).

@@ -61,14 +61,15 @@ bool starts_with(std::span<const std::uint8_t> bytes, const std::array<std::uint
     return bytes.size() >= magic.size() && std::equal(magic.begin(), magic.end(), bytes.begin());
 }
 
-/// A non-blocking UDP socket on `port` (0: any), with broadcasts allowed; ENET_SOCKET_NULL if not.
-ENetSocket open_socket(std::uint16_t port) {
+/// A non-blocking UDP socket on `port` (0: any) of the addresses `reach` names, with broadcasts
+/// allowed; ENET_SOCKET_NULL if not.
+ENetSocket open_socket(std::uint16_t port, annokit::net::Reach reach) {
     ENetSocket socket = enet_socket_create(ENET_SOCKET_TYPE_DATAGRAM);
     if (socket == ENET_SOCKET_NULL) {
         return socket;
     }
     ENetAddress address{};
-    address.host = ENET_HOST_ANY;
+    address.host = reach == annokit::net::Reach::ThisComputer ? ENET_HOST_TO_NET_32(0x7F000001U) : ENET_HOST_ANY;
     address.port = port;
     if (enet_socket_set_option(socket, ENET_SOCKOPT_NONBLOCK, 1) != 0 ||
         enet_socket_set_option(socket, ENET_SOCKOPT_BROADCAST, 1) != 0 || enet_socket_bind(socket, &address) != 0) {
@@ -169,11 +170,11 @@ private:
     ENetSocket m_socket;
 };
 
-annokit::core::Result<ENetSocket> acquire_socket(std::uint16_t port) {
+annokit::core::Result<ENetSocket> acquire_socket(std::uint16_t port, annokit::net::Reach reach) {
     if (!EnetLibrary::acquire()) {
         return annokit::core::make_error(annokit::core::ErrorCode::PlatformError, "ENet could not be initialised");
     }
-    const ENetSocket socket = open_socket(port);
+    const ENetSocket socket = open_socket(port, reach);
     if (socket == ENET_SOCKET_NULL) {
         EnetLibrary::release();
         return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
@@ -463,16 +464,16 @@ std::optional<std::pair<std::uint32_t, GameInfo>> decode_answer(std::span<const 
     return std::pair{nonce, std::move(info)};
 }
 
-annokit::core::Result<std::unique_ptr<LanBeacon>> LanBeacon::open(std::uint16_t port) {
-    auto socket = acquire_socket(port);
+annokit::core::Result<std::unique_ptr<LanBeacon>> LanBeacon::open(std::uint16_t port, annokit::net::Reach reach) {
+    auto socket = acquire_socket(port, reach);
     if (!socket) {
         return socket.error();
     }
     return std::unique_ptr<LanBeacon>(std::make_unique<EnetBeacon>(socket.value()));
 }
 
-annokit::core::Result<std::unique_ptr<LanBrowser>> LanBrowser::open(std::uint16_t port) {
-    auto socket = acquire_socket(0);
+annokit::core::Result<std::unique_ptr<LanBrowser>> LanBrowser::open(std::uint16_t port, annokit::net::Reach reach) {
+    auto socket = acquire_socket(0, reach);
     if (!socket) {
         return socket.error();
     }
