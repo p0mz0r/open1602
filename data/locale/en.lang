@@ -545,6 +545,9 @@ route.back_to_ship = Back to the ship, where the route is started (also right cl
 route.no_hold = No hold free on this ship: the ware stays in the route for larger ships
 
 # Window title
+# {1}: the game speed, as 2, 4 or 8
+hud.speed = {1}×
+hud.paused = Paused
 title.paused = paused
 title.editor = Open1602 - Editor - {1}
 # {1}: the game speed, as 2, 4 or 8

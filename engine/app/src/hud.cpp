@@ -533,13 +533,23 @@ void Hud::draw_resources() {
         }
         text(std::to_string(*r.inhabitants), 696);
     }
+    std::int32_t speed_w = 0;
+    if (!r.speed.empty()) {
+        // At the top right of the map, the date (if any) to its left.
+        const auto right = static_cast<std::int32_t>(v.w / s - 16.0);
+        text(r.speed, right);
+        items.back().align = ui::Align::Right;
+        speed_w = static_cast<std::int32_t>(ui::text_width(m_renderer->fonts(s)[0], r.speed)) + 24;
+    }
     m_date_rect = {};
     if (!r.date.empty()) {
         // At the right of the map; where the map is too narrow for it beside the inhabitants (a
         // 4:3 window), below them instead.
         const double width = ui::text_width(m_renderer->fonts(s)[0], r.date);
-        const auto right = static_cast<std::int32_t>(v.w / s - 16.0);
-        const bool beside = right - width >= 800.0;
+        // Left of the speed on its line; below the inhabitants it has the right edge to itself.
+        const auto edge = static_cast<std::int32_t>(v.w / s - 16.0);
+        const bool beside = edge - speed_w - width >= 800.0;
+        const std::int32_t right = beside ? edge - speed_w : edge;
         text(r.date, right);
         items.back().align = ui::Align::Right;
         if (!beside) {

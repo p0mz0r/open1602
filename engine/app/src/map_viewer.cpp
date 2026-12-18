@@ -2973,6 +2973,11 @@ Hud::Resources MapViewer::resources() const {
         r.date = ui::tr("date.day", {std::to_string(day.day), ui::tr("date.month." + std::to_string(day.month))});
         r.season = ui::tr("season." + std::string(kSeasonNames[static_cast<std::size_t>(wanted_season())]));
     }
+    if (m_state->simulation.paused()) {
+        r.speed = ui::tr("hud.paused");
+    } else if (m_state->simulation.speed() != 1) {
+        r.speed = ui::tr("hud.speed", {std::to_string(m_state->simulation.speed())});
+    }
     // The city on the tile under the mouse.
     const auto tile = m_input->tile_at_mouse();
     if (!tile || tile->x >= m_state->world.width() || tile->y >= m_state->world.height()) {

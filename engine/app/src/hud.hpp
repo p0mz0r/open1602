@@ -144,6 +144,7 @@ public:
         /// line names while the mouse is on it.
         std::string date;
         std::string season;
+        std::string speed;  ///< the game speed when not 1x ("4×", "Pause"), empty at 1x
     };
     void set_resources(Resources r) { m_resources = std::move(r); }
     /// The local player's points for the info panel, and whether its "Bewertung" may be pressed.
