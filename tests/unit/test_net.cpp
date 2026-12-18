@@ -41,6 +41,8 @@ namespace {
 
 constexpr std::uint64_t kContent = 0x1602;
 constexpr std::uint32_t kStepMs = 16;  // a frame of the program at about 60 per second
+/// Real sockets of the tests bind to 127.0.0.1 only: nothing outside can reach them, so no firewall asks.
+constexpr auto kLocal = annokit::net::Reach::ThisComputer;
 
 const assets::BuildingTable& buildings() {
     static const assets::BuildingTable table;
@@ -1398,11 +1400,11 @@ TEST_CASE("net: a long session keeps its memory and its frames in step") {
 
 TEST_CASE("net: over real UDP on this computer (ENet)") {
     constexpr std::uint16_t kPort = 46021;
-    auto listening = annokit::net::enet_listen(kPort, 4);
+    auto listening = annokit::net::enet_listen(kPort, 4, kLocal);
     if (!listening) {
         SKIP("UDP port 46021 is not free here");
     }
-    auto connecting = annokit::net::enet_connect("127.0.0.1", kPort);
+    auto connecting = annokit::net::enet_connect("127.0.0.1", kPort, kLocal);
     REQUIRE(connecting.ok());
 
     Game host_game = Game::fresh();
@@ -1695,7 +1697,7 @@ TEST_CASE("net: searches and answers of the game search, and hostile bytes") {
 
 TEST_CASE("net: a host is found by its address over real UDP") {
     constexpr std::uint16_t kPort = 46031;
-    auto beacon = net::LanBeacon::open(kPort);
+    auto beacon = net::LanBeacon::open(kPort, kLocal);
     if (!beacon) {
         SKIP("UDP port 46031 is not free here");
     }
@@ -1703,7 +1705,7 @@ TEST_CASE("net: a host is found by its address over real UDP") {
     info.title = "Probe";
     info.port = 46032;
     beacon.value()->set_info(info);
-    auto browser = net::LanBrowser::open(kPort);
+    auto browser = net::LanBrowser::open(kPort, kLocal);
     REQUIRE(browser.ok());
     for (int i = 0; i < 200 && browser.value()->games().empty(); ++i) {
         if (i % 50 == 0) {
@@ -1731,7 +1733,7 @@ TEST_CASE("net: a host is found by its address over real UDP") {
 
 TEST_CASE("net: a host on this computer is found without an address, once") {
     constexpr std::uint16_t kPort = 46033;
-    auto beacon = net::LanBeacon::open(kPort);
+    auto beacon = net::LanBeacon::open(kPort, kLocal);
     if (!beacon) {
         SKIP("UDP port 46033 is not free here");
     }
@@ -1739,7 +1741,7 @@ TEST_CASE("net: a host on this computer is found without an address, once") {
     info.title = "Nebenan";
     info.port = 46034;
     beacon.value()->set_info(info);
-    auto browser = net::LanBrowser::open(kPort);
+    auto browser = net::LanBrowser::open(kPort, kLocal);
     REQUIRE(browser.ok());
     browser.value()->search();
     // Every answer that arrives (loopback, each network's broadcast) names the same game.
@@ -2853,11 +2855,11 @@ TEST_CASE("net: a game that cannot be read in the background ends the session as
 
 TEST_CASE("net: over real UDP, a game read for longer than the connection's timeout keeps the connection") {
     constexpr std::uint16_t kPort = 46022;
-    auto listening = annokit::net::enet_listen(kPort, 4);
+    auto listening = annokit::net::enet_listen(kPort, 4, kLocal);
     if (!listening) {
         SKIP("UDP port 46022 is not free here");
     }
-    auto connecting = annokit::net::enet_connect("127.0.0.1", kPort);
+    auto connecting = annokit::net::enet_connect("127.0.0.1", kPort, kLocal);
     REQUIRE(connecting.ok());
 
     Game host_game = Game::fresh();
