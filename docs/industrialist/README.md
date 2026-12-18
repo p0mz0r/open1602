@@ -9,6 +9,7 @@ A human playstyle reference for Open1602's improved computer players. The name d
 | [Decision guide](playbook.md) | The eleven interview rounds condensed into decisions, exceptions and examples |
 | [Evidence](evidence.md) | Three saves, taxes, trade, production comparisons, the war with Blue and limits of inference |
 | [AI audit and experiments](audit.md) | Existing code, gaps, test cases and a suggested first experiment |
+| [Implementation plan](implementation-plan.md) | Shared AI upgrades, Industrialist decisions, save compatibility and release checks |
 | [Residential atlas](residential-atlas/index.html) · [Centre comparison](residential-atlas/cores.png) | Six districts, 1,182 houses and 71 complete eight-house blocks |
 | [Farm atlas](farm-atlas/index.html) · [Field comparison](farm-atlas/fields.png) | 26 settlements and 1,773 crop farms, with selectable field areas |
 
@@ -22,4 +23,4 @@ The strongest recurring pattern is to remove a constraint before expanding. Prep
 
 ## Continuation
 
-Branch `p0mz0r/industrialist` starts at `22736d55`. The audit describes that committed baseline only. Ongoing changes in the separate sprawling-aggressor checkout are outside this review. Recheck overlapping code before integrating later work. Begin with the food and freight diagnosis in the [experiment plan](audit.md#first-experiment). No behavior change or new character has been implemented here.
+Branch `p0mz0r/industrialist` starts at `22736d55`. The audit describes that committed baseline only. Recheck overlapping Aggressor work before integration. The [first food and freight results](food-and-freight.md) cover shared Improved AI changes. Industrialist remains a proposed character.

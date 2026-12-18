@@ -145,6 +145,7 @@ void print_world_line(const sim::World& world, const sim::Simulation& simulation
 
 /// Per player: cities, inhabitants, gold, units and castles (--per-player).
 void print_players(const sim::World& world, const assets::BuildingTable& buildings) {
+    static const bool trace_food = annokit::core::environment_variable("O1602_AI_LOG").has_value();
     const std::vector<std::int32_t> costs = sim::running_costs(world, buildings);
     for (std::size_t i = 0; i < world.players().size(); ++i) {
         const sim::Player& p = world.players()[i];
@@ -164,6 +165,18 @@ void print_players(const sim::World& world, const assets::BuildingTable& buildin
                 continue;
             }
             ++cities;
+            if (trace_food) {
+                // Last closed minute, in 1/32 t. An order in the AI log does not imply a delivery.
+                const auto food = buildings.food_ware();
+                const auto totals = c.ledger.totals(food, 1);
+                using enum sim::GoodsFlow;
+                std::fprintf(stderr, "food %llu %zu %u/%u stock %u asked %llu ate %llu in %llu out %llu upkeep %d\n",
+                             static_cast<unsigned long long>(world.time_ms() / 60000), i, c.island, c.index,
+                             c.stock(food), static_cast<unsigned long long>(totals.of(Demand)),
+                             static_cast<unsigned long long>(totals.of(Residents)),
+                             static_cast<unsigned long long>(totals.of(ShippedIn)),
+                             static_cast<unsigned long long>(totals.of(ShippedOut)), k < costs.size() ? costs[k] : 0);
+            }
             taxes += sim::tax_income(c, buildings);
             running += k < costs.size() ? costs[k] : 0;
             classes.resize(std::max(classes.size(), c.inhabitants.size()));

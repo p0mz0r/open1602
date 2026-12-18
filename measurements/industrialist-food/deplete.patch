@@ -1,0 +1,39 @@
+--- a/tools/o1602-tool/bench.cpp
++++ b/tools/o1602-tool/bench.cpp
+@@ -752,6 +752,31 @@
+     // next one, 100 ticks (5 s of game time) later as in a session, only the blocks that changed in
+     // between (TB-26).
+     auto start = Clock::now();
++    std::vector<sim::DemolishOrder> lost;
++    for (auto& pr : world->productions()) {
++        if (!pr.used) continue;
++        const auto& cell = world->island(pr.island).map.top(pr.x,pr.y);
++        const auto* b = buildings->by_sprite(cell.sprite);
++        if (!b || cell.owner >= 4) continue;
++        if (b->ware == 8) {
++            lost.push_back({cell.owner, pr.island, {pr.x, pr.y}, {pr.x, pr.y}});
++        } else if (b->ware == 9 || b->ware == buildings->food_ware()) {
++            pr.raw = pr.stock = pr.produced = 0;
++            pr.elapsed = 60;
++            pr.idle_cycles = 3;
++            pr.enabled = b->ware == 9 || b->raw_ware == 9;
++        }
++    }
++    for (const auto& order:lost) {
++        (void)simulation->execute(order);
++    }
++    for (const auto& c : world->cities()) {
++        if (c.owner >= 4) continue;
++        for (const auto w : {8,9,14}) {
++            const auto good = static_cast<std::uint8_t>(w);
++            if (c.stock(good)>c.reserved_of(good)) world->city(c.island,c.index)->goods[good] = c.reserved_of(good);
++        }
++    }
+     auto save = sim::write_game(*world, *buildings, &*simulation);
+     const double save_ms = ms_since(start);
+     if (!save) {
+@@ -782,3 +807,4 @@
+ }
+ 
+ }  // namespace o1602::tool
++

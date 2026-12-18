@@ -60,10 +60,11 @@ constexpr sim::PlayerId kNatives = 3;
 
 /// `extra` are further HAUS records, numbered on from the Kontor; `kontor` further lines of the
 /// Kontor's HAUS_PRODTYP.
-assets::BuildingTable make_buildings(const std::string& extra = {}, const std::string& kontor = "    Maxlager: 30\n") {
+assets::BuildingTable make_buildings(const std::string& extra = {}, const std::string& kontor = "    Maxlager: 30\n",
+                                     const std::string& globals = {}) {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
     const auto doc = assets::cod::parse(
-        std::string("Objekt: HAUS\n") +
+        globals + "Objekt: HAUS\n" +
             "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n"  // ground, growing as the game's
             "  Objekt: HAUS_PRODTYP\n    Kind: 10\n  EndObj\n"
             "  @Nummer: 1\n  Id: 21201\n  Kind: 19\n  Gfx: 1\n  Size: 1, 1\n"                   // sea
@@ -2390,6 +2391,100 @@ TEST_CASE("ai: a rich computer buys peace from the pirates, a poor one does not"
         const bool bought = remembers(g.world, kPirates, sim::DiplomacyEventType::PeaceBought, kComputer);
         CHECK(bought == (money > 10'000));
         CHECK((g.world.players()[kComputer].money < money) == bought);
+    }
+}
+
+TEST_CASE("ai: food shortage with booked surplus or loaded ships due") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool revised : {false, true}) {
+        Game g;
+        const std::string amount = revised ? "2" : "1";
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 21503\n  Kind: 14\n  Gfx: 100\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 8\n    Rohstoff: 45\n    Rohmenge: 1\n"
+            "    Prodmenge: " + amount + "\n    Interval: 20\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20502\n  Kind: 14\n  Gfx: 101\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 9\n    Rohstoff: 8\n"
+            "    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n  EndObj\n"
+            "  @Nummer: 15\n  Id: 20503\n  Kind: 14\n  Gfx: 102\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 14\n    Rohstoff: 9\n"
+            "    Rohmenge: 2\n    Prodmenge: " + amount + "\n    Interval: 20\n  EndObj\n",
+            "    Maxlager: 100\n", "Nahrung: 1.3\n");
+        const auto source = g.add_coast_island(1, 30, 26, 26);
+        const auto port = [&](std::uint16_t island, std::uint16_t x) {
+            sim::City c;
+            c.owner = kComputer;
+            c.island = island;
+            c.index = 0;
+            c.warehouse_x = x;
+            c.warehouse_y = 10;
+            c.ensure_ware(food);
+            g.world.add_city(c);
+            REQUIRE(g.world.island(island).map.place(*g.buildings.by_id(kKontor), x, 10, 0, 0, kComputer, 0).ok());
+        };
+        port(1, 45);
+        port(source, 21);
+        auto rules = sim::Rules::open1602();
+        rules.revised_bread = revised;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = p.has_city = true;
+        p.home_island = p.island = 1;
+        p.home_city = p.city = 0;
+        p.budget = 10;
+        CityPlan& plan = p.plans.emplace_back();
+        plan.island = 1;
+        plan.city = 0;
+        auto& home = *g.world.city(1, 0);
+        home.capacity = 100 * kTon;
+        home.inhabitants = {100};
+        auto& supplier = *g.world.city(source, 0);
+        // Empty food store and no external supply.
+        CHECK(!engine.home_supply_route(p, g.world.ships().front(), home));
+        // A second settlement's pickup already claims all 20 exportable tons.
+        supplier.goods[food] = 25 * kTon;
+        auto& other = g.add_ship(kComputer, 85, 46);
+        other.route.active = other.route.one_way = true;
+        auto& pickup = other.route.stops[0];
+        pickup.target = sim::Target::city_of(source, 0);
+        pickup.entries[0] = sim::RouteEntry{food, false, 20 * kTon};
+        auto& free_ship = g.world.ships().front();
+        CHECK(!engine.home_supply_route(p, free_ship, home));
+        CHECK(engine.supply_need(p, home, food) != 0);
+        other.route.active = false;
+        CHECK(engine.supply_need(p, home, food) == 0);
+        other.route.active = true;
+        // Another 10 t becomes available. Send only the uncommitted surplus.
+        supplier.goods[food] += 10 * kTon;
+        CHECK(engine.supply_need(p, home, food) == 0);
+        REQUIRE(engine.home_supply_route(p, free_ship, home));
+        REQUIRE(free_ship.route.active);
+        CHECK(free_ship.route.stops[0].target == pickup.target);
+        CHECK(free_ship.route.stops[0].entries[1].ware == food);
+        CHECK(free_ship.route.stops[0].entries[1].amount == 10 * kTon);
+        CHECK(free_ship.route.stops[1].target == sim::Target::city_of(1, 0));
+        CHECK(free_ship.route.stops[1].entries[0].unload);
+        // Even with more surplus, this destination already has its run.
+        supplier.goods[food] += 20 * kTon;
+        CHECK(engine.supply_need(p, home, food) != 0);
+        // The pickup failed. An empty ship heading home cannot relieve the shortage.
+        free_ship.route.current = 1;
+        CHECK(engine.supply_need(p, home, food) == 0);
+        free_ship.cargo[0] = {food, kTon};
+        CHECK(engine.supply_need(p, home, food) == 0);
+        free_ship.cargo[0] = {food, 50 * kTon};
+        CHECK(engine.more_food(p, home, plan));  // too late for an empty store
+        p.stack.clear();
+        home.goods[food] = kTon;
+        CHECK(!engine.more_food(p, home, plan));
+        free_ship.sinking = true;
+        home.goods[food] = 0;
+        CHECK(engine.supply_need(p, home, food) == 0);
+        CHECK(engine.more_food(p, home, plan));
     }
 }
 

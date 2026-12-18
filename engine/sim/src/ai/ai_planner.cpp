@@ -1408,7 +1408,7 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     // and the pioneers follow their orders (the fisher before the houses); need_houses asks for
     // food there.
     // Improved: also while the city's own producers make less than it eats and its stock would last
-    // less than kFoodAheadMinutes at that shortfall, whatever its ships may yet bring: the runs
+    // less than kFoodAheadMinutes at that shortfall, allowing for loaded ships due in time: the runs
     // carried a home city of 2200 for hours while its fields and pastures, with land and gold for
     // more, stayed as they were, until it starved. Not merely below the margin: the growing cities
     // then built food at every look and their stages stood still (no shipyard in three hours).
@@ -2176,10 +2176,9 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
             }
         }
         if (4 * made < 3 * used) {
-            std::uint16_t price = 0;
             // A good it makes none of needs twice the store (partners stopped selling, and their
             // runs came back empty) and is asked of a colony too (source_missing).
-            if (!supply_source(p, c.island, w, &price, &c) ||
+            if (!supply_source(p, c, w) ||
                 ((k > kLockFromClass || made == 0) && c.stock(w) < std::min<std::uint64_t>(2 * store, cap))) {
                 return false;
             }
@@ -2321,6 +2320,12 @@ bool Engine::supply_ahead(AiPlayer& p, const City& c, const CityPlan& r, bool gr
 
 bool Engine::more_food(AiPlayer& p, const City& c, const CityPlan& r, bool ahead) {
     if (classic() || population(c) == 0 || (!ahead && !food_short(c))) {
+        return false;
+    }
+    const auto food = m_buildings.food_ware();
+    if (const auto inbound = food_inbound(p, c); inbound != 0 &&
+        std::min<std::uint64_t>(c.capacity, c.stock(food) + inbound) >=
+            std::uint64_t{demand(c, food)} * kFoodAheadMinutes) {
         return false;
     }
     const std::vector<ComputerProducer>& changes = m_world.balance().computer_producers;

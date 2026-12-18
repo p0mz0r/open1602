@@ -1,0 +1,84 @@
+stage = "metric"
+base = "original"
+question = "Does food planning reduce unfulfilled demand without creating shortages at suppliers?"
+
+[[arm]]
+name = "original"
+[[arm]]
+name = "phase1"
+
+[phases]
+standard = 1
+
+[[game]]
+name = "seed5"
+set = "standard"
+players = 4
+seed = 5
+save = "start5.o1602"
+sha256 = "82b258527526100577686e0a1bdab4b1846b8e1247293323e03dbab5b9e303be"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed11"
+set = "standard"
+players = 4
+seed = 11
+save = "start11.o1602"
+sha256 = "567b920a7e2192159b1620a6451685716597f644c316e34ccd2e04bfc1e0793c"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed101"
+set = "standard"
+players = 4
+seed = 101
+save = "start101.o1602"
+sha256 = "4cdb379c26856a49f5fffb675986fd949416b3c4997cc2509760d379094db262"
+level = 2
+minutes = 75
+period = 1
+
+[[metric]]
+name = "unfilled_units"
+better = "lower"
+
+[[metric]]
+name = "short_minutes"
+better = "lower"
+
+[[metric]]
+name = "supplier_short_minutes"
+better = "lower"
+
+[[metric]]
+name = "gap60_units"
+better = "lower"
+
+[[metric]]
+name = "recovery_minutes"
+better = "lower"
+
+[[metric]]
+name = "delivery_minutes"
+better = "lower"
+decides = false
+
+[[metric]]
+name = "upkeep_delta"
+better = "lower"
+decides = false
+
+[[metric]]
+name = "episodes"
+better = "higher"
+decides = false
+
+[[metric]]
+name = "deliveries"
+better = "higher"
+decides = false

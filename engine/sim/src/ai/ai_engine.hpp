@@ -684,6 +684,14 @@ public:
                                          std::int32_t net) noexcept;
     /// party_paid for `p`'s war party (war_party_lacking).
     [[nodiscard]] bool party_paid(const AiPlayer& p) const;
+    /// Open1602: a food producer for a city that makes too little food (food_short), on its own
+    /// island before anything else of its order: true if one was planned.
+    /// `ahead`: also for a city not yet short, which is to grow.
+    bool more_food(AiPlayer& p, const City& c, const CityPlan& r, bool ahead = false);
+    bool home_supply_route(AiPlayer& p, Ship& s, City& home);
+    /// Improved computers: the urgency of the most urgent ware `c` lacks that no supply ship brings
+    /// it yet and that it can get (kNoUrgency for none); of `only` alone when given.
+    [[nodiscard]] std::uint64_t supply_need(AiPlayer& p, const City& c, std::uint8_t only = 0);
     /// What a route stop still loads of a ware: its `amount` less what is `aboard`, nothing at a
     /// stop a one-way run has `passed`.
     [[nodiscard]] static std::uint32_t still_loads(std::uint32_t amount, std::uint32_t aboard, bool passed) noexcept;
@@ -1246,10 +1254,6 @@ private:
     /// Open1602: how many workshops of slot `k` the producers of their raw material in a city keep
     /// busy (no limit for a slot without such producers).
     [[nodiscard]] std::uint32_t processors_fed(const City& c, const CityPlan& r, const ComputerSlot& k) const;
-    /// Open1602: a food producer for a city that makes too little food (food_short), on its own
-    /// island before anything else of its order: true if one was planned.
-    /// `ahead`: also for a city not yet short, which is to grow.
-    bool more_food(AiPlayer& p, const City& c, const CityPlan& r, bool ahead = false);
     /// Open1602: whether a city's own food comes in with a quarter to spare.
     [[nodiscard]] bool food_ahead(const City& c) const;
     /// Open1602: food_ahead, and every class living in the city is content and has its goods.
@@ -1595,18 +1599,14 @@ private:
     Ship* pick_patrol_ship(AiPlayer& p, bool healthy);
     std::uint32_t patrols(AiPlayer& p, std::uint16_t island);
     void patrol_route(AiPlayer& p, Ship& s, std::uint16_t island);
-    /// Where a ware for a city on `home_island` comes from. Improved computers weigh the way from
-    /// `to` (the home city when null).
-    std::optional<std::size_t> supply_source(AiPlayer& p, std::uint16_t home_island, std::uint8_t ware,
-                                             std::uint16_t* price, const City* to = nullptr);
-    bool home_supply_route(AiPlayer& p, Ship& s, City& home);
+    /// For an immediate pickup, report and require unbooked stock. Fleet and ascent forecasts
+    /// still count an own supplier whose current surplus is already on order.
+    std::optional<std::size_t> supply_source(AiPlayer& p, const City& to, std::uint8_t ware,
+                                             std::uint32_t* pickup = nullptr);
     /// Improved computers: how soon a city runs out of a ware a supply ship brings, the lower the
     /// sooner (stock_lasts); building materials under half the kept stock count as out.
     /// kNoUrgency for a ware it makes enough of or does not use.
     [[nodiscard]] std::uint64_t supply_urgency(const City& c, std::uint8_t ware, std::uint32_t target) const;
-    /// Improved computers: the urgency of the most urgent ware `c` lacks that no supply ship brings
-    /// it yet and that it can get (kNoUrgency for none); of `only` alone when given.
-    [[nodiscard]] std::uint64_t supply_need(AiPlayer& p, const City& c, std::uint8_t only = 0);
     /// Improved computers: the own city the next supply run goes to: the one that runs out of a
     /// ware soonest, the home city when none does.
     City* supply_destination(AiPlayer& p, City& home);
@@ -1668,6 +1668,7 @@ private:
     }
     /// Improved computers: what is left to buy of `w` at a partner's city `c` (0 for nothing).
     [[nodiscard]] std::uint32_t partner_spare(AiPlayer& p, const City& c, std::uint8_t w);
+    [[nodiscard]] std::uint32_t unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare);
     /// Improved computers: what one supply run brings of a ware, by the computer's ships.
     [[nodiscard]] std::uint32_t supply_load(AiPlayer& p);
     /// Improved computers: how many supply runs bring ware `w` to `to` at a time from city `src`,
@@ -1690,9 +1691,11 @@ private:
     /// The middle of an island, in world tiles.
     [[nodiscard]] static std::pair<std::int32_t, std::int32_t> island_point(const WorldIsland& isl) noexcept;
     /// Improved computers: the seconds a ship of the computer takes from (x0, y0) to (x1, y1), an
-    /// estimate from the distance and the speed of its first ship.
+    /// estimate from the distance and the assigned ship's speed (first ship for forecasts).
     [[nodiscard]] std::uint32_t sail_seconds(const AiPlayer& p, std::pair<std::int32_t, std::int32_t> from,
-                                             std::pair<std::int32_t, std::int32_t> to);
+                                             std::pair<std::int32_t, std::int32_t> to, const Ship* ship = nullptr);
+    /// Food already aboard for this port that should arrive before its stores run out.
+    [[nodiscard]] std::uint64_t food_inbound(const AiPlayer& p, const City& to);
     /// Improved computers: the stock a city keeps of a ware that a ship brings `seconds` away: the
     /// further, the more, so that it lasts until the ship is back.
     [[nodiscard]] static std::uint32_t supply_buffer(std::uint32_t target, std::uint32_t seconds);

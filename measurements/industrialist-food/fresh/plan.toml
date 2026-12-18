@@ -1,0 +1,78 @@
+stage = "mechanism"
+base = "original"
+question = "Does food planning reduce unfulfilled demand without creating shortages at suppliers?"
+
+[[arm]]
+name = "original"
+[[arm]]
+name = "phase1"
+
+[phases]
+standard = 1
+
+[[game]]
+name = "seed5"
+set = "standard"
+players = 4
+seed = 5
+level = 2
+minutes = 180
+period = 1
+
+[[game]]
+name = "seed11"
+set = "standard"
+players = 4
+seed = 11
+level = 2
+minutes = 180
+period = 1
+
+[[game]]
+name = "seed101"
+set = "standard"
+players = 4
+seed = 101
+level = 2
+minutes = 180
+period = 1
+
+[[metric]]
+name = "unfilled_units"
+better = "lower"
+
+[[metric]]
+name = "short_minutes"
+better = "lower"
+
+[[metric]]
+name = "supplier_short_minutes"
+better = "lower"
+
+[[metric]]
+name = "gap60_units"
+better = "lower"
+
+[[metric]]
+name = "recovery_minutes"
+better = "lower"
+
+[[metric]]
+name = "delivery_minutes"
+better = "lower"
+decides = false
+
+[[metric]]
+name = "upkeep_delta"
+better = "lower"
+decides = false
+
+[[metric]]
+name = "episodes"
+better = "higher"
+decides = false
+
+[[metric]]
+name = "deliveries"
+better = "higher"
+decides = false

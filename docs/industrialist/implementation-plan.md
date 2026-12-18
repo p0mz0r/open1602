@@ -1,0 +1,124 @@
+# Improved AI and the Industrialist
+
+Proposed implementation for the Industrialist checkout at `28d2ef00`. The [audit](audit.md) covers the simulation at `22736d55`. Recheck overlapping Aggressor work on the integration branch before changing strategy, reservations, cart reach or save versions.
+
+**Goal.** Grow a profitable capital with as many fully supplied, serviced residents as its terrain supports. Use specialized suppliers, trade and selective military action to sustain it. A second residential region is optional. [Three mature games](evidence.md) had 21, 4 and 13 settlements but only 2, 1 and 1 housing settlements respectively. This motivates concentrating housing. It gives no universal colony target.
+
+## Delivery sequence
+
+Each numbered step is a separate review and measurement boundary. Split independent behavior changes within a step when their effects cannot be attributed separately. Keep passing baseline behavior when a proposed gap fails to reproduce.
+
+| Step | Depends on | Result |
+|---|---|---|
+| 0–1 | Current Improved AI | Reproducible supply decisions and fixes for confirmed mistakes |
+| 2 | 1 | Reliable delivery estimates and route choices |
+| 3 | 0 | Verified market reach and town and farm candidates |
+| 4 | 1–3 | Recovery and safe redevelopment |
+| 5 | 1–4 | Industrialist playable in controlled tests with save support |
+| 6 | 5 | Diplomacy and defense tested under economic pressure |
+| 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games |
+
+Keep decisions in the [existing AI](../../engine/sim/src/ai/). Shared code answers whether a plan is affordable, reachable and supplied. Strategy chooses which feasible goal to pursue. Difficulty retains its current visibility, timing, force and expansion constraints. Classic AI, scripted seats and pirates keep their current paths. Preserve scenario objectives and fixed forces. No second simulation, planner hierarchy or new personality picker required.
+
+## 0. Establish the baseline
+
+- Record commit, tool build, game data and mods, seed or save hash, rules, level, seats, characters and phase. Use generated fixtures or local saves with recorded hashes. The interview saves are outside the repository. Never overwrite them.
+- Capture the existing decision log with `O1602_AI_LOG=1` and per-player benchmark output. Trace one decision from observation through issued order to delivery or production. Add diagnostic fields only where an outcome cannot be reconstructed. Key events by player, island, city, good and simulation time. Logging must leave commands and random draws unchanged.
+- Freeze paired cases before changing behavior. Include a healthy control, scarce opening, disconnected supply, cramped coast and giant island across the relevant experiments. Run each question separately within the [measurement limits](../ai-measurement.md).
+- Define a supplied resident as an occupant of a house whose current class has all required goods and service coverage under active rules. Use actual fulfillment where available. If only city stock and building coverage are observable, report those separately and label the proxy. For density, fix the usable land denominator before either run. Report operating income excluding initial treasury and one-off receipts, alongside cash and outstanding commitments.
+
+## 1. Find the cause of food shortages
+
+**First change:** reproduce the [three matched cases](audit.md#first-experiment) with existing decisions. Start shortly before stock falls. Hold consumer demand, cash, usable ship and known ports comparable. Trace `goods_short`, `processors_fed` and `more_food` in `ai_planner.cpp`, then `supply_need`, `home_supply_route` and fleet targets in `ai_logistics.cpp`.
+
+| Condition | Expected first useful response | Follow-up |
+|---|---|---|
+| Supplier accumulates exportable food | Dispatch available relief or confirm sufficient inbound cargo | Fix recurring missed deliveries before buying production |
+| No surplus, idle mills lack grain | Repair grain supply while seeking any available relief | Add capacity only for residual deficit |
+| Flour exists beyond bakery collection reach | Check path and collection access | Restore access or place reachable processing |
+| Adequate cargo already due before depletion | Keep existing delivery | Avoid duplicate pickup or construction |
+
+Subtract local needs and committed pickups from exportable stock. Count inbound deliveries once and compare arrival with time to depletion. Treat uncertain arrivals as uncertain. Reassess after losses, cancellation or demand changes. Keep emergency relief available while diagnosing sustained deficits.
+
+Add the smallest failing case to `test_ai_chains.cpp` or `test_ai.cpp` before editing the responsible decision. Repeat under both bread rules. Compare first action, first delivery, unmet demand over the next 60 game minutes, recovery time, extra upkeep and supplier shortages. Reject a fix that transfers hunger to another city. Extend to other goods only where the same decision applies.
+
+## 2. Improve freight and port choices
+
+1. In `ai_logistics.cpp`, compare `sail_seconds` with actual time by vessel and leg. Current estimate samples the first owned ship and adds 25% to straight-line distance. Test swapping ship order, loading the slower ship and sailing around a peninsula. Use assigned vessel, load and available navigation information when they improve estimates. Keep a bounded fallback before assignment.
+2. Feed the corrected estimate into route choice and `supply_ships_wanted`. Preserve urgent food priority. Compare a direct trip, existing second pickup and reassignment of a free hold before adding a ship. Check cost and impact on the displaced route.
+3. Test a relay only where an intermediate city has usable ports, storage and ships for both legs. Deduct its consumption, count transfer delay and limit throughput by the slower leg. Reserve each cargo once. Cancel or replan both legs after port or vessel loss. Start with direct service when evidence is insufficient. If coordination requires persistent orders, isolate their archive and reload tests before enabling relays.
+4. Evaluate extra Kontors through `need_further_kontor` and `further_kontor_site`. Keep the existing two-extra limit until measured savings justify a separate change. Respect rules disabling extra Kontors.
+
+Compare arrival error, delivered tonnes per ship-minute, longest gap, stockouts, upkeep and simulation cost under both hold settings. Direct service should survive on short routes. Defer relays if they cannot beat direct service after handling costs.
+
+## 3. Verify reach before optimizing land use
+
+- **Correctness first.** In `ai_engine.hpp` and `ai_sites.cpp`, entries 64 onward share bit 63. Test 63, 64 and 65 eligible markets or Kontors. Place a spur where different buildings supply territory and road reach, then a valid 65th-market spur. Reverse insertion order. Compare `cart_reaches` with per-building pathfinding. If confirmed, verify ambiguous intersections against individual buildings while preserving the cheap unambiguous path. Measure tick time and memory at Grez scale (191 markets).
+- **Housing.** Use `ai_sites.cpp` and `ai_landuse.cpp` to score rotations of the [service core and side-opening blocks](playbook.md#residential-growth) alongside current candidates. Check road access, current and future service coverage, fire safety, market territory and terrain. Keep individual placements for irregular coasts. Derive reservations from the current plan where possible and release invalid ones after damage.
+- **Production.** Compare feasible field area, processor walking distance, road access and cart contention. Test a high-field site far from a mill against a smaller connected site. Use observed output and upkeep under both bread rules. Treat remembered farm ratios as hypotheses.
+
+Require correct market identity in every fixture. Measure serviced residents per usable tile, unserved houses during upgrades, sustained harvest per tile, processor idle time and search cost. Reject prettier layouts that reduce service or starve processors.
+
+## 4. Recover and redevelop safely
+
+1. Destroy the capital with a viable satellite remaining. Trace `choose_home` in `ai_core.cpp`, restructuring in `ai_strategy.cpp`, budgets in `ai_budget.cpp` and projections in `ai_projection.cpp`. Remove obsolete destination commitments, reconnect needs and restore taxable housing. If no viable home remains, evaluate a new affordable site. Test renewed advancement as well as home selection.
+2. Remove and restore a luxury. Keep `chosen_tax` responsive to happiness. Test temporary imports, suspending dispensable upkeep and preserving recovery inputs. Restore paused capacity as demand and cash recover. Verify income, reserves and time to resume advancement in `test_ai_debt.cpp`, `test_ai_budget.cpp` and `test_ai_ascent.cpp`.
+3. For redevelopment, identify a specific serviceable housing gain. Require replacement production, observed deliveries covering demand, destination stock covering the next replenishment gap and cash for rebuilding. Recheck immediately before demolition. Replace one section, verify supply and income, then reconsider. Interrupt shipping before and after the first removal. Stop further demolition, restore supply and allow local rebuilding if imports fail. Keep local industry when moving it brings no net gain.
+4. Test optional second-region growth separately from disaster recovery. Require independently affordable supply and spare transport. Stop expansion if the original capital loses coverage or operating income turns negative. Test finite mines, exhausted gold and a healthy capital with no viable second site. Skipping expansion is valid.
+
+## 5. Add Industrialist in controlled games
+
+### Character identity and persistence
+
+- Append `character::kIndustrialist` as ID 5 in `ai_state.hpp`. Preserve 0–4. In the same change decouple the eligible draw in `ai_strategy.cpp` from `kCount`. Initially keep the current upper bound at Aggressor or Settler according to `Rules::aggressors`. Retain least-represented selection, ordering and random draw count. Exercise ID 5 via `ComputerPlayers::set_character` in fixtures.
+- Update `ai_core.cpp` validation, public comments in `sim/ai.hpp`, diagnostic names in `tools/o1602-tool/savegames.cpp` and character assertions in `test_ai_arena.cpp`. The current test rejects 5. Accept 5 for eligible seats and reject 0 and 6 for explicit assignment. Test switching away from Aggressor clears its exclusive state. Keep the existing aggressor command's conversion semantics.
+- Reuse the character byte in `ai_archive.hpp`. Follow the Aggressor precedent for a new minimum AI state version when ID 5 is present. Current maximum is 24. Allocate the next free version after integration. Check `state_version()` before lower-version early returns, including mixed games with raids. Reject ID 5 in older archive versions and unknown IDs. Preserve the minimum writer version for other states.
+- Prefer recomputing decisions from observable state. If interrupted plans need memory, specify ownership, invalidation, default for old saves and versioned serialization in that change. Compare uninterrupted play with saves during a pickup, redevelopment and retaliation. Verify matching commands and state hashes after reload on the same build.
+
+### Decisions at each strategy review
+
+Use existing goals and stances in `ai_strategy.cpp`. Apply these priorities when choices compete. Immediate defense and food relief can interrupt long projects. Reuse normal budget, route and command checks for every order.
+
+| Situation | Industrialist choice | Evidence of distinct behavior |
+|---|---|---|
+| Ship-only start | Rank known sites by contiguous housing space, accessible coast, stone and iron. Explore only while supplies permit | Chooses roomy ore coast over cramped fertile land when both are viable |
+| First colony | Rank crop fertility, then delivery distance and space. Fund early timber satellite only if ship, tools and runway cover both towns | Reverses site preference for a crop supplier and defers the satellite on scarce starts |
+| Unstable income or supplies | Protect recovery chains, restore deliveries, limit upgrades and delay discretionary expeditions | Recovers before retaliation or new settlement |
+| Stable capital | Fill serviced lots, prepare suppliers and reclaim valuable industrial land in sections | Chooses sustained housing gain over an unrelated colony |
+| Visible buyer with spare demand | Protect domestic reserves, test competitive offers using known bids and count realized net sales | Withdraws loss-making offers when demand disappears |
+| Crowded capital | Compare redevelopment, safe shared settlement, independent second region and acquisition of essential land | Rejects permanently loss-making growth and preserves existing supply |
+| Attack or blocked essential resource | Defend immediately, counterattack when solvent and supplied, seek peace once objective ends | Resumes trade and civilian transport after conflict |
+
+Keep opening construction flexible. Test early food, cloth, tools and services against time to domestic tools, first positive operating income and failed starts. Use rule-derived costs and demand. Avoid fixed tax rates, exact fleet counts and layout quotas from the [interview](playbook.md).
+
+Run matched choices at fixed difficulty with all five characters. Include a profitable export versus needed domestic stock, spare land versus capital redevelopment and a harmless trade partner versus an invader. Verify existing Trader treaty preference, Settler expansion, Conqueror military pressure and Aggressor surprise-war behavior still occur. Record the chosen action and reason. A personality label alone cannot pass this step.
+
+## 6. Defense, retaliation and peace
+
+- In `ai_military.cpp`, test a surprise landing with and without local reserves. Compare affordable towers, nearby ships and existing guards. Protect civilian supply and avoid stripping another threatened island.
+- Use current war readiness in `ai_strategy.cpp`. For Industrialist, weigh observed attacks, trusted trading relationships and essential land. Defer elective war during recovery. Use existing relationship history where sufficient. Avoid permanent hostility from stale sightings.
+- Compare small and large enemy yards. Concentrate available ships, repair damaged vessels and coordinate landings with support. Test reinforcement failure and withdrawal. After peace, release excess troops where permitted and return ships to freight. Respect fixed armies and hidden cargo.
+- Extend `test_ai_military.cpp` and `test_ai_landing.cpp`. Measure civilian delivery gaps, damage before defense, ship losses, time to clear threat, postwar upkeep and renewed trade. Keep tactical improvements shared and initiation preferences character-specific.
+
+## 7. Enable fresh games and verify release
+
+**Proposed default.** Include Industrialist in fresh Improved games after validation. Preserve the eligible pool in existing saves, including saves made before any draw. A player-facing selector and all-identical setup remain separate UI and multiplayer decisions.
+
+1. Follow the saved rule precedent in `engine/sim/include/o1602/sim/rules.hpp` and `engine/sim/src/save/world.cpp`. Persist Industrialist eligibility independently of Aggressor. Missing key means disabled. Set fresh-game eligibility only for Improved AI. Verify new-game setup, scenario rules, save round trips and multiplayer initialization agree before the first draw.
+2. Enumerate eligible IDs in stable order. Test pools 1–3, 1–4, 1–3 plus 5, and 1–5. Verify balanced dealing, no reroll after reload, existing assigned seats preserved and deterministic tie breaking. Check legacy fixtures and classic golden hashes unchanged. Investigate every Improved golden change before updating expectations.
+3. Compare three builds or configurations on matched inputs. Use baseline versus upgraded shared logic with legacy pools to isolate competence. Compare upgraded logic with and without fifth-character eligibility to measure the changed mix. Use fixed-seat fixtures for personality decisions because a changed draw can change every opponent.
+4. Update [computer player documentation](../modding/computer-players.md), [save documentation](../formats/o1602-save.md) and this directory's index with shipped behavior, version requirements and linked results.
+
+### Evidence required for each behavior change
+
+Follow [the repository protocol](../ai-measurement.md). Run `tools/check_ai_constants.py`, `tools/check_ai_view.py`, affected unit cases, then the full applicable suite and platform golden checks. Route observations through `ai::View`. Preserve deterministic iteration and bounded work. Compare peak memory and tick cost on the same hardware.
+
+| Stage | Required evidence |
+|---|---|
+| Mechanism | Two or three targeted games, at most 400 minutes each, one phase. Use identical pre-event saves for late effects. Confirm the expected decision and control. No significance claim |
+| Metric | One phase per game, at most 400 minutes. Declare level, metric direction, event counts and harm checks before running. Add missing outcome extraction and a small parser test where needed |
+| Final | Bundle passing changes with hashed mechanism reports. Run standard games for 600 minutes over at least four phases and long games for 1,200 minutes over at least eight. Include human-seat saves for human-facing war or trade changes |
+
+Validate plans with `tools/measure/measure.py check`, inspect `jobs`, run the arms, then `collect` and `verdict`. Report missing events separately. Repeat uncovered cases. Use the protocol's two-standard-error rule, population harm check and collapse rate (ending below 70% of peak). Require no worse set or deciding metric. For visibility changes include level 2 with an identical level 3 control. Keep results by character as well as overall so one opponent's gain cannot conceal another's failure.
+
+**Rollback.** If the bundle fails, isolate the failing change and repeat its paired cases. If only the new mix fails, disable fresh-game eligibility while keeping the reader and behavior for already assigned Industrialists. Retain pre-upgrade saves for older builds. Never silently remap ID 5. Shared fixes that pass independently can ship separately.

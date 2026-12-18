@@ -1,0 +1,138 @@
+stage = "metric"
+base = "original"
+question = "Does repairing a grain chain while competing producers are idle reduce unmet food demand over three hours after production losses?"
+
+[[arm]]
+name = "original"
+[[arm]]
+name = "phase1"
+
+[phases]
+standard = 1
+
+[[game]]
+name = "seed5"
+set = "standard"
+players = 4
+seed = 5
+save = "idle5.o1602"
+sha256 = "4e74c186228518dadb047941d352d3ac868097d56499f5c837662ddf621c6eed"
+level = 2
+minutes = 180
+period = 1
+
+[[game]]
+name = "seed11"
+set = "standard"
+players = 4
+seed = 11
+save = "idle11.o1602"
+sha256 = "8383f5d72dadf791d84e5bcc411be528a7ce09e9d253de6fa6d6a82f4de13ff9"
+level = 2
+minutes = 180
+period = 1
+
+[[game]]
+name = "seed101"
+set = "standard"
+players = 4
+seed = 101
+save = "idle101.o1602"
+sha256 = "1bccee013e79bf62f6c7cc5d6992e45324cf853ff0eb371ba9d72ea99f8eb9cd"
+level = 2
+minutes = 180
+period = 1
+
+[[game]]
+name = "seed2"
+set = "standard"
+players = 4
+seed = 2
+save = "idle2.o1602"
+sha256 = "56cdb6731cfbdfc08818db6e0ae983a621df29790262f5e3f3a0230f870c1c57"
+level = 2
+minutes = 180
+period = 1
+
+[[game]]
+name = "seed3"
+set = "standard"
+players = 4
+seed = 3
+save = "idle3.o1602"
+sha256 = "9848dc941414cf21eab2fe9a3e353a4cb1a6c6030117716a2ba66052e67fc27e"
+level = 2
+minutes = 180
+period = 1
+
+[[game]]
+name = "seed7"
+set = "standard"
+players = 4
+seed = 7
+save = "idle7.o1602"
+sha256 = "1e7d59d1dec8e7e339375b8f615ba648a6b38017484234a4433082b4bdea36ea"
+level = 2
+minutes = 180
+period = 1
+
+[[game]]
+name = "seed13"
+set = "standard"
+players = 4
+seed = 13
+save = "idle13.o1602"
+sha256 = "408efc3b6377347de665c2d2995946d94df13f994a31b28ebc9ca7ac9eb0c5fe"
+level = 2
+minutes = 180
+period = 1
+
+[[game]]
+name = "seed17"
+set = "standard"
+players = 4
+seed = 17
+save = "idle17.o1602"
+sha256 = "c571e7990bb376b30f369c76180996aeebfe46c75b00f274fcc929f79a28ecab"
+level = 2
+minutes = 180
+period = 1
+
+[[metric]]
+name = "unfilled_units"
+decides = false
+better = "lower"
+
+[[metric]]
+name = "short_minutes"
+decides = false
+better = "lower"
+
+[[metric]]
+name = "supplier_short_minutes"
+decides = false
+better = "lower"
+
+[[metric]]
+name = "gap60_units"
+better = "lower"
+
+[[metric]]
+name = "recovery_minutes"
+decides = false
+better = "lower"
+
+[[metric]]
+name = "upkeep_delta"
+better = "lower"
+decides = false
+
+[[metric]]
+name = "episodes"
+better = "higher"
+decides = false
+
+[[metric]]
+name = "deliveries"
+better = "higher"
+decides = false
