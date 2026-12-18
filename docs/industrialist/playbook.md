@@ -1,0 +1,71 @@
+# Decisions from the player interview
+
+[Reference index](README.md) · [Measurements](evidence.md) · [Implementation audit](audit.md)
+
+These are preferences drawn from five military and six economic rounds. Quantities describe the player's usual settings and experience. Adapt to the map, rules, available cash and visible information.
+
+## Founding and solvency
+
+1. On the player's large custom maps, starting wealth is usually 30,000–100,000 gold with a large warship carrying 50 t each of wood and food and tools in the remaining holds. Explore extensively while ship-only overhead is low. Another player may claim the best site first. With scarce starting supplies, reassess whether two immediate settlements are affordable.
+2. Seek extensive contiguous flat land and coastal mountains within a few markets of the first Kontor. Early stone and iron matter for bricks and tools. Gold matters later for jewellery. A northern climate helps early wine. Fertility carries little weight for a future residential capital.
+3. Put the Kontor near a corner with room for traffic. Avoid narrow approaches that jam under multiple trade routes. Add two or three markets. Immediately establish a nearby wood colony with five foresters to spare capital land.
+4. Start with one to three fishing huts. Lay the centre roads and reserve service sites. Add pioneers, then two sheep farms and a weaving hut away from town. Establish cloth before the chapel. Reach 120 settlers with minimal tool use. Buy tools until domestic production works and again if shallow mines run out before deep mining.
+5. Establish a quarry and mason as soon as possible. Sell excess bricks early and upgrade roads as bricks allow. Add one or two vineyards for settler satisfaction and tax income. Aim for positive cash flow, then wait for a few thousand gold as needed. Wealth later removes the need for a fixed extra cash reserve.
+
+## Residential growth
+
+Markets establish territory first. Maximize their reach, then fit the centre to them. Plan permanent services before filling residential lots.
+
+| Space in tiles | Usual use |
+|---|---|
+| 8 × 6, rotatable | Church, later cathedral, bathhouse and theatre. Three spare tiles can hold monuments. |
+| Four 5 × 6 corner sites | Tavern, school, fire station, doctor and early chapel. Arrange corners to touch the centre where markets permit. Replace the chapel once the church serves it. After university coverage, reclaim the school site for housing. |
+| 6 × 6 housing block | Nine possible 2 × 2 lots. Omit a side-middle house for a road into the centre, a fire station or a doctor. Use spare tiles for ornaments. |
+| Further 6 × 7 or 5 × 6 sites | Extend services with a church where another cathedral is unavailable. Place services individually where terrain forces it. |
+
+The template comes from a guide the player read as a child. Repeat it while coverage holds. Replace some fire stations with doctors as houses develop and fire risk falls under the player's rules. Verify actual safety before removal. Allow automatic upgrades unless materials, tools or consumer supply are tightening. Redevelop even an established district for a meaningful increase in houses. The decorative settlements on Grez are exceptions.
+
+## Production
+
+Choose a crop island by fertility, then proximity, then size. A nearby fully fertile island may need just one ship. A distant one may need several. Hostile neighbours are tolerable with defensive materials in place. Claim valuable islands ahead of demand when the need is clear. Reserve room for specialization but pay upkeep only for capacity currently needed.
+
+Lay main roads with market coverage in mind. Expand territory with markets and use spare 3 × 4 sites for storage. Upgrade roads as bricks become available. Aim for 11 grain fields and one access tile, or 26 plantation fields and two access tiles. Accept fewer fields to fit useful marginal sites. See the [farm examples](farm-atlas/fields.png).
+
+Place processors within walking reach of suppliers. A direct trip can avoid waiting for the farm to fill, a cart collection, and a second trip to the market. For a weak bakery, inspect flour stock, nearby mills and their utilization. Trace the bottleneck back to grain. Add the missing processing capacity and enough farms to feed it. A faster cart route alone may not solve a long flour trip.
+
+Use fishing and sheep early. Prefer grain, cotton and vineyards at scale, subject to fertility, rules and affordability. Watch the Warenbilanz over time and the remaining stock. Expand when deficits persist or inventory runs low. Keep established surplus running in a solvent empire and grow the population into it. During a crisis suspend nonessential production.
+
+## Supply networks
+
+* Target full consumer inventories. Establish routes promptly. Add a pickup when the supplier lies along a ship's path and there is room. Dedicated return loads are uncommon.
+* Place a Kontor near each useful island corner where permitted. Additional adjacent ones can provide storage or visual symmetry. Each city shares inventory across its Kontors. Ships can approach from different coasts. Measure sea distance, congestion and handling delays.
+* Prefer short relays between adjacent islands for distant cargo. Separate ships can work several legs at once. A slow leg can still constrain the chain. For a nearby supplier, direct delivery is often sufficient.
+* If the consumer runs low, send a ship for as much as possible right away. Then check supplier stock, existing orders, capacity, congestion and trip lengths. Shorten legs, reassign holds or add ships. Preserve other consumers' supply.
+* Large warships provide speed, capacity and armed presence with original holds. Re-evaluate the choice with revised holds. The remembered vanilla 100 t limit per good at a city remains unconfirmed.
+* Keep distant residential regions independent when the first network is already tuned to its capital. Disseldorf was an optional challenge near commercial colonies. Protect the original capital when growing another.
+
+## Taxes, exports and recovery
+
+Set the highest rate compatible with happiness. With full supply, the player's approximate targets in class order are 48%, 45%, 38%, 36% and 35%. Revisit them when supply changes. Buy expensive consumer goods temporarily if needed to avoid regression.
+
+Offer trade broadly at the start. Reliable buyers earn trust. Build commercial outposts near customers when the main economy is isolated. Price slightly below known AI buying prices so intermediaries can profit. Protect consumer reserves. A minor supplier can sell without a reserve when other dedicated suppliers cover domestic needs. [Actual orders and sales](evidence.md#external-trade) illustrate the difference.
+
+In a cash crisis, raise sustainable taxes, suspend dispensable production such as bricks or tools, add supportable housing and offer goods requested elsewhere at a slight discount locally to avoid extra voyages. After losing a capital, restore solvency first. Promote a remaining settlement with enough space or find a new capital site. Reconnect supply and recover tax income before revenge. A surviving settler colony that never advances is a concern reported about the original AI. Test the improved AI separately.
+
+## Diplomacy and war
+
+Start peacefully. Remember attacks, respect trading partners and tolerate an ally on shared land while there is space. Alliances carry no personal expectation of military intervention. Attack when a ship is targeted, an invasion calls for retaliation, or a neighbour occupies needed space. An attack order can trigger the declaration automatically. Prefer a challenging rival for fun or a vulnerable one for urgent production. Preserve other players where possible. Accept peace when objectives no longer require fighting. Reopen trade readily.
+
+* **Defense.** Keep the main island stocked to capacity and usually send about 50 t of cannons with corresponding construction materials to outposts. A landing often triggers the response. Place two or three towers near the force behind buildings or mature trees to delay attackers. Sometimes surround them with walls. Divert the nearest ship that can still engage. Retain overlapping coastal towers at corners, occasionally dismantle inland ones. Try to save every settlement.
+* **Fleet.** Build extra ships for an expedition. Against Blue's small yard, two or three large warships near the yard intercepted replacements. Against a larger fleet, mass five to eight ships outside tower range and concentrate on the biggest warships first. Cargo is hidden. Withdraw damaged ships around 25–30% health and return them fully repaired. Shell exposed towers and Kontors to open a landing.
+* **Landing.** Recruit cannoneers for the objective. One shipload of eight can clear an undefended island efficiently. Scale up to about 40 in five ships against troops and towers under original capacity. Unload together in open space near a choke point, within naval support where possible. Hold still and let scattered defenders enter range. At 2× speed accidental movement interrupts firing. Wait and reinforce if depleted.
+* **Siege.** Remove threatening towers first. Clear obstructing buildings and let fields disappear where that opens a wide approach. Destroy markets to remove territorial support and use ships against reachable Kontors. To weaken the economy, remove services such as schools, taverns and churches. Weapons production and castles are secondary unless blocking progress. Clear the island before settling it to preserve layout freedom. Leave it empty when the purpose was retaliation alone.
+* **Afterward.** Disband excess troops to eliminate upkeep. Retain the fleet for transport and defense. Sink nuisance pirate ships. The player usually leaves nests intact to retain bribery options and regards privateering as an occasional diversion. Pirate respawn behavior was not verified.
+
+## Late game
+
+Reclaim capital industries for housing only after replacement supply works. On a giant island local production can remain indefinitely. When redeveloping, stock the consuming island fully and rebuild in sections. After Blue devastated cocoa production, the player reused the ruins as a layout guide and fortified the district. Rebuilding locally avoided shipping delays.
+
+Land and sometimes gold constrain growth. Custom deposits are often infinite. With finite resources, buy or colonize remaining deposits and consider a merchant-only second capital or skipping it. When all useful land is claimed, the player's order is conquest, settlement on shared land, then further optimization. Decline permanently loss-making growth. Prefer a fully supplied, sustainable residential island to an arbitrary population target.
+
+The player wants selectable, varied competitors and an optional all-alike challenge. Separate skill at execution from willingness to fight and appetite for expansion. Maps, opponents and performance on older CPUs all affect the practical endgame.

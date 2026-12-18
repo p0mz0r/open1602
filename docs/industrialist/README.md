@@ -1,0 +1,25 @@
+# The Industrialist
+
+A human playstyle reference for Open1602's improved computer players. The name describes the interview subject's approach. It is a proposed personality, with no change to the running game.
+
+**The goal is to fill the largest suitable island with fully supplied residents, their services and the infrastructure they need, while keeping the empire profitable.** A second capital is an optional challenge. A war can be fun even when land is abundant. Neither colony count nor the destruction of every rival defines success.
+
+| Start here | What it contains |
+|---|---|
+| [Decision guide](playbook.md) | The eleven interview rounds condensed into decisions, exceptions and examples |
+| [Evidence](evidence.md) | Three saves, taxes, trade, production comparisons, the war with Blue and limits of inference |
+| [AI audit and experiments](audit.md) | Existing code, gaps, test cases and a suggested first experiment |
+| [Residential atlas](residential-atlas/index.html) · [Centre comparison](residential-atlas/cores.png) | Six districts, 1,182 houses and 71 complete eight-house blocks |
+| [Farm atlas](farm-atlas/index.html) · [Field comparison](farm-atlas/fields.png) | 26 settlements and 1,773 crop farms, with selectable field areas |
+
+Open the HTML files locally in a browser. They embed the derived map data and work offline. The PNGs are previews. No original saves, game assets or player installation are required.
+
+## How to use this reference
+
+The [decision guide](playbook.md) records what the player said they do. The [evidence](evidence.md) distinguishes recorded orders, historical flows and controlled tests. The [audit](audit.md) proposes engineering work. A habit, a measured outcome and an AI target are three different things. For example, 35% is the observed aristocrat rate. The decision is to maximize tax while people stay happy. The AI should evaluate that condition using the current rules.
+
+The strongest recurring pattern is to remove a constraint before expanding. Prepare a supplier before reclaiming industrial land, stock the destination before rebuilding, and secure the economy before retaliating. When supplies fail, restore deliveries immediately and diagnose the underlying constraint in parallel.
+
+## Continuation
+
+Branch `p0mz0r/industrialist` starts at `22736d55`. The audit describes that committed baseline only. Ongoing changes in the separate sprawling-aggressor checkout are outside this review. Recheck overlapping code before integrating later work. Begin with the food and freight diagnosis in the [experiment plan](audit.md#first-experiment). No behavior change or new character has been implemented here.
