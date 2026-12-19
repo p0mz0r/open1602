@@ -1879,7 +1879,7 @@ void Engine::task_survey(AiPlayer& p) {
         const auto lone = std::ranges::find_if(m_world.houses(), [&](const House& h) {  // ai-view: eigen: own houses
             return h.island == c->island && h.city == c->index && !h.market && (h.services & hs::kKontor) == 0;
         });
-        if (lone != m_world.houses().end()) {
+        if (lone != m_world.houses().end()) {  // ai-view: eigen: own houses
             if (claim_by_path(p, lone->x, lone->y)) {
                 log(p, "city %u/%u: market again for the house at %u,%u", r->island, r->city, unsigned{lone->x},
                     unsigned{lone->y});
