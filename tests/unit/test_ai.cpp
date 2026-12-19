@@ -16,6 +16,7 @@
 
 #include "../../engine/sim/src/ai/ai_archive.hpp"
 #include "../../engine/sim/src/ai/ai_engine.hpp"
+#include "../../engine/sim/src/ai/ai_tables.hpp"
 #include "../../engine/sim/src/ai/ai_view.hpp"
 #include "../test_framework.hpp"
 
@@ -804,7 +805,18 @@ struct LongCity {
         "  @Nummer: 14\n  Id: 20809\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n  EndObj\n"
         "  @Nummer: 15\n  Id: 20990\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 53\n  EndObj\n");
+        "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 53\n  EndObj\n"
+        "  @Nummer: 16\n  Id: 20803\n  Kind: 14\n  Gfx: 60\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 18\n    Radius: 8\n  EndObj\n"
+        "  @Nummer: 17\n  Id: 20605\n  Kind: 14\n  Gfx: 70\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 2\n  EndObj\n"
+        "  @Nummer: 18\n  Id: 20621\n  Kind: 14\n  Gfx: 80\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 1\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 3\n    Werkzeug: 1\n  EndObj\n"
+        "  @Nummer: 19\n  Id: 20701\n  Kind: 14\n  Gfx: 90\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n"
+        "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 5\n  EndObj\n");
     assets::FigureTable figures = make_figures();
     sim::World world{120, 150};
 
@@ -852,6 +864,24 @@ struct LongCity {
     void place(std::uint32_t id, std::int32_t x, std::int32_t y, std::uint8_t rotation = 0) {
         REQUIRE(world.island(0).map.place(*buildings.by_id(id), x, y, rotation, 0, kComputer, 0).ok());
     }
+    void prepare_district(unsigned houses = sim::ai::kDistrictHouses) {
+        for (int x = 16; x <= 34; ++x) {
+            place(20411, x, 82);
+            place(20411, x, 87);
+        }
+        sim::Production market;
+        market.x = 32;
+        market.y = 88;
+        world.set_production(market);
+        for (std::uint16_t i = 0; i < houses; ++i) {
+            sim::House h;
+            h.x = 2 * (i % 8);
+            h.y = 20 + 2 * (i / 8);
+            h.city = 0;
+            place(20605, h.x, h.y);
+            world.add_house(h);
+        }
+    }
     sim::ai::AiPlayer player() const {
         sim::ai::AiPlayer p;
         p.player = kComputer;
@@ -864,6 +894,359 @@ struct LongCity {
 };
 
 }  // namespace
+
+TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road search fails") {
+    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
+        for (const bool classic : {false, true}) {
+            LongCity g;
+            g.place(20605, 26, 88);
+            sim::House home;
+            home.x = 26;
+            home.y = 88;
+            home.city = 0;
+            home.inhabitants64 = 128;
+            g.world.add_house(home);
+            g.world.city(0, 0)->inhabitants = {2, 6};
+            sim::Rules rules;
+            rules.bugs.classic_ai = classic;
+            sim::Simulation s(g.world, g.buildings, g.figures, rules);
+            sim::ai::State state;
+            state.initialised = true;
+            auto& p = state.players.emplace_back(g.player());
+            p.strategy.character = character;
+            p.cities = p.surveyed = 1;
+            auto& plan = p.plans.emplace_back();
+            plan.stage = sim::ai::stage::kCitizens;
+            plan.slots[sim::ai::kSlotHouses].count = 48;
+            p.stack = {sim::ai::kKapelle};
+            p.search.slot = sim::ai::kSlotKapelle;
+            p.search.building = 20803;
+            sim::ai::Engine engine(s, state);
+            engine.tick(50);
+            sim::update_services(g.world, g.buildings);
+            const auto* h = g.world.house(0, 26, 88);
+            REQUIRE(h != nullptr);
+            CHECK(((h->services & sim::house_service::kKapelle) != 0) == !classic);
+            CHECK(plan.slots[sim::ai::kSlotKapelle].count == (classic ? 0 : 1));
+        }
+    }
+}
+
+TEST_CASE("ai: a mature city opens a district at the market with road frontage") {
+    LongCity g;
+    g.prepare_district();
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.player();
+    p.town_seed = 1;
+    const auto& zone = engine.land_use(p).zone;
+    REQUIRE(zone.district);
+    CHECK(zone.cy == 88);
+    CHECK(zone.cx == 32);
+    // Two road runs, six sites per side, with the market blocking the last two on one side.
+    CHECK(zone.house_sites == 22);
+
+    auto bytes = sim::write_game(g.world, g.buildings, &s);
+    REQUIRE(bytes.ok());
+    auto loaded = sim::read_game(*bytes, g.buildings);
+    REQUIRE(loaded.ok());
+    sim::Simulation resumed(*loaded, g.buildings, g.figures);
+    sim::ai::State fresh;
+    sim::ai::Engine after(resumed, fresh);
+    const auto& restored = after.land_use(p).zone;
+    REQUIRE(restored.district);
+    CHECK(restored.cx == zone.cx);
+    CHECK(restored.cy == zone.cy);
+    CHECK(restored.radius == zone.radius);
+    CHECK(restored.house_sites == zone.house_sites);
+    CHECK(restored.without_chapel == zone.without_chapel);
+    CHECK(restored.without_fire == zone.without_fire);
+}
+
+TEST_CASE("ai: below the district threshold the original town zone stays in use") {
+    LongCity g;
+    g.prepare_district(sim::ai::kDistrictHouses - 1);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.player();
+    p.town_seed = 1;
+    const auto& zone = engine.land_use(p).zone;
+    REQUIRE(zone.valid);
+    CHECK(!zone.district);
+    CHECK(zone.house_sites == 0);
+}
+
+TEST_CASE("ai: a district favours homes and services over industry at competing markets") {
+    for (bool west : {false, true}) {
+        LongCity g;
+        g.prepare_district();
+        g.place(20809, 16, 88);
+        sim::Production market;
+        market.x = 16;
+        market.y = 88;
+        g.world.set_production(market);
+        const auto town = west ? 16 : 32;
+        const auto industry = west ? 32 : 16;
+        g.place(20605, town, 91);
+        g.place(20803, town, 96);
+        g.place(20990, industry, 91);
+        g.place(20990, industry, 96);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        auto p = g.player();
+        p.town_seed = 1;
+        const auto& zone = engine.land_use(p).zone;
+        REQUIRE(zone.district);
+        CHECK(zone.cx == town);
+    }
+}
+
+TEST_CASE("ai: a distant market with road frontage cannot move the town zone") {
+    LongCity g;
+    g.prepare_district();
+    g.place(20809, 28, 12);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.player();
+    p.town_seed = 1;
+    const auto& zone = engine.land_use(p).zone;
+    REQUIRE(zone.valid);
+    CHECK(!zone.district);
+    CHECK(zone.cy < 20);
+}
+
+TEST_CASE("ai: a district swaps only a pioneer for an affordable chapel") {
+    for (bool affordable : {false, true}) {
+        LongCity g;
+        auto& city = *g.world.city(0, 0);
+        city.inhabitants = {8, 1};
+        g.buildings.by_id(20803)->build_cost.wood = 32;
+        if (!affordable) {
+            city.goods[g.buildings.materials().wood] = 0;
+        }
+        // No empty plot. The settler would cover four pioneers, any pioneer only three.
+        for (int x = 6; x <= 34; ++x) {
+            for (int y = 48; y <= 72; ++y) {
+                if (x < 16 || x >= 26 || y < 60 || y >= 62) {
+                    g.place(20411, x, y);
+                }
+            }
+        }
+        for (std::uint16_t x = 16; x < 26; x += 2) {
+            sim::House home;
+            home.x = x;
+            home.y = 60;
+            home.city = 0;
+            home.resident_class = x == 20 ? 1 : 0;
+            home.inhabitants64 = x == 20 ? 64 : 128;
+            g.place(x == 20 ? 20621 : 20605, x, 60);
+            g.world.add_house(home);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kCitizens;
+        plan.slots[sim::ai::kSlotHouses].count = sim::ai::kDistrictHouses;
+        p.stack = {sim::ai::kKapelle};
+        p.search.slot = sim::ai::kSlotKapelle;
+        p.search.building = 20803;
+        sim::ai::Engine engine(s, state);
+        engine.tick(50);
+        CHECK(g.world.house(0, 20, 60) != nullptr);
+        CHECK(g.world.houses().size() == (affordable ? 4 : 5));
+        CHECK(plan.slots[sim::ai::kSlotKapelle].count == (affordable ? 1 : 0));
+    }
+}
+
+TEST_CASE("ai: a district house needs room for a chapel and reopens its search") {
+    for (bool room : {false, true}) {
+        LongCity g;
+        g.prepare_district();
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20803)->radius = room ? 8 : 0;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kCitizens;
+        plan.slots[sim::ai::kSlotHouses].count = sim::ai::kDistrictHouses;
+        auto& chapel = plan.slots[sim::ai::kSlotKapelle];
+        chapel.attempts = chapel.fail_level = 2;
+        p.stack = {sim::ai::kHouses};
+        p.segments = {{28, 87, 29, 87, 1, 0, 0, 1, false}};
+        p.search.slot = sim::ai::kSlotHouses;
+        p.search.building = 20605;
+        p.search.x = p.search.ref_x = 29;
+        p.search.y = p.search.ref_y = 87;
+        sim::ai::Engine engine(s, state);
+        engine.tick(50);
+        CHECK(g.world.houses().size() == sim::ai::kDistrictHouses + unsigned(room));
+        CHECK(chapel.fail_level == (room ? 0 : 2));
+        CHECK(chapel.attempts == (room ? 0 : 2));
+    }
+}
+
+TEST_CASE("ai: a workshop prefers clear ground but can use the last plot in a work circle") {
+    for (bool alternative : {false, true}) {
+        LongCity g;
+        g.prepare_district();
+        g.buildings.by_id(20809)->ware = 1;
+        g.place(20701, 24, 85);
+        sim::Production worker;
+        worker.x = 24;
+        worker.y = 85;
+        g.world.set_production(worker);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        p.plans.emplace_back();
+        p.stack = {sim::ai::kToolsmith};
+        p.segments = {{26, 87, 27, 87, 1, 0, 0, 1, false}};
+        if (alternative) {
+            p.segments.push_back({31, 87, 32, 87, 1, 0, 0, 1, false});
+        }
+        p.search.slot = sim::ai::kSlotToolsmith;
+        p.search.building = 20990;
+        p.search.x = p.search.ref_x = 27;
+        p.search.y = p.search.ref_y = 87;
+        sim::ai::Engine engine(s, state);
+        REQUIRE(engine.land_use(p).zone.fields.size() == 1);
+        engine.tick(50);
+        REQUIRE(p.search.best > 0);
+        CHECK(p.search.best_x0 == 26);
+        if (alternative) {
+            const auto overlap = p.search.best;
+            engine.tick(50);
+            CHECK(p.search.best > overlap);
+            CHECK(p.search.best_x0 == 31);
+        }
+    }
+}
+
+TEST_CASE("ai: a district woodcutter needs trees outside existing working land") {
+    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.place(20809, 32, 12);
+        g.place(20701, 22, 82);
+        for (const auto& [x, y] : {std::pair{32, 12}, std::pair{32, 88}, std::pair{22, 82}}) {
+            sim::Production prod;
+            prod.x = static_cast<std::uint16_t>(x);
+            prod.y = static_cast<std::uint16_t>(y);
+            g.world.set_production(prod);
+        }
+        for (const int road : {87, 11}) {
+            for (int x = 22; x <= 33; ++x) {
+                g.place(20411, x, road);
+            }
+            for (int x = 24; x <= 27; ++x) {
+                for (int y = road - 5; y < road - 1; ++y) {
+                    g.place(kTree, x, y);
+                }
+            }
+        }
+        for (std::uint16_t i = 0; i < 48; ++i) {
+            sim::House h;
+            h.x = 2 * (i % 8);
+            h.y = 30 + 2 * (i / 8);
+            h.city = 0;
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.slots[sim::ai::kSlotHouses].count = 48;
+        plan.slots[sim::ai::kSlotWoodcutter].count = 1;
+        p.stack = {sim::ai::kWoodcutter};
+        p.segments = {{22, 87, 25, 87, 1, 0, 0, 3, false}, {22, 11, 25, 11, 1, 0, 0, 3, false}};
+        p.search.slot = sim::ai::kSlotWoodcutter;
+        p.search.building = 20701;
+        p.search.x = p.search.ref_x = 25;
+        p.search.y = p.search.ref_y = 87;
+        p.search.remaining = 3;
+        sim::ai::Engine engine(s, state);
+        REQUIRE(engine.land_use(p).zone.fields.size() == 1);
+        engine.tick(50);
+        CHECK(p.search.best == 0);
+        engine.tick(50);
+        REQUIRE(p.search.best > 0);
+        CHECK(p.search.best_y0 < 20);
+    }
+}
+
+TEST_CASE("ai: both rival characters prefer an existing chapel over an unserved district centre") {
+    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.place(20803, 23, 81);
+        for (const auto& [x, y] : {std::pair{32, 88}, std::pair{23, 81}}) {
+            sim::Production prod;
+            prod.x = static_cast<std::uint16_t>(x);
+            prod.y = static_cast<std::uint16_t>(y);
+            g.world.set_production(prod);
+        }
+        for (int x = 16; x <= 34; ++x) {
+            g.place(20411, x, 87);
+        }
+        for (int x = 25; x <= 28; ++x) {
+            g.place(20411, x, 83);
+        }
+        for (std::uint16_t i = 0; i < 48; ++i) {
+            sim::House h;
+            h.x = 2 * (i % 8);
+            h.y = 30 + 2 * (i / 8);
+            h.city = 0;
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kCitizens;
+        plan.slots[sim::ai::kSlotHouses].count = 48;
+        p.stack = {sim::ai::kHouses};
+        p.segments = {{28, 87, 31, 87, 1, 0, 0, 3, false}, {25, 83, 28, 83, 1, 0, 0, 3, false}};
+        p.search.slot = sim::ai::kSlotHouses;
+        p.search.building = 20605;
+        p.search.x = p.search.ref_x = 31;
+        p.search.y = p.search.ref_y = 87;
+        p.search.remaining = 3;
+        sim::ai::Engine engine(s, state);
+        REQUIRE(engine.land_use(p).zone.cy == 88);
+        for (int i = 0; i < 10 && !p.stack.empty(); ++i) {
+            engine.tick(50);
+        }
+        REQUIRE(g.world.houses().size() == 49);
+        sim::update_services(g.world, g.buildings);
+        const auto& home = g.world.houses().back();
+        CHECK(home.y < 85);
+        CHECK(sim::has_services(home, g.buildings, 1));
+    }
+}
 
 TEST_CASE("ai: an improved computer builds a further Kontor at a coast far from its first (Rules::more_kontors)") {
     LongCity g;
