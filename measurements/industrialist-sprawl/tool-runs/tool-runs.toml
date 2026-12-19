@@ -1,0 +1,22 @@
+# Step 2b (small tool runs) on the giant-island baseline's save and commands.
+# Mechanism level: three phases of one save and no verdict.json, as for the baseline.
+question = "Do Improved computers send small tool runs on the 9 Gigantes save, and what do they change against the baseline's ind arm in 120 minutes?"
+
+[start]
+save = "giants.o1602"   # copy of industrialist/build/giant/giants.o1602, kept in build/giant/
+sha256 = "fddba221b8f15ea1074cd98b53923b1168f30fa8b11c74cbdd1d2665425d9b87"
+
+[[arm]]
+name = "tool"
+source = "p0mz0r/industrialist fbaf3762 + 49485d82 (small tool runs)"
+toolchain = "llvm-mingw-20261202 clang, Release -O3, static zlib (C:/tmp/open1602-release-deps)"
+sha256 = "fcbabfda5536dcdddb518f6111437e612a1eefbcad2c494337380b77e3833c6b"
+baseline = "../baseline/summary.jsonl, arm ind"
+
+[runs]
+command = "o1602-tool bench giants.o1602 --minutes 120 --period 5 --per-player --ai-phase P --out tool-pP.o1602"
+phases = [0, 300, 900]
+traced = "phase 0 again with O1602_AI_LOG=1 (tool-trace), for the small_tool_runs count"
+script = "run.ps1"       # 4 runs at once (the baseline ran 8), so ticks are not comparable with it; launched detached with the same commands
+cities = "o1602-tool state tool-pP.o1602 --city-metrics > tool-pP.cities.txt (this build)"
+summary = "python metrics.py build/giant > summary.jsonl (start-metrics.txt copied from the baseline)"

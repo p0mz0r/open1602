@@ -163,3 +163,29 @@ These are single-phase comparisons, so the verdicts give directions, not signifi
 Grain loss improved by 5.65% on unfilled units, entirely on seed 11. The first changed order there was a purchase of ware 23 from another supplier. Seat 0 later imported 9 t of food. Seat 2 accounted for 1,506 of the 1,751 fewer unfilled units. The improvement cannot be attributed solely to the direct delivery. Mean upkeep growth increased by 18.33 gold. On idle chains the total unfilled demand stayed flat. The mean gap per episode improved because seed 2 recorded an extra risk window with the same total unmet demand.
 
 To reproduce, copy each plan into `build/` beside the start saves described above. The five extra depleted-store saves come from [`stress-saves.patch`](../../measurements/industrialist-freight/stress-saves.patch) applied to `bench.cpp` at `dd2eeeed`, built with zlib, running `bench --players 4 --seed N --minutes 40 --ai open1602 --level 2 --out startN.o1602`. It reproduces the archived `start5.o1602` hash. Run the jobs from `tools/measure/measure.py jobs` with the corresponding binaries and `O1602_AI_LOG=1`. Run [the food ledger evaluator](../../measurements/industrialist-food/metrics.py) on the run directory, then `collect` and `verdict` as in the [measurement protocol](../ai-measurement.md). The bundled 600-minute qualification remains separate.
+
+## Step 2b. Small tool runs
+
+A city out of tools builds nothing. On the sprawl branch's 9 Gigantes save, none of eight giants got tools while their donors held 23 to 29 t. Step 2b rebuilds the sprawl branch's small runs on step 2's routing and booking in `ai_logistics.cpp`.
+
+- A city holding less tools than a full run (`tools_critical`, under 10 t) falls back to runs of at least `kEmergencyRun` (3 t) when no source spares a full run. Other goods keep the full run.
+- An own donor gives what lies beyond 20 t, only if its stock did not fall over the last ten minutes. A partner gives what it offers beyond 5 t. `unbooked` deducts other runs' loads once, and cancelling a run frees them.
+- A run already bringing tools to the city suppresses a second one. Hungry food still comes first. Fleet forecasts and `supply_ships_wanted` count full runs only, so a small run never buys a ship.
+- The log marks each run with `small tool run: ship S, N t from city A to B`.
+
+Not taken from the sprawl branch: the extra tools for waiting pioneer houses (`district_materials`), the rewritten `own_spare` and `supply_urgency` for tools and wood, and tools from a nominal producer. These belong to step 4's material budget. They would also change full runs, while a small run is capped by the donor's spare anyway. The aggressor worktree's colony cargo fix covers the aggressor's colony ship, not supply runs.
+
+**Fixtures.** Run `o1602_tests "small run from donors"` and `o1602_tests "small tool run books"`. Two donors each hold 23 t against the 20 t floor, and the home city has none. Before the change no run went out. Now the first run loads 3 t and delivers 3 t, and a second ship stays idle. At 22 t, for bricks, or from a donor whose stock fell 10 t in ten minutes, no run goes out. A drawing-down donor with 48 t still sends a full 20 t run. A colony's 6 t run leaves home nothing until it is cancelled, and then home gets the 6 t. A hungry city loads 80 t of food first. It takes 3 t of tools only from the same port and skips a detour to another one. The freight benchmark output is identical to [the recorded fixtures](../../measurements/industrialist-freight/fixtures.txt), and the food-shortage test passes. `o1602_tests --no-data` runs 2,015 cases, 0 failed. The four food game sets were not rerun.
+
+**9 Gigantes.** The baseline's save and commands (120 minutes, period 5, phases 0, 300 and 900, plus a traced phase 0), llvm-mingw clang Release. [Files and summary](../../measurements/industrialist-sprawl/tool-runs/). The traced run ends with the same state hash as the untraced one.
+
+| Phase | Inhabitants, baseline / 2b | Giant-island inhabitants | Giant-island houses | Gold | Mean tick |
+|---|---:|---:|---:|---:|---:|
+| 0 | 45,677 / 45,171 | 19,871 / 19,747 | 908 / 893 | 3.09 / 2.99 M | 23.3 / 17.1 ms |
+| 300 | 45,444 / 45,307 | 19,609 / 19,445 | 897 / 890 | 3.08 / 3.15 M | 19.9 / 16.0 ms |
+| 900 | 45,056 / 45,835 | 19,495 / 19,560 | 888 / 905 | 3.06 / 3.05 M | 22.7 / 17.5 ms |
+| Mean | 45,392 / 45,438 | 19,658 / 19,584 | 898 / 896 | 3.08 / 3.06 M | 22.0 / 16.8 ms |
+
+The baseline ran 8 games at once and this run 4, so the ticks are not comparable. The traced run logged 40 small runs with 217 t in all. They came from 9 players and went to 21 cities, 8 of them giant-island homes. Player 8's home 6/0 received six runs of 5 to 9 t. Four donors (302/0, 132/0, 77/0 and 183/0) later received a small run themselves, 5 to 37 minutes after giving. 183/0 received one 5 minutes after giving. The ten-minute check sees no stock fall before a donor gives. It cannot see the donor's own building that follows.
+
+**Reading.** The mechanism fires on the giant save, and every run stays below a full run. Inhabitants change by −506, −137 and +779 across phases, and giant-island inhabitants by −124, −164 and +65. That is within the phase spread, so this shows no growth effect. These are mechanism-level results, not a significance claim. The step names time to the next construction. It is not extracted here.

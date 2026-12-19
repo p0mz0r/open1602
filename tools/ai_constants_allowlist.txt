@@ -165,3 +165,4 @@ kTried | engine/sim/src/ai/ai_sites.cpp | derived from: the largest std::uint8_t
 2 | engine/sim/src/ai/ai_sites.cpp | derived from: GroundWalk's existing -2 sentinel for a tile not reached; a step on land of nobody costing two, one for the ground and one for the market that must claim it (develop_mine's walk); and the near search reaching twice the first stop's cost plus kClaimPath
 4 | engine/sim/src/ai/ai_sites.cpp | derived from: the four orthogonal orientations of a mine against its rock (kStep)
 8000 | engine/sim/src/ai/ai_planner.cpp | derived from: the stage orders' existing Gold8000 (stage_gold(8000)), also used to open the first local mine after urgent needs (run_stage)
+kEmergencyRun | engine/sim/src/ai/ai_engine.hpp | derived from: the sprawl branch's 9 Gigantes case (8 giants without tools while their donors held 23 to 29 t over the 20 t floor own_spare keeps): the least of those spares, 3 t
