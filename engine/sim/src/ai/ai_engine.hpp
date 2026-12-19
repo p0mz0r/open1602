@@ -382,14 +382,6 @@ enum class RingFilter : std::uint8_t {
     Any,       ///< everything
 };
 
-/// How a city reaches a deposit of its island (Open1602, Engine::deposit_access): a mine needs a
-/// slope at the deposit's mountain in the city's land.
-enum class DepositAccess : std::uint8_t {
-    Own,     ///< a slope at the mountain is the city's
-    Free,    ///< none is, but one lies on free land: a market can bring it in
-    Closed,  ///< every slope there belongs to another city
-};
-
 /// A Need of the stage handlers: what to build and when.
 enum class NeedType : std::uint8_t { A, B, C, D };
 
@@ -538,6 +530,12 @@ public:
     /// The same for the one placement with origin (x0, y0) and `rotation`.
     [[nodiscard]] bool mine_reached(const AiPlayer& p, const assets::BuildingType& mine, std::int32_t x0,
                                     std::int32_t y0, std::uint8_t rotation, std::span<const BuildItem> road) const;
+    /// Open1602, improved computers: one step towards the nearest reachable ore or gold deposit, by
+    /// the way over open ground from the city's roads: the mine, or a market (with its road) towards it.
+    bool develop_mine(AiPlayer& p, const assets::BuildingType& mine, std::uint8_t slot);
+    /// Open1602, improved computers: let the mine slots that develop_mine left waiting search again,
+    /// one short of supplies only once the city can pay for the building it lacked (refresh_city).
+    void rearm_mines(AiPlayer& p);
     /// Open1602 (F3r): the circles of the stonemasons of `p`'s city, which fetch the stone from the
     /// quarries' tiles inside them; empty without a mason.
     [[nodiscard]] std::vector<Catchment> mason_circles(const AiPlayer& p) const;
@@ -1373,10 +1371,8 @@ private:
     bool need_castle(AiPlayer& p, bool priority = false);
     bool need_iron_mine(AiPlayer& p, std::uint32_t n);
     bool need_gold_mine(AiPlayer& p);
-    /// Whether the current city can mine deposit `d` from its land; one it could claim first
-    /// leaves its free slope in `free_x`, `free_y` unless an earlier one did.
-    bool reachable_deposit(AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
-                           std::int32_t& free_y);
+    /// Whether deposit `d` gives ware `w` to a mine `p` may build (deep ore once unlocked).
+    [[nodiscard]] bool mineable(const AiPlayer& p, const assets::IslandHeader::Deposit& d, std::uint8_t w) const;
     bool claim_land(AiPlayer& p, std::uint8_t slot, std::int32_t x, std::int32_t y);
     /// Open1602 (PB.7c): whether at least the slot's min_houses of the city's houses lack its
     /// service while their class or the next one needs it.
@@ -1467,8 +1463,6 @@ private:
     bool join_roads(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h);
     /// Open1602: join_roads for the shipyard just built at x, y (not with the original's computers).
     void join_yard(AiPlayer& p, std::int32_t x, std::int32_t y);
-    [[nodiscard]] DepositAccess deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d,
-                                               std::int32_t& free_x, std::int32_t& free_y);
     [[nodiscard]] std::int32_t market_distance(const AiPlayer& p, std::int32_t x, std::int32_t y);
     bool search_public(AiPlayer& p);
     bool search_military(AiPlayer& p);
@@ -1500,6 +1494,8 @@ private:
     /// and farm_by_path.
     struct GroundWalk {
         std::int32_t width = 0;
+        std::int32_t limit = 0;          ///< stop expanding after this many steps (0: no limit)
+        bool own_only = false;           ///< through_free: the city's own ground only after all
         std::vector<std::int32_t> prev;  ///< the tile before on the way, by y * width + x; -1 a road, -2 not reached
         std::vector<std::int32_t> dist;  ///< tiles from the nearest road
         /// Whether the way to `end` crosses the rectangle (x0, y0, w, h).
@@ -1508,8 +1504,11 @@ private:
         /// The road along the way to `end`, from the city's road on.
         [[nodiscard]] std::vector<BuildItem> road_to(std::int32_t end) const;
     };
+    /// With `through_free` also over land of nobody (a step there costs two) and past kClaimPath,
+    /// up to GroundWalk::limit (develop_mine).
     bool walk_ground(AiPlayer& p, GroundWalk& walk,
-                     const std::function<void(std::int32_t i, std::int32_t x, std::int32_t y)>& visit);
+                     const std::function<void(std::int32_t i, std::int32_t x, std::int32_t y)>& visit,
+                     bool through_free = false);
     bool farm_by_path(AiPlayer& p, const assets::BuildingType& b, bool grain);
     bool claim_fields(AiPlayer& p, std::uint8_t slot, std::uint8_t field);
     /// Open1602: tiles of the city or of nobody within `r` of (x, y) that fields could take.

@@ -35,6 +35,11 @@ constexpr std::int32_t kRings = 16;
 constexpr std::int32_t kSearchPositions = 32;
 /// Open1602: the trees next to a woodcutter enough where no place has the usual 10 (search_farm).
 constexpr std::int32_t kSparseWoodTrees = 4;
+/// Open1602, develop_mine(): a mine slot's attempts after a search that failed, past any computer
+/// order's NeedDef::attempts (a std::uint8_t). Above it the slot waits for supplies: its attempts
+/// hold the id of the building it could not pay for, and rearm_mines() lets it search again
+/// once the city can.
+constexpr std::uint16_t kTried = std::numeric_limits<std::uint8_t>::max();
 /// Open1602: the fields about a pasture enough where the city lacks food and no place has 19.
 constexpr std::int32_t kSparseFarmFields = 12;
 /// Open1602, town_zone(): houses beyond those there are that the zone has room for, and its
@@ -1263,45 +1268,6 @@ constexpr std::int32_t kClaimStep = 3;
 
 }  // namespace
 
-DepositAccess Engine::deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
-                                     std::int32_t& free_y) {
-    // The mountain's rock tiles carry the deposit's origin; a mine stands on a slope next to them.
-    const City* c = m_world.city(p.island, p.city);
-    const std::int32_t kx = c != nullptr && c->warehouse_x ? *c->warehouse_x : d.x;
-    const std::int32_t ky = c != nullptr && c->warehouse_y ? *c->warehouse_y : d.y;
-    constexpr std::int32_t kMountain = 24;  // larger than any mountain
-    bool free = false;
-    std::int32_t best = 0;
-    for (std::int32_t y = d.y; y < d.y + kMountain; ++y) {
-        for (std::int32_t x = d.x; x < d.x + kMountain; ++x) {
-            const Tile rock = tile(p.island, x, y);
-            if (!rock.valid() || rock.kind != kind::kRock || rock.ox != d.x || rock.oy != d.y) {
-                continue;
-            }
-            for (const auto& [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
-                const Tile slope = tile(p.island, x + dx, y + dy);
-                if (!slope.valid() || slope.kind != kind::kSlope) {
-                    continue;
-                }
-                if (slope.city == p.city) {
-                    return DepositAccess::Own;
-                }
-                if (slope.city != MapCell::kNoCity) {
-                    continue;
-                }
-                const std::int32_t dist = tile_distance(x + dx - kx, y + dy - ky);
-                if (!free || dist < best) {
-                    free = true;
-                    best = dist;
-                    free_x = x + dx;
-                    free_y = y + dy;
-                }
-            }
-        }
-    }
-    return free ? DepositAccess::Free : DepositAccess::Closed;
-}
-
 std::int32_t Engine::market_distance(const AiPlayer& p, std::int32_t x, std::int32_t y) {
     // From the middle of the city's nearest market or Kontor to (x, y).
     const IslandMap& map = m_world.islands()[p.island].map;
@@ -2256,7 +2222,8 @@ bool Engine::search_shipyard(AiPlayer& p) {
 }
 
 bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
-                         const std::function<void(std::int32_t i, std::int32_t x, std::int32_t y)>& visit) {
+                         const std::function<void(std::int32_t i, std::int32_t x, std::int32_t y)>& visit,
+                         bool through_free) {
     // Open1602: from every road of the city, nearest first, over its open ground (ground, forest,
     // ruins) up to kClaimPath tiles; `visit` sees each tile reached, the roads first.
     if (p.island >= m_world.islands().size()) {
@@ -2280,6 +2247,55 @@ bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
                 queue.push_back(y * width + x);
             }
         }
+    }
+    if (through_free) {
+        // Open1602 (develop_mine): a step on land of nobody costs two, one on the city's own ground
+        // one, so that the cheapest way is found (a bucket queue; each tile settles once, at its
+        // least cost): a shortcut over free land a market must first claim hid a way over the
+        // city's own ground to the same slope.
+        std::vector<std::vector<std::int32_t>> buckets{std::move(queue)};
+        std::vector<bool> settled(walk.prev.size(), false);
+        for (std::size_t d = 0; d < buckets.size(); ++d) {
+            for (std::size_t k = 0; k < buckets[d].size(); ++k) {
+                const std::int32_t i = buckets[d][k];
+                const auto at = static_cast<std::size_t>(i);
+                if (settled[at] || walk.dist[at] != static_cast<std::int32_t>(d)) {
+                    continue;
+                }
+                settled[at] = true;
+                const std::int32_t x = i % width;
+                const std::int32_t y = i / width;
+                visit(i, x, y);
+                if (walk.limit > 0 && walk.dist[at] >= walk.limit) {
+                    continue;
+                }
+                for (const auto& step : kStep) {
+                    const std::int32_t nx = x + step[0];
+                    const std::int32_t ny = y + step[1];
+                    if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+                        continue;
+                    }
+                    const auto n = static_cast<std::size_t>(ny * width + nx);
+                    const Tile t = tile(p.island, nx, ny);
+                    if (settled[n] || !t.valid() ||
+                        (t.city != p.city && (walk.own_only || t.city != MapCell::kNoCity)) ||
+                        !(t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin)) {
+                        continue;
+                    }
+                    const std::int32_t cost = walk.dist[at] + (t.city == p.city ? 1 : 2);
+                    if (walk.prev[n] != -2 && walk.dist[n] <= cost) {
+                        continue;
+                    }
+                    walk.prev[n] = i;
+                    walk.dist[n] = cost;
+                    if (buckets.size() <= static_cast<std::size_t>(cost)) {
+                        buckets.resize(static_cast<std::size_t>(cost) + 1);
+                    }
+                    buckets[static_cast<std::size_t>(cost)].push_back(ny * width + nx);
+                }
+            }
+        }
+        return true;
     }
     for (std::size_t head = 0; head < queue.size(); ++head) {
         const std::int32_t i = queue[head];
@@ -2461,6 +2477,314 @@ bool Engine::farm_by_path(AiPlayer& p, const assets::BuildingType& b, bool grain
     s.stub_y = -1;
     log(p, "fields: farm %u at %d,%d with %zu road tiles (score %d)", b.id, site.x0, site.y0, want, best);
     return true;
+}
+
+bool Engine::develop_mine(AiPlayer& p, const assets::BuildingType& mine, std::uint8_t slot) {
+    const City* city = current_city(p);
+    const auto* market = by_id(id::kMarket);
+    if (!city) {
+        return false;
+    }
+    auto& state = current_plan(p)->slots[slot];
+    // Waiting for supplies: for `b`, which the city could not pay for (rearm_mines).
+    const auto wait_for = [&](const assets::BuildingType& b) {
+        state.attempts = b.id > kTried && b.id <= std::numeric_limits<std::uint16_t>::max()
+                             ? static_cast<std::uint16_t>(b.id)
+                             : kTried;
+    };
+    // Given up after a full search: no new flood until slot_ok, land_freed or the hourly new start.
+    if (state.fail_level >= kNoSiteLevel) {
+        state.attempts = kTried;
+        return false;
+    }
+    // No market to claim with for good: none in the game (cart_reach tells any number of markets
+    // apart). One not unlocked yet is a matter of supplies.
+    const bool no_market = market == nullptr;
+    const bool may_claim = !no_market && unlocked(p, *market) && affordable(p, *city, *market);
+    if (!may_claim && !affordable(p, *city, mine)) {
+        wait_for(mine);
+        log(p, "city %u/%u: mine %u and its market unaffordable", p.island, p.city, mine.id);
+        return false;
+    }
+
+    const IslandMap& map = island_of(p.island).map;
+    const auto width = static_cast<int>(map.width());
+    struct MineSite {
+        BuildItem item;
+        std::size_t end;
+        TilePos mountain;
+        std::int32_t cost;
+        bool ready;
+    };
+    std::vector<MineSite> sites;
+    const auto& deposits = island_of(p.island).header.deposits;
+    const auto* deep = by_id(id::kOreMineDeep);
+    for (const auto& d : deposits) {
+        if (!mineable(p, d, mine.ware)) {
+            continue;
+        }
+        const auto& b = d.ware == ware::kOre && d.kind == 0 && deep && unlocked(p, *deep) ? *deep : mine;
+        // As in the build rules, the origin must face exactly one rock, and both tiles of
+        // the rotated 1 x 2 footprint must be slopes. Either can be the cart's stop.
+        constexpr int kMountain = 24;
+        for (int y = d.y - 1; y <= d.y + kMountain; ++y) {
+            for (int x = d.x - 1; x <= d.x + kMountain; ++x) {
+                const Tile a = tile(p.island, x, y);
+                if (!a.valid() || a.kind != kind::kSlope || (a.city != p.city && a.city != MapCell::kNoCity)) {
+                    continue;
+                }
+                int rocks = 0;
+                int rotation = -1;
+                for (int r = 0; r < 4; ++r) {
+                    const auto& step = kStep[static_cast<std::size_t>(r)];
+                    const Tile rock = tile(p.island, x - step[0], y - step[1]);
+                    if (rock.valid() && rock.kind == kind::kRock) {
+                        ++rocks;
+                        if (rock.ox == d.x && rock.oy == d.y) {
+                            rotation = r;
+                        }
+                    }
+                }
+                if (rocks != 1 || rotation < 0) {
+                    continue;
+                }
+                const auto rot = static_cast<std::uint8_t>(rotation);
+                const int dx = rotation & 1;
+                const int dy = 1 - dx;
+                const Tile second = tile(p.island, x + dx, y + dy);
+                if (!second.valid() || second.kind != kind::kSlope ||
+                    (second.city != p.city && second.city != MapCell::kNoCity)) {
+                    continue;
+                }
+                const bool own = a.city == p.city && second.city == p.city;
+                if (own && !can_place(p, b, x, y, 1 + dx, 1 + dy)) {
+                    continue;
+                }
+                for (int j : {0, 1}) {
+                    for (const auto& step : kStep) {
+                        const int tx = x + j * dx + step[0];
+                        const int ty = y + j * dy + step[1];
+                        if (!map.contains(tx, ty)) {
+                            continue;
+                        }
+                        const Tile t = tile(p.island, tx, ty);
+                        if (!t.valid() || (t.city != p.city && t.city != MapCell::kNoCity) ||
+                            !(t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin ||
+                              t.kind == kind::kRoad || t.kind == kind::kBridge)) {
+                            continue;
+                        }
+                        sites.push_back(
+                            {{b.id, x, y, rot, 0}, static_cast<std::size_t>(ty * width + tx), {d.x, d.y}, 0, own});
+                    }
+                }
+            }
+        }
+    }
+    if (sites.empty()) {
+        log(p, "city %u/%u: mine %u has no legal slope with a cart stop", p.island, p.city, mine.id);
+        // Given up until land changes (land_freed) or the hourly new start: rearm_mines would
+        // otherwise scan the same slopes at every refresh.
+        state.fail_level = kNoSiteLevel;
+        state.attempts = kTried;
+        return false;
+    }
+    // Without a market only a slope on the city's own land will do: none, no flood. For lack of
+    // supplies the next refresh tries again; with no market for good the slot is given up.
+    if (!may_claim && std::ranges::none_of(sites, [](const MineSite& s) { return s.ready; })) {
+        if (no_market) {
+            state.fail_level = kNoSiteLevel;
+            state.attempts = kTried;
+        } else {
+            wait_for(*market);
+        }
+        log(p, "city %u/%u: mine %u has no slope in town and no market to claim one", p.island, p.city, mine.id);
+        return false;
+    }
+    // One flood for all veins. Keep the last tile of the uninterrupted owned part of each
+    // route. A claim must advance that frontier, even on a bend leading away from the rock.
+    // Once a stop is reached, include every cheaper route and a further market's approaches.
+    // If all of those fail the next visit searches the whole connected component.
+    GroundWalk walk;
+    // Without a market to claim with only a way over its own ground can end in a mine: a cheaper
+    // one over free land would hide it.
+    walk.own_only = !may_claim;
+    std::vector<std::int32_t> frontier(std::size_t{map.width()} * map.height(), -1);
+    for (const auto& s : sites) {
+        frontier[s.end] = -2;
+    }
+    walk_ground(
+        p, walk,
+        [&](std::int32_t i, std::int32_t x, std::int32_t y) {
+            const auto k = static_cast<std::size_t>(i);
+            if (frontier[k] == -2 && walk.limit == 0 && state.fail_level == 0) {
+                walk.limit = 2 * walk.dist[k] + kClaimPath;
+            }
+            const auto prev = walk.prev[k];
+            const auto last = prev < 0 ? -1 : frontier[static_cast<std::size_t>(prev)];
+            const bool own = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city == p.city;
+            frontier[k] = prev == last && own ? i : last;
+        },
+        true);
+    std::erase_if(sites, [&](const MineSite& s) { return frontier[s.end] < 0; });
+    for (auto& s : sites) {
+        const auto last = static_cast<std::size_t>(frontier[s.end]);
+        const auto& m = s.item;
+        s.ready = s.ready && last == s.end &&
+                  mine_reached(p, *by_id(m.building), m.x, m.y, m.rotation, walk.road_to(static_cast<int>(s.end)));
+        s.cost = walk.dist[s.end];  // a step on land of nobody counts twice (walk_ground)
+    }
+    // The nearest first by the way's cost; between equal ways the one ready to build.
+    std::ranges::stable_sort(sites, {}, [](const MineSite& s) { return std::pair{s.cost, !s.ready}; });
+
+    // Preview the entire order including the road. No half-built road on a refusal.
+    // A building the city cannot pay for is not tried again in this search, but the other ways
+    // are: a deep ore mine out of reach of its purse no longer holds up a shallow one it can pay.
+    bool short_of_goods = false;
+    const assets::BuildingType* lacking = nullptr;  // what short_of_goods could not pay for
+    std::vector<std::uint32_t> unpaid;
+    const auto place = [&](int end, BuildItem item) {
+        if (std::ranges::find(unpaid, item.building) != unpaid.end()) {
+            return false;
+        }
+        const assets::BuildingType& b = *by_id(item.building);
+        const auto short_of = [&] {
+            short_of_goods = true;
+            lacking = &b;
+            unpaid.push_back(b.id);
+            return false;
+        };
+        if (!affordable(p, *city, b)) {
+            return short_of();
+        }
+        BuildOrder order;
+        order.player = p.player;
+        order.island = p.island;
+        order.orient_to_road = false;
+        order.items = walk.road_to(end);
+        order.items.push_back(item);
+        const auto plan = plan_build(m_world, m_buildings, order);
+        const auto count = order.items.size();
+        if (plan.placed != count) {
+            if (std::ranges::any_of(plan.items, [](const auto& i) { return short_of_means(i.refusal); })) {
+                return short_of();
+            }
+            return false;
+        }
+        return plan.city == p.city && build(p, std::move(order.items), false) == count;
+    };
+    // A market beside the same owned route towards the same first free tile was tried already: the
+    // search depends on the mine itself only where the route is owned all the way (next == from),
+    // and on the rest of the route only where a spot lay across it.
+    std::vector<std::pair<int, int>> tried;
+    for (const MineSite& s : sites) {
+        const auto& m = s.item;
+        if (s.ready) {
+            if (!place(static_cast<int>(s.end), m)) {
+                continue;
+            }
+            // Construction can remove a buried treasure from the deposit list.
+            auto& header = m_world.island(p.island).header;  // ai-view: Buchung: mark the deposit just mined
+            for (auto& d : header.deposits) {
+                if (d.x == s.mountain.x && d.y == s.mountain.y && d.ware == mine.ware && d.amount > 0) {
+                    d.mask.insert(p.player);
+                    break;
+                }
+            }
+            slot_built(p, slot);
+            slot_ok(p, slot);
+            slot_ok(p, kSlotMarket);
+            p.skip_layout = false;
+            log(p, "mine %u at %d,%d with %d road tiles", m.building, m.x, m.y, walk.dist[s.end]);
+            return true;
+        }
+        if (!may_claim) {
+            continue;  // a way ready to build further on may still do
+        }
+        const int from = frontier[s.end];
+        const int target = static_cast<int>(s.end);
+        int next = target;
+        while (next != from && walk.prev[static_cast<std::size_t>(next)] != from) {
+            next = walk.prev[static_cast<std::size_t>(next)];
+        }
+        if (next != from && std::ranges::find(tried, std::pair{from, next}) != tried.end()) {
+            continue;
+        }
+        bool crossed = false;
+        // Place beside the route, never across its continuation. On owned ground a new market
+        // has to collect from the actual footprint, including the road back to its door.
+        for (int i = from; i >= 0; i = walk.prev[static_cast<std::size_t>(i)]) {
+            const int bw = static_cast<int>(market->size_x);
+            const int bh = static_cast<int>(market->size_y);
+            for (const auto& [w, h] : {std::pair{bw, bh}, std::pair{bh, bw}}) {
+                const std::uint8_t rot = w == bw ? 0 : 1;
+                for (const auto& [x, y] : sites_beside(i % walk.width, i / walk.width, w, h)) {
+                    const auto area = catchment_of(*market, rot, {x, y});
+                    if (!in_circle(area, next % walk.width, next / walk.width) ||
+                        (next == from && (!in_circle(area, m.x, m.y) ||
+                                          !in_circle(area, m.x + (m.rotation & 1), m.y + 1 - (m.rotation & 1)))) ||
+                        !can_place(p, *market, x, y, w, h)) {
+                        continue;
+                    }
+                    if (walk.crosses(target, x, y, w, h)) {
+                        crossed = true;
+                        continue;
+                    }
+                    bool connected = true;
+                    for (int k = next; k != i; k = walk.prev[static_cast<std::size_t>(k)]) {
+                        if (!in_circle(area, k % walk.width, k / walk.width)) {
+                            connected = false;
+                            break;
+                        }
+                    }
+                    if (!connected || !place(i, {market->id, x, y, rot, 0})) {
+                        continue;
+                    }
+                    slot_built(p, kSlotMarket);
+                    slot_ok(p, slot);
+                    slot_ok(p, kSlotMarket);
+                    log(p, "mine %u: market at %d,%d towards %d,%d", m.building, x, y, m.x, m.y);
+                    push(p, kLayout, true);
+                    return true;
+                }
+            }
+        }
+        if (next != from && !crossed) {
+            tried.emplace_back(from, next);
+        }
+    }
+    // Widen the search next time only for a geographical failure: from the near search to the
+    // whole connected ground, then give up. A lack of supplies neither widens nor narrows it (only
+    // a success or a re-arm does); no market to claim with is as lasting as the map.
+    if (!short_of_goods && (may_claim || no_market || sites.empty())) {
+        state.fail_level = walk.limit != 0 ? 1 : kNoSiteLevel;
+        state.attempts = kTried;
+    } else {
+        wait_for(short_of_goods && lacking != nullptr ? *lacking : *market);
+    }
+    log(p, "city %u/%u: mine %u tried %zu approaches, market affordable %d, short of goods %d, range %d", p.island,
+        p.city, mine.id, sites.size(), may_claim, short_of_goods, walk.limit);
+    return false;
+}
+
+void Engine::rearm_mines(AiPlayer& p) {
+    // Open1602: search for the mines again at each refresh, not once given up, and after a lack of
+    // supplies only once the city pays for the building it lacked: until then the same search
+    // would fail the same way. Its road is left to the search: asked for a claim's full length
+    // of road too, a city that could pay for a mine beside its road waited on.
+    for (CityPlan& plan : p.plans) {
+        const City* c = city(plan.island, plan.city);
+        for (const std::uint8_t slot : {kSlotIronMine, kSlotGoldMine}) {
+            SlotState& s = plan.slots[slot];
+            if (s.fail_level >= kNoSiteLevel) {
+                continue;
+            }
+            const auto* b = s.attempts > kTried ? by_id(s.attempts) : nullptr;
+            if (b != nullptr && c != nullptr && (!unlocked(p, *b) || !affordable(p, *c, *b))) {
+                continue;
+            }
+            s.attempts = 0;
+        }
+    }
 }
 
 bool Engine::mine_path(AiPlayer& p, std::uint8_t w, std::vector<BuildItem>& road, std::span<const Catchment> circles) {
