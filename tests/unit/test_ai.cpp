@@ -2727,8 +2727,8 @@ TEST_CASE("ai: freight benchmark compares direct service with a staffed relay") 
                 CHECK(transfer > 0);
                 CHECK(elapsed > direct);
             }
-            std::printf("relay=%d holds=%u transfer_ms=%u elapsed_ms=%u\n", relay, unsigned(g.world.ships().front().cargo.size()),
-                        transfer, elapsed);
+            std::printf("relay=%d holds=%u transfer_ms=%u elapsed_ms=%u\n", relay,
+                        unsigned(g.world.ships().front().cargo.size()), transfer, elapsed);
         }
     }
 }
@@ -2857,8 +2857,11 @@ TEST_CASE("ai: freight benchmark with competing ports and recurring shortages") 
                 std::printf("port=%d received=%u consumed=%u short=%u unfilled=%u ", i, unsigned(received),
                             unsigned(consumed), short_ticks[i], unsigned(totals.of(sim::GoodsFlow::Demand) - consumed));
             }
-            std::printf("freight holds=%u ships=%d split=%d late=%d deliveries=%u units=%u longest_ms=%u short_ticks=%u episodes=%u\n",
-                        unsigned(g.world.ships().front().cargo.size()), ships, split, late, deliveries, delivered, longest, short_ticks[0] + short_ticks[1], episodes);
+            std::printf(
+                "freight holds=%u ships=%d split=%d late=%d deliveries=%u units=%u longest_ms=%u short_ticks=%u "
+                "episodes=%u\n",
+                unsigned(g.world.ships().front().cargo.size()), ships, split, late, deliveries, delivered, longest,
+                short_ticks[0] + short_ticks[1], episodes);
             CHECK(last[0] && last[1]);
             CHECK(episodes > 2);
             if (split) {

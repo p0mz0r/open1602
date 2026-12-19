@@ -900,7 +900,8 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
                     return *seconds;
                 }
             }
-            const auto from = previous ? city_point(*previous) : std::pair<std::int32_t, std::int32_t>{ship->x, ship->y};
+            const auto from =
+                previous ? city_point(*previous) : std::pair<std::int32_t, std::int32_t>{ship->x, ship->y};
             return sail_seconds(p, from, port, ship) + back;
         };
         std::optional<std::size_t> nearest;
@@ -1684,7 +1685,9 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
             } else {
                 auto from = std::pair<std::int32_t, std::int32_t>{s.x, s.y};
                 for (const RouteStop& stop : stops) {
-                    const auto at = city_point(*m_world.city(stop.target.island, stop.target.city));
+                    // The log's estimate along the computer's own route.
+                    const auto at = city_point(
+                        *m_world.city(stop.target.island, stop.target.city));  // ai-view: Buchung: log
                     seconds += sail_seconds(p, from, at, &s);
                     from = at;
                 }
