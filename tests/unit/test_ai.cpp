@@ -6460,3 +6460,565 @@ TEST_CASE("ai: trees bear on every desert tile, corn only on some (issue 949)") 
     CHECK(corn < 50 * 12);
     CHECK(trees == 50 * 12);
 }
+
+TEST_CASE("ai: ore and gold follow a road around a barrier through successive markets") {
+    for (const bool gold : {false, true}) {
+        Game g;
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+            "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+            "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n"
+            "  @Nummer: 17\n  Id: 22405\n  Kind: 34\n  Gfx: 50\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 3\n  EndObj\n",
+            "    Ware: 1\n    Maxlager: 30\n");
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        found_city(g, s, 300'000);
+        const auto* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.has_city = true;
+        p.island = city->island;
+        p.city = city->index;
+        auto& island = g.world.island(p.island);
+        auto& map = island.map;
+        const auto& mine = *g.buildings.by_id(gold ? 22405 : 22401);
+        const auto deposit = [&](int x, int y, bool owned) {
+            assets::IslandHeader::Deposit d;
+            d.ware = mine.ware;
+            d.x = static_cast<std::uint16_t>(x);
+            d.y = static_cast<std::uint16_t>(y);
+            d.kind = 1;
+            d.amount = 500;
+            island.header.deposits.push_back(d);
+            REQUIRE(map.place(*g.buildings.by_id(22301), x, y, 0, 0).ok());
+            if (owned) {
+                // A slope in town, without room for the second half of a mine.
+                REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y, 0, 0, kComputer, p.city).ok());
+            } else {
+                REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y, 0, 0).ok());
+                REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y + 1, 0, 0).ok());
+            }
+        };
+        deposit(39, 20, true);
+        // The closest complete slope pair has no cart stop.
+        deposit(33, 17, false);
+        for (const auto& [x, y] :
+             {std::pair{33, 18}, std::pair{34, 16}, std::pair{34, 19}, std::pair{35, 17}, std::pair{35, 18}}) {
+            REQUIRE(map.place(*g.buildings.by_id(kSea), x, y, 0, 0).ok());
+        }
+        deposit(2, 40, false);
+        // The build removes this treasure before the computer marks the vein as known.
+        assets::IslandHeader::Deposit treasure;
+        treasure.ware = assets::ware::kTreasure;
+        treasure.x = 15;
+        treasure.y = 17;
+        island.header.deposits.push_back(treasure);
+        deposit(14, 17, false);
+        const auto before = island.header.deposits.size();
+        for (int y = 0; y < 25; ++y) {
+            REQUIRE(map.place(*g.buildings.by_id(kSea), 30, y, 0, 0).ok());
+        }
+        int steps = 0;
+        while (steps < 12 && map.top(15, 17).sprite != mine.gfx) {
+            REQUIRE(engine.develop_mine(p, mine, gold ? sim::ai::kSlotGoldMine : sim::ai::kSlotIronMine));
+            ++steps;
+        }
+        CHECK(steps >= 3);
+        REQUIRE(map.top(15, 17).sprite == mine.gfx);
+        CHECK(engine.mine_reached(p, mine, 15, 17, 0, {}));
+        REQUIRE(island.header.deposits.size() + 1 == before);
+        CHECK(island.header.deposits.back().mask.contains(kComputer));
+        CHECK(!island.header.deposits.front().mask.contains(kComputer));
+        CHECK(!island.header.deposits[1].mask.contains(kComputer));
+    }
+}
+
+TEST_CASE("ai: a mine search that floods all ground in vain gives the slot up until re-armed") {
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+        "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+        "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+        "    Ware: 1\n    Maxlager: 30\n");
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    found_city(g, s, 300'000);
+    const auto* city = computer_city(g);
+    REQUIRE(city != nullptr);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.has_city = true;
+    p.island = city->island;
+    p.city = city->index;
+    auto& island = g.world.island(p.island);
+    auto& map = island.map;
+    const auto& mine = *g.buildings.by_id(22401);
+    assets::IslandHeader::Deposit d;
+    d.ware = mine.ware;
+    d.x = 10;
+    d.y = 40;
+    d.kind = 1;
+    d.amount = 500;
+    island.header.deposits.push_back(d);
+    REQUIRE(map.place(*g.buildings.by_id(22301), 10, 40, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(22302), 11, 40, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(22302), 11, 41, 0, 0).ok());
+    // Water all around the vein: no road of the city reaches it.
+    for (int i = 7; i <= 14; ++i) {
+        for (const auto& [x, y] : {std::pair{i, 37}, std::pair{i, 44}, std::pair{7, i + 30}, std::pair{14, i + 30}}) {
+            REQUIRE(map.place(*g.buildings.by_id(kSea), x, y, 0, 0).ok());
+        }
+    }
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    auto& slot = p.plans.front().slots[sim::ai::kSlotIronMine];
+    CHECK(slot.fail_level == 2);
+    CHECK(slot.attempts == 255);  // past the attempts of any computer order
+    // Given up even at the widest search and with the vein in reach now: no further search.
+    REQUIRE(map.place(*g.buildings.by_id(kGround), 14, 40, 0, 0).ok());
+    slot.attempts = 0;
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    CHECK(slot.fail_level == 2);
+    // The widest search no longer falls back to the near one.
+    slot.fail_level = 1;
+    REQUIRE(map.place(*g.buildings.by_id(kSea), 14, 40, 0, 0).ok());
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    CHECK(slot.fail_level == 2);
+    // Re-armed (slot_ok, land_freed, the hourly new start), it searches and claims towards the vein.
+    REQUIRE(map.place(*g.buildings.by_id(kGround), 14, 40, 0, 0).ok());
+    slot.fail_level = 0;
+    slot.attempts = 0;
+    CHECK(engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+}
+
+TEST_CASE("ai: a mine search that reaches the vein but finds no market spot widens once, then gives up") {
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+        "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+        "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+        "    Ware: 1\n    Maxlager: 30\n");
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    found_city(g, s, 300'000);
+    const auto* city = computer_city(g);
+    REQUIRE(city != nullptr);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.has_city = true;
+    p.island = city->island;
+    p.city = city->index;
+    auto& island = g.world.island(p.island);
+    auto& map = island.map;
+    const auto& mine = *g.buildings.by_id(22401);
+    assets::IslandHeader::Deposit d;
+    d.ware = mine.ware;
+    d.x = 10;
+    d.y = 40;
+    d.kind = 1;
+    d.amount = 500;
+    island.header.deposits.push_back(d);
+    REQUIRE(map.place(*g.buildings.by_id(22301), 10, 40, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(22302), 11, 40, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(22302), 11, 41, 0, 0).ok());
+    // The vein lies open, but a market of no radius collects only its own ground: no spot on the
+    // city's land reaches the first free tile of the way.
+    auto& market = *g.buildings.by_id(20809);
+    market.radius = 0;
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    auto& slot = p.plans.front().slots[sim::ai::kSlotIronMine];
+    CHECK(slot.fail_level == 1);  // the near search reached it: next the whole ground
+    slot.attempts = 0;
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    CHECK(slot.fail_level == 2);  // the whole ground in vain: given up
+    // Given up: not searched again, although a market would reach the vein now.
+    market.radius = 8;
+    slot.attempts = 0;
+    CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    CHECK(slot.fail_level == 2);
+    CHECK(slot.attempts == 255);
+    slot.fail_level = 0;
+    slot.attempts = 0;
+    CHECK(engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+}
+
+TEST_CASE("ai: a mine search without a market to claim with and no slope in town waits for supplies") {
+    for (const bool with_market : {true, false}) {
+        Game g;
+        g.buildings =
+            make_buildings(std::string(with_market ? "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+                                                     "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n"
+                                                     "    Maxlager: 30\n  EndObj\n"
+                                                   : "") +
+                               "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+                               "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+                               "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+                               "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+                           "    Ware: 1\n    Maxlager: 30\n");
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        found_city(g, s, 300'000);
+        const auto* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.has_city = true;
+        p.island = city->island;
+        p.city = city->index;
+        auto& island = g.world.island(p.island);
+        auto& map = island.map;
+        const auto& mine = *g.buildings.by_id(22401);
+        assets::IslandHeader::Deposit d;
+        d.ware = mine.ware;
+        d.x = 10;
+        d.y = 40;
+        d.kind = 1;
+        d.amount = 500;
+        island.header.deposits.push_back(d);
+        // The vein lies open on free land: only a market would bring it in.
+        REQUIRE(map.place(*g.buildings.by_id(22301), 10, 40, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), 11, 40, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), 11, 41, 0, 0).ok());
+        auto& slot = p.plans.emplace_back().slots[sim::ai::kSlotIronMine];
+        p.plans.back().island = p.island;
+        p.plans.back().city = p.city;
+        slot.fail_level = 1;
+        if (!with_market) {
+            // No market building at all: given up at once.
+            CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+            CHECK(slot.fail_level == 2);
+            CHECK(slot.attempts == 255);
+            continue;
+        }
+        // A market the city cannot pay for: a matter of supplies, the search stays as wide as it was
+        // and the slot waits for the market's bricks.
+        auto& market = *g.buildings.by_id(20809);
+        const auto bricks = g.buildings.materials().bricks;
+        auto* town = computer_city(g);
+        town->goods.resize(std::max<std::size_t>(town->goods.size(), std::size_t{bricks} + 1));
+        town->goods[bricks] = 0;
+        market.build_cost.bricks = sim::kStockUnitsPerTon;
+        CHECK(!engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+        CHECK(slot.fail_level == 1);
+        CHECK(slot.attempts == 20809);
+        // The market's id above 255 survives a save and load of the computers' state.
+        {
+            sim::ai::State kept;
+            kept.players.push_back(p);
+            annokit::core::ByteWriter out;
+            sim::ai::Saver saver(out);
+            saver(kept);
+            const std::vector<std::uint8_t> bytes = out.take();
+            annokit::core::ByteReader in(bytes);
+            sim::StateIn reader(in);
+            sim::ai::Loader loader(reader);
+            sim::ai::State back;
+            loader(back);
+            REQUIRE(reader.ok());
+            REQUIRE(back.players.size() == 1);
+            p = back.players.front();
+        }
+        auto& loaded = p.plans.back().slots[sim::ai::kSlotIronMine];
+        CHECK(loaded.fail_level == 1);
+        CHECK(loaded.attempts == 20809);
+        // The next refresh with the stocks unchanged leaves it waiting: no search.
+        engine.rearm_mines(p);
+        CHECK(loaded.attempts == 20809);
+        // With the bricks in store the next refresh searches again and claims towards the vein.
+        town->goods[bricks] = sim::kStockUnitsPerTon;
+        engine.rearm_mines(p);
+        CHECK(loaded.attempts == 0);
+        CHECK(engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+    }
+}
+
+TEST_CASE("ai: a mine search goes to the vein nearest the city's roads, not the first in the island's list") {
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+        "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+        "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+        "    Ware: 1\n    Maxlager: 30\n");
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    found_city(g, s, 300'000);
+    const auto* city = computer_city(g);
+    REQUIRE(city != nullptr);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.has_city = true;
+    p.island = city->island;
+    p.city = city->index;
+    auto& island = g.world.island(p.island);
+    auto& map = island.map;
+    const auto& mine = *g.buildings.by_id(22401);
+    const auto deposit = [&](int x, int y) {
+        assets::IslandHeader::Deposit d;
+        d.ware = mine.ware;
+        d.x = static_cast<std::uint16_t>(x);
+        d.y = static_cast<std::uint16_t>(y);
+        d.kind = 1;
+        d.amount = 500;
+        island.header.deposits.push_back(d);
+        REQUIRE(map.place(*g.buildings.by_id(22301), x, y, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), x + 1, y + 1, 0, 0).ok());
+    };
+    // Both on free land; the far one comes first in the island's list.
+    deposit(2, 40);
+    deposit(20, 17);
+    int steps = 0;
+    while (steps < 12 && map.top(21, 17).sprite != mine.gfx && map.top(3, 40).sprite != mine.gfx) {
+        REQUIRE(engine.develop_mine(p, mine, sim::ai::kSlotIronMine));
+        ++steps;
+    }
+    CHECK(map.top(21, 17).sprite == mine.gfx);
+    CHECK(map.top(3, 40).sprite != mine.gfx);
+    CHECK(island.header.deposits[1].mask.contains(kComputer));
+    CHECK(!island.header.deposits[0].mask.contains(kComputer));
+}
+
+namespace {
+
+struct MineGame : Game {
+    sim::ai::AiPlayer p;
+    int road = 0;
+    int row = 0;
+
+    MineGame() {
+        buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20809\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n    Ware: 1\n    Maxlager: 30\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 40\n  Size: 1, 1\n"
+            "  @Nummer: 15\n  Id: 22301\n  Kind: 15\n  Gfx: 41\n  Size: 1, 1\n"
+            "  @Nummer: 16\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n"
+            "  @Nummer: 17\n  Id: 22403\n  Kind: 34\n  Gfx: 50\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n",
+            "    Ware: 1\n    Maxlager: 30\n");
+    }
+
+    void start(sim::Simulation& s) {
+        found_city(*this, s, 300'000);
+        const auto* city = computer_city(*this);
+        REQUIRE(city != nullptr);
+        p.player = kComputer;
+        p.has_city = true;
+        p.island = city->island;
+        p.city = city->index;
+        auto& map = world.island(p.island).map;
+        for (const auto& pr : world.productions()) {
+            if (pr.used && pr.island == p.island && map.top(pr.x, pr.y).sprite == buildings.by_id(kKontor)->gfx) {
+                road = pr.x - 1;
+                row = pr.y + 1;
+                break;
+            }
+        }
+        // Isolate the approaches west of the Kontor's road, inside its cart circle.
+        REQUIRE(road >= 8);
+        for (int y = -5; y <= 5; ++y) {
+            if (y >= -2 && y <= 2) {
+                REQUIRE(cell(0, y).city == p.city);
+                REQUIRE(buildings.by_sprite(cell(0, y).sprite)->kind == assets::kind::kRoad);
+            }
+            for (int x = 1; x <= 8; ++x) {
+                put(kSea, x, y, false);
+            }
+        }
+    }
+
+    const sim::MapCell& cell(int west, int south) const {
+        return world.islands()[p.island].map.top(road - west, row + south);
+    }
+
+    void put(std::uint32_t id, int west, int south, bool owned = true) {
+        auto& map = world.island(p.island).map;
+        REQUIRE(map.place(*buildings.by_id(id), road - west, row + south, 0, 0, owned ? kComputer : sim::kNoPlayer,
+                          owned ? p.city : sim::MapCell::kNoCity).ok());
+    }
+
+    void vein(int west, int south, bool owned = true, bool deep = false) {
+        auto& d = world.island(p.island).header.deposits.emplace_back();
+        d.x = static_cast<std::uint16_t>(road - west - 1);
+        d.y = static_cast<std::uint16_t>(row + south);
+        d.ware = assets::ware::kOre;
+        d.kind = deep ? 0 : 1;
+        d.amount = 120 * sim::kStockUnitsPerTon;
+        put(22301, west + 1, south, false);
+        put(22302, west, south, owned);
+        put(22302, west, south + 1, owned);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: a mine search takes the cheaper owned detour to the same cart stop") {
+    MineGame g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    g.start(s);
+    g.vein(5, 0);
+    // Four steps straight across three free tiles cost seven. Five owned steps cost five.
+    for (int x = 1; x <= 4; ++x) {
+        g.put(kGround, x, 0, x == 4);
+        g.put(kGround, x, -1);
+    }
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    const auto& mine = *g.buildings.by_id(22401);
+    REQUIRE(engine.develop_mine(g.p, mine, sim::ai::kSlotIronMine));
+    CHECK(g.cell(5, 0).sprite == mine.gfx);
+    CHECK(g.cell(2, 0).city == sim::MapCell::kNoCity);
+    CHECK(g.buildings.by_sprite(g.cell(2, -1).sprite)->kind == assets::kind::kRoad);
+}
+
+TEST_CASE("ai: a mine search does not cross another city's land, nor take its slopes") {
+    for (const bool foreign : {false, true}) {
+        MineGame g;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        g.start(s);
+        g.vein(5, -2, false);
+        // The only way to the vein crosses a tile of another city; room for a market in town.
+        for (int x = 1; x <= 4; ++x) {
+            g.put(kGround, x, -2, false);
+        }
+        for (int x : {1, 2}) {
+            g.put(kGround, x, -4);
+            g.put(kGround, x, -3);
+        }
+        auto& map = g.world.island(g.p.island).map;
+        const std::uint8_t other = g.p.city + 1;
+        if (foreign) {
+            REQUIRE(map.place(*g.buildings.by_id(kGround), g.road - 2, g.row - 2, 0, 0, kComputer, other).ok());
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        const auto& mine = *g.buildings.by_id(22401);
+        CHECK(engine.develop_mine(g.p, mine, sim::ai::kSlotIronMine) == !foreign);
+        CHECK((g.cell(1, -2).city == g.p.city) == !foreign);  // a market claimed towards the vein
+        if (foreign) {
+            CHECK(g.p.plans.front().slots[sim::ai::kSlotIronMine].fail_level == 2);
+        }
+    }
+    // A vein whose slopes all belong to another city has no site for a mine: given up.
+    MineGame g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    g.start(s);
+    g.vein(1, 0, false);
+    auto& map = g.world.island(g.p.island).map;
+    const std::uint8_t other = g.p.city + 1;
+    for (int south : {0, 1}) {
+        REQUIRE(map.place(*g.buildings.by_id(22302), g.road - 1, g.row + south, 0, 0, kComputer, other).ok());
+    }
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    CHECK(!engine.develop_mine(g.p, *g.buildings.by_id(22401), sim::ai::kSlotIronMine));
+    CHECK(g.p.plans.front().slots[sim::ai::kSlotIronMine].fail_level == 2);
+    CHECK(g.p.plans.front().slots[sim::ai::kSlotIronMine].attempts == 255);
+}
+
+TEST_CASE("ai: a mine search prefers a cheaper claim to a ready mine when it can buy the market") {
+    for (const bool funded : {false, true}) {
+        MineGame g;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        g.start(s);
+        g.vein(4, 2);
+        for (int x = 1; x <= 3; ++x) {
+            g.put(kGround, x, 2);
+        }
+        g.vein(2, -2, false);
+        g.put(kGround, 1, -2);
+        for (int x : {1, 2}) {
+            g.put(kGround, x, -4);
+            g.put(kGround, x, -3);
+        }
+        if (!funded) {
+            g.buildings.by_id(20809)->build_cost.money = 100'000;
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        const auto& mine = *g.buildings.by_id(22401);
+        REQUIRE(engine.develop_mine(g.p, mine, sim::ai::kSlotIronMine));
+        CHECK((g.cell(4, 2).sprite == mine.gfx) == !funded);
+        CHECK((g.cell(2, -2).city == g.p.city) == funded);
+    }
+}
+
+TEST_CASE("ai: a mine search tries a shallow mine when the nearer deep mine is unaffordable") {
+    for (const bool funded : {false, true}) {
+        MineGame g;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        g.start(s);
+        g.vein(1, -2, true, true);
+        g.vein(2, 2);
+        g.put(kGround, 1, 2);
+        auto& deep = *g.buildings.by_id(22403);
+        if (!funded) {
+            deep.build_cost.money = 100'000;
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        const auto& mine = *g.buildings.by_id(22401);
+        REQUIRE(engine.develop_mine(g.p, mine, sim::ai::kSlotIronMine));
+        CHECK((g.cell(1, -2).sprite == deep.gfx) == funded);
+        CHECK((g.cell(2, 2).sprite == mine.gfx) == !funded);
+    }
+}
+
+TEST_CASE("ai: improved computers re-arm and develop mines in the planner, the original's computers not") {
+    using namespace sim::ai;
+    for (const auto& [who, classic] : {std::pair{character::kAggressor, false}, std::pair{character::kTrader, false},
+                                       std::pair{character::kSettler, false}, std::pair{character::kTrader, true}}) {
+        MineGame g;
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        g.start(s);
+        g.vein(1, 0);
+        g.world.player(kComputer)->money = 100'000;
+        auto balance = g.world.balance();
+        balance.computer_orders = {
+            {sim::ComputerList::Aristocrats2, {{sim::ComputerNeed::Kind::Building, kSlotIronMine, 1}}}};
+        g.world.set_balance(balance);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.p);
+        p.cities = p.surveyed = 1;
+        p.home_valid = true;
+        p.home_island = p.island;
+        p.home_city = p.city;
+        p.strategy.character = who;
+        p.stack = {kDevelop};
+        p.budget = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.island = p.island;
+        plan.city = p.city;
+        plan.stage = stage::kAristocrats2;
+        plan.slots[kSlotGoldMine].attempts = 255;
+        Engine engine(s, state);
+        engine.tick(50);  // refresh the city
+        REQUIRE(p.refresh_ms == g.world.time_ms());
+        CHECK(plan.slots[kSlotGoldMine].attempts == (classic ? 255 : 0));
+        engine.tick(50);  // run the stage's single order
+        // Improved computers build the mine at once; the original's computers search for it (task_mine).
+        CHECK((g.cell(1, 0).sprite == g.buildings.by_id(22401)->gfx) == !classic);
+        CHECK((std::find(p.stack.begin(), p.stack.end(), kIronMine) != p.stack.end()) == classic);
+    }
+}
