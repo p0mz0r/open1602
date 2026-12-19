@@ -269,6 +269,10 @@ inline constexpr std::uint8_t kAristocrats2 = 0x33;
 
 struct SlotState {
     std::uint16_t count = 0;
+    /// Searches tried while below the order's NeedDef::attempts (a std::uint8_t). Improved
+    /// computers' ore and gold mine slots (develop_mine) also use it past that: 255 after a failed
+    /// search, or the id of the building (above 255) the city could not pay for, which
+    /// rearm_mines() waits for. Saved as 16 bits, so the id survives a reload.
     std::uint16_t attempts = 0;
     std::uint16_t fail_level = 0;
     friend bool operator==(const SlotState&, const SlotState&) = default;

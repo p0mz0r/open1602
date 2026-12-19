@@ -1175,6 +1175,12 @@ void Engine::task_mine(AiPlayer& p) {
         refund(p);
         return;
     }
+    // Let the next plan reconsider an in-flight ore or gold search from an older save.
+    if (rivals() && (b->ware == ware::kOre || b->ware == ware::kGold)) {
+        pop(p);
+        refund(p);
+        return;
+    }
     if (!search_mine(p, b->ware)) {
         return;
     }

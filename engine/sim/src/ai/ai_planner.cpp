@@ -149,6 +149,11 @@ void Engine::refresh_city(AiPlayer& p) {
         doctor_gaps(p, *c, *r);
         mine_roads(p, *c);
     }
+    // Several stage lists can ask for the same mine in one tick. After an unsuccessful
+    // search, try again when supplies and the city's orders are refreshed (rearm_mines).
+    if (rivals()) {
+        rearm_mines(p);
+    }
     p.refresh_ms = now_ms();
     // The original's steady money and subsidy (cheats), on every difficulty; improved computers
     // live from what they earn, as a player does.
@@ -1447,6 +1452,14 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
             log_room(p, hold != nullptr ? hold : room_blocker());
         }
     }
+    // A prosperous city can otherwise spend every visit on the growing stage list before
+    // reaching luxury(). Open its first local ore and gold lines after the urgent needs.
+    if (rivals() && !p.pirates && r.stage >= stage::kCitizens && money >= stage_gold(8000) && !food_short(c) &&
+        !island_of(c.island).header.deposits.empty() && net_income(p) > 0) {
+        if (need_iron_mine(p, 1) || (r.stage >= stage::kMerchants && need_gold_mine(p))) {
+            return;
+        }
+    }
     // Open1602: a farm without room for its fields moves (move_farm_later).
     if (r.move_x >= 0 && !classic() && relocate_farm(p, c, r)) {
         return;
@@ -2425,20 +2438,17 @@ bool Engine::need_iron_mine(AiPlayer& p, std::uint32_t n) {
     if (s.count >= wanted || s.attempts >= def.attempts) {
         return false;
     }
-    if (c->stock(ware::kOre) >= 8 * kTon) {
+    // Bought ore holds up no first mine of an improved computer: its chain of markets towards
+    // the vein would stand half built.
+    if (c->stock(ware::kOre) >= 8 * kTon && !(rivals() && s.count == 0)) {
         s.attempts = blocked;  // enough ore
+        if (rivals()) {
+            log(p, "city %u/%u: enough ore in store for another mine", r->island, r->city);
+        }
         return false;
     }
-    bool usable = false;
-    std::int32_t free_x = -1;
-    std::int32_t free_y = -1;
-    for (const auto& d : island_of(c->island).header.deposits) {
-        if (d.ware == ware::kOre && d.amount > 0 &&
-            (d.kind == 1 || d.amount >= 120 * kTon || player(p).unlocked(infra::kLevel3F))) {
-            usable = usable || reachable_deposit(p, d, free_x, free_y);
-        }
-    }
-    if (!usable && free_x < 0) {
+    if (std::ranges::none_of(island_of(c->island).header.deposits,
+                             [&](const auto& d) { return mineable(p, d, ware::kOre); })) {
         s.attempts = blocked;
         return false;
     }
@@ -2446,8 +2456,8 @@ bool Engine::need_iron_mine(AiPlayer& p, std::uint32_t n) {
     if (b == nullptr || !unlocked(p, *b)) {
         return false;
     }
-    if (!usable) {
-        return claim_land(p, kSlotIronMine, free_x, free_y);
+    if (rivals()) {
+        return develop_mine(p, *b, kSlotIronMine);
     }
     if (!affordable(p, *c, *b)) {
         return false;
@@ -2473,15 +2483,8 @@ bool Engine::need_gold_mine(AiPlayer& p) {
     if (s.count != 0 || s.attempts >= def.attempts) {
         return false;
     }
-    bool usable = false;
-    std::int32_t free_x = -1;
-    std::int32_t free_y = -1;
-    for (const auto& d : island_of(c->island).header.deposits) {
-        if (d.ware == ware::kGold && d.amount > 0) {
-            usable = usable || reachable_deposit(p, d, free_x, free_y);
-        }
-    }
-    if (!usable && free_x < 0) {
+    if (std::ranges::none_of(island_of(c->island).header.deposits,
+                             [&](const auto& d) { return mineable(p, d, ware::kGold); })) {
         s.attempts = std::max<std::uint8_t>(2, def.attempts);
         return false;
     }
@@ -2489,8 +2492,8 @@ bool Engine::need_gold_mine(AiPlayer& p) {
     if (b == nullptr || !unlocked(p, *b)) {
         return false;
     }
-    if (!usable) {
-        return claim_land(p, kSlotGoldMine, free_x, free_y);
+    if (rivals()) {
+        return develop_mine(p, *b, kSlotGoldMine);
     }
     if (!affordable(p, *c, *b)) {
         return false;
@@ -2501,29 +2504,9 @@ bool Engine::need_gold_mine(AiPlayer& p) {
     return true;
 }
 
-bool Engine::reachable_deposit(AiPlayer& p, const assets::IslandHeader::Deposit& d, std::int32_t& free_x,
-                               std::int32_t& free_y) {
-    // The original's mine search binds any deposit of the island to the mountain it finds (S-093),
-    // so for it every deposit counts. Open1602's stays where it lies: one in another city's land
-    // is not searched for, one on free land is claimed first (claim_land).
-    if (classic()) {
-        return true;
-    }
-    std::int32_t x = -1;
-    std::int32_t y = -1;
-    switch (deposit_access(p, d, x, y)) {
-        case DepositAccess::Own:
-            return true;
-        case DepositAccess::Free:
-            if (free_x < 0) {
-                free_x = x;
-                free_y = y;
-            }
-            return false;
-        case DepositAccess::Closed:
-            return false;
-    }
-    return false;
+bool Engine::mineable(const AiPlayer& p, const assets::IslandHeader::Deposit& d, std::uint8_t w) const {
+    return d.ware == w && d.amount > 0 &&
+           (w != ware::kOre || d.kind == 1 || d.amount >= 120 * kTon || player(p).unlocked(infra::kLevel3F));
 }
 
 bool Engine::claim_land(AiPlayer& p, std::uint8_t slot, std::int32_t x, std::int32_t y) {
