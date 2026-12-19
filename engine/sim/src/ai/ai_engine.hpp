@@ -1628,10 +1628,13 @@ private:
     std::uint32_t patrols(AiPlayer& p, std::uint16_t island);
     void patrol_route(AiPlayer& p, Ship& s, std::uint16_t island);
     /// For an immediate pickup, report and require unbooked stock. Fleet and ascent forecasts
-    /// still count an own supplier whose current surplus is already on order.
+    /// still count an own supplier whose current surplus is already on order. A pickup of tools a
+    /// city is out of (tools_critical) falls back to runs of `min_run` = kEmergencyRun.
     std::optional<std::size_t> supply_source(AiPlayer& p, const City& to, std::uint8_t ware,
                                              std::uint32_t* pickup = nullptr, const Ship* ship = nullptr,
-                                             const City* previous = nullptr);
+                                             const City* previous = nullptr, std::uint32_t min_run = kMinSupplyRun);
+    /// Improved computers: whether `c` holds less of tools `ware` than a full supply run brings.
+    [[nodiscard]] bool tools_critical(const City& c, std::uint8_t ware) const;
     /// Improved computers: how soon a city runs out of a ware a supply ship brings, the lower the
     /// sooner (stock_lasts); building materials under half the kept stock count as out.
     /// kNoUrgency for a ware it makes enough of or does not use.
@@ -1690,14 +1693,18 @@ private:
     /// window "Warenbilanz" shows it.
     [[nodiscard]] WareView ware_view(const AiPlayer& p, std::uint8_t ware, std::uint32_t minutes,
                                      std::optional<std::uint16_t> island = std::nullopt) const;
-    [[nodiscard]] std::uint32_t own_spare(const City& c, std::uint8_t w, std::uint32_t reserve, bool home) const;
+    /// Below kMinSupplyRun a donor gives only tools it is not drawing down, beyond 20 t.
+    [[nodiscard]] std::uint32_t own_spare(const City& c, std::uint8_t w, std::uint32_t reserve, bool home,
+                                          std::uint32_t min_run = kMinSupplyRun) const;
     /// Whether `c` is the computer's home city.
     [[nodiscard]] bool is_home(const AiPlayer& p, const City& c) const {
         return p.home_valid && c.owner == p.player && c.island == p.home_island && c.index == p.home_city;
     }
     /// Improved computers: what is left to buy of `w` at a partner's city `c` (0 for nothing).
-    [[nodiscard]] std::uint32_t partner_spare(AiPlayer& p, const City& c, std::uint8_t w);
-    [[nodiscard]] std::uint32_t unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare);
+    [[nodiscard]] std::uint32_t partner_spare(AiPlayer& p, const City& c, std::uint8_t w,
+                                              std::uint32_t min_run = kMinSupplyRun);
+    [[nodiscard]] std::uint32_t unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare,
+                                         std::uint32_t min_run = kMinSupplyRun);
     /// Improved computers: what one supply run brings of a ware, by the computer's ships.
     [[nodiscard]] std::uint32_t supply_load(AiPlayer& p);
     /// Improved computers: how many supply runs bring ware `w` to `to` at a time from city `src`,
@@ -1707,6 +1714,7 @@ private:
     static constexpr std::uint32_t kMaxRunsPerWare = 4;
     static constexpr std::uint32_t kMaxSupplyShips = 8;
     static constexpr std::uint32_t kMinSupplyRun = 10 * kTon;  ///< the least a supply run loads
+    static constexpr std::uint32_t kEmergencyRun = 3 * kTon;   ///< the least a run for tools_critical loads
     static constexpr std::uint64_t kNoUrgency = std::numeric_limits<std::uint64_t>::max();
     /// The wares a supply run brings to `home`, and how much of each it keeps (`target`).
     [[nodiscard]] std::vector<std::uint8_t> supply_wares(const AiPlayer& p, const City& home,

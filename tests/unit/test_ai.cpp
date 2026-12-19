@@ -2670,6 +2670,107 @@ TEST_CASE("ai: freight benchmark keeps urgent food direct and shares spare holds
     }
 }
 
+TEST_CASE("ai: a city out of tools gets a small run from donors just over their reserve") {
+    using namespace sim::ai;
+    // Both donors hold `stock` of `ware` against a 20 t floor; the home city has none. Returns the
+    // tonnes a first run loads (0 for no run) and, sailed, what arrives.
+    const auto run = [&](std::uint8_t ware, std::uint32_t stock, bool drawn) {
+        FreightGame g(100, 0);
+        g.add_ship(kComputer, 29, 72);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        auto& home = *g.world.city(g.west, 0);
+        home.capacity = 100 * kTon;
+        for (const auto island : {std::uint16_t{1}, g.south}) {
+            auto& donor = *g.world.city(island, 0);
+            donor.ensure_ware(ware);
+            // A donor that drew its stock down 10 t over the last ten minutes.
+            for (std::uint32_t minute = 0; drawn && minute <= 10; ++minute) {
+                std::vector<std::uint32_t> closed(ware + 1U, 0);
+                closed[ware] = stock + (10 - minute) * kTon;
+                donor.ledger.close_minute(closed);
+            }
+            donor.goods[ware] = stock;
+        }
+        auto& ship = g.world.ships().front();
+        if (!engine.home_supply_route(g.p, ship, home)) {
+            return std::pair{0U, 0U};
+        }
+        const auto loads = ship.route.stops[0].entries[1].amount / kTon;
+        // A second ship finds the first run already bringing tools.
+        CHECK(!engine.home_supply_route(g.p, g.world.ships().back(), home));
+        g.sail(fleet, ship);
+        return std::pair{loads, home.stock(ware) / kTon};
+    };
+    const auto materials = make_buildings().materials();
+    const auto tools = materials.tools;
+    const auto bricks = materials.bricks;
+    CHECK((run(tools, 23 * kTon, false) == std::pair{3U, 3U}));
+    CHECK((run(tools, 22 * kTon, false) == std::pair{0U, 0U}));  // 2 t spare: below kEmergencyRun
+    CHECK((run(bricks, 23 * kTon, false) == std::pair{0U, 0U}));  // other goods keep the full run
+    CHECK((run(tools, 23 * kTon, true) == std::pair{0U, 0U}));    // a donor drawing its tools down
+    CHECK((run(tools, 48 * kTon, true) == std::pair{20U, 20U}));  // still gives a full run
+}
+
+TEST_CASE("ai: a small tool run books its cargo and leaves urgent food first") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    {
+        // Home and colony both out of tools; the donor spares 6 t beyond its 20 t floor.
+        FreightGame g(100, 100);
+        g.add_ship(kComputer, 29, 72);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        const auto tools = g.buildings.materials().tools;
+        auto& home = *g.world.city(g.west, 0);
+        auto& colony = *g.world.city(g.south, 0);
+        home.capacity = colony.capacity = 100 * kTon;
+        auto& donor = *g.world.city(1, 0);
+        donor.ensure_ware(tools);
+        donor.goods[tools] = 26 * kTon;
+        auto& first = g.world.ships().front();
+        auto& other = g.world.ships().back();
+        REQUIRE(engine.home_supply_route(g.p, first, colony));
+        CHECK(first.route.stops[0].entries[1].amount == 6 * kTon);
+        CHECK(engine.supply_need(g.p, home, tools) != 0);
+        CHECK(!engine.home_supply_route(g.p, other, home));
+        // Cancelling the colony's run frees the 6 t for home.
+        first.route.active = false;
+        CHECK(engine.supply_need(g.p, home, tools) == 0);
+        REQUIRE(engine.home_supply_route(g.p, other, home));
+        CHECK(other.route.stops[0].entries[1].amount == 6 * kTon);
+    }
+    for (const bool same_port : {false, true}) {
+        // Home is hungry and out of tools: the food comes first, the tools only from the same port.
+        FreightGame g(800, 0);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        const auto tools = g.buildings.materials().tools;
+        auto& home = *g.world.city(g.west, 0);
+        home.capacity = 200 * kTon;
+        g.world.city(1, 0)->goods[food] = 85 * kTon;
+        auto& store = *g.world.city(same_port ? 1 : g.south, 0);
+        store.ensure_ware(tools);
+        store.goods[tools] = 23 * kTon;
+        auto& ship = g.world.ships().front();
+        REQUIRE(engine.home_supply_route(g.p, ship, home));
+        const auto& load = ship.route.stops[0];
+        CHECK(load.target == sim::Target::city_of(1, 0));
+        CHECK(load.entries[1].ware == food);
+        CHECK(load.entries[1].amount == 80 * kTon);
+        CHECK(load.entries[2].ware == (same_port ? tools : 0));
+        CHECK(load.entries[2].amount == (same_port ? 3U : 0U) * kTon);
+        CHECK(ship.route.stops[1].target == sim::Target::city_of(g.west, 0));
+    }
+}
+
 TEST_CASE("ai: freight benchmark compares direct service with a staffed relay") {
     using namespace sim::ai;
     constexpr auto food = assets::ware::kFood;

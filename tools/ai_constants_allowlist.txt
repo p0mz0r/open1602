@@ -161,3 +161,4 @@ kExpedition | engine/sim/src/ai/ai_engine.hpp | derived from: standing complemen
 kStateWithWidePostCursor | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 24 (kStateWithRaidDeadline + 1), for the 32-bit guard post cursor
 kCartInside | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile inside the market's circle (the former per-market inside mask)
 kCartReached | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile the market's carts reach on roads (the former per-market reach mask)
+kEmergencyRun | engine/sim/src/ai/ai_engine.hpp | derived from: the sprawl branch's 9 Gigantes case (8 giants without tools while their donors held 23 to 29 t over the 20 t floor own_spare keeps): the least of those spares, 3 t

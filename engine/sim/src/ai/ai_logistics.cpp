@@ -873,8 +873,12 @@ bool Engine::kontor_known(const AiPlayer& p, const City& c) const {
     return city_known(p, c);
 }
 
-std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, std::uint8_t w,
-                                                 std::uint32_t* pickup, const Ship* ship, const City* previous) {
+bool Engine::tools_critical(const City& c, std::uint8_t w) const {
+    return rivals() && w == m_buildings.materials().tools && c.available(w) < kMinSupplyRun;
+}
+
+std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, std::uint8_t w, std::uint32_t* pickup,
+                                                 const Ship* ship, const City* previous, std::uint32_t min_run) {
     // An own city on another island with goods to spare, else the cheapest Kontor
     // of a partner with a trade treaty.
     const auto& m = m_buildings.materials();
@@ -921,11 +925,11 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
                 if (takes || std::ranges::count(routed_wares(p, 0, c), w) != 0) {
                     continue;
                 }
-                const auto spare = own_spare(c, w, reserve, is_home(p, c));
+                const auto spare = own_spare(c, w, reserve, is_home(p, c), min_run);
                 if (spare == 0) {
                     continue;
                 }
-                const auto available = pickup ? unbooked(p, c, w, spare) : spare;
+                const auto available = pickup ? unbooked(p, c, w, spare, min_run) : spare;
                 if (available == 0) {
                     continue;
                 }
@@ -961,7 +965,7 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
             if (t == nullptr || t->sell_price >= 1000) {
                 continue;
             }
-            const auto available = partner_spare(p, c, w);
+            const auto available = partner_spare(p, c, w, min_run);
             if (available == 0) {
                 continue;
             }
@@ -973,6 +977,12 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
                     *pickup = available;
                 }
             }
+        }
+        // Open1602: a city out of tools builds nothing. Where no source spares a full run, a small
+        // one gets construction going (sprawl branch, 9 Gigantes: none of eight giants got tools
+        // while their donors held 23 to 29 t). Forecasts keep counting full runs only.
+        if (!nearest && !best && pickup && min_run == kMinSupplyRun && tools_critical(to, w)) {
+            return supply_source(p, to, w, pickup, ship, previous, kEmergencyRun);
         }
         return nearest ? nearest : best;
     }
@@ -1262,7 +1272,8 @@ std::vector<std::uint8_t> Engine::routed_wares(AiPlayer& p, std::uint32_t ship, 
     return routed;
 }
 
-std::uint32_t Engine::own_spare(const City& c, std::uint8_t w, std::uint32_t reserve, bool home) const {
+std::uint32_t Engine::own_spare(const City& c, std::uint8_t w, std::uint32_t reserve, bool home,
+                                std::uint32_t min_run) const {
     // Open1602: what an improved computer's city can give of a ware to another of its cities. One
     // where people live gives only what it makes beyond their use, keeping 20 t, so that a city the
     // runs bring a ware to does not pass it on (it ran dry itself). The home city also keeps what
@@ -1270,6 +1281,7 @@ std::uint32_t Engine::own_spare(const City& c, std::uint8_t w, std::uint32_t res
     // 18 t ran out of it within the hour. A colony does not: kept back there, the cloth and alcohol
     // it made for the home city lay in its Kontor while the home city went without. A city where
     // nobody lives gives all beyond the reserve.
+    const std::uint32_t floor = 20 * kTon;
     std::uint32_t keep = reserve;
     if (population(c) != 0 && demand(c, w) != 0) {
         if (supply(c, w) <= demand(c, w)) {
@@ -1279,14 +1291,27 @@ std::uint32_t Engine::own_spare(const City& c, std::uint8_t w, std::uint32_t res
             if (home) {
                 return 0;
             }
-            keep = std::max<std::uint32_t>({reserve, 20 * kTon, kSpareKeepMinutes * demand(c, w)});
+            keep = std::max<std::uint32_t>({reserve, floor, kSpareKeepMinutes * demand(c, w)});
         } else {
-            keep = std::max<std::uint32_t>({reserve, 20 * kTon, home ? kSpareKeepMinutes * demand(c, w) : 0U});
+            keep = std::max<std::uint32_t>({reserve, floor, home ? kSpareKeepMinutes * demand(c, w) : 0U});
         }
     }
     // Less than kMinSupplyRun is not worth a run: ships sailed for a ton or four and crowded the
     // narrow harbours of the cities they left.
-    return c.stock(w) >= keep + kMinSupplyRun ? c.stock(w) - keep : 0;
+    if (c.stock(w) >= keep + kMinSupplyRun) {
+        return c.stock(w) - keep;
+    }
+    if (min_run >= kMinSupplyRun) {
+        return 0;
+    }
+    // A small run for tools (supply_source) takes what lies beyond the 20 t floor, only from a
+    // donor whose stock did not fall over the last kSpareKeepMinutes: its planned houses wait
+    // while a city with no tools builds nothing. unbooked() then deducts other runs' loads.
+    const auto hour = c.ledger.last_minutes(w);
+    if (hour.size() > kSpareKeepMinutes && hour.back().stock < hour[hour.size() - 1 - kSpareKeepMinutes].stock) {
+        return 0;
+    }
+    return c.available(w) >= floor + min_run ? c.available(w) - floor : 0;
 }
 
 std::uint64_t Engine::kontor_offer(const City& c, std::uint8_t w) const {
@@ -1308,7 +1333,7 @@ std::uint32_t Engine::still_loads(std::uint32_t amount, std::uint32_t aboard, bo
     return passed || amount <= aboard ? 0U : amount - aboard;
 }
 
-std::uint32_t Engine::partner_spare(AiPlayer& p, const City& c, std::uint8_t w) {
+std::uint32_t Engine::partner_spare(AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t min_run) {
     // Open1602: what an improved computer can still buy of a ware at a partner's Kontor: what it
     // sells beyond what it keeps (and 5 t), less what the computer's own runs are already on their
     // way to load there; natives only for as much as the goodwill there pays for. Bought on what
@@ -1327,10 +1352,11 @@ std::uint32_t Engine::partner_spare(AiPlayer& p, const City& c, std::uint8_t w) 
         const std::uint32_t per_ton = std::max<std::uint32_t>(1, m_world.goods().price(w) * 42U / 128U);
         spare = std::min<std::uint64_t>(spare, std::uint64_t{goodwill} / per_ton * kTon);
     }
-    return unbooked(p, c, w, spare);
+    return unbooked(p, c, w, spare, min_run);
 }
 
-std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare) {
+std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare,
+                               std::uint32_t min_run) {
     // Every ship's route that loads there, the computer's own and other buyers': bought on its own
     // runs alone, every other purchase at a computer's Kontor still came back empty. Open1602 (C2):
     // a player sees only the Kontor's offer, not where others' ships are bound or what they carry,
@@ -1360,7 +1386,7 @@ std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::
             booked += still_loads(amount, o.load(w), o.route.one_way && i < o.route.current);
         }
     }
-    return spare >= booked + kMinSupplyRun ? static_cast<std::uint32_t>(spare - booked) : 0;
+    return spare >= booked + min_run ? static_cast<std::uint32_t>(spare - booked) : 0;
 }
 
 std::uint32_t Engine::supply_load(AiPlayer& p) {
@@ -1716,6 +1742,14 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
             log(p, "supply ship %u: ware %u (%u t) from city %u/%u to %u/%u, %u s away%s", s.id, first->ware,
                 first->amount / kTon, src1.island, src1.index, home.island, home.index, seconds,
                 second ? ", and a second ware" : "");
+            // Small runs for tools (supply_source's kEmergencyRun fallback), counted from the log.
+            for (const auto& pick : {first, second}) {
+                if (pick && tools_critical(home, pick->ware) && pick->amount < kMinSupplyRun) {
+                    const City& from = m_world.cities()[pick->source];  // ai-view: Buchung: log
+                    log(p, "small tool run: ship %u, %u t from city %u/%u to %u/%u", s.id, pick->amount / kTon,
+                        from.island, from.index, home.island, home.index);
+                }
+            }
         }
     }
     return true;
