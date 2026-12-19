@@ -12,13 +12,16 @@ Each numbered step is a separate review and measurement boundary. Split independ
 |---|---|---|
 | 0–1 | Current Improved AI | Reproducible supply decisions and fixes for confirmed mistakes |
 | 2 | 1 | Reliable delivery estimates and route choices |
-| 3 | 0 | Verified market reach and town and farm candidates |
-| 4 | 1–3 | Recovery and safe redevelopment |
+| 2b | 2 | Small tool runs for a city out of tools |
+| 3 | 0 | Verified market reach, mine chains, districts, frontier markets, town and farm candidates |
+| 4 | 1–3 | Recovery, safe redevelopment and bounded district growth |
 | 5 | 1–4 | Industrialist playable in controlled tests with save support |
 | 6 | 5 | Diplomacy and defense tested under economic pressure |
 | 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games |
 
 Keep decisions in the [existing AI](../../engine/sim/src/ai/). Shared code answers whether a plan is affordable, reachable and supplied. Strategy chooses which feasible goal to pursue. Difficulty retains its current visibility, timing, force and expansion constraints. Classic AI, scripted seats and pirates keep their current paths. Preserve scenario objectives and fixed forces. No second simulation, planner hierarchy or new personality picker required.
+
+**Sprawl reference.** Branch `p0mz0r/sprawling-ai` grows large islands much further (9 Gigantes save). Its parts are ported here one at a time, never merged as a whole: mine chains, districts and frontier markets in step 3, small tool runs as step 2b, the material budget and rolling district growth in step 4, and per-character growth scope in step 5. Its fire rebuild lives on `p0mz0r/fire-rebuild`. Its Aggressor fixes belong with the Aggressor work. Where the `p0mz0r/sprawling-aggressor` worktree has a newer version of a part, port that one. Sprawl's own runs count as mechanism evidence only.
 
 ## 0. Establish the baseline
 
@@ -26,6 +29,7 @@ Keep decisions in the [existing AI](../../engine/sim/src/ai/). Shared code answe
 - Capture the existing decision log with `O1602_AI_LOG=1` and per-player benchmark output. Trace one decision from observation through issued order to delivery or production. Add diagnostic fields only where an outcome cannot be reconstructed. Key events by player, island, city, good and simulation time. Logging must leave commands and random draws unchanged.
 - Freeze paired cases before changing behavior. Include a healthy control, scarce opening, disconnected supply, cramped coast and giant island across the relevant experiments. Run each question separately within the [measurement limits](../ai-measurement.md).
 - Define a supplied resident as an occupant of a house whose current class has all required goods and service coverage under active rules. Use actual fulfillment where available. If only city stock and building coverage are observable, report those separately and label the proxy. For density, fix the usable land denominator before either run. Report operating income excluding initial treasury and one-off receipts, alongside cash and outstanding commitments.
+- Before porting sprawl parts, record a giant-island baseline on the 9 Gigantes save, including tick cost (at the branch point: 24.4 ms mean tick, 74% in the computer players). Sprawl's `reserve_goods` books construction use only once an order succeeds. That changes the goods ledger the measurement scripts read. Land it first and re-baseline, or measure it on its own.
 
 ## 1. Find the cause of food shortages
 
@@ -53,13 +57,19 @@ Add the smallest failing case to `test_ai_chains.cpp` or `test_ai.cpp` before ed
 
 Compare arrival error, delivered tonnes per ship-minute, longest gap, stockouts, upkeep and simulation cost under both hold settings. Direct service should survive on short routes. Defer relays if they cannot beat direct service after handling costs.
 
+### 2b. Small tool runs
+
+A city out of tools builds nothing. Sprawl sends a run of a few tonnes when no source spares a full run (`kEmergencyRun`, `tools_critical`, `min_run` in `supply_source`, `own_spare` and `partner_spare`). Both branches rewrote `supply_source`, `home_supply_route`, `partner_spare`, the counting of booked loads and fleet sizing. Rebuild the idea on this step's routing by assigned ship and its stock booking. Do not cherry-pick. A donor gives only stock it does not draw down, and one run already bringing tools suppresses a second. Test a city with no tools whose donors hold just over their reserve. Compare time to the next construction and the donor's own shortages.
+
 ## 3. Verify reach before optimizing land use
 
-- **Correctness first.** In `ai_engine.hpp` and `ai_sites.cpp`, entries 64 onward share bit 63. Test 63, 64 and 65 eligible markets or Kontors. Place a spur where different buildings supply territory and road reach, then a valid 65th-market spur. Reverse insertion order. Compare `cart_reaches` with per-building pathfinding. If confirmed, verify ambiguous intersections against individual buildings while preserving the cheap unambiguous path. Measure tick time and memory at Grez scale (191 markets).
-- **Housing.** Use `ai_sites.cpp` and `ai_landuse.cpp` to score rotations of the [service core and side-opening blocks](playbook.md#residential-growth) alongside current candidates. Check road access, current and future service coverage, fire safety, market territory and terrain. Keep individual placements for irregular coasts. Derive reservations from the current plan where possible and release invalid ones after damage.
-- **Production.** Compare feasible field area, processor walking distance, road access and cart contention. Test a high-field site far from a mill against a smaller connected site. Use observed output and upkeep under both bread rules. Treat remembered farm ratios as hypotheses.
+- **Correctness first.** Main lifted the 64-market limit of improved computers' cities (#946, merged here). Recheck the 63, 64 and 65 market or Kontor cases and the Grez scale (191 markets) against per-building pathfinding instead of fixing the shared bit. Remove the leftover 64-market check from ported sprawl code (`develop_mine`).
+- **Mine chains.** Port sprawl's `develop_mine`, `rearm_mines` and `mineable` (`ai_sites.cpp`, `ai_planner.cpp`), which replace `deposit_access`, `reachable_deposit` and the `claim_land` path for Improved computers, together with the early mine check in `run_stage`. One search over all slopes beside a deposit, then markets and road towards the vein. A failed search waits until the city can pay for what it lacked. `SlotState.attempts` then holds a building id above 255 without a format change. Document that second meaning and test it on reload under the step 5 persistence rule. Test a deposit on own land, on free land several markets away and behind another city's land.
+- **Housing.** Start from sprawl's districts: the `TownZone` extension, `choose_district`, house scores by present and future service coverage, central plots kept for public buildings, `chapel_site`, `service_swap` and the pioneer bonus in `search_public`. Then use `ai_sites.cpp` and `ai_landuse.cpp` to score rotations of the [service core and side-opening blocks](playbook.md#residential-growth) alongside these candidates. Check road access, current and future service coverage, fire safety, market territory and terrain. Keep individual placements for irregular coasts. Derive reservations from the current plan where possible and release invalid ones after damage.
+- **Frontier markets.** Port sprawl's `expand_frontier`, `claim_by_path` with a local target, `frontier_markets` and the windowed `walk_ground`. A town claims open land with a market and road after a new building or once its sites run out, within a market ceiling scaled by cash and income. Derive its fixed distances and batch sizes from the rules or add them to the constants allowlist. Measure tick time separately for this and for the extra task steps per visit in `run_task`.
+- **Production.** Compare feasible field area, processor walking distance, road access and cart contention. Keep field ground clear of other buildings (sprawl's `protect_fields`). Test a high-field site far from a mill against a smaller connected site. Use observed output and upkeep under both bread rules. Treat remembered farm ratios as hypotheses.
 
-Require correct market identity in every fixture. Measure serviced residents per usable tile, unserved houses during upgrades, sustained harvest per tile, processor idle time and search cost. Reject prettier layouts that reduce service or starve processors.
+Require correct market identity in every fixture. Measure serviced residents per usable tile, unserved houses during upgrades, sustained harvest per tile, processor idle time, search cost and tick time on the 9 Gigantes save. Reject prettier layouts that reduce service or starve processors.
 
 ## 4. Recover and redevelop safely
 
@@ -67,6 +77,8 @@ Require correct market identity in every fixture. Measure serviced residents per
 2. Remove and restore a luxury. Keep `chosen_tax` responsive to happiness. Test temporary imports, suspending dispensable upkeep and preserving recovery inputs. Restore paused capacity as demand and cash recover. Verify income, reserves and time to resume advancement in `test_ai_debt.cpp`, `test_ai_budget.cpp` and `test_ai_ascent.cpp`.
 3. For redevelopment, identify a specific serviceable housing gain. Require replacement production, observed deliveries covering demand, destination stock covering the next replenishment gap and cash for rebuilding. Recheck immediately before demolition. Replace one section, verify supply and income, then reconsider. Interrupt shipping before and after the first removal. Stop further demolition, restore supply and allow local rebuilding if imports fail. Keep local industry when moving it brings no net gain.
 4. Test optional second-region growth separately from disaster recovery. Require independently affordable supply and spare transport. Stop expansion if the original capital loses coverage or operating income turns negative. Test finite mines, exhausted gold and a healthy capital with no viable second site. Skipping expansion is valid.
+5. **Material budget.** Port sprawl's building material forecast before rolling growth: `growth_materials`, `district_materials`, `tool_floor`, buying at full price when free tools no longer cover a house and an upgrade, selling only above the forecast, the `additional_smith` and `saving_for_smith` checks and the `keeps_upgrades` gates. Never lock house ascents or hold lower classes' services for a higher class's building. That collapsed into debt in the Aggressor runs.
+6. **Rolling district growth.** Port sprawl's `develop_district` and `growth_batch`. Once a city has a substantial core, each visit plans food, timber, tools, services, processing and luxury crops, then the next batch of houses, independent of the stage orders. Sprawl runs this in every city past the threshold, which amounts to several housing regions. Apply item 4's stop rule to it: pause growth in a city when the capital loses coverage or operating income turns negative, not only while the batch is affordable. Which cities grow is a character choice (step 5).
 
 ## 5. Add Industrialist in controlled games
 
@@ -90,6 +102,8 @@ Use existing goals and stances in `ai_strategy.cpp`. Apply these priorities when
 | Visible buyer with spare demand | Protect domestic reserves, test competitive offers using known bids and count realized net sales | Withdraws loss-making offers when demand disappears |
 | Crowded capital | Compare redevelopment, safe shared settlement, independent second region and acquisition of essential land | Rejects permanently loss-making growth and preserves existing supply |
 | Attack or blocked essential resource | Defend immediately, counterattack when solvent and supplied, seek peace once objective ends | Resumes trade and civilian transport after conflict |
+
+**Growth scope.** Mine chains, districts, land claims and the material budget stay shared. The scope of rolling district growth and frontier markets is strategy. Industrialist grows the capital and adds a second housing region only under step 4 item 4. Settler may keep sprawl's growth in every city past the threshold. Trader, Conqueror and Aggressor keep their current growth until measured otherwise. Test that an Industrialist with a large colony still grows only the capital.
 
 Keep opening construction flexible. Test early food, cloth, tools and services against time to domestic tools, first positive operating income and failed starts. Use rule-derived costs and demand. Avoid fixed tax rates, exact fleet counts and layout quotas from the [interview](playbook.md).
 
