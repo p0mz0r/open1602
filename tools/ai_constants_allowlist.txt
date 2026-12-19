@@ -166,3 +166,12 @@ kTried | engine/sim/src/ai/ai_sites.cpp | derived from: the largest std::uint8_t
 4 | engine/sim/src/ai/ai_sites.cpp | derived from: the four orthogonal orientations of a mine against its rock (kStep)
 8000 | engine/sim/src/ai/ai_planner.cpp | derived from: the stage orders' existing Gold8000 (stage_gold(8000)), also used to open the first local mine after urgent needs (run_stage)
 kEmergencyRun | engine/sim/src/ai/ai_engine.hpp | derived from: the sprawl branch's 9 Gigantes case (8 giants without tools while their donors held 23 to 29 t over the 20 t floor own_spare keeps): the least of those spares, 3 t
+
+# District placement.
+kDistrictHouses | engine/sim/src/ai/ai_tables.hpp | derived from: the largest default housing order, before scaling by land
+48 | engine/sim/src/ai/ai_tables.hpp | derived from: houses(48) in the default computer orders
+12 | engine/sim/src/ai/ai_sites.cpp | derived from: kZoneSpareHouses, the largest batch to keep together
+24 | engine/sim/src/ai/ai_sites.cpp | derived from: two overlapping road positions per two-tile house in a batch of twelve
+3 | engine/sim/src/ai/ai_planner.cpp | derived from: two ordinary public site attempts and one interior chapel search for blocked pioneers
+3 | engine/sim/src/ai/ai_build.cpp | derived from: mark all three chapel searches exhausted after a failed house replacement
+3 | engine/sim/src/ai/ai_sites.cpp | derived from: sprawl's three frontage positions per existing home and three-tile central reserve for public buildings

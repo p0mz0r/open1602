@@ -315,9 +315,15 @@ struct Extension {
 /// Open1602: the town zone of a city (Engine::town_zone()).
 struct TownZone {
     bool valid = false;
-    std::int32_t cx = 0;  ///< the middle: of the market nearest the Kontor, else of the Kontor
+    std::int32_t cx = 0;  ///< centre of the district currently growing
     std::int32_t cy = 0;
     std::int32_t radius = 0;  ///< houses within it, fields outside
+    bool district = false;
+    std::uint32_t house_sites = 0;
+    std::uint32_t without_chapel = 0;
+    std::uint32_t without_fire = 0;
+    std::vector<ServiceGrant> services{};  ///< service centres for prospective house sites
+    std::vector<Catchment> fields{};       ///< productive ground to keep clear
 };
 /// Whether tile (x, y) lies in circle `a`, as the circle's workers find their goals.
 [[nodiscard]] bool in_circle(const Catchment& a, std::int32_t x, std::int32_t y);
@@ -821,7 +827,7 @@ public:
                                            std::uint32_t best_lost) noexcept;
     /// Whether a long new road (road_three) lets a slot search its sites again. Improved
     /// computers: not a tower, nor an iron mine or a doctor whose search failed through (a doctor
-    /// fails through after a house pulled down for it could not take it, doctor_swap).
+    /// fails through after a house pulled down for it could not take it, service_swap).
     [[nodiscard]] static bool road_resets(bool improved, std::size_t slot, std::uint16_t fail_level) noexcept;
     /// Improved computers: whether its cities lack a crop's good for a war: used beyond what they
     /// make (`short_of`), none of its islands grows a crop for it (`grown`, crop_available), and a
@@ -1377,6 +1383,7 @@ private:
     /// Open1602 (PB.7c): whether at least the slot's min_houses of the city's houses lack its
     /// service while their class or the next one needs it.
     [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
+    bool settling_district(const AiPlayer& p, const CityPlan& r) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);
     /// Improved computers: a tailor where the cloth store is full and the people (or the next rise) wear clothes.
@@ -2105,10 +2112,10 @@ private:
     std::uint16_t slot_fail(AiPlayer& p, std::uint8_t slot);
     [[nodiscard]] std::int32_t slot_present(const AiPlayer& p, std::uint8_t slot) const;
     std::size_t demolish_tile(AiPlayer& p, std::int32_t x, std::int32_t y);  ///< buildings removed
-    /// Open1602: with no site for a doctor (task_public), pull down the city's house in whose place
-    /// it reaches the most houses without one, the doctor walking to them, and build it there;
-    /// true if it did.
-    bool doctor_swap(AiPlayer& p, const PublicTask& def);
+    std::optional<BuildItem> chapel_site(const AiPlayer& p, const assets::BuildingType& chapel, std::int32_t hx,
+                                         std::int32_t hy) const;
+    /// Last resort for a doctor or chapel: replace one house if the service reaches enough others.
+    bool service_swap(AiPlayer& p, const PublicTask& def);
 
     Simulation& m_sim;
     World& m_world;
@@ -2322,6 +2329,7 @@ private:
     /// free and town land; kept while the island's tiles stay the same, and found again from them
     /// alone after a game is loaded.
     const TownZone& town_zone(AiPlayer& p);
+    void choose_district(const AiPlayer& p, TownZone& z) const;
     /// The same; the town style is drawn into `draw` when it has none yet, and with no `draw` taken
     /// from p.town_seed as it is (land_use(), which asks only once it is drawn). A city's zone is
     /// kept for it whoever asks: its seed is the player's and does not change once drawn.

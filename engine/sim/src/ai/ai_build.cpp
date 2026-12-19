@@ -197,7 +197,7 @@ std::int32_t Engine::road_three(AiPlayer& p, std::int32_t x, std::int32_t y, std
     if (placed >= 7) {
         if (CityPlan* r = current_plan(p)) {
             for (std::size_t i = 0; i < r->slots.size(); ++i) {
-                if (road_resets(!classic(), i, r->slots[i].fail_level)) {
+                if (road_resets(i == kSlotKapelle ? settling_district(p, *r) : !classic(), i, r->slots[i].fail_level)) {
                     r->slots[i].attempts = 0;
                 }
             }
@@ -739,6 +739,7 @@ void Engine::task_houses(AiPlayer& p) {
         return;
     }
     if (s.best > 0) {
+        // step 4: recheck the upgrade reserve after the house search.
         const std::uint32_t variants = std::max<std::uint32_t>(b->rand_count, 1);
         const std::uint32_t pick = rng().below(variants);
         const assets::BuildingType* v = m_buildings.by_record(b->record + pick * b->rand_add);
@@ -760,6 +761,9 @@ void Engine::task_houses(AiPlayer& p) {
             const assets::ServiceBits sv = house_services(p.island, s.best_x0, s.best_y0);
             if ((sv & (hs::kKapelle | hs::kKirche)) == 0) {
                 r->flags &= ~city_flag::kKapelle;
+                if (settling_district(p, *r) && m_buildings.first_house(1)) {
+                    slot_ok(p, kSlotKapelle);
+                }
             }
             if ((sv & (hs::kSchule | hs::kHochschule)) == 0) {
                 r->flags &= ~city_flag::kSchule;
@@ -800,9 +804,38 @@ void Engine::task_public(AiPlayer& p, std::uint8_t task) {
     pop(p);
     refund(p);
     r->flags |= def->flag;
-    const Search s = p.search;
-    if (s.best < 1 || s.extra < def->min_houses) {
-        if (rivals() && def->slot == kSlotKlinik && doctor_swap(p, *def)) {
+    Search s = p.search;
+    const bool chapel = def->slot == kSlotKapelle && settling_district(p, *r) && m_buildings.first_house(1);
+    bool serves_pioneers = false;
+    if (chapel) {
+        const auto* b = by_id(def->id);
+        if (!b) {
+            return;
+        }
+        // Even a single isolated pioneer can occupy the city's only upgrade queue.
+        std::optional<BuildItem> fallback;
+        for (const auto& h : m_world.houses()) {  // ai-view: eigen: pioneers of this district
+            if (h.island != p.island || h.city != p.city || h.resident_class != 0 || (h.services & def->service)) {
+                continue;
+            }
+            if (s.best > 0 && reaches(s.best_x0, s.best_y0, s.rotation ? b->size_y : b->size_x,
+                                      s.rotation ? b->size_x : b->size_y, b->radius, h.x, h.y, 2, 2)) {
+                serves_pioneers = true;
+                break;
+            }
+            if (!fallback && s.extra < def->min_houses) {
+                fallback = chapel_site(p, *b, h.x, h.y);
+            }
+        }
+        if (!serves_pioneers && fallback) {
+            s.best_x0 = fallback->x;
+            s.best_y0 = fallback->y;
+            s.rotation = fallback->rotation;
+            serves_pioneers = true;
+        }
+    }
+    if (!serves_pioneers && (s.best < 1 || s.extra < def->min_houses)) {
+        if (rivals() && !p.pirates && (def->slot == kSlotKlinik || chapel) && service_swap(p, *def)) {
             return;
         }
         if (s.best == 0 && slot_fail(p, def->slot) == 0 && def->roads_on_fail) {
@@ -834,7 +867,7 @@ bool Engine::road_resets(bool improved, std::size_t slot, std::uint16_t fail_lev
     if (slot == kSlotWoodTower || slot == kSlotStoneTower || slot == kSlotPirateTower) {
         return false;
     }
-    return !((slot == kSlotIronMine || slot == kSlotKlinik) && fail_level >= 2);
+    return !((slot == kSlotIronMine || slot == kSlotKlinik || slot == kSlotKapelle) && fail_level >= 2);
 }
 
 bool Engine::swap_pays(std::int32_t houses, std::uint64_t covered, std::uint32_t lost,
@@ -847,7 +880,8 @@ bool Engine::swap_prefers(std::int32_t houses, std::uint32_t lost, std::int32_t 
     return houses > best_houses || (houses == best_houses && lost < best_lost);
 }
 
-bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
+bool Engine::service_swap(AiPlayer& p, const PublicTask& def) {
+    // A chapel can replace only a pioneer and serves by radius alone.
     // Open1602 (Merlin, 2026-11-25): with no site for a doctor that serves enough houses, an improved
     // computer pulls down one of its houses and builds the doctor in its place, where it covers the
     // most houses without one: a doctor is the size of a house, and the people lost are soon made
@@ -857,12 +891,13 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
     // costs fewer people. In p49b, 560 doctor searches found no site and 1,201 too few houses.
     const assets::BuildingType* b = by_id(def.id);
     const City* c = current_city(p);
-    // Only what it can pay now: the house is not pulled down for a doctor it then cannot build.
+    // Only what it can pay now: the house is not pulled down for a service it then cannot build.
     if (b == nullptr || c == nullptr || !affordable(p, *c, *b)) {
         return false;
     }
     const IslandMap& map = island_of(p.island).map;
-    const auto& houses = m_world.houses();
+    const bool chapel = def.slot == kSlotKapelle;
+    const auto& houses = m_world.houses();  // ai-view: eigen: only this city's houses
     const std::vector<std::uint8_t>& circle = circle_table(b->radius);
     const auto radius = static_cast<std::int32_t>(b->radius);
     const auto gap = [](std::int32_t origin, std::int32_t size, std::int32_t house) {
@@ -947,7 +982,7 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
         std::uint32_t lost = 0;
     } best;
     for (const House& cand : houses) {
-        if (cand.island != p.island || cand.city != p.city) {
+        if (cand.island != p.island || cand.city != p.city || (chapel && cand.resident_class != 0)) {
             continue;
         }
         const MapCell& cell = map.top(cand.x, cand.y);
@@ -962,7 +997,9 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
         std::uint64_t covered = 0;
         bool flooded = false;
         for (const House& o : houses) {
-            if (&o == &cand || !lacks_doctor(o, *c)) {
+            if (&o == &cand || (chapel ? (o.island != p.island || o.city != p.city || o.resident_class != 0 ||
+                                          (o.services & def.service))
+                                       : !lacks_doctor(o, *c))) {
                 continue;
             }
             const std::int32_t dx = gap(x0, w, o.x);
@@ -970,11 +1007,11 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
             if (dy > radius || dx > circle[static_cast<std::size_t>(dy)]) {
                 continue;
             }
-            if (!flooded) {
+            if (!chapel && !flooded) {
                 flood(x0, y0);
                 flooded = true;
             }
-            if (walked_to(o)) {
+            if (chapel || walked_to(o)) {
                 ++count;
                 covered += o.inhabitants64;
             }
@@ -992,8 +1029,8 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
     if (best.x < 0) {
         return false;
     }
-    log(p, "city %u/%u: pulls down the house at %d,%d for a doctor that reaches %d houses", p.island, p.city, best.x,
-        best.y, best.houses);
+    log(p, "city %u/%u: pulls down the house at %d,%d for a %s that reaches %d houses", p.island, p.city, best.x,
+        best.y, chapel ? "chapel" : "doctor", best.houses);
     // Pulling down and building are one step (the demolition clears the tiles at once): nothing
     // else spends the gold in between.
     if (demolish_tile(p, best.x, best.y) == 0) {
@@ -1001,10 +1038,10 @@ bool Engine::doctor_swap(AiPlayer& p, const PublicTask& def) {
     }
     if (!can_place(p, *b, best.x, best.y, w, h) || build(p, {BuildItem{def.id, best.x, best.y, 0, 0}}, false) == 0) {
         // An error, not a choice: no second house goes until the slot's searches start anew.
-        log(p, "error: city %u/%u: no doctor at %d,%d after its house was pulled down", p.island, p.city, best.x,
+        log(p, "error: city %u/%u: no service at %d,%d after its house was pulled down", p.island, p.city, best.x,
             best.y);
         if (CityPlan* r = current_plan(p)) {
-            r->slots[def.slot].attempts = 2;
+            r->slots[def.slot].attempts = chapel ? 3 : 2;
             r->slots[def.slot].fail_level = 2;
         }
         return true;

@@ -210,6 +210,27 @@ Site gen_sized(const Segment& s, std::int32_t cx, std::int32_t cy, std::int32_t 
 
 namespace {
 
+// Only a preference: a crowded island can still use the last available plot.
+// For farms measure the field belt too, so another farm cannot count the same
+// ground as its own. Shared ground is already supporting multiple farms.
+std::int32_t protect_fields(const TownZone* zone, const Site& site, std::int32_t belt, std::int32_t score) {
+    if (zone == nullptr || zone->fields.empty() || score <= 0) {
+        return score;
+    }
+    std::int32_t overlap = 0;
+    for (const auto& a : zone->fields) {
+        const auto first = a.min();
+        const int right = std::min(site.x1 + belt, first.x + static_cast<int>(a.width()) - 1);
+        const int bottom = std::min(site.y1 + belt, first.y + static_cast<int>(a.height()) - 1);
+        for (int y = std::max(site.y0 - belt, first.y); y <= bottom; ++y) {
+            for (int x = std::max(site.x0 - belt, first.x); x <= right; ++x) {
+                overlap += in_circle(a, x, y);
+            }
+        }
+    }
+    return overlap == 0 ? score + 2 * kZoneTier : std::max(1, score / (1 + overlap));
+}
+
 /// Open1602: a farm's or a workshop's score, raised above every site deeper in the town zone when
 /// its middle lies more than `margin` tiles beyond the zone's edge (a negative margin: less than so
 /// many inside it).
@@ -410,6 +431,17 @@ TownStyle town_style(std::uint32_t seed, std::uint16_t island, std::uint8_t city
     return t;
 }
 
+namespace {
+
+/// The sites of a w x h building beside the tile (x, y): east, west, south and north of it.
+std::array<std::pair<std::int32_t, std::int32_t>, 4> sites_beside(std::int32_t x, std::int32_t y, std::int32_t w,
+                                                                  std::int32_t h) {
+    return {std::pair{x + 1, y - h / 2}, std::pair{x - w, y - h / 2}, std::pair{x - w / 2, y + 1},
+            std::pair{x - w / 2, y - h}};
+}
+
+}  // namespace
+
 TownStyle Engine::town_style_of(AiPlayer& p) {
     if (p.town_seed == 0) {
         p.town_seed = rng().below(0xFFFFFFFFU) + 1;
@@ -521,7 +553,113 @@ const TownZone& Engine::plan_zone(const AiPlayer& p, AiPlayer* draw) {
     z.cx = mx;
     z.cy = my;
     z.radius = std::min(r, kZoneMaxRadius);
+    if (!rivals() || p.pirates || houses < static_cast<int>(kDistrictHouses)) {
+        return z;
+    }
+    z.fields = work_circles(p);
+    // Keep the centre column(s) and row(s), including even-sized rotated buildings.
+    std::vector<std::uint32_t> ids;
+    const auto circles = own_circles(p, [](const assets::BuildingType& b) { return service_of(b) != 0; }, &ids);
+    for (std::size_t i = 0; i < circles.size(); ++i) {
+        const auto& a = circles[i];
+        if (const auto* service = by_id(ids[i])) {
+            z.services.push_back(
+                {service_of(*service), a.centre.x, a.centre.y, 1U + a.parity_x, 1U + a.parity_y, a.radius});
+        }
+    }
+    choose_district(p, z);
     return z;
+}
+
+void Engine::choose_district(const AiPlayer& p, TownZone& z) const {
+    // Pick a market with room alongside its roads. Finish a partial neighbourhood
+    // before opening another. Recompute from the map, including after loading.
+    std::int32_t best = 0;
+    using Site = std::pair<int, int>;
+    std::vector<Site> selected, sites;
+    Site centre;
+    for (const auto& market :
+         own_circles(p, [](const assets::BuildingType& b) { return b.prod_kind == prod::kMarket; })) {
+        const auto cx = market.centre.x;
+        const auto cy = market.centre.y;
+        // Open1602: only open districts that touch the original town zone.
+        if (zone_excess(z, cx, cy, cx, cy) > kZoneMinRadius) {
+            continue;
+        }
+        sites.clear();
+        std::int32_t homes = 0;
+        std::int32_t services = 0;
+        std::int32_t industry = 0;
+        for (auto y = cy - kZoneMinRadius; y <= cy + kZoneMinRadius; ++y) {
+            for (auto x = cx - kZoneMinRadius; x <= cx + kZoneMinRadius; ++x) {
+                const Tile t = tile(p.island, x, y);
+                if (!t.valid() || t.city != p.city) {
+                    continue;
+                }
+                if (t.origin && t.kind == kind::kBuilding) {
+                    if (t.prod == prod::kHouse) {
+                        ++homes;
+                    } else if (t.prod >= prod::kPublicFirst && t.prod <= prod::kPublicLast) {
+                        ++services;
+                    } else if (t.prod != prod::kMarket) {
+                        ++industry;
+                    }
+                }
+                if (t.kind != kind::kRoad) {
+                    continue;
+                }
+                for (const auto& [x0, y0] : sites_beside(x, y, 2, 2)) {
+                    const auto free = [&](int tx, int ty) {
+                        const Tile a = tile(p.island, tx, ty);
+                        return a.valid() && a.city == p.city && (a.kind == kind::kGround || a.kind == kind::kForest);
+                    };
+                    if (free(x0, y0) && free(x0 + 1, y0) && free(x0, y0 + 1) && free(x0 + 1, y0 + 1) &&
+                        !std::ranges::any_of(z.fields, [&](const Catchment& a) { return in_circle(a, x0, y0); })) {
+                        sites.emplace_back(x0, y0);
+                    }
+                }
+            }
+        }
+        const auto frontage = static_cast<int>(sites.size());
+        if (frontage < 4) {
+            continue;
+        }
+        const int score = std::min(frontage, 24) + 3 * std::min(homes, 12) + 4 * services - 4 * industry;
+        if (score > best) {
+            best = score;
+            selected.swap(sites);
+            centre = {cx, cy};
+        }
+    }
+    if (selected.empty()) {
+        // Until a market has roads, use the same housing allowance as town_zone.
+        z.house_sites = z.without_chapel = z.without_fire = kZoneSpareHouses;
+        return;
+    }
+    log(p, "city %u/%u: district at %d,%d", p.island, p.city, centre.first, centre.second);
+    z.district = true;
+    z.cx = centre.first;
+    z.cy = centre.second;
+    z.radius = kZoneMinRadius;
+    // A run of road offers overlapping positions. Pack each two-by-two footprint only once.
+    sites.clear();
+    for (const auto& [x, y] : selected) {
+        if (std::ranges::any_of(
+                sites, [&](const Site& a) { return std::abs(x - a.first) < 2 && std::abs(y - a.second) < 2; })) {
+            continue;
+        }
+        sites.emplace_back(x, y);
+        ++z.house_sites;
+        House future;
+        future.market = true;
+        for (const auto& a : z.services) {
+            if (reaches(a.x, a.y, a.w, a.h, a.radius, x, y, 2, 2)) {
+                future.services |= a.bit;
+            }
+        }
+        z.without_chapel += !has_services(future, m_buildings, 1);
+        z.without_fire += !(future.services & house_service::kBrunnen);
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -728,10 +866,41 @@ bool Engine::search_houses(AiPlayer& p) {
                   });
             const std::int32_t parity = std::abs(s.x - s.ref_x) + std::abs(s.y - s.ref_y);
             std::int32_t score = parity_penalty(acc.score, parity, 8);
+            // Open1602: outside the town, keep the distance penalty without service or field bonuses.
+            const auto out = zone ? zone_excess(*zone, c.x0, c.y0, c.x1, c.y1) : 0;
             if (zone != nullptr && score > 0) {
-                // Open1602: houses in the town zone first, the nearer its middle the better.
-                const std::int32_t out = zone_excess(*zone, c.x0, c.y0, c.x1, c.y1);
                 score = out <= 0 ? score + kZoneTier - 4 * (out + zone->radius) : std::max(1, score / (1 + out));
+            }
+            if (zone != nullptr && zone->district && score > 0) {
+                // Leave the central plots beside the market for public buildings.
+                const auto distance = out + zone->radius;
+                if (distance <= 3) {
+                    score = std::max(1, score / kZoneTier);
+                }
+            }
+            if (zone != nullptr && out <= 0 && zone->house_sites != 0 && m_buildings.first_house(1) && acc.market &&
+                score > 0) {
+                House future;
+                future.market = true;
+                for (const auto& a : zone->services) {
+                    if (reaches(a.x, a.y, a.w, a.h, a.radius, c.x0, c.y0, b->size_x, b->size_y)) {
+                        future.services |= a.bit;
+                    }
+                }
+                // Prefer sites that can rise now, then those with more stages covered.
+                if (has_services(future, m_buildings, 1)) {
+                    score += 2 * kZoneTier;
+                    for (std::uint8_t k = 2; k < kResidentClasses && has_services(future, m_buildings, k); ++k) {
+                        score += kZoneTier / (kResidentClasses - 1);
+                    }
+                } else if (const auto* chapel = by_id(id::kKapelle); chapel &&
+                                                                     (service_of(*chapel) & house_service::kKapelle) &&
+                                                                     !chapel_site(p, *chapel, c.x0, c.y0)) {
+                    continue;
+                }
+            }
+            if (out <= 0) {
+                score = protect_fields(zone, c, 0, score);
             }
             tally_site(p, true, acc.market, score);
             if (acc.market && score > s.best) {
@@ -809,6 +978,7 @@ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
             if (!classic() && takes_any_site(s.slot)) {
                 score = any_site(score);
             }
+            score = protect_fields(zone, c, 0, score);
             tally_site(p, acc.road, acc.market, score);
             if (acc.market && acc.road && score > s.best) {
                 s.best = score;
@@ -962,7 +1132,8 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
     // island with little forest), a second round takes a place with a few, whose woodcutter the
     // trees planted about it (task_farm) feed; the original's computer built none and ran out of wood.
     const bool sparse = woodcutter && s.phase == 1;
-    const bool improved = !woodcutter && !classic();
+    const auto* plan = woodcutter && rivals() && !p.pirates ? current_plan(p) : nullptr;
+    const bool improved = woodcutter ? plan && plan->slots[kSlotHouses].count >= kDistrictHouses : !classic();
     // Open1602: so too an improved rival's pasture where the city makes less food than it eats: a
     // second round takes a place with kSparseFarmFields fields. Its towns' leftover land had no
     // place with the usual 19 along the roads, and their people starved with gold in hand.
@@ -1004,8 +1175,9 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
                 if (!woodcutter) {
                     acc.score = 2 * s.remaining;
                 }
+                const auto area = catchment_of(*b, 0, {c.x0, c.y0});
                 rings(p, RingFilter::Own, c.x0, c.y0, c.x1, c.y1, 13,
-                      [&](const Tile& t, std::int32_t, std::int32_t, std::int32_t d) {
+                      [&](const Tile& t, std::int32_t x, std::int32_t y, std::int32_t d) {
                           if (d <= 1 && (t.kind == kind::kRoad || t.kind == kind::kBridge)) {
                               acc.road = true;
                           }
@@ -1019,13 +1191,21 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
                               if (raw_producer(t.ware) && d < 4) {
                                   acc.score -= 64 << (4 - d);
                               }
-                              // The trees next to the hut (the original's); Open1602 counts all
-                              // in the woodcutter's reach, so that it does not stand in a clearing
-                              // with a few trees beside a wood.
-                              if (t.ware == ware::kTree && d < (classic() ? 2 : 4)) {
-                                  ++acc.count;
-                                  acc.score += t.growth;
+                              if (t.ware != ware::kTree) {
+                                  return;
                               }
+                              // A new district hut needs its own trees, even in the sparse pass.
+                              if (zone != nullptr) {
+                                  if (!in_circle(area, x, y) ||
+                                      std::ranges::any_of(zone->fields,
+                                                          [&](const Catchment& a) { return in_circle(a, x, y); })) {
+                                      return;
+                                  }
+                              } else if (d >= (classic() ? 2 : 4)) {
+                                  return;
+                              }
+                              ++acc.count;
+                              acc.score += t.growth;
                               return;
                           }
                           farm_tile(acc, t, d, own, improved);
@@ -1034,8 +1214,9 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
                     acc.score += 32;
                 }
                 const std::int32_t parity = std::abs(s.x - s.ref_x) + std::abs(s.y - s.ref_y);
-                const std::int32_t score =
-                    outside_zone(zone, margin, c, away_from_town(parity_penalty(acc.score, parity, 4), acc.extra));
+                const std::int32_t score = protect_fields(
+                    zone, c, b->radius,
+                    outside_zone(zone, margin, c, away_from_town(parity_penalty(acc.score, parity, 4), acc.extra)));
                 const bool enough = woodcutter
                                         ? acc.count >= (sparse ? kSparseWoodTrees : 10)
                                         : acc.count >= (sparse_farm ? kSparseFarmFields : farm_rule(false).fields);
@@ -1099,8 +1280,10 @@ bool Engine::search_grain(AiPlayer& p) {
                       grain_tile(acc, t, d, improved);
                   });
             const std::int32_t parity = std::abs(s.x - s.ref_x) + std::abs(s.y - s.ref_y);
-            const std::int32_t score = outside_zone(
-                zone, margin, c, away_from_town((parity & 1) != 0 ? acc.score - 32 : acc.score, acc.extra));
+            const std::int32_t score =
+                protect_fields(zone, c, b->radius,
+                               outside_zone(zone, margin, c,
+                                            away_from_town((parity & 1) != 0 ? acc.score - 32 : acc.score, acc.extra)));
             if (acc.count >= farm_rule(true).fields && acc.road && acc.market && score > s.best &&
                 (!rivals() || cart_reaches(p, c.x0, c.y0, c.x1, c.y1, stub_road(c))) &&
                 farm_room(p, *b, c.x0, c.y0, c.x1, c.y1)) {
@@ -1472,6 +1655,31 @@ assets::ServiceBits Engine::house_services(std::uint16_t island, std::int32_t x,
     return h != nullptr ? h->services : 0;
 }
 
+// Chapels serve by radius and need no road access. Check a free plot near
+// a proposed or existing pioneer home without taking the house's own tiles.
+std::optional<BuildItem> Engine::chapel_site(const AiPlayer& p, const assets::BuildingType& chapel, std::int32_t hx,
+                                             std::int32_t hy) const {
+    const auto w = static_cast<int>(chapel.size_x);
+    const auto h = static_cast<int>(chapel.size_y);
+    for (int d = 1; d <= chapel.radius + std::max(w, h); ++d) {
+        for (int y = hy - d; y <= hy + d; ++y) {
+            const auto stride = std::abs(y - hy) == d ? 1 : 2 * d;
+            for (int x = hx - d; x <= hx + d; x += stride) {
+                if ((x < hx + 2 && x + w > hx && y < hy + 2 && y + h > hy) ||
+                    !reaches(x, y, chapel.size_x, chapel.size_y, chapel.radius, hx, hy, 2, 2)) {
+                    continue;
+                }
+                const auto t = tile(p.island, x, y);
+                if (t.city == p.city && (t.kind == kind::kGround || t.kind == kind::kForest) &&
+                    can_place(p, chapel, x, y, w, h)) {
+                    return BuildItem{chapel.id, x, y, 0, 0};
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 bool Engine::search_public(AiPlayer& p) {
     // The site that reaches the most houses without the service. Open1602 measures
     // from the building's centre over its whole reach (the original measures from a corner and
@@ -1482,6 +1690,8 @@ bool Engine::search_public(AiPlayer& p) {
         return true;
     }
     const auto& houses = m_world.houses();
+    const auto* plan = s.slot == kSlotKapelle ? current_plan(p) : nullptr;
+    const bool chapel = plan && settling_district(p, *plan) && m_buildings.first_house(1);
     const std::vector<std::uint8_t>& circle = circle_table(b->radius);
     const auto gap = [](std::int32_t origin, std::int32_t size, std::int32_t house) {
         const std::int32_t w = size - 1;
@@ -1511,6 +1721,7 @@ bool Engine::search_public(AiPlayer& p) {
             any = true;
             std::int32_t count = 0;
             std::int32_t reached = 0;
+            std::int32_t pioneers = 0;
             for (const House& h : houses) {
                 if (h.island != p.island || h.city != p.city) {
                     continue;
@@ -1519,10 +1730,16 @@ bool Engine::search_public(AiPlayer& p) {
                 const std::int32_t dy = gap(c.y0, c.h(), h.y);
                 if (dy <= b->radius && dx <= circle[static_cast<std::size_t>(dy)]) {
                     ++reached;
-                    count += (h.services & s.service) == 0 ? 1 : 0;
+                    if ((h.services & s.service) == 0) {
+                        ++count;
+                        pioneers += h.resident_class == 0;
+                    }
                 }
             }
             std::int32_t score = 32 * count;
+            if (chapel) {
+                score += pioneers * kZoneTier;
+            }
             if (!classic() && count != 0) {
                 // Open1602: of two sites that serve as many houses, the one amid more of them, where
                 // the town grows on around it; and a little chance, so that not every town looks
@@ -2346,17 +2563,6 @@ std::vector<BuildItem> Engine::GroundWalk::road_to(std::int32_t end) const {
     return road;
 }
 
-namespace {
-
-/// The sites of a w x h building beside the tile (x, y): east, west, south and north of it.
-std::array<std::pair<std::int32_t, std::int32_t>, 4> sites_beside(std::int32_t x, std::int32_t y, std::int32_t w,
-                                                                  std::int32_t h) {
-    return {std::pair{x + 1, y - h / 2}, std::pair{x - w, y - h / 2}, std::pair{x - w / 2, y + 1},
-            std::pair{x - w / 2, y - h}};
-}
-
-}  // namespace
-
 bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t target_y) {
     // Open1602: a market at the edge of the city's land towards (target_x, target_y), with a road
     // to it over the city's open ground from any of its roads (up to kClaimPath tiles). The search
@@ -2448,9 +2654,10 @@ bool Engine::farm_by_path(AiPlayer& p, const assets::BuildingType& b, bool grain
                           farm_tile(acc, t, d, b.ware, improved);
                       }
                   });
-            const std::int32_t score = outside_zone(zone, margin, c, away_from_town(acc.score, acc.extra));
-            if (acc.count >= rule.fields && acc.market && score > best &&
-                (!rivals() || cart_reaches(p, c.x0, c.y0, c.x1, c.y1, walk.road_to(i))) &&
+            const auto candidate = outside_zone(zone, margin, c, away_from_town(acc.score, acc.extra));
+            const auto score =
+                acc.market && acc.count >= rule.fields ? protect_fields(zone, c, b.radius, candidate) : 0;
+            if (score > best && (!rivals() || cart_reaches(p, c.x0, c.y0, c.x1, c.y1, walk.road_to(i))) &&
                 farm_room(p, b, c.x0, c.y0, c.x1, c.y1)) {
                 best = score;
                 best_end = i;
