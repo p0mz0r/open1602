@@ -1454,9 +1454,21 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     }
     // A prosperous city can otherwise spend every visit on the growing stage list before
     // reaching luxury(). Open its first local ore and gold lines after the urgent needs.
+    // Only while the income carries the mine and one market of its chain: an early mine took the
+    // aggressor into debt (sprawling-aggressor runs).
+    const auto chain_upkeep = [&](std::uint8_t slot) {
+        const auto def = need_def(slots(), slot, m_world.balance().computer_producers);
+        const auto* mine = def ? by_id(def->fixed) : nullptr;
+        const auto* market = by_id(id::kMarket);
+        return mine == nullptr || market == nullptr
+                   ? std::numeric_limits<std::int64_t>::max()
+                   : std::int64_t{mine->running_cost} + market->running_cost;
+    };
     if (rivals() && !p.pirates && r.stage >= stage::kCitizens && money >= stage_gold(8000) && !food_short(c) &&
-        !island_of(c.island).header.deposits.empty() && net_income(p) > 0) {
-        if (need_iron_mine(p, 1) || (r.stage >= stage::kMerchants && need_gold_mine(p))) {
+        !island_of(c.island).header.deposits.empty()) {
+        const std::int64_t income = std::min<std::int64_t>(net_income(p), gold_budget(p).net);
+        if ((income > chain_upkeep(kSlotIronMine) && need_iron_mine(p, 1)) ||
+            (r.stage >= stage::kMerchants && income > chain_upkeep(kSlotGoldMine) && need_gold_mine(p))) {
             return;
         }
     }
@@ -2442,9 +2454,6 @@ bool Engine::need_iron_mine(AiPlayer& p, std::uint32_t n) {
     // the vein would stand half built.
     if (c->stock(ware::kOre) >= 8 * kTon && !(rivals() && s.count == 0)) {
         s.attempts = blocked;  // enough ore
-        if (rivals()) {
-            log(p, "city %u/%u: enough ore in store for another mine", r->island, r->city);
-        }
         return false;
     }
     if (std::ranges::none_of(island_of(c->island).header.deposits,
