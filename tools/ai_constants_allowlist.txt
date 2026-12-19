@@ -161,3 +161,7 @@ kExpedition | engine/sim/src/ai/ai_engine.hpp | derived from: standing complemen
 kStateWithWidePostCursor | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 24 (kStateWithRaidDeadline + 1), for the 32-bit guard post cursor
 kCartInside | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile inside the market's circle (the former per-market inside mask)
 kCartReached | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile the market's carts reach on roads (the former per-market reach mask)
+kTried | engine/sim/src/ai/ai_sites.cpp | derived from: the largest std::uint8_t NeedDef::attempts, so a mine search that failed blocks the slot past any computer order's attempts (develop_mine)
+2 | engine/sim/src/ai/ai_sites.cpp | derived from: GroundWalk's existing -2 sentinel for a tile not reached; a step on land of nobody costing two, one for the ground and one for the market that must claim it (develop_mine's walk); and the near search reaching twice the first stop's cost plus kClaimPath
+4 | engine/sim/src/ai/ai_sites.cpp | derived from: the four orthogonal orientations of a mine against its rock (kStep)
+8000 | engine/sim/src/ai/ai_planner.cpp | derived from: the stage orders' existing Gold8000 (stage_gold(8000)), also used to open the first local mine after urgent needs (run_stage)
