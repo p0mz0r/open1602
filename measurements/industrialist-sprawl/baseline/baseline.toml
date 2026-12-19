@@ -1,0 +1,32 @@
+# Giant-island baseline before porting sprawl parts (implementation plan, step 0).
+# A baseline, not a plan for measure.py: three phases break the one-phase rule of the mechanism and
+# metric stages, and there is no change to judge, so there is no verdict.json.
+question = "How far do Improved computers grow the 9 Gigantes islands in 120 minutes, and at what tick cost, against the sprawl branch?"
+
+[start]
+save = "giants.o1602"   # copy of sprawling-ai/build/giants.o1602, kept in build/giant/
+sha256 = "fddba221b8f15ea1074cd98b53923b1168f30fa8b11c74cbdd1d2665425d9b87"
+game_time_s = 31508      # first AI trace stamp
+players = 13             # 10 computers (seat 0's human handed to a computer by bench), trader, pirate, natives
+level = "as saved (no tool command prints it)"
+
+[[arm]]
+name = "ind"
+source = "p0mz0r/industrialist c8796127 (clean tree; HEAD changes docs only over 1599ed64)"
+patch = "bench.cpp resume of a paused save, committed with this baseline"
+toolchain = "llvm-mingw-20261202 clang, Release -O3, static zlib (C:/tmp/open1602-release-deps)"
+sha256 = "9450f2e5a24733f66c56b30ff71c69b3e4a5ae2e780347c5c0527644edf2e593"
+
+[[arm]]
+name = "spr"
+source = "sprawling-ai/build/ci/bin/o1602-tool.exe, built 2026-12-16 14:53 from the uncommitted tree after the 12-16 regression fixes (same hash as build/ci/house9.exe); before commits 9ea19bb1, 8e497ec3 (main merge) and 4047a1c0 (frontier cap lift, fire rebuild)"
+toolchain = "llvm-mingw-20261202 clang, Release -O3, static zlib"
+sha256 = "7b749944151f75f615114c6a151c99771abecb0d4c660e9c0355c86702cf9ffa"
+
+[runs]
+command = "o1602-tool bench giants.o1602 --minutes 120 --period 5 --per-player --ai-phase P --out ARM-pP.o1602"
+phases = [0, 300, 900]   # end state hashes all differ
+traced = "phase 0 again with O1602_AI_LOG=1 (ARM-trace), for mechanism counts only; spr-trace stopped at game minute 96 (runner timeout), counts are cut at game second 37208 (minute 95)"
+script = "run.ps1"       # all 8 runs at once on a Ryzen 7 2700X (8 cores, 16 threads), 64 GB
+cities = "o1602-tool state ARM-pP.o1602 --city-metrics > ARM-pP.cities.txt (MSVC build of HEAD)"
+summary = "python metrics.py build/giant 37208 > summary.jsonl"

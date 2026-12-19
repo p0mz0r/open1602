@@ -23,4 +23,4 @@ The strongest recurring pattern is to remove a constraint before expanding. Prep
 
 ## Continuation
 
-Branch `p0mz0r/industrialist` starts at `22736d55`. The audit describes that committed baseline only. Recheck overlapping Aggressor work before integration. The [first food and freight results](food-and-freight.md) cover shared Improved AI changes. Industrialist remains a proposed character.
+Branch `p0mz0r/industrialist` starts at `22736d55`. The audit describes that committed baseline only. Recheck overlapping Aggressor work before integration. The [first food and freight results](food-and-freight.md) cover shared Improved AI changes. The [sprawl port results](sprawl-port.md) start with the giant-island baseline. Industrialist remains a proposed character.
