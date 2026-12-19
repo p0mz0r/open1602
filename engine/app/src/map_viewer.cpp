@@ -968,6 +968,8 @@ int MapViewer::run() {
         last = now;
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller()));
+        m_input->set_quick_build_hold(m_app_settings.display.quick_build);
+        m_input->quick_build_frame(delta);
         // A video that starts now plays in the minimap's window only while one is on screen.
         const bool video = m_video->frame(now, m_hud && !m_hud->menu_active());
         update_cursor(video && m_video->full_screen());
@@ -2970,6 +2972,11 @@ Hud::Resources MapViewer::resources() const {
         const render::CalendarDay day = render::calendar_day(now);
         r.date = ui::tr("date.day", {std::to_string(day.day), ui::tr("date.month." + std::to_string(day.month))});
         r.season = ui::tr("season." + std::string(kSeasonNames[static_cast<std::size_t>(wanted_season())]));
+    }
+    if (m_state->simulation.paused()) {
+        r.speed = ui::tr("hud.paused");
+    } else if (m_state->simulation.speed() != 1) {
+        r.speed = ui::tr("hud.speed", {std::to_string(m_state->simulation.speed())});
     }
     // The city on the tile under the mouse.
     const auto tile = m_input->tile_at_mouse();

@@ -32,6 +32,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     s.display.offscreen_orders = false;
     s.display.plant_fields = true;
     s.display.click_roads = false;
+    s.display.quick_build = false;
     s.display.classic_graphics = true;
     s.display.day_night = true;
     s.display.seasons = true;
@@ -63,6 +64,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     CHECK(!none.display.click_roads.has_value());                // automatic: on with a controller
     CHECK(!app::click_roads_on(none.display, false));            // a drag, as in the original
     CHECK(app::click_roads_on(none.display, true));
+    CHECK(none.display.quick_build);        // Open1602: the right button held opens the quick build menu
     CHECK(!none.display.classic_graphics);  // Open1602's look
     CHECK(!none.display.day_night);         // always day, as in the original
     CHECK(!none.display.seasons);           // always summer, as in the original
@@ -216,6 +218,10 @@ TEST_CASE("display menu: each row chooses its next value") {
     CHECK(app::DisplayMenu::choose_next(model, Item::ClickRoads));
     CHECK(model.settings.click_roads == false);
     CHECK(app::DisplayMenu::value_text(model, Item::ClickRoads) == "off");
+    CHECK(app::DisplayMenu::value_text(model, Item::QuickBuild) == "on");
+    CHECK(app::DisplayMenu::choose_next(model, Item::QuickBuild));
+    CHECK(!model.settings.quick_build);
+    CHECK(app::DisplayMenu::value_text(model, Item::QuickBuild) == "off");
 }
 
 TEST_CASE("display menu: a click on a row changes it, the button closes the window") {
@@ -229,13 +235,13 @@ TEST_CASE("display menu: a click on a row changes it, the button closes the wind
     (void)menu.draw(model, {});
     // The first row's button (the mode) on the right of the window.
     const std::int32_t x = app::DisplayMenu::kWidth - 60;
-    const std::int32_t y = 64 + 15;
+    const std::int32_t y = app::DisplayMenu::kRowY + 15;
     CHECK(menu.mouse(x, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(x, y, false, model) == app::DisplayMenu::Result::Changed);
     CHECK(model.settings.fullscreen);
     CHECK(app::DisplayMenu::choose_next(model, Item::Mode));  // back to the window
     // A right click on the window's size takes the previous one.
-    const std::int32_t size_y = 64 + 26 + 12;
+    const std::int32_t size_y = app::DisplayMenu::kRowY + app::DisplayMenu::kRowH + 12;
     CHECK(menu.mouse(x, size_y, true, model, ui::MouseButton::Right) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(x, size_y, false, model, ui::MouseButton::Right) == app::DisplayMenu::Result::Changed);
     CHECK(model.window == (app::WindowSize{1280, 720}));
@@ -250,6 +256,51 @@ TEST_CASE("display menu: a click on a row changes it, the button closes the wind
     // The button at the bottom left opens the keys.
     CHECK(menu.mouse(100, cy, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(100, cy, false, model) == app::DisplayMenu::Result::Keys);
+}
+
+TEST_CASE("display menu: the rows on four tabs, a click or Tab turns to another") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    using Item = Menu::Item;
+    using Page = Menu::Page;
+    // Every tab has rows, each row its own place on its tab.
+    std::array<std::int32_t, Menu::kPages> rows{};
+    for (std::size_t i = 0; i < Menu::kItems; ++i) {
+        const auto item = static_cast<Item>(i);
+        CHECK(Menu::row_of(item) == rows[static_cast<std::size_t>(Menu::page_of(item))]++);
+    }
+    for (const std::int32_t n : rows) {
+        CHECK(n > 0);
+    }
+    CHECK(Menu::page_of(Item::Mode) == Page::Screen);
+    CHECK(Menu::page_of(Item::EdgeScroll) == Page::Controls);
+    CHECK(Menu::page_of(Item::Seasons) == Page::World);
+    CHECK(Menu::page_of(Item::Autosave) == Page::Game);
+    Menu menu;
+    menu.set_scale(1.0);
+    app::DisplayModel model;
+    model.window = {1280, 800};
+    model.sizes = app::window_sizes_for(0, 0);
+    CHECK(menu.page() == Page::Screen);
+    (void)menu.draw(model, {});
+    // The last tab, at the top right.
+    const std::int32_t tab_x = Menu::kWidth - 60;
+    const std::int32_t tab_y = 70;
+    CHECK(menu.mouse(tab_x, tab_y, true, model) == Menu::Result::None);
+    CHECK(menu.mouse(tab_x, tab_y, false, model) == Menu::Result::None);
+    CHECK(menu.page() == Page::Game);
+    CHECK(model.settings == app::DisplaySettings{});  // only the tab changed
+    // Its first row is the goods' trend, not the mode.
+    const std::int32_t x = Menu::kWidth - 60;
+    const std::int32_t y = Menu::kRowY + 15;
+    CHECK(menu.mouse(x, y, true, model) == Menu::Result::None);
+    CHECK(menu.mouse(x, y, false, model) == Menu::Result::Changed);
+    CHECK(!model.settings.fullscreen);
+    CHECK(model.settings.goods_trend != app::DisplaySettings{}.goods_trend);
+    menu.turn_page(1);
+    CHECK(menu.page() == Page::Screen);  // round
+    menu.turn_page(-1);
+    CHECK(menu.page() == Page::Game);
 }
 
 TEST_CASE("display settings: edge scrolling's speed in steps of 25 %") {
@@ -277,10 +328,12 @@ TEST_CASE("display menu: the slider of edge scrolling's speed follows the mouse"
     app::DisplayModel model;
     model.window = {1280, 800};
     model.sizes = app::window_sizes_for(0, 0);
+    menu.set_page(app::DisplayMenu::page_of(Item::EdgeSpeed));
     (void)menu.draw(model, {});
     // The slider's row; it runs from the value column's left edge.
-    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::EdgeSpeed) * 26 + 12;
-    const std::int32_t left = app::DisplayMenu::kWidth - 24 - 266;
+    const std::int32_t y =
+        app::DisplayMenu::kRowY + app::DisplayMenu::row_of(Item::EdgeSpeed) * app::DisplayMenu::kRowH + 12;
+    const std::int32_t left = app::DisplayMenu::kValueX;
     CHECK(menu.mouse(left + 2, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(left + 400, y, true, model) == app::DisplayMenu::Result::None);  // dragged past the end
     CHECK(model.settings.edge_speed == 100);                                          // only on letting go
@@ -373,9 +426,11 @@ TEST_CASE("display menu: the autosave slider stops on the intervals offered") {
     app::DisplayModel model;
     model.window = {1280, 800};
     model.sizes = app::window_sizes_for(0, 0);
+    menu.set_page(app::DisplayMenu::page_of(Item::Autosave));
     (void)menu.draw(model, {});
-    const std::int32_t y = 64 + static_cast<std::int32_t>(Item::Autosave) * 26 + 12;
-    const std::int32_t left = app::DisplayMenu::kWidth - 24 - 266;
+    const std::int32_t y =
+        app::DisplayMenu::kRowY + app::DisplayMenu::row_of(Item::Autosave) * app::DisplayMenu::kRowH + 12;
+    const std::int32_t left = app::DisplayMenu::kValueX;
     CHECK(menu.mouse(left, y, true, model) == app::DisplayMenu::Result::None);
     CHECK(menu.mouse(left, y, false, model) == app::DisplayMenu::Result::Changed);
     CHECK(model.settings.autosave_minutes == 0);

@@ -27,6 +27,9 @@ assets::BuildingTable make_buildings() {
     const auto doc = assets::cod::parse(
         "Objekt: HAUS\n"
         "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n"
+        "EndObj\n"
+        "Objekt: HAUS\n"
+        "  @Nummer: 1\n  Id: 20102\n  Kind: 19\n  Gfx: 5\n  Size: 1, 1\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -145,6 +148,44 @@ TEST_CASE("explore: crops after 3 s, an ore deposit at 7.5 s and 10.5 s, the gol
         CHECK(sim::deposit_known(d, 0));
     }
     CHECK(c.fleet->explore_state(ship, 0) == sim::ExploreState::Done);
+}
+
+TEST_CASE("explore: between two islands whose rectangles overlap, the one with the nearer land") {
+    Coast c;
+    // The second island's land ends at x 39; the first one's starts at 42. Its two columns of
+    // water at the right lie in the first one's rectangle.
+    sim::IslandMap map(14, 12);
+    for (std::int32_t y = 0; y < 12; ++y) {
+        for (std::int32_t x = 0; x < 14; ++x) {
+            const bool land = x >= 2 && x < 12 && y >= 2 && y < 10;
+            REQUIRE(map.place(*c.buildings.by_id(land ? 20101 : 20102), x, y, 0, 0, 1, 0).ok());
+        }
+    }
+    REQUIRE(c.world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), 28, 20}, &c.buildings).ok());
+    const std::uint32_t id = c.add(40, 25);
+    const sim::Ship& ship = *c.world.ship(id);
+    CHECK(c.fleet->island_at_ship(ship) == 1);
+    c.world.ships().back().place(41, 25);  // land at 42 on the first island, 39 on the second
+    CHECK(c.fleet->island_at_ship(*c.world.ship(id)) == 0);
+}
+
+TEST_CASE("explore: a ship between two islands whose rectangles overlap discovers the one with the nearer land") {
+    Coast c;
+    // As above: the second island's land ends at x 39, the first one's starts at 42.
+    sim::IslandMap map(14, 12);
+    for (std::int32_t y = 0; y < 12; ++y) {
+        for (std::int32_t x = 0; x < 14; ++x) {
+            const bool land = x >= 2 && x < 12 && y >= 2 && y < 10;
+            REQUIRE(map.place(*c.buildings.by_id(land ? 20101 : 20102), x, y, 0, 0, 1, 0).ok());
+        }
+    }
+    REQUIRE(c.world.add_island(sim::WorldIsland{assets::IslandHeader{}, std::move(map), 28, 20}, &c.buildings).ok());
+    const std::uint32_t id = c.add(40, 25);  // land at 39 on the second island, 42 on the first
+    c.run(50);
+    CHECK(c.world.ship(id)->near_island == 1);
+    CHECK(c.world.islands()[1].discovered_by(0));
+    CHECK(!c.world.islands()[0].discovered_by(0));
+    CHECK(c.count(sim::ShipEvent::Kind::IslandDiscovered) == 1);
 }
 
 TEST_CASE("explore: an island with many deposits is explored in one go") {

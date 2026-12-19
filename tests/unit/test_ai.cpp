@@ -1354,13 +1354,54 @@ TEST_CASE("ai: an aggressor's raid survives saving (version 23), a game without 
     CHECK(loaded.players[0].strategy.raid_until_ms == 0);
     loaded.players[0].strategy.raid_until_ms = 610'000;
     annokit::core::ByteWriter timed;
-    sim::ai::Saver timed_saver(timed);
+    sim::ai::Saver timed_saver(timed, sim::ai::kStateWithRaidDeadline);
     timed_saver(loaded);
     const auto timed_bytes = timed.take();
     annokit::core::ByteReader timed_in(timed_bytes);
     REQUIRE(computers.load(timed_in, sim::ai::kStateWithRaidDeadline));
     CHECK(computers.state_version() == sim::ai::kStateWithRaidDeadline);
     CHECK(saved(computers) == timed_bytes);
+}
+
+TEST_CASE("ai: a guard post cursor past 255 survives saving (version 25), a smaller one keeps the version") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    run(s, 8'000);
+    CHECK(s.computers().state_version() < sim::ai::kStateWithWidePostCursor);
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, s.computers().state_version());
+        loader(state);
+        REQUIRE(reader.ok());
+    }
+    REQUIRE(!state.players.empty());
+    if (state.players[0].plans.empty()) {
+        state.players[0].plans.emplace_back();
+    }
+    // An improved computer keeps a post for each of its markets: more than 255 on a large island.
+    state.players[0].plans[0].posts.assign(300, sim::ai::GuardPost{});
+    state.players[0].plans[0].post_cursor = 299;
+    annokit::core::ByteWriter out;
+    sim::ai::Saver saver(out);
+    saver(state);
+    const std::vector<std::uint8_t> bytes = out.take();
+    annokit::core::ByteReader in(bytes);
+    sim::ComputerPlayers computers(s);
+    REQUIRE(computers.load(in, sim::ai::kStateWithWidePostCursor));
+    CHECK(computers.state_version() == sim::ai::kStateWithWidePostCursor);
+    const std::vector<std::uint8_t> again = saved(computers);
+    CHECK(again == bytes);
+    annokit::core::ByteReader back(again);
+    sim::StateIn reader(back);
+    sim::ai::State loaded;
+    sim::ai::Loader loader(reader, computers.state_version());
+    loader(loaded);
+    REQUIRE(reader.ok());
+    CHECK(loaded.players[0].plans[0].posts.size() == 300);
+    CHECK(loaded.players[0].plans[0].post_cursor == 299);
 }
 
 TEST_CASE("ai: a computer's attacks without a landing survive saving (version 18), older states load") {
@@ -4630,6 +4671,53 @@ TEST_CASE("ai: an improved computer places a quarry where a stonemason's circle 
     CHECK(!engine.masons_reach(circles, quarry, 25, 30));
 }
 
+TEST_CASE("ai: an improved computer's quarry leaves an ore mountain a place for its iron mine (issue 950)") {
+    // A mountain of 3 x 3 rock tiles (10..12, 10..12) with iron ore, slopes along its south side
+    // (row 13). A quarry on the middle slope leaves no two free slope tiles side by side.
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22201\n  Kind: 15\n  Gfx: 40\n  Size: 3, 3\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 50\n  Size: 1, 1\n"
+        "  @Nummer: 15\n  Id: 22401\n  Kind: 11\n  Gfx: 52\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 54\n  EndObj\n");
+    sim::IslandMap& map = g.world.island(1).map;
+    REQUIRE(map.place(*g.buildings.by_id(22201), 10, 10, 0, 0).ok());
+    for (std::int32_t x = 10; x <= 12; ++x) {
+        REQUIRE(map.place(*g.buildings.by_id(22302), x, 13, 0, 0).ok());
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.island = 1;
+    CHECK(!engine.ore_mountain(p, 11, 12));  // no deposit yet
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kOre;
+    vein.x = 10;
+    vein.y = 10;
+    vein.amount = 100;
+    g.world.island(1).header.deposits.push_back(vein);
+    CHECK(engine.ore_mountain(p, 11, 12));
+    CHECK(!engine.ore_mountain(p, 11, 13));  // a slope, not the rock
+    CHECK(!engine.ore_face_left(p, 11, 13, 11, 12));
+    CHECK(!engine.ore_face_left(p, 10, 13, 10, 12));
+    // Slopes along the east side too (column 13): two of them out of the quarry's reach.
+    for (std::int32_t y = 10; y <= 12; ++y) {
+        REQUIRE(map.place(*g.buildings.by_id(22302), 13, y, 0, 0).ok());
+    }
+    CHECK(engine.ore_face_left(p, 11, 13, 11, 12));
+    // Built over (13,10..11), only 13,12 is left there: no place for the mine.
+    REQUIRE(map.place(*g.buildings.by_id(kTree), 13, 10, 0, 0).ok());
+    REQUIRE(map.place(*g.buildings.by_id(kTree), 13, 11, 0, 0).ok());
+    CHECK(!engine.ore_face_left(p, 11, 13, 11, 12));
+    // An iron mine there instead: the deposit has its mine, quarries may take the rest.
+    REQUIRE(map.place(*g.buildings.by_id(22401), 13, 10, 0, 0).ok());
+    CHECK(engine.ore_face_left(p, 11, 13, 11, 12));
+    g.world.island(1).header.deposits.back().amount = 0;
+    CHECK(!engine.ore_mountain(p, 11, 12));  // a spent vein needs no mine
+}
+
 TEST_CASE("ai: an improved computer's guard leaves soldiers on their way aboard a ship") {
     // Attack ships board the soldiers at the home Kontor; the guard sent them back to its post every
     // few seconds, so the ships sailed empty. The original's guard takes them as before.
@@ -6291,9 +6379,10 @@ const std::string kCornAndDesert =
     "  @Nummer: 16\n  Id: 20203\n  Kind: 10\n  Gfx: 103\n  Size: 1, 1\n  Randwachs: 25\n"
     "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 53\n  EndObj\n";
 
-/// field_land of the computer's city for corn and for a meadow, with the wood's rows from
-/// `desert_from` on dry ground (50: none).
-std::pair<bool, bool> corn_and_meadow_land(std::int32_t desert_from, bool corn_island = true) {
+/// Calls `ask(engine, p)` for the computer's city on the island whose wood's rows from
+/// `desert_from` on stand on dry ground (50: none).
+template <typename Ask>
+auto with_desert_city(std::int32_t desert_from, bool corn_island, Ask ask) {
     Game g;
     g.buildings = make_buildings(kCornAndDesert);
     g.buildings.by_id(kKontor)->ware = sim::ware::kAll;
@@ -6322,10 +6411,18 @@ std::pair<bool, bool> corn_and_meadow_land(std::int32_t desert_from, bool corn_i
     p.player = kComputer;
     p.island = city->island;
     p.city = city->index;
-    std::int32_t x = -1;
-    std::int32_t y = -1;
-    const bool corn = engine.field_land(p, assets::ware::kCornField, x, y);
-    return {corn, engine.field_land(p, assets::ware::kWool, x, y)};
+    return ask(engine, p);
+}
+
+/// field_land of the computer's city for corn and for a meadow, with the wood's rows from
+/// `desert_from` on dry ground (50: none).
+std::pair<bool, bool> corn_and_meadow_land(std::int32_t desert_from, bool corn_island = true) {
+    return with_desert_city(desert_from, corn_island, [](sim::ai::Engine& engine, const sim::ai::AiPlayer& p) {
+        std::int32_t x = -1;
+        std::int32_t y = -1;
+        const bool corn = engine.field_land(p, assets::ware::kCornField, x, y);
+        return std::pair{corn, engine.field_land(p, assets::ware::kWool, x, y)};
+    });
 }
 
 }  // namespace
@@ -6340,4 +6437,23 @@ TEST_CASE("ai: an improved computer claims no open land for corn on desert groun
     CHECK((corn_and_meadow_land(25) == std::pair{true, true}));
     // An island without corn at all.
     CHECK((corn_and_meadow_land(50, false) == std::pair{false, true}));
+}
+
+TEST_CASE("ai: trees bear on every desert tile, corn only on some (issue 949)") {
+    // The woodcutters of the improved computer left the desert in their reach bare: the planting
+    // asked the crops' fertility of the trees too, which never wither.
+    const auto [corn, trees] = with_desert_city(0, true, [](const sim::ai::Engine& engine, const sim::ai::AiPlayer& p) {
+        std::int32_t c = 0;
+        std::int32_t t = 0;
+        for (std::int32_t y = 0; y < 50; ++y) {
+            for (std::int32_t x = 32; x <= 43; ++x) {
+                c += engine.field_bears(p, assets::ware::kCornField, x, y) ? 1 : 0;
+                t += engine.field_bears(p, assets::ware::kTree, x, y) ? 1 : 0;
+            }
+        }
+        return std::pair{c, t};
+    });
+    CHECK(corn > 0);
+    CHECK(corn < 50 * 12);
+    CHECK(trees == 50 * 12);
 }

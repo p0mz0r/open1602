@@ -1386,16 +1386,14 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
     const IslandMap& map = m_world.islands()[p.island].map;
     const std::uint64_t revisions = island_revision(p.island);
     CartReach& r = m_cart_reach;
-    if (r.island == p.island && r.city == p.city && r.revisions == revisions && !r.reach.empty()) {
+    if (r.taken && r.island == p.island && r.city == p.city && r.revisions == revisions) {
         return r;
     }
     r.island = p.island;
     r.city = p.city;
     r.revisions = revisions;
-    r.width = static_cast<std::int32_t>(map.width());
-    r.reach.assign(std::size_t{map.width()} * map.height(), 0);
-    r.inside.assign(r.reach.size(), 0);
-    std::uint32_t bit = 0;
+    r.taken = true;
+    r.areas.clear();
     for (const Production& pr : m_world.productions()) {
         if (!pr.used || pr.island != p.island || !map.contains(pr.x, pr.y)) {
             continue;
@@ -1406,8 +1404,6 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
             (b->prod_kind != prod::kMarket && b->prod_kind != prod::kKontor)) {
             continue;
         }
-        const std::uint64_t mask = std::uint64_t{1}
-                                   << std::min<std::uint32_t>(bit++, std::numeric_limits<std::uint64_t>::digits - 1);
         const TilePos origin{pr.x, pr.y};
         std::uint32_t w = 1;
         std::uint32_t h = 1;
@@ -1416,18 +1412,20 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
         m_reach_finder.begin(map, m_buildings, area, WalkClass::Roads, 0);
         m_reach_finder.open_footprint(origin, w, h);
         m_reach_finder.search(area.centre, [](TilePos) { return PathFinder::Answer::Reject; });
-        const TilePos min = m_reach_finder.window_min();
-        for (std::uint32_t j = 0; j < m_reach_finder.window_height(); ++j) {
-            for (std::uint32_t i = 0; i < m_reach_finder.window_width(); ++i) {
-                const TilePos t{min.x + static_cast<std::int32_t>(i), min.y + static_cast<std::int32_t>(j)};
+        CartArea& out = r.areas.emplace_back();
+        out.min = m_reach_finder.window_min();
+        out.width = static_cast<std::int32_t>(m_reach_finder.window_width());
+        out.height = static_cast<std::int32_t>(m_reach_finder.window_height());
+        out.tiles.assign(std::size_t{m_reach_finder.window_width()} * m_reach_finder.window_height(), 0);
+        for (std::int32_t j = 0; j < out.height; ++j) {
+            for (std::int32_t i = 0; i < out.width; ++i) {
+                const TilePos t{out.min.x + i, out.min.y + j};
                 if (!map.contains(t.x, t.y) || !m_reach_finder.inside(t)) {
                     continue;
                 }
-                const auto k = static_cast<std::size_t>(t.y) * map.width() + static_cast<std::size_t>(t.x);
-                r.inside[k] |= mask;
-                if (m_reach_finder.reached(t)) {
-                    r.reach[k] |= mask;
-                }
+                out.tiles[static_cast<std::size_t>(j) * static_cast<std::size_t>(out.width) +
+                          static_cast<std::size_t>(i)] =
+                    m_reach_finder.reached(t) ? kCartInside | kCartReached : kCartInside;
             }
         }
     }
@@ -1437,39 +1435,44 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
 bool Engine::cart_reaches(const AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
                           std::span<const BuildItem> road) const {
     const CartReach& r = cart_reach(p);
-    const IslandMap& map = m_world.islands()[p.island].map;
-    const auto at = [&](const std::vector<std::uint64_t>& v, std::int32_t x, std::int32_t y) -> std::uint64_t {
-        return map.contains(x, y) ? v[static_cast<std::size_t>(y) * map.width() + static_cast<std::size_t>(x)] : 0;
-    };
     const auto on_road = [&](std::int32_t x, std::int32_t y) {
         return std::ranges::any_of(road, [&](const BuildItem& i) { return i.x == x && i.y == y; });
     };
-    // The markets whose circle holds the whole new road and whose carts reach a tile beside it.
-    std::uint64_t by_road = road.empty() ? 0 : ~std::uint64_t{0};
-    std::uint64_t joined = 0;
-    for (const BuildItem& i : road) {
-        by_road &= at(r.inside, i.x, i.y);
-        for (const auto& step : kStep) {
-            joined |= at(r.reach, i.x + step[0], i.y + step[1]);
+    for (const CartArea& a : r.areas) {
+        // Only a market whose window holds a tile of the building can answer.
+        if (x1 < a.min.x || y1 < a.min.y || x0 >= a.min.x + a.width || y0 >= a.min.y + a.height) {
+            continue;
         }
-    }
-    by_road &= joined;
-    // A tile of the building in the circle beside a road the carts reach, or beside the new road.
-    std::uint64_t found = 0;
-    for (std::int32_t y = y0; y <= y1; ++y) {
-        for (std::int32_t x = x0; x <= x1; ++x) {
-            const std::uint64_t in = at(r.inside, x, y);
+        // Whether its circle holds the whole new road and its carts reach a tile beside it.
+        bool by_road = !road.empty();
+        bool joined = false;
+        for (const BuildItem& i : road) {
+            by_road = by_road && (a.at(i.x, i.y) & kCartInside) != 0;
             for (const auto& step : kStep) {
-                const std::int32_t nx = x + step[0];
-                const std::int32_t ny = y + step[1];
-                if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) {
+                joined = joined || (a.at(i.x + step[0], i.y + step[1]) & kCartReached) != 0;
+            }
+        }
+        by_road = by_road && joined;
+        // A tile of the building in the circle beside a road the carts reach, or beside the new road.
+        for (std::int32_t y = y0; y <= y1; ++y) {
+            for (std::int32_t x = x0; x <= x1; ++x) {
+                if ((a.at(x, y) & kCartInside) == 0) {
                     continue;
                 }
-                found |= in & (at(r.reach, nx, ny) | (on_road(nx, ny) ? by_road : 0));
+                for (const auto& step : kStep) {
+                    const std::int32_t nx = x + step[0];
+                    const std::int32_t ny = y + step[1];
+                    if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) {
+                        continue;
+                    }
+                    if ((a.at(nx, ny) & kCartReached) != 0 || (by_road && on_road(nx, ny))) {
+                        return true;
+                    }
+                }
             }
         }
     }
-    return found != 0;
+    return false;
 }
 
 bool Engine::farm_room(AiPlayer& p, const assets::BuildingType& b, std::int32_t x0, std::int32_t y0, std::int32_t x1,
@@ -1793,12 +1796,15 @@ std::int32_t Engine::mountain_walk(AiPlayer& p, std::int32_t x, std::int32_t y, 
         }
         // Open1602 (feedback 22): an improved computer's quarry leaves a mountain with gold in it to
         // the gold mine; its quarry took the face of a gold mountain, and no gold mine was built.
-        // shortcut: ore mountains stay open to quarries, as islands often have no other; upgrade
-        // to "another mountain first" if quarries block iron mines too.
+        // Issue 950: an ore mountain stays open to quarries, as islands often have no other (the
+        // searches take it after every other mountain), but never its last place for the iron mine.
         if (w == ware::kStone && !classic() &&
-            std::ranges::any_of(island_of(p.island).header.deposits, [&](const assets::IslandHeader::Deposit& dep) {
-                return dep.ware == ware::kGold && dep.x == rock.ox && dep.y == rock.oy && dep.amount > 0;
-            })) {
+            (std::ranges::any_of(island_of(p.island).header.deposits,
+                                 [&](const assets::IslandHeader::Deposit& dep) {
+                                     return dep.ware == ware::kGold && dep.x == rock.ox && dep.y == rock.oy &&
+                                            dep.amount > 0;
+                                 }) ||
+             (ore_mountain(p, x + d[0], y + d[1]) && !ore_face_left(p, x, y, x + d[0], y + d[1])))) {
             return -1;
         }
         *ox = x;
@@ -1826,6 +1832,51 @@ std::int32_t Engine::mountain_walk(AiPlayer& p, std::int32_t x, std::int32_t y, 
         return -1;
     }
     return -1;
+}
+
+bool Engine::ore_mountain(const AiPlayer& p, std::int32_t rx, std::int32_t ry) const {
+    const Tile rock = tile(p.island, rx, ry);
+    return rock.valid() && rock.kind == kind::kRock &&
+           std::ranges::any_of(island_of(p.island).header.deposits, [&](const assets::IslandHeader::Deposit& dep) {
+               return dep.ware == ware::kOre && dep.x == rock.ox && dep.y == rock.oy && dep.amount > 0;
+           });
+}
+
+bool Engine::ore_face_left(const AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t rx, std::int32_t ry) const {
+    const Tile rock = tile(p.island, rx, ry);
+    if (!rock.valid()) {
+        return false;
+    }
+    // A quarry around the slope at x, y covers tiles at most one step from it (kMineOffsets).
+    const auto clear = [&](std::int32_t tx, std::int32_t ty) {
+        return std::max(std::abs(tx - x), std::abs(ty - y)) > 1;
+    };
+    const auto of_rock = [&](std::int32_t tx, std::int32_t ty) {
+        const Tile r = tile(p.island, tx, ty);
+        return r.valid() && r.kind == kind::kRock && r.ox == rock.ox && r.oy == rock.oy;
+    };
+    const auto beside = [&](std::int32_t tx, std::int32_t ty) {
+        return std::ranges::any_of(kStep, [&](const auto& n) { return of_rock(tx + n[0], ty + n[1]); });
+    };
+    const auto face = [&](std::int32_t tx, std::int32_t ty) {
+        const Tile s = tile(p.island, tx, ty);
+        return s.valid() && s.kind == kind::kSlope && clear(tx, ty) &&
+               (s.city == p.city || s.city == MapCell::kNoCity) && beside(tx, ty);
+    };
+    // The rock's footprint either way round, and the slopes about it.
+    const auto reach = static_cast<std::int32_t>(std::max(rock.type->size_x, rock.type->size_y));
+    for (std::int32_t ty = rock.oy - 1; ty <= rock.oy + reach; ++ty) {
+        for (std::int32_t tx = rock.ox - 1; tx <= rock.ox + reach; ++tx) {
+            const Tile t = tile(p.island, tx, ty);
+            if (t.valid() && (t.type->id == id::kOreMine || t.type->id == id::kOreMineDeep) && beside(tx, ty)) {
+                return true;
+            }
+            if (face(tx, ty) && std::ranges::any_of(kStep, [&](const auto& n) { return face(tx + n[0], ty + n[1]); })) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 std::int32_t Engine::free_run(std::uint16_t island, std::uint8_t own, std::int32_t x, std::int32_t y,
@@ -2640,6 +2691,11 @@ bool Engine::search_mine(AiPlayer& p, std::uint8_t w) {
         const assets::BuildingType* quarry = by_id(s.building);
         return quarry == nullptr || masons_reach(*circles, *quarry, x, y);
     };
+    // Open1602 (issue 950): an improved computer's quarry takes an ore mountain only after every
+    // other mountain, so the walk from the runs leaves it to the wide search, which ranks it last.
+    const auto ore_quarry = [&](std::int32_t x, std::int32_t y, std::uint8_t dir) {
+        return w == ware::kStone && !classic() && ore_mountain(p, x + kStep[dir][0], y + kStep[dir][1]);
+    };
     for (std::int32_t k = 0; k < 4; ++k) {
         if (s.segment >= static_cast<std::int32_t>(p.segments.size())) {
             return classic() || search_mine_wide(p, w);
@@ -2651,7 +2707,7 @@ bool Engine::search_mine(AiPlayer& p, std::uint8_t w) {
             std::int32_t ox = 0;
             std::int32_t oy = 0;
             const std::int32_t steps = mountain_walk(p, s.x + kStep[dir][0], s.y + kStep[dir][1], dir, w, &ox, &oy);
-            if (steps >= 0 && steps < 8 && reached(ox, oy)) {
+            if (steps >= 0 && steps < 8 && reached(ox, oy) && !ore_quarry(ox, oy, dir)) {
                 s.best = (8 - steps) * 16;
                 s.best_x0 = s.x;
                 s.best_y0 = s.y;
@@ -2712,8 +2768,17 @@ bool Engine::search_mine_wide(AiPlayer& p, std::uint8_t w) {
                 std::int32_t oy = 0;
                 const std::int32_t steps =
                     mountain_walk(p, x + kStep[dir][0], y + kStep[dir][1], dir, w, &ox, &oy, 13, true, false);
-                if (steps >= 0 && (s.best < 1 || steps < s.extra) && reached(ox, oy)) {
-                    s.best = std::max<std::int32_t>(1, (14 - steps) * 8);
+                if (steps < 0) {
+                    continue;
+                }
+                // Open1602 (issue 950): a quarry's slope on an ore mountain ranks below any other
+                // (scores 1 to 7 against 8 and more), the shortest road first among those.
+                const bool ore =
+                    w == ware::kStone && !classic() && ore_mountain(p, ox + kStep[dir][0], oy + kStep[dir][1]);
+                const std::int32_t road = 14 - steps;
+                const std::int32_t score = std::max(1, ore ? road >> 1 : road * 8);  // halved: 1 to 7
+                if (score > s.best && reached(ox, oy)) {
+                    s.best = score;
                     s.best_x0 = x;
                     s.best_y0 = y;
                     s.best_x1 = ox;

@@ -1438,18 +1438,8 @@ bool Fleet::local_detour(Ship& ship) {
 
 void Fleet::update_island(Ship& ship) {
     // The island whose rectangle grown by 5 tiles holds the ship.
-    std::uint16_t found = 0xFFFF;
-    for (std::size_t i = 0; i < m_world->islands().size(); ++i) {
-        const WorldIsland& isl = m_world->islands()[i];
-        const auto x0 = static_cast<std::int32_t>(isl.x) - 5;
-        const auto y0 = static_cast<std::int32_t>(isl.y) - 5;
-        const auto x1 = static_cast<std::int32_t>(isl.x + isl.map.width()) + 5;
-        const auto y1 = static_cast<std::int32_t>(isl.y + isl.map.height()) + 5;
-        if (ship.x >= x0 && ship.x < x1 && ship.y >= y0 && ship.y < y1) {
-            found = static_cast<std::uint16_t>(i);
-            break;
-        }
-    }
+    const auto near = island_near(static_cast<std::int32_t>(ship.x), static_cast<std::int32_t>(ship.y), 5);
+    const std::uint16_t found = near ? *near : 0xFFFF;
     if (found == ship.near_island) {
         return;
     }

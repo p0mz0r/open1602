@@ -3,6 +3,7 @@
 // Part of sim::Fleet.
 
 #include <algorithm>
+#include <cstdlib>
 
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/ships.hpp"
@@ -11,6 +12,7 @@ namespace o1602::sim {
 
 namespace {
 
+constexpr std::int32_t kIslandReach = 24;       // tiles looked for the land of an island
 constexpr std::uint8_t kExploreSteps = 11;      // steps after the click
 constexpr std::uint32_t kExploreStepMs = 1500;  // timer type 2, 15 tenths
 constexpr std::uint8_t kCropsStep = 10;         // 3.0 s after the click
@@ -24,16 +26,53 @@ bool moving(const Ship& ship) noexcept {
 
 }  // namespace
 
-std::optional<std::uint16_t> Fleet::island_at_ship(const Ship& ship) const {
-    // The rectangle itself, without the margin of 5 tiles that discovering uses.
-    for (std::size_t i = 0; i < m_world->islands().size(); ++i) {
-        const WorldIsland& isl = m_world->islands()[i];
-        if (ship.x >= isl.x && ship.x < isl.x + isl.map.width() && ship.y >= isl.y &&
-            ship.y < isl.y + isl.map.height()) {
-            return static_cast<std::uint16_t>(i);
+std::optional<std::uint16_t> Fleet::island_near(std::int32_t x, std::int32_t y, std::int32_t margin) const {
+    const auto& islands = m_world->islands();
+    const auto holds = [&](const WorldIsland& isl) {
+        return x >= static_cast<std::int32_t>(isl.x) - margin && y >= static_cast<std::int32_t>(isl.y) - margin &&
+               x < static_cast<std::int32_t>(isl.x + isl.map.width()) + margin &&
+               y < static_cast<std::int32_t>(isl.y + isl.map.height()) + margin;
+    };
+    std::optional<std::uint16_t> first;
+    bool several = false;
+    for (std::size_t i = 0; i < islands.size() && !several; ++i) {
+        if (holds(islands[i])) {
+            several = first.has_value();
+            first = first.value_or(static_cast<std::uint16_t>(i));
         }
     }
-    return std::nullopt;
+    if (!several) {
+        return first;
+    }
+    // Rings of growing size around the tile: the first island with land on one is the nearest.
+    const auto land = [&](const WorldIsland& isl, std::int32_t tx, std::int32_t ty) {
+        const std::int32_t lx = tx - static_cast<std::int32_t>(isl.x);
+        const std::int32_t ly = ty - static_cast<std::int32_t>(isl.y);
+        if (!isl.map.contains(lx, ly)) {
+            return false;
+        }
+        const MapCell& c = isl.map.top(static_cast<std::uint32_t>(lx), static_cast<std::uint32_t>(ly));
+        const assets::BuildingType* b = c.empty() ? nullptr : m_buildings->by_sprite(c.sprite);
+        return b != nullptr && !(b->kind >= assets::kind::kSea && b->kind <= assets::kind::kBeachVariant);
+    };
+    for (std::int32_t r = 0; r <= kIslandReach; ++r) {
+        for (std::int32_t dy = -r; dy <= r; ++dy) {
+            const std::int32_t step = std::abs(dy) == r ? 1 : 2 * r;
+            for (std::int32_t dx = -r; dx <= r; dx += std::max(step, 1)) {
+                for (std::size_t i = *first; i < islands.size(); ++i) {
+                    if (holds(islands[i]) && land(islands[i], x + dx, y + dy)) {
+                        return static_cast<std::uint16_t>(i);
+                    }
+                }
+            }
+        }
+    }
+    return first;
+}
+
+std::optional<std::uint16_t> Fleet::island_at_ship(const Ship& ship) const {
+    // The rectangle itself, without the margin of 5 tiles that discovering uses.
+    return island_near(static_cast<std::int32_t>(ship.x), static_cast<std::int32_t>(ship.y), 0);
 }
 
 ExploreState Fleet::explore_state(const Ship& ship, PlayerId player) const {

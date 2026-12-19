@@ -462,6 +462,9 @@ public:
     [[nodiscard]] ExploreState explore_state(const Ship& ship, PlayerId player) const;
     /// The island whose rectangle holds the ship's tile, if any.
     [[nodiscard]] std::optional<std::uint16_t> island_at_ship(const Ship& ship) const;
+    /// The island whose rectangle grown by `margin` tiles holds (x, y). Where several do (rivers
+    /// between islands whose rectangles overlap) the one with land nearest, not the first.
+    [[nodiscard]] std::optional<std::uint16_t> island_near(std::int32_t x, std::int32_t y, std::int32_t margin) const;
     /// A shot hit ship `ship`: it loses health and sails slower, sinks at 0. A
     /// computer's ship hit by pirates surrenders.
     void hit(std::uint32_t ship, std::uint32_t damage, PlayerId attacker, bool by_pirates);
