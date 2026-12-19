@@ -1,0 +1,16 @@
+--- a/tools/o1602-tool/bench.cpp
++++ b/tools/o1602-tool/bench.cpp
+@@ -752,6 +752,13 @@
+     // next one, 100 ticks (5 s of game time) later as in a session, only the blocks that changed in
+     // between (TB-26).
+     auto start = Clock::now();
++    for (const auto& c : world->cities()) {
++        if (c.owner >= 2) continue;
++        const auto good = buildings->food_ware();
++        if (c.stock(good) > c.reserved_of(good)) {
++            world->city(c.island, c.index)->goods[good] = c.reserved_of(good);
++        }
++    }
+     auto save = sim::write_game(*world, *buildings, &*simulation);
+     const double save_ms = ms_since(start);
+     if (!save) {

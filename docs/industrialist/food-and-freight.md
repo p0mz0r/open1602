@@ -1,6 +1,6 @@
 # Food and freight results
 
-Decision checks and benchmarks for [steps 0 and 1](implementation-plan.md). The reference build used the simulation at `28d2ef00`, before changing the planner or logistics. All changes are shared Improved AI decisions. No new save fields, rule settings or characters are involved. Classic AI is untouched.
+Decision checks and benchmarks for [steps 0 through 2](implementation-plan.md). The step 1 reference build used the simulation at `28d2ef00`, before changing the planner or logistics. All changes are shared Improved AI decisions. No new save fields, rule settings or characters are involved. Classic AI is untouched.
 
 ## Build and test setup
 
@@ -11,11 +11,11 @@ cmake --preset ci -DZLIB_INCLUDE_DIR=<vcpkg_installed>/x64-windows/include -DZLI
 cmake --build --preset ci --target o1602_tests o1602-tool
 ```
 
-Copy `z.dll` next to `bin/o1602-tool.exe` and `tests/o1602_tests.exe`. Run the suite with `USERPROFILE` pointing to an empty folder. Otherwise one History Edition test finds the real installation. Result: `o1602_tests --no-data` runs 1,988 cases, 0 failed, 0 skipped. `tools/check_ai_constants.py` and `tools/check_ai_view.py` pass.
+Copy `z.dll` next to `bin/o1602-tool.exe` and `tests/o1602_tests.exe`. Run the suite with `USERPROFILE` pointing to an empty folder. Otherwise one History Edition test finds the real installation. Result: `o1602_tests --no-data` ran 1,988 cases at step 1 and runs 1,995 at step 2, 0 failed, 0 skipped. `tools/check_ai_constants.py` and `tools/check_ai_view.py` pass.
 
 ## Decisions
 
-Set `O1602_AI_LOG=1` and run `o1602_tests "food shortage"`. The [synthetic test](../../tests/unit/test_ai.cpp) `"food shortage with booked surplus or loaded ships due"` needs no game data and runs under both bread settings with corresponding grain and bakery yields. Its buildings have no upkeep. It checks orders only. The computer has 10,000 gold, 100 residents and no food at home. The destination is city 1/0, the supplier 2/0. One ton is 32 stock units.
+Set `O1602_AI_LOG=1` and run `o1602_tests "food shortage"`. The [synthetic test](../../tests/unit/test_ai.cpp) `"food shortage with booked surplus or loaded ships due"` needs no game data and runs under both bread settings with corresponding grain and bakery yields. Its buildings have no upkeep. The computer has 10,000 gold. Home (1/0) and the colony (3/0) each have 100 residents and no food. Both draw from supplier 2/0. One ton is 32 stock units.
 
 | Condition | Original decision | Current decision |
 |---|---|---|
@@ -24,6 +24,8 @@ Set `O1602_AI_LOG=1` and run `o1602_tests "food shortage"`. The [synthetic test]
 | Supplier gains 10 t with that pickup pending | Request 30 t | Request 10 t on a direct run |
 
 Cancellation frees the booked stock. A run already assigned to the destination suppresses a duplicate. The booking check applies to immediate pickups of all wares. Fleet sizing and ascent forecasts still count an own supplier whose stock is temporarily committed.
+
+The AI assigns both ships. The test runs the fleet through pickup and unloading with consumption and further AI decisions paused. Of the supplier's 35 t, the colony receives 20 t, home receives 10 t and the supplier keeps 5 t.
 
 The logistics test `"flour beyond the bakery catchment"` confirms that flour in a Kontor outside a bakery's reach stays in storage, and the bakery produces nothing until a market connects it. No decision change was needed.
 
@@ -53,13 +55,111 @@ Without the repair, seed 3 is the only game that differs. At game minute 179 (ru
 
 **Reading.** The shipped fixes (stock booking and the inbound-ship check) leave behavior unchanged in 16 of 17 games and change food outcomes in none. They correct cases the unit test shows directly, but duplicate pickups don't happen often enough in these short runs to show up in game. The grain repair fired in the idle case without a measurable food gain and was rejected. Nothing supports a gain claim. These are mechanism and short metric runs, not final-stage evidence.
 
+Replaying the full 180 minutes of idle-chain seed 3 reproduced both state hashes (`938c3688e883bf7a` original, `6db92d6d3c920bbc` shipped), resident counts (1,656 and 1,729) and all nine recorded metrics. This repeats an existing pair and adds no independent samples.
+
 ### Recreating the start saves
 
 Start saves stay in `build/` and are pinned by SHA-256 in each plan. [`deplete.patch`](../../measurements/industrialist-food/deplete.patch) makes the idle-chain saves: apply it to `bench.cpp`, build `o1602-tool` and run `bench --players 4 --seed N --minutes 65 --ai open1602 --level 2 --out idleN.o1602`. Two variations of the same edit produce the other sets. Grain loss also demolishes food producers that don't use flour and leaves every emptied producer enabled. Depleted stores cut only food stock of seats 0 and 1, at minute 40.
 
-## What remains
+## Step 2. Freight decisions
 
-- Benchmarks used the default bread rule. The revised rule is covered only by the unit test.
-- No run produced a missed delivery or a duplicate pickup in game. The booking fix is backed by the unit test alone. A save with two settlements competing for one supplier would test it directly.
-- Follow a pickup through unloading under partial cargo, ship loss and a distant alternative supplier. That leads into [step 2](implementation-plan.md#2-improve-freight-and-port-choices) delivery estimates.
-- Final-stage runs (600 minutes, four phases) belong with the bundled changes, per the [measurement protocol](../ai-measurement.md).
+Run `o1602_tests "freight benchmark"` with `O1602_AI_LOG=1`. Standard output gives actual delivery times and totals. The supply lines on standard error give the chosen ports and estimated seconds. The [fixtures](../../tests/unit/test_ai.cpp) use synthetic islands and the simulation's fleet. [Recorded output](../../measurements/industrialist-freight/fixtures.txt) includes the separate extra-Kontor test.
+
+### Two suppliers for one destination
+
+Both ports offer 24 t above reserve. The southern port is closer to the destination. The ship starts near the eastern port and must sail around the large island. The assigned ship has half health and either starts empty or carries 100 t of wood. Swapping its position in the fleet leaves both ships at their original coordinates.
+
+| Initial cargo | Phase 1 estimate, assigned ship first / second | Phase 1 actual | Step 2 estimate, either order | Step 2 actual |
+|---|---:|---:|---:|---:|
+| Empty | 22 / 15 s | 65.90 s | 62 s | 62.15 s |
+| 100 t | 28 / 15 s | 82.60 s | 81 s | 80.85 s |
+
+Phase 1 logged only the supplier-to-destination leg. Step 2 ranks pickups by travel from the assigned ship through the supplier to the destination. The eastern pickup saves 3.75 s empty and 1.75 s loaded. Local estimates use the fleet's course search, including alternate Kontors, with the ship's speed and damage. Candidate comparisons model up to one hold of cargo. The final estimate models the ordered transfers and intermediate port waits on a copy of the ship. It assumes clear water and successful transfers. Turns, traffic and combat can delay arrival.
+
+A second pickup is ranked from the first port. Distant or incomplete courses and second-pickup comparisons use the existing distance allowance. Before assignment, supplier forecasts and fleet sizing average travel times over the player's ships. With no ships the existing nominal speed applies. The fleet limit, idle-ship purchase check and Classic AI orders are unchanged.
+
+### Direct trips, second pickups and relays
+
+| Controlled trip | Result |
+|---|---|
+| 20 t each of tools and bricks | 42.90 s at one port, 55.25 s with a second pickup |
+| Urgent food, tools at another port | Delivered 80 t food in 47.10 s. Skipped the detour |
+| Urgent food, tools at the same port | Delivered 80 t food and 20 t tools in 50.25 s |
+| Three holds occupied by wood | Delivered 50 t food in 77.95 s, kept all 150 t of wood and made no tools booking |
+| Lost ship before loading | The spare took the released 24 t order and left the supplier 5 t |
+| Direct vs staffed relay, both hold settings | Same 24 t delivered in 41.70 s direct vs 64.05 s by relay |
+
+The old unload order stopped at 50 t even when a ship booked more. The new order unloads up to the booked amount with a minimum allowance of one hold for goods already aboard. The planner reserves whole empty holds for the first ware before offering space for a second. It keeps existing active deliveries. Combining the two pickups above saves one stop and uses the same ship. No new ship or recurring cost was charged in the synthetic tests.
+
+The relay test uses a staffed intermediate port with 100 residents consuming food, space for 100 t and 8 t in store. Dispatch checks every 10 s. The second ship starts only after the 24 t arrive and the port can spare them above 5 t. The handoff at 50 s limits this single batch to at most 28.8 t/min on the slower stage, before return travel. End-to-end throughput over both assigned ships is 11.24 t per ship-minute vs 34.53 direct. Direct service wins here. No persistent relay orders, save changes or new coordination after losses were introduced.
+
+Run `o1602_tests "a further Kontor at"` for the extra-port evaluation. On the long island, the site chosen by `further_kontor_site` and approved through `need_further_kontor` reduces the southern approach estimate from 86 to 8 seconds. That is one approach, with no economic payback measurement. Keep the existing two-extra limit, level, market, affordability and rule checks.
+
+### Two destinations sharing a supplier
+
+Home and colony each start with 100 residents and no food. Every 12 minutes the supplier receives either 24 t at once or two 12 t batches 30 seconds apart. The fixture runs consumption and AI logistics every 10 seconds and the fleet every 50 ms for one hour. It fixes population and supply to isolate freight. The six-hold ship uses normal load slowdown and the eight-hold ship has none.
+
+| Batches | Ships | Deliveries | t per fleet ship-minute | Longest gap | City-minutes below full supply | Episodes |
+|---|---:|---:|---:|---:|---:|---:|
+| Single | 1 | 5 | 2 | 1,499.30 s | 31.50 | 3 |
+| Single | 2 | 5 | 1 | 1,513.95 s | 32.17 | 3 |
+| Split | 1 | 10 | 2 | 850.20 s | 28.17 | 6 |
+| Split | 2 | 10 | 1 | 752.75 s | 34.00 | 12 |
+| Split, second ship unavailable until 50 s | 2 | 10 | 1 | 817.20 s | 28.00 | 6 |
+
+Every run delivered 120 t and left 5 t at the supplier. Results matched under both hold settings. The longest gap includes the start and end of the run. City-minutes sum ten-second samples below full food supply across both settlements. Two cities short for a minute count twice.
+
+### Why the second ship increases measured shortage time
+
+The first dispatch sends 12 t home. At 30 s, the second batch arrives while ship one is sailing. With another ship ready, the home route already counts as covered and the colony gets the batch. With one ship, dispatch waits until 50 s. Home has received its first shipment, but has less than ten minutes of food left. The home priority rule sends it the second batch too. The different opening allocation persists through the hour.
+
+| Split supply | Delivered home / colony | Time short home / colony | Food consumed | Unfilled ledger units |
+|---|---:|---:|---:|---:|
+| One ship | 72 / 48 t | 0:40 / 27:30 | 118 t | 10,748 |
+| Two ships | 60 / 60 t | 16:40 / 17:20 | 120 t | 8,620 |
+| Two ships, second unavailable until 50 s | 72 / 48 t | 0:40 / 27:20 | 118 t | 10,559 |
+
+Times are minutes and seconds. The control changes only the initial availability of ship two. The home city loses 16 minutes of full supply with two ships, while the colony gains 10 minutes 10 seconds. The total rises by 5 minutes 50 seconds. Repeated shortfalls count at both cities. The ledger counts requests again while past demand remains unmet and decays each tick, so its unfilled units cannot be converted into unique tonnes of missing food. Two ships reduce those units by 19.8% and consume the 2 t that would otherwise stay at home. No artificial dispatch delay was added.
+
+Single batches have a different explanation. Both fleets deliver 72 / 48 t, so the four extra shortage samples come from arrival timing. One batch already fits aboard one vessel and an extra hull adds no supply.
+
+A temporary timer around the one-hour simulation loop gave the following median wall times over seven runs in an optimized MSVC build. Timings include consumption, fleet ticks and AI logistics. Other benchmark games ran concurrently. Treat differences as indicative only. Both hold configurations used the same ships, with no shipbuilding or upkeep transactions in this isolated loop.
+
+| Schedule | Ships | Six holds | Eight holds |
+|---|---:|---:|---:|
+| Single | 1 | 60.6 ms | 58.8 ms |
+| Single | 2 | 126.4 ms | 116.3 ms |
+| Split | 1 | 48.8 ms | 57.4 ms |
+| Split | 2 | 126.9 ms | 133.9 ms |
+| Split, late second ship | 2 | 125.7 ms | 118.0 ms |
+
+### Step 2 game results
+
+[Plans, paired results, verdicts and timings](../../measurements/industrialist-freight/) compare three builds: step 1 at `dd2eeeed` (`phase1`), the first step 2 build (`phase2`) and step 2 with the second-ware fix below (`fix`). All used the same default configuration, players, difficulty, periods and AI phase. All save hashes were checked. Grain loss and idle chains reuse the archived step 1 and first step 2 logs. Fresh and depleted stores were rerun on 8 seeds instead of 3, with both earlier builds rebuilt from source. The archived step 1 hashes reproduced. The two merchant configurations above were exercised in the fixtures. Full-game runs used the default balance.
+
+| Set | Games | Verdict, fix | Unfilled ledger units | City-minutes short | Residents, step 1 / first step 2 / fix | Mean recovery, minutes | Mean upkeep change |
+|---|---:|---|---:|---:|---:|---:|---:|
+| Fresh | 8 × 180 | Pass | 0 to 0 | 0 to 0 | 7,986 / 7,920 / 8,094 | 9.89 to 9.22 | 162.60 to 147.08 |
+| Depleted stores | 8 × 75 | Pass | 253 to 253 | 12 to 12 | 5,737 / 5,756 / 5,756 | 11.85 to 11.85 | 136.67 to 134.27 |
+| Grain loss | 3 × 180 | Pass | 31,001 to 29,250 | 168 to 161 | 1,553 / 1,621 / 1,621 | 41.33 to 41.33 | 72.92 to 91.25 |
+| Idle bread chain | 8 × 180 | Pass | 7,657 to 7,657 | 83 to 83 | 12,089 / 12,409 / 12,421 | 26.93 to 26.41 | 131.81 to 127.47 |
+
+Food columns compare step 1 with the fix. No supplier shortage was recorded in any set. Fresh games are now judged at the `metric` stage: they never run short of food, so a mechanism verdict, which needs food metrics to improve, could not pass there. The first step 2 build still fails fresh games on residents.
+
+### Why fresh and depleted stores failed
+
+The first 3-game runs failed by 17 and 6 residents. Expanding the sets showed two separate causes.
+
+Depleted stores was noise. On 8 seeds every food metric is identical to step 1, and the first step 2 build has 19 more residents.
+
+Fresh games exposed a defect. Matching the logs of both builds, after removing estimate-only fields, gives the first changed decision in each game. In seeds 2, 5 and 101 it was a run that newly carried a second ware the city did not lack. Step 2 picks a second ware's supplier by the leg from the first port. The keep target grows with the distance from that supplier to the city. With debug logging, seed 2 at 4002 s chose a partner near the first port instead of the one near home. That raised the food target from 819 to 1,019 units against a stock of 906, and the city bought 20 t of food for 520 gold. Across the 8 fresh games the first build placed 3 such food orders. Players ended with 4,465 less gold than in step 1.
+
+The fix judges a second ware's need by the source the city would use for that ware alone. The run still loads it at the first port when it is needed. The test `"a second ware loaded near the first port is bought only when the city lacks it"` fails without the fix and passes with it. Assigning the ship's speed was ruled out first: a build using the fleet's first ship for the keep target matched the first step 2 build in all 16 games.
+
+With the fix, fresh residents rise from 7,920 to 8,094, 108 above step 1. That gain is not evidence of economic improvement. Single games still swing by more than 100 residents either way after small changes: seed 17 gains 187 over the first step 2 build and seed 101 loses 17. Depleted stores and grain loss are unchanged by the fix, and idle chains gain 12 residents.
+
+These are single-phase comparisons, so the verdicts give directions, not significance. Mean ticks in `timings.csv` include logging and runs of other jobs and builds in parallel, so they cannot be compared. The food gain is still concentrated in grain-loss seed 11, so a general economic gain remains unproven.
+
+Grain loss improved by 5.65% on unfilled units, entirely on seed 11. The first changed order there was a purchase of ware 23 from another supplier. Seat 0 later imported 9 t of food. Seat 2 accounted for 1,506 of the 1,751 fewer unfilled units. The improvement cannot be attributed solely to the direct delivery. Mean upkeep growth increased by 18.33 gold. On idle chains the total unfilled demand stayed flat. The mean gap per episode improved because seed 2 recorded an extra risk window with the same total unmet demand.
+
+To reproduce, copy each plan into `build/` beside the start saves described above. The five extra depleted-store saves come from [`stress-saves.patch`](../../measurements/industrialist-freight/stress-saves.patch) applied to `bench.cpp` at `dd2eeeed`, built with zlib, running `bench --players 4 --seed N --minutes 40 --ai open1602 --level 2 --out startN.o1602`. It reproduces the archived `start5.o1602` hash. Run the jobs from `tools/measure/measure.py jobs` with the corresponding binaries and `O1602_AI_LOG=1`. Run [the food ledger evaluator](../../measurements/industrialist-food/metrics.py) on the run directory, then `collect` and `verdict` as in the [measurement protocol](../ai-measurement.md). The bundled 600-minute qualification remains separate.

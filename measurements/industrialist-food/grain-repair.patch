@@ -79,7 +79,7 @@
      using namespace sim::ai;
      constexpr auto food = assets::ware::kFood;
      for (const bool revised : {false, true}) {
-@@ -2409,7 +2409,10 @@
+@@ -2409,8 +2409,11 @@
              "    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n  EndObj\n"
              "  @Nummer: 15\n  Id: 20503\n  Kind: 14\n  Gfx: 102\n  Size: 1, 1\n"
              "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 14\n    Rohstoff: 9\n"
@@ -90,8 +90,9 @@
 +            "    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n  EndObj\n",
              "    Maxlager: 100\n", "Nahrung: 1.3\n");
          const auto source = g.add_coast_island(1, 30, 26, 26);
+         const auto colony = g.add_coast_island(1, 60, 26, 26);
          const auto port = [&](std::uint16_t island, std::uint16_t x) {
-@@ -2439,12 +2442,58 @@
+@@ -2441,15 +2444,61 @@
          CityPlan& plan = p.plans.emplace_back();
          plan.island = 1;
          plan.city = 0;
@@ -100,6 +101,9 @@
          home.capacity = 100 * kTon;
          home.inhabitants = {100};
          auto& supplier = *g.world.city(source, 0);
+         auto& second = *g.world.city(colony, 0);
+         second.capacity = 100 * kTon;
+         second.inhabitants = {100};
 -        // Empty food store and no external supply.
 +        REQUIRE(g.world.island(1).map.place(*g.buildings.by_id(20502), 25, 10, 0, 0, kComputer, 0).ok());
 +        sim::Production mill;
@@ -150,4 +154,4 @@
 +        idle.enabled = true;
          // A second settlement's pickup already claims all 20 exportable tons.
          supplier.goods[food] = 25 * kTon;
-         auto& other = g.add_ship(kComputer, 85, 46);
+         auto& other = g.add_ship(kComputer, 29, 72);

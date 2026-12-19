@@ -688,6 +688,8 @@ public:
     /// island before anything else of its order: true if one was planned.
     /// `ahead`: also for a city not yet short, which is to grow.
     bool more_food(AiPlayer& p, const City& c, const CityPlan& r, bool ahead = false);
+    /// Before dispatch, mean sailing time across the available fleet.
+    [[nodiscard]] std::uint32_t freight_forecast(const AiPlayer& p, const City& from, const City& to);
     bool home_supply_route(AiPlayer& p, Ship& s, City& home);
     /// Improved computers: the urgency of the most urgent ware `c` lacks that no supply ship brings
     /// it yet and that it can get (kNoUrgency for none); of `only` alone when given.
@@ -1602,7 +1604,8 @@ private:
     /// For an immediate pickup, report and require unbooked stock. Fleet and ascent forecasts
     /// still count an own supplier whose current surplus is already on order.
     std::optional<std::size_t> supply_source(AiPlayer& p, const City& to, std::uint8_t ware,
-                                             std::uint32_t* pickup = nullptr);
+                                             std::uint32_t* pickup = nullptr, const Ship* ship = nullptr,
+                                             const City* previous = nullptr);
     /// Improved computers: how soon a city runs out of a ware a supply ship brings, the lower the
     /// sooner (stock_lasts); building materials under half the kept stock count as out.
     /// kNoUrgency for a ware it makes enough of or does not use.

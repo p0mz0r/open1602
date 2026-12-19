@@ -1,0 +1,141 @@
+stage = "metric"
+base = "phase1"
+question = "Does freight routing reduce food shortages without raising supplier shortages?"
+
+[[arm]]
+name = "phase1"
+[[arm]]
+name = "phase2"
+[[arm]]
+name = "fix"
+
+[phases]
+standard = 1
+
+[[game]]
+name = "seed5"
+set = "standard"
+players = 4
+seed = 5
+save = "start5.o1602"
+sha256 = "82b258527526100577686e0a1bdab4b1846b8e1247293323e03dbab5b9e303be"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed11"
+set = "standard"
+players = 4
+seed = 11
+save = "start11.o1602"
+sha256 = "567b920a7e2192159b1620a6451685716597f644c316e34ccd2e04bfc1e0793c"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed101"
+set = "standard"
+players = 4
+seed = 101
+save = "start101.o1602"
+sha256 = "4cdb379c26856a49f5fffb675986fd949416b3c4997cc2509760d379094db262"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed2"
+set = "standard"
+players = 4
+seed = 2
+save = "start2.o1602"
+sha256 = "e495a1c220d699e2615bf06a5f30c6fa0ea2fb604416cc9b80c19bfd532ed859"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed3"
+set = "standard"
+players = 4
+seed = 3
+save = "start3.o1602"
+sha256 = "6ce52bb73d9771bd5dc9adb4aee68be3343d217bebbaefba0ab051d2621ba4ce"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed7"
+set = "standard"
+players = 4
+seed = 7
+save = "start7.o1602"
+sha256 = "170fbde93032e1088aea50ca4ece4f866ab54c993a874a00774292926d3d536a"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed13"
+set = "standard"
+players = 4
+seed = 13
+save = "start13.o1602"
+sha256 = "17d8f37b0a22edd3d8c7014d96e63a34acdcf0b7effaf7ea46f262c61af760d4"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed17"
+set = "standard"
+players = 4
+seed = 17
+save = "start17.o1602"
+sha256 = "0750382edcccee09df4a43018fd971836be85a1fa2f92c329aed93dbe301ea34"
+level = 2
+minutes = 75
+period = 1
+
+[[metric]]
+name = "unfilled_units"
+better = "lower"
+
+[[metric]]
+name = "short_minutes"
+better = "lower"
+
+[[metric]]
+name = "supplier_short_minutes"
+better = "lower"
+
+[[metric]]
+name = "gap60_units"
+better = "lower"
+
+[[metric]]
+name = "recovery_minutes"
+better = "lower"
+
+[[metric]]
+name = "delivery_minutes"
+better = "lower"
+decides = false
+
+[[metric]]
+name = "upkeep_delta"
+better = "lower"
+decides = false
+
+[[metric]]
+name = "episodes"
+better = "higher"
+decides = false
+
+[[metric]]
+name = "deliveries"
+better = "higher"
+decides = false

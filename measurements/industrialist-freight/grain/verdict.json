@@ -1,0 +1,290 @@
+{
+ "arms": {
+  "fix": {
+   "metrics": {
+    "deliveries": {
+     "arm": 1.0,
+     "base": 0.6666666666666666,
+     "decides": false,
+     "difference": 0.33333333333333337,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "delivery_minutes": {
+     "arm": 8.6375,
+     "base": 9.275,
+     "decides": false,
+     "difference": 0.6375000000000011,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 1,
+      "phase1": 2
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "episodes": {
+     "arm": 4.0,
+     "base": 4.0,
+     "decides": false,
+     "difference": 0.0,
+     "passes": false,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "gap60_units": {
+     "arm": 2437.5,
+     "base": 2583.4166666666665,
+     "decides": true,
+     "difference": 145.91666666666652,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "recovery_minutes": {
+     "arm": 41.333333333333336,
+     "base": 41.333333333333336,
+     "decides": false,
+     "difference": -0.0,
+     "passes": false,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "short_minutes": {
+     "arm": 53.666666666666664,
+     "base": 56.0,
+     "decides": false,
+     "difference": 2.3333333333333357,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "supplier_short_minutes": {
+     "arm": 0.0,
+     "base": 0.0,
+     "decides": false,
+     "difference": -0.0,
+     "passes": false,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "unfilled_units": {
+     "arm": 9750.0,
+     "base": 10333.666666666666,
+     "decides": false,
+     "difference": 583.6666666666661,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "upkeep_delta": {
+     "arm": 91.25,
+     "base": 72.91666666666667,
+     "decides": false,
+     "difference": -18.33333333333333,
+     "passes": false,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "worse"
+    }
+   },
+   "sets": {
+    "standard": {
+     "collapse_rate": {
+      "arm": 0.3333333333333333,
+      "base": 0.3333333333333333,
+      "difference": -0.0,
+      "passes": true,
+      "se": null,
+      "verdict": "same"
+     },
+     "inhabitants": {
+      "arm": 1621.0,
+      "base": 1553.0,
+      "difference": 68.0,
+      "passes": true,
+      "se": null,
+      "verdict": "better"
+     }
+    }
+   }
+  },
+  "phase2": {
+   "metrics": {
+    "deliveries": {
+     "arm": 1.0,
+     "base": 0.6666666666666666,
+     "decides": false,
+     "difference": 0.33333333333333337,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "delivery_minutes": {
+     "arm": 8.6375,
+     "base": 9.275,
+     "decides": false,
+     "difference": 0.6375000000000011,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 2,
+      "phase2": 1
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "episodes": {
+     "arm": 4.0,
+     "base": 4.0,
+     "decides": false,
+     "difference": 0.0,
+     "passes": false,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "gap60_units": {
+     "arm": 2437.5,
+     "base": 2583.4166666666665,
+     "decides": true,
+     "difference": 145.91666666666652,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "recovery_minutes": {
+     "arm": 41.333333333333336,
+     "base": 41.333333333333336,
+     "decides": false,
+     "difference": -0.0,
+     "passes": false,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "short_minutes": {
+     "arm": 53.666666666666664,
+     "base": 56.0,
+     "decides": false,
+     "difference": 2.3333333333333357,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "supplier_short_minutes": {
+     "arm": 0.0,
+     "base": 0.0,
+     "decides": false,
+     "difference": -0.0,
+     "passes": false,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "unfilled_units": {
+     "arm": 9750.0,
+     "base": 10333.666666666666,
+     "decides": false,
+     "difference": 583.6666666666661,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "upkeep_delta": {
+     "arm": 91.25,
+     "base": 72.91666666666667,
+     "decides": false,
+     "difference": -18.33333333333333,
+     "passes": false,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "worse"
+    }
+   },
+   "sets": {
+    "standard": {
+     "collapse_rate": {
+      "arm": 0.3333333333333333,
+      "base": 0.3333333333333333,
+      "difference": -0.0,
+      "passes": true,
+      "se": null,
+      "verdict": "same"
+     },
+     "inhabitants": {
+      "arm": 1621.0,
+      "base": 1553.0,
+      "difference": 68.0,
+      "passes": true,
+      "se": null,
+      "verdict": "better"
+     }
+    }
+   }
+  }
+ },
+ "evidence": "mechanism, n=1, no significance",
+ "passed": true,
+ "plan": "99815b9d95941dffc1e7d5fbf71e7a7f1b0af9d599d063994ddeeb21764d0524",
+ "stage": "mechanism"
+}

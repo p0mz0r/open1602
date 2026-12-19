@@ -62,7 +62,7 @@ constexpr sim::PlayerId kNatives = 3;
 /// Kontor's HAUS_PRODTYP.
 assets::BuildingTable make_buildings(const std::string& extra = {}, const std::string& kontor = "    Maxlager: 30\n",
                                      const std::string& globals = {}) {
-    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"BGRUPPE", 5}};
     const auto doc = assets::cod::parse(
         globals + "Objekt: HAUS\n" +
             "  @Nummer: 0\n  Id: 20101\n  Kind: 11\n  Gfx: 0\n  Size: 1, 1\n"  // ground, growing as the game's
@@ -204,6 +204,19 @@ struct Game {
         island.header.fertility = 0xFFFFFFFFU;
         REQUIRE(world.add_island(std::move(island)).ok());
         return index;
+    }
+
+    void food_port(std::uint16_t island, std::uint16_t x, unsigned residents) {
+        sim::City c;
+        c.owner = kComputer;
+        c.island = island;
+        c.index = 0;
+        c.warehouse_x = x;
+        c.warehouse_y = 10;
+        c.inhabitants = {residents};
+        c.ensure_ware(assets::ware::kFood);
+        world.add_city(c);
+        REQUIRE(world.island(island).map.place(*buildings.by_id(kKontor), x, 10, 0, 0, kComputer, 0).ok());
     }
 
     sim::Ship& add_ship(sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
@@ -878,10 +891,19 @@ TEST_CASE("ai: an improved computer builds a further Kontor at a coast far from 
     p.plans.back().slots[sim::ai::kSlotMarket].count = 1;
     CHECK(engine.need_further_kontor(p));
     CHECK(p.stack.back() == sim::ai::kKontorMore);
+    // Approach from the southern market's coast, within a single course search of both ports.
+    auto ship = sim::make_ship("Merchant", 75, 96, kShipFigure, kComputer, 2);
+    ship.cargo.resize(4);
+    const sim::RouteStop destination[] = {{sim::Target::city_of(0, 0), {}}};
+    const auto before = s.fleet().freight_seconds(ship, destination);
     // With it built, the coast is near a Kontor: no further site.
     g.place(kKontor, site->x, site->y, site->rotation);
     CHECK(sim::city_kontors(g.world, g.buildings, *g.world.city(0, 0)).size() == 2);
     CHECK(!engine.further_kontor_site(p).has_value());
+    const auto after = s.fleet().freight_seconds(ship, destination);
+    REQUIRE(before && after);
+    CHECK(*after < *before);
+    std::printf("extra Kontor estimate before=%u after=%u seconds\n", *before, *after);
 }
 
 TEST_CASE("ai: no further Kontor near the first, without a market or the setting, or below Kontor II") {
@@ -2394,6 +2416,421 @@ TEST_CASE("ai: a rich computer buys peace from the pirates, a poor one does not"
     }
 }
 
+namespace {
+
+struct FreightGame : Game {
+    std::uint16_t west;
+    std::uint16_t south;
+    sim::ai::AiPlayer p;
+
+    FreightGame(unsigned home, unsigned colony, bool ship = true) : Game(ship) {
+        buildings = make_buildings({}, "    Maxlager: 100\n",
+                                   "Nahrung: 1.3\nObjekt: BGRUPPE\n  Nummer: 0\n  Maxwohn: 2\nEndObj\n");
+        REQUIRE(buildings.resident_classes().size() == 1);
+        west = add_coast_island(1, 30, 26, 26);
+        south = add_coast_island(1, 60, 26, 26);
+        food_port(1, 45, 0);
+        food_port(west, 21, home);
+        food_port(south, 21, colony);
+        p.player = kComputer;
+        p.home_valid = p.has_city = true;
+        p.home_island = p.island = west;
+        p.home_city = p.city = 0;
+        p.budget = 10;
+    }
+
+    sim::Rules merchant_rules(bool large) {
+        auto rules = sim::Rules::open1602();
+        rules.large_ship_holds = large;
+        // Mirror the merchant balance table in this data-free fixture.
+        auto& type = figures.get(kShipFigure)->ship;
+        type.cargo_slots = large ? 8 : 6;
+        type.load_slowdown = large ? 0 : 100;
+        for (auto& ship : world.ships()) {
+            ship.cargo.resize(type.cargo_slots);
+            ship.health = type.max_health;
+        }
+        return rules;
+    }
+
+    void sail(sim::Fleet& fleet, const sim::Ship& ship) {
+        constexpr auto step = sim::Simulation::kTickMs;
+        while (ship.route.active && world.time_ms() < 300000) {
+            world.set_time_ms(world.time_ms() + step);
+            fleet.tick(step);
+        }
+        REQUIRE(!ship.route.active);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: freight benchmark compares a second pickup with combining at the first port") {
+    using namespace sim::ai;
+    unsigned combined = 0;
+    for (const bool detour : {false, true}) {
+        FreightGame g(100, 0);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        auto& home = *g.world.city(g.west, 0);
+        home.capacity = 100 * kTon;
+        auto& ship = g.world.ships().front();
+        const auto tools = g.buildings.materials().tools;
+        const auto bricks = g.buildings.materials().bricks;
+        auto& first = *g.world.city(1, 0);
+        auto& second = *g.world.city(detour ? g.south : 1, 0);
+        first.ensure_ware(tools);
+        second.ensure_ware(bricks);
+        first.goods[tools] = second.goods[bricks] = 48 * kTon;
+        REQUIRE(engine.home_supply_route(g.p, ship, home));
+        CHECK(ship.route.stops[detour ? 2 : 1].target == sim::Target::city_of(g.west, 0));
+        g.sail(fleet, ship);
+        CHECK(home.stock(tools) == 20 * kTon);
+        CHECK(home.stock(bricks) == 20 * kTon);
+        const auto elapsed = unsigned(g.world.time_ms());
+        if (detour) {
+            CHECK(elapsed > combined);
+        } else {
+            combined = elapsed;
+        }
+        std::printf("second pickup detour=%d elapsed_ms=%u\n", detour, elapsed);
+    }
+}
+
+TEST_CASE("ai: freight benchmark replaces a lost ship without displacing an active delivery") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    FreightGame g(100, 0);
+    g.add_ship(kComputer, 29, 72);
+    const auto rules = sim::Rules::open1602();
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+    State state;
+    Engine engine(s, state);
+    auto& home = *g.world.city(g.west, 0);
+    home.capacity = 100 * kTon;
+    auto& supplier = *g.world.city(1, 0);
+    supplier.goods[food] = 29 * kTon;
+    auto& lost = g.world.ships().front();
+    auto& spare = g.world.ships().back();
+    REQUIRE(engine.home_supply_route(g.p, lost, home));
+    const auto order = lost.route;
+    CHECK(!engine.home_supply_route(g.p, spare, home));
+    CHECK(lost.route.stops == order.stops);
+    lost.sinking = true;
+    REQUIRE(engine.home_supply_route(g.p, spare, home));
+    constexpr auto step = sim::Simulation::kTickMs;
+    for (unsigned ms = 0; ms < 300000 && !home.stock(food); ms += step) {
+        g.world.set_time_ms(ms + step);
+        fleet.tick(step);
+    }
+    CHECK(home.stock(food) == 24 * kTon);
+    CHECK(supplier.stock(food) == 5 * kTon);
+}
+
+TEST_CASE("ai: a second ware loaded near the first port is bought only when the city lacks it") {
+    using namespace sim::ai;
+    // Bricks at the eastern port, the southern one (nearer home) or both; tools at the eastern one.
+    // Returns whether a run was planned and whether it loads bricks.
+    const auto plan = [&](bool east, bool south, bool tools, std::uint32_t stock) {
+        FreightGame g(100, 0, false);
+        g.add_ship(kComputer, 29, 72);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        const auto bricks = g.buildings.materials().bricks;
+        auto& home = *g.world.city(g.west, 0);
+        home.capacity = 100 * kTon;
+        home.ensure_ware(bricks);
+        home.goods[bricks] = stock;
+        for (const auto [island, offer] : {std::pair{std::uint16_t{1}, east}, std::pair{g.south, south}}) {
+            g.world.city(island, 0)->ensure_ware(bricks);
+            g.world.city(island, 0)->goods[bricks] = offer ? 48 * kTon : 0;
+        }
+        if (tools) {
+            const auto ware = g.buildings.materials().tools;
+            g.world.city(1, 0)->ensure_ware(ware);
+            g.world.city(1, 0)->goods[ware] = 48 * kTon;
+        }
+        auto& ship = g.world.ships().front();
+        const bool planned = engine.home_supply_route(g.p, ship, home);
+        bool loads = false;
+        for (const auto& stop : ship.route.stops) {
+            for (const auto& entry : stop.entries) {
+                loads = loads || (planned && entry.ware == bricks && !entry.unload);
+            }
+        }
+        return std::pair{planned, loads};
+    };
+    // The least stock at which the city sends no ship for bricks from there alone.
+    const auto enough = [&](bool east) {
+        std::uint32_t lo = 0;
+        std::uint32_t hi = 100 * kTon;
+        while (lo < hi) {
+            const auto mid = (lo + hi) / 2;
+            if (plan(east, !east, false, mid).first) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    };
+    const auto south = enough(false);
+    REQUIRE(south < enough(true));
+    // The ship loads tools in the east, where bricks are also on offer: the city has enough of them.
+    const auto [planned, loads] = plan(true, true, true, south);
+    CHECK(planned);
+    CHECK(!loads);
+    // Short of bricks, the run still takes them as a second ware.
+    CHECK(plan(true, true, true, 0).second);
+}
+
+TEST_CASE("ai: freight benchmark keeps urgent food direct and shares spare holds") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool same_port : {false, true}) {
+        for (const int occupied : {0, 3}) {
+            FreightGame g(800, 0);
+            const auto rules = sim::Rules::open1602();
+            sim::Simulation s(g.world, g.buildings, g.figures, rules);
+            sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+            State state;
+            Engine engine(s, state);
+            auto& p = g.p;
+            auto& ship = g.world.ships().front();
+            for (int i = 0; i < occupied; ++i) {
+                ship.cargo[i] = {assets::ware::kWood, 50 * kTon};
+            }
+            auto& home = *g.world.city(g.west, 0);
+            home.capacity = 200 * kTon;
+            auto& supplier = *g.world.city(1, 0);
+            supplier.goods[food] = 85 * kTon;
+            const auto tools = g.buildings.materials().tools;
+            auto& store = *g.world.city(same_port ? 1 : g.south, 0);
+            store.ensure_ware(tools);
+            store.goods[tools] = 48 * kTon;
+            REQUIRE(engine.home_supply_route(p, ship, home));
+            const auto amount = occupied ? 50U : 80U;
+            CHECK(ship.route.stops[0].entries[1].amount == amount * kTon);
+            CHECK(ship.route.stops[1].target == sim::Target::city_of(g.west, 0));
+            g.sail(fleet, ship);
+            CHECK(home.stock(food) == amount * kTon);
+            CHECK(ship.load(food) == 0);
+            CHECK(home.stock(tools) == (same_port && !occupied ? 20U : 0U) * kTon);
+            CHECK(ship.load(assets::ware::kWood) == unsigned(occupied) * 50 * kTon);
+            std::printf("direct same_port=%d occupied=%d food=%u tools=%u ms=%u\n", same_port, occupied,
+                        home.stock(food) / kTon, home.stock(tools) / kTon, unsigned(g.world.time_ms()));
+        }
+    }
+}
+
+TEST_CASE("ai: freight benchmark compares direct service with a staffed relay") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool large : {false, true}) {
+        unsigned direct = 0;
+        for (const bool relay : {false, true}) {
+            FreightGame g(100, 100);
+            if (relay) {
+                g.add_ship(kComputer, 28, 40);
+            }
+            const auto rules = g.merchant_rules(large);
+            sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+            auto& source = *g.world.city(1, 0);
+            auto& hub = *g.world.city(g.west, 0);
+            auto& end = *g.world.city(g.south, 0);
+            hub.capacity = end.capacity = source.capacity = 100 * kTon;
+            source.goods[food] = 29 * kTon;
+            hub.goods[food] = 8 * kTon;
+            const auto dispatch = [&](sim::Ship& ship, const sim::City& from, const sim::City& to) {
+                auto& route = ship.route;
+                route.one_way = true;
+                route.stops[0].target = sim::Target::city_of(from.island, 0);
+                route.stops[0].entries[0] = {food, false, 24 * kTon};
+                route.stops[1].target = sim::Target::city_of(to.island, 0);
+                route.stops[1].entries[0] = {food, true, 24 * kTon};
+                sim::RouteEdit start;
+                start.player = kComputer;
+                start.ship = ship.id;
+                start.op = sim::RouteEdit::Op::Start;
+                REQUIRE(fleet.edit_route(start));
+            };
+            dispatch(g.world.ships().front(), source, relay ? hub : end);
+            constexpr auto step = sim::Simulation::kTickMs;
+            unsigned transfer = 0;
+            while (!end.stock(food) && g.world.time_ms() < 300000) {
+                if (g.world.time_ms() % sim::kCityTickMs == 0) {
+                    sim::consume(hub, g.buildings, nullptr);
+                    // A second ship may collect only after unloading and covering the hub's reserve.
+                    if (relay && !transfer && hub.stock(food) >= 29 * kTon) {
+                        transfer = unsigned(g.world.time_ms());
+                        dispatch(g.world.ships().back(), hub, end);
+                    }
+                }
+                g.world.set_time_ms(g.world.time_ms() + step);
+                fleet.tick(step);
+            }
+            CHECK(source.stock(food) == 5 * kTon);
+            CHECK(end.stock(food) == 24 * kTon);
+            CHECK(hub.stock(food) < 8 * kTon);
+            CHECK(hub.stock(food) >= 5 * kTon);
+            const auto elapsed = unsigned(g.world.time_ms());
+            if (!relay) {
+                direct = elapsed;
+            } else {
+                CHECK(transfer > 0);
+                CHECK(elapsed > direct);
+            }
+            std::printf("relay=%d holds=%u transfer_ms=%u elapsed_ms=%u\n", relay, unsigned(g.world.ships().front().cargo.size()),
+                        transfer, elapsed);
+        }
+    }
+}
+
+TEST_CASE("ai: freight benchmark chooses the quickest pickup for the assigned ship") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool first : {false, true}) {
+        for (const bool loaded : {false, true}) {
+            FreightGame g(100, 0, false);
+            g.add_ship(kComputer, first ? 86 : 29, first ? 45 : 72);
+            g.add_ship(kComputer, first ? 29 : 86, first ? 72 : 45);
+            auto& ship = g.world.ships()[first ? 0 : 1];
+            ship.health = g.figures.get(kShipFigure)->ship.max_health / 2;
+            if (loaded) {
+                ship.cargo[0] = {assets::ware::kWood, 50 * kTon};
+                ship.cargo[1] = ship.cargo[0];
+            }
+            const auto rules = sim::Rules::open1602();
+            sim::Simulation s(g.world, g.buildings, g.figures, rules);
+            sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+            State state;
+            Engine engine(s, state);
+            auto& p = g.p;
+            auto& home = *g.world.city(g.west, 0);
+            home.capacity = 100 * kTon;
+            auto& source = *g.world.city(1, 0);
+            auto& other = g.world.ships()[first ? 1 : 0];
+            other.health = g.figures.get(kShipFigure)->ship.max_health;
+            const auto forecast = engine.freight_forecast(p, source, home);
+            std::swap(ship.health, other.health);
+            std::swap(ship.cargo, other.cargo);
+            CHECK(engine.freight_forecast(p, source, home) == forecast);
+            std::swap(ship.health, other.health);
+            std::swap(ship.cargo, other.cargo);
+            source.goods[food] = 29 * kTon;
+            g.world.city(g.south, 0)->goods[food] = 29 * kTon;
+            REQUIRE(engine.home_supply_route(p, ship, home));
+            const auto eta = fleet.freight_seconds(ship, std::span(ship.route.stops).first(2));
+            REQUIRE(eta.has_value());
+            // The southern port is closer to home. The assigned ship starts beside the eastern one.
+            CHECK(ship.route.stops[0].target == sim::Target::city_of(1, 0));
+            g.sail(fleet, ship);
+            CHECK(home.stock(food) == 24 * kTon);
+            CHECK(*eta * 1000 <= g.world.time_ms() + 2000);
+            CHECK(g.world.time_ms() <= *eta * 1000 + 2000);
+            std::printf("pickup first=%d loaded=%d elapsed_ms=%u\n", first, loaded, unsigned(g.world.time_ms()));
+        }
+    }
+}
+
+TEST_CASE("ai: freight benchmark with competing ports and recurring shortages") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    for (const bool large : {false, true}) {
+        for (const auto& [ships, split, late] : {std::tuple{1, false, false}, {2, false, false}, {1, true, false},
+                                                 {2, true, false}, {2, true, true}}) {
+            FreightGame g(100, 100);
+            auto& supplier = *g.world.city(1, 0);
+            auto& home = *g.world.city(g.west, 0);
+            auto& colony = *g.world.city(g.south, 0);
+            if (ships == 2) {
+                g.add_ship(kComputer, 29, 72);
+            }
+            const auto rules = g.merchant_rules(large);
+            sim::Simulation s(g.world, g.buildings, g.figures, rules);
+            sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+            State state;
+            Engine engine(s, state);
+            auto& p = g.p;
+            p.cities = 3;
+            home.capacity = colony.capacity = supplier.capacity = 100 * kTon;
+            supplier.goods[food] = 5 * kTon;
+            unsigned short_ticks[2]{}, episodes = 0, deliveries = 0, delivered = 0, longest = 0;
+            unsigned last[2]{};
+            bool hungry[2]{};
+            sim::City* ports[] = {&home, &colony};
+            constexpr unsigned duration = 60 * 60 * 1000;
+            constexpr auto step = sim::Simulation::kTickMs;
+            for (unsigned ms = 0; ms < duration; ms += step) {
+                // The second batch arrives while the first ship is still sailing.
+                const auto phase = ms % (12 * 60 * 1000);
+                if (phase == 0 || (split && phase == 30000)) {
+                    supplier.goods[food] += (split ? 12 : 24) * kTon;
+                }
+                if (ms % sim::kCityTickMs == 0) {
+                    for (int i = 0; i < 2; ++i) {
+                        auto& city = *ports[i];
+                        sim::consume(city, g.buildings, nullptr);
+                        const auto& need = city.supply[food];
+                        const bool short_now = need.ratio < sim::kFullSupply;
+                        short_ticks[i] += short_now;
+                        episodes += short_now && !hungry[i];
+                        hungry[i] = short_now;
+                    }
+                    p.budget = 10;
+                    // Control: keep only the second ship unavailable until the first unloads.
+                    if (late && ms <= 50000) {
+                        g.world.ships().back().repairing = ms < 50000;
+                    }
+                    engine.logistics_for(p);
+                }
+                const unsigned before[] = {home.stock(food), colony.stock(food)};
+                g.world.set_time_ms(ms + step);
+                fleet.tick(step);
+                if ((ms + step) % 60000 == 0) {
+                    for (auto* port : ports) {
+                        port->ledger.close_minute(port->goods);
+                    }
+                }
+                for (int i = 0; i < 2; ++i) {
+                    if (ports[i]->stock(food) > before[i]) {
+                        delivered += ports[i]->stock(food) - before[i];
+                        ++deliveries;
+                        longest = std::max(longest, ms + step - last[i]);
+                        last[i] = ms + step;
+                    }
+                }
+            }
+            longest = std::max(longest, duration - std::min(last[0], last[1]));
+            for (int i = 0; i < 2; ++i) {
+                const auto totals = ports[i]->ledger.totals(food, 60);
+                const auto consumed = totals.of(sim::GoodsFlow::Residents);
+                const auto received = totals.of(sim::GoodsFlow::ShippedIn);
+                CHECK(received == consumed + ports[i]->stock(food));
+                std::printf("port=%d received=%u consumed=%u short=%u unfilled=%u ", i, unsigned(received),
+                            unsigned(consumed), short_ticks[i], unsigned(totals.of(sim::GoodsFlow::Demand) - consumed));
+            }
+            std::printf("freight holds=%u ships=%d split=%d late=%d deliveries=%u units=%u longest_ms=%u short_ticks=%u episodes=%u\n",
+                        unsigned(g.world.ships().front().cargo.size()), ships, split, late, deliveries, delivered, longest, short_ticks[0] + short_ticks[1], episodes);
+            CHECK(last[0] && last[1]);
+            CHECK(episodes > 2);
+            if (split) {
+                const auto home_tons = ships == 2 && !late ? 60U : 72U;
+                CHECK(home.ledger.totals(food, 60).of(sim::GoodsFlow::ShippedIn) == home_tons * kTon);
+            }
+            CHECK(deliveries == (split ? 10U : 5U));
+            CHECK(supplier.stock(food) == 5 * kTon);
+            CHECK(delivered == 120 * kTon);
+        }
+    }
+}
+
 TEST_CASE("ai: food shortage with booked surplus or loaded ships due") {
     using namespace sim::ai;
     constexpr auto food = assets::ware::kFood;
@@ -2412,6 +2849,7 @@ TEST_CASE("ai: food shortage with booked surplus or loaded ships due") {
             "    Rohmenge: 2\n    Prodmenge: " + amount + "\n    Interval: 20\n  EndObj\n",
             "    Maxlager: 100\n", "Nahrung: 1.3\n");
         const auto source = g.add_coast_island(1, 30, 26, 26);
+        const auto colony = g.add_coast_island(1, 60, 26, 26);
         const auto port = [&](std::uint16_t island, std::uint16_t x) {
             sim::City c;
             c.owner = kComputer;
@@ -2425,6 +2863,7 @@ TEST_CASE("ai: food shortage with booked surplus or loaded ships due") {
         };
         port(1, 45);
         port(source, 21);
+        port(colony, 21);
         auto rules = sim::Rules::open1602();
         rules.revised_bread = revised;
         sim::Simulation s(g.world, g.buildings, g.figures, rules);
@@ -2443,15 +2882,18 @@ TEST_CASE("ai: food shortage with booked surplus or loaded ships due") {
         home.capacity = 100 * kTon;
         home.inhabitants = {100};
         auto& supplier = *g.world.city(source, 0);
+        auto& second = *g.world.city(colony, 0);
+        second.capacity = 100 * kTon;
+        second.inhabitants = {100};
         // Empty food store and no external supply.
         CHECK(!engine.home_supply_route(p, g.world.ships().front(), home));
         // A second settlement's pickup already claims all 20 exportable tons.
         supplier.goods[food] = 25 * kTon;
-        auto& other = g.add_ship(kComputer, 85, 46);
-        other.route.active = other.route.one_way = true;
-        auto& pickup = other.route.stops[0];
-        pickup.target = sim::Target::city_of(source, 0);
-        pickup.entries[0] = sim::RouteEntry{food, false, 20 * kTon};
+        auto& other = g.add_ship(kComputer, 29, 72);
+        REQUIRE(engine.home_supply_route(p, other, second));
+        REQUIRE(other.route.active);
+        const auto& pickup = other.route.stops[0];
+        REQUIRE(pickup.entries[1].amount == 20 * kTon);
         auto& free_ship = g.world.ships().front();
         CHECK(!engine.home_supply_route(p, free_ship, home));
         CHECK(engine.supply_need(p, home, food) != 0);
@@ -2485,6 +2927,19 @@ TEST_CASE("ai: food shortage with booked surplus or loaded ships due") {
         home.goods[food] = 0;
         CHECK(engine.supply_need(p, home, food) == 0);
         CHECK(engine.more_food(p, home, plan));
+        // Restore the two orders and sail them without other AI decisions or consumption.
+        free_ship.sinking = false;
+        free_ship.cargo[0] = {};
+        free_ship.route.current = 0;
+        supplier.goods[food] = 35 * kTon;
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        for (int tick = 0; tick < 6000 && (free_ship.route.active || other.route.active); ++tick) {
+            g.world.set_time_ms(g.world.time_ms() + sim::Simulation::kTickMs);
+            fleet.tick(sim::Simulation::kTickMs);
+        }
+        CHECK(home.stock(food) == 10 * kTon);
+        CHECK(second.stock(food) == 20 * kTon);
+        CHECK(supplier.stock(food) == 5 * kTon);
     }
 }
 

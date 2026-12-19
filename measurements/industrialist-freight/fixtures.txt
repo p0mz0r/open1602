@@ -1,0 +1,33 @@
+second pickup detour=0 elapsed_ms=42900
+second pickup detour=1 elapsed_ms=55250
+[  OK  ] ai: freight benchmark compares a second pickup with combining at the first port
+[  OK  ] ai: freight benchmark replaces a lost ship without displacing an active delivery
+direct same_port=0 occupied=0 food=80 tools=0 ms=47100
+direct same_port=0 occupied=3 food=50 tools=0 ms=77950
+direct same_port=1 occupied=0 food=80 tools=20 ms=50250
+direct same_port=1 occupied=3 food=50 tools=0 ms=77950
+[  OK  ] ai: freight benchmark keeps urgent food direct and shares spare holds
+relay=0 holds=6 transfer_ms=0 elapsed_ms=41700
+relay=1 holds=6 transfer_ms=50000 elapsed_ms=64050
+relay=0 holds=8 transfer_ms=0 elapsed_ms=41700
+relay=1 holds=8 transfer_ms=50000 elapsed_ms=64050
+[  OK  ] ai: freight benchmark compares direct service with a staffed relay
+pickup first=0 loaded=0 elapsed_ms=62150
+pickup first=0 loaded=1 elapsed_ms=80850
+pickup first=1 loaded=0 elapsed_ms=62150
+pickup first=1 loaded=1 elapsed_ms=80850
+[  OK  ] ai: freight benchmark chooses the quickest pickup for the assigned ship
+port=0 received=2304 consumed=2240 short=4 unfilled=61 port=1 received=1536 consumed=1271 short=185 unfilled=15596 freight holds=6 ships=1 split=0 late=0 deliveries=5 units=3840 longest_ms=1499300 short_ticks=189 episodes=3
+port=0 received=2304 consumed=2239 short=5 unfilled=89 port=1 received=1536 consumed=1253 short=188 unfilled=15886 freight holds=6 ships=2 split=0 late=0 deliveries=5 units=3840 longest_ms=1513950 short_ticks=193 episodes=3
+port=0 received=2304 consumed=2240 short=4 unfilled=61 port=1 received=1536 consumed=1536 short=165 unfilled=10687 freight holds=6 ships=1 split=1 late=0 deliveries=10 units=3840 longest_ms=850200 short_ticks=169 episodes=6
+port=0 received=1920 consumed=1920 short=100 unfilled=4282 port=1 received=1920 consumed=1920 short=104 unfilled=4338 freight holds=6 ships=2 split=1 late=0 deliveries=10 units=3840 longest_ms=752750 short_ticks=204 episodes=12
+port=0 received=2304 consumed=2240 short=4 unfilled=61 port=1 received=1536 consumed=1536 short=164 unfilled=10498 freight holds=6 ships=2 split=1 late=1 deliveries=10 units=3840 longest_ms=817200 short_ticks=168 episodes=6
+port=0 received=2304 consumed=2240 short=4 unfilled=61 port=1 received=1536 consumed=1271 short=185 unfilled=15596 freight holds=8 ships=1 split=0 late=0 deliveries=5 units=3840 longest_ms=1499300 short_ticks=189 episodes=3
+port=0 received=2304 consumed=2239 short=5 unfilled=89 port=1 received=1536 consumed=1253 short=188 unfilled=15886 freight holds=8 ships=2 split=0 late=0 deliveries=5 units=3840 longest_ms=1513950 short_ticks=193 episodes=3
+port=0 received=2304 consumed=2240 short=4 unfilled=61 port=1 received=1536 consumed=1536 short=165 unfilled=10687 freight holds=8 ships=1 split=1 late=0 deliveries=10 units=3840 longest_ms=850200 short_ticks=169 episodes=6
+port=0 received=1920 consumed=1920 short=100 unfilled=4282 port=1 received=1920 consumed=1920 short=104 unfilled=4338 freight holds=8 ships=2 split=1 late=0 deliveries=10 units=3840 longest_ms=752750 short_ticks=204 episodes=12
+port=0 received=2304 consumed=2240 short=4 unfilled=61 port=1 received=1536 consumed=1536 short=164 unfilled=10498 freight holds=8 ships=2 split=1 late=1 deliveries=10 units=3840 longest_ms=817200 short_ticks=168 episodes=6
+[  OK  ] ai: freight benchmark with competing ports and recurring shortages
+
+6 run, 0 failed, 0 skipped
+extra Kontor estimate before=86 after=8 seconds

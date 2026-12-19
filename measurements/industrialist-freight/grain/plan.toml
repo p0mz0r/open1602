@@ -1,0 +1,90 @@
+stage = "mechanism"
+base = "phase1"
+question = "Does freight routing reduce food shortages without raising supplier shortages?"
+
+[[arm]]
+name = "phase1"
+[[arm]]
+name = "phase2"
+[[arm]]
+name = "fix"
+
+[phases]
+standard = 1
+
+[[game]]
+name = "seed5"
+set = "standard"
+players = 4
+seed = 5
+save = "grain5.o1602"
+sha256 = "f15135833d195e6649f43f43bad07f41aee9ae469cc0cd189dea7552bcf08ddb"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed11"
+set = "standard"
+players = 4
+seed = 11
+save = "grain11.o1602"
+sha256 = "b18687aebcb33492a4c57b2c7c00d05d949c9e96f713f3229c2d80319cecdc01"
+level = 2
+minutes = 75
+period = 1
+
+[[game]]
+name = "seed101"
+set = "standard"
+players = 4
+seed = 101
+save = "grain101.o1602"
+sha256 = "accb5d97c64a97e861ae92e781b2d0bae773ab83a9ac85f7844badbd6488945b"
+level = 2
+minutes = 75
+period = 1
+
+[[metric]]
+name = "unfilled_units"
+decides = false
+better = "lower"
+
+[[metric]]
+name = "short_minutes"
+decides = false
+better = "lower"
+
+[[metric]]
+name = "supplier_short_minutes"
+decides = false
+better = "lower"
+
+[[metric]]
+name = "gap60_units"
+better = "lower"
+
+[[metric]]
+name = "recovery_minutes"
+decides = false
+better = "lower"
+
+[[metric]]
+name = "delivery_minutes"
+better = "lower"
+decides = false
+
+[[metric]]
+name = "upkeep_delta"
+better = "lower"
+decides = false
+
+[[metric]]
+name = "episodes"
+better = "higher"
+decides = false
+
+[[metric]]
+name = "deliveries"
+better = "higher"
+decides = false

@@ -1,0 +1,264 @@
+{
+ "arms": {
+  "fix": {
+   "metrics": {
+    "deliveries": {
+     "arm": 1.375,
+     "base": 1.375,
+     "decides": false,
+     "difference": 0.0,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "episodes": {
+     "arm": 4.25,
+     "base": 4.125,
+     "decides": false,
+     "difference": 0.125,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "gap60_units": {
+     "arm": 229.36875,
+     "base": 236.075,
+     "decides": true,
+     "difference": 6.706249999999983,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "recovery_minutes": {
+     "arm": 26.4125,
+     "base": 26.925,
+     "decides": false,
+     "difference": 0.5124999999999993,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "short_minutes": {
+     "arm": 10.375,
+     "base": 10.375,
+     "decides": false,
+     "difference": -0.0,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "supplier_short_minutes": {
+     "arm": 0.0,
+     "base": 0.0,
+     "decides": false,
+     "difference": -0.0,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "unfilled_units": {
+     "arm": 957.125,
+     "base": 957.125,
+     "decides": false,
+     "difference": -0.0,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "upkeep_delta": {
+     "arm": 127.46875,
+     "base": 131.8125,
+     "decides": false,
+     "difference": 4.34375,
+     "passes": true,
+     "runs_without_value": {
+      "fix": 0,
+      "phase1": 0
+     },
+     "se": null,
+     "verdict": "better"
+    }
+   },
+   "sets": {
+    "standard": {
+     "collapse_rate": {
+      "arm": 0.0,
+      "base": 0.0,
+      "difference": -0.0,
+      "passes": true,
+      "se": null,
+      "verdict": "same"
+     },
+     "inhabitants": {
+      "arm": 12421.0,
+      "base": 12089.0,
+      "difference": 332.0,
+      "passes": true,
+      "se": null,
+      "verdict": "better"
+     }
+    }
+   }
+  },
+  "phase2": {
+   "metrics": {
+    "deliveries": {
+     "arm": 1.25,
+     "base": 1.375,
+     "decides": false,
+     "difference": -0.125,
+     "passes": false,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "worse"
+    },
+    "episodes": {
+     "arm": 4.25,
+     "base": 4.125,
+     "decides": false,
+     "difference": 0.125,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "gap60_units": {
+     "arm": 229.36875,
+     "base": 236.075,
+     "decides": true,
+     "difference": 6.706249999999983,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "recovery_minutes": {
+     "arm": 26.4125,
+     "base": 26.925,
+     "decides": false,
+     "difference": 0.5124999999999993,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "better"
+    },
+    "short_minutes": {
+     "arm": 10.375,
+     "base": 10.375,
+     "decides": false,
+     "difference": -0.0,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "supplier_short_minutes": {
+     "arm": 0.0,
+     "base": 0.0,
+     "decides": false,
+     "difference": -0.0,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "unfilled_units": {
+     "arm": 957.125,
+     "base": 957.125,
+     "decides": false,
+     "difference": -0.0,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "same"
+    },
+    "upkeep_delta": {
+     "arm": 127.46875,
+     "base": 131.8125,
+     "decides": false,
+     "difference": 4.34375,
+     "passes": true,
+     "runs_without_value": {
+      "phase1": 0,
+      "phase2": 0
+     },
+     "se": null,
+     "verdict": "better"
+    }
+   },
+   "sets": {
+    "standard": {
+     "collapse_rate": {
+      "arm": 0.0,
+      "base": 0.0,
+      "difference": -0.0,
+      "passes": true,
+      "se": null,
+      "verdict": "same"
+     },
+     "inhabitants": {
+      "arm": 12409.0,
+      "base": 12089.0,
+      "difference": 320.0,
+      "passes": true,
+      "se": null,
+      "verdict": "better"
+     }
+    }
+   }
+  }
+ },
+ "evidence": "metric, n=1, no significance",
+ "passed": true,
+ "plan": "58e212db47c64b5d7d2f411e7364d45b13a702f6f387bc5b806eadfc5366f8db",
+ "stage": "metric"
+}

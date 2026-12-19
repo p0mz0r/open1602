@@ -44,7 +44,9 @@ Add the smallest failing case to `test_ai_chains.cpp` or `test_ai.cpp` before ed
 
 ## 2. Improve freight and port choices
 
-1. In `ai_logistics.cpp`, compare `sail_seconds` with actual time by vessel and leg. Current estimate samples the first owned ship and adds 25% to straight-line distance. Test swapping ship order, loading the slower ship and sailing around a peninsula. Use assigned vessel, load and available navigation information when they improve estimates. Keep a bounded fallback before assignment.
+[Implementation and benchmark results](food-and-freight.md#step-2-freight-decisions) cover direct routing, hold use, fleet estimates, competing cities and extra ports. The tested relay was slower and remains disabled. All four game sets pass after fixing how a second ware's need is judged. A general economic gain is still unproven.
+
+1. In `ai_logistics.cpp`, compare `sail_seconds` with actual time by vessel and leg. The original estimate sampled the first owned ship and added 25% to straight-line distance. Test swapping ship order, loading the slower ship and sailing around a peninsula. Use assigned vessel, load and available navigation information when they improve estimates. Keep a bounded fallback before assignment.
 2. Feed the corrected estimate into route choice and `supply_ships_wanted`. Preserve urgent food priority. Compare a direct trip, existing second pickup and reassignment of a free hold before adding a ship. Check cost and impact on the displaced route.
 3. Test a relay only where an intermediate city has usable ports, storage and ships for both legs. Deduct its consumption, count transfer delay and limit throughput by the slower leg. Reserve each cargo once. Cancel or replan both legs after port or vessel loss. Start with direct service when evidence is insufficient. If coordination requires persistent orders, isolate their archive and reload tests before enabling relays.
 4. Evaluate extra Kontors through `need_further_kontor` and `further_kontor_site`. Keep the existing two-extra limit until measured savings justify a separate change. Respect rules disabling extra Kontors.
