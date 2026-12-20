@@ -2248,6 +2248,7 @@ private:
         std::uint16_t island = 0;
         std::size_t ships = 0;
         bool meet = false;
+        PlayerId nearest = 0;  ///< the owner of the hostile ship nearest the island
         std::uint32_t passes = 0;
         std::uint32_t idle = 0;  ///< passes with no ship to send
     };

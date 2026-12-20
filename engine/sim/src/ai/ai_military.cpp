@@ -2581,22 +2581,24 @@ void Engine::fleet_defense(AiPlayer& p) {
                 std::erase(free, s);
             }
         }
-        // A line when the ships sent or the choice change, not every pass (naval bench g11: 921 lines
-        // of "0 ships"); the passes are told when the threat is gone.
+        // A line when the ships sent, the choice or the nearest enemy's owner change, not every pass (naval bench g11:
+        // 921 lines of "0 ships"); the passes are told when the threat is gone.
         auto logged = std::ranges::find_if(
             m_fleet_logged, [&](const FleetLogged& f) { return f.player == p.player && f.island == t.island; });
         const bool known = logged != m_fleet_logged.end();
         if (!known) {
-            logged = m_fleet_logged.insert(m_fleet_logged.end(), FleetLogged{p.player, t.island, 0, false, 0, 0});
+            logged = m_fleet_logged.insert(m_fleet_logged.end(),
+                                           FleetLogged{p.player, t.island, 0, false, t.nearest->owner, 0, 0});
         }
         ++logged->passes;
         logged->idle += mine.empty() ? 1U : 0U;
-        if (!known || logged->ships != mine.size() || logged->meet != meet) {
+        if (!known || logged->ships != mine.size() || logged->meet != meet || logged->nearest != t.nearest->owner) {
             logged->ships = mine.size();
             logged->meet = meet;
+            logged->nearest = t.nearest->owner;
             ++m_fleet_lines;
-            log(p, "fleet off island %u: strength %u, own %u, %zu ships %s", t.island, t.strength, own, mine.size(),
-                meet ? "meet it" : "lie at the Kontor");
+            log(p, "fleet off island %u: strength %u, own %u, %zu ships %s (nearest of player %u)", t.island,
+                t.strength, own, mine.size(), meet ? "meet it" : "lie at the Kontor", unsigned{t.nearest->owner});
         }
         for (Ship* s : mine) {
             ShipNote& n = note(p, s->id);
