@@ -1102,6 +1102,8 @@ private:
     void scout(AiPlayer& p);
     /// Open1602: sends an improved computer's ship without a job on patrol round its home island.
     void guard_idle_ship(AiPlayer& p, bool healthy);
+    /// Open1602 (step 6): free armed ships against a hostile fleet off an own island (kMissionDefend).
+    void fleet_defense(AiPlayer& p);
     /// Whether a pirate ship lies near `s` (an improved computer's held ship waits for it).
     [[nodiscard]] bool pirate_near(const Ship& s) const;
     [[nodiscard]] bool island_allowed(const AiPlayer& p, std::uint16_t island) const;

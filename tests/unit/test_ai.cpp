@@ -7663,3 +7663,52 @@ TEST_CASE("ai: improved computers re-arm and develop mines in the planner, the o
         CHECK((std::find(p.stack.begin(), p.stack.end(), kIronMine) != p.stack.end()) == classic);
     }
 }
+
+TEST_CASE("ai: a ship on fleet defense survives saving (version 26), a game without one keeps its version") {
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    run(s, 8'000);
+    const std::uint16_t before = s.computers().state_version();
+    CHECK(before < sim::ai::kStateWithFleetDefense);
+    sim::ai::State state;
+    {
+        const std::vector<std::uint8_t> now = saved(s.computers());
+        annokit::core::ByteReader in(now);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, before);
+        loader(state);
+        REQUIRE(reader.ok());
+    }
+    REQUIRE(!state.players.empty());
+    sim::ai::ShipNote& n = state.players[0].ships.emplace_back();
+    n.id = 7;
+    n.mission = sim::ai::kMissionDefend;
+    n.param = 3;
+    annokit::core::ByteWriter out;
+    sim::ai::Saver saver(out, sim::ai::kStateWithFleetDefense);
+    saver(state);
+    const std::vector<std::uint8_t> bytes = out.take();
+    annokit::core::ByteReader in(bytes);
+    sim::ComputerPlayers computers(s);
+    REQUIRE(computers.load(in, sim::ai::kStateWithFleetDefense));
+    CHECK(computers.state_version() == sim::ai::kStateWithFleetDefense);
+    CHECK(saved(computers) == bytes);
+    annokit::core::ByteReader back(bytes);
+    sim::StateIn reader(back);
+    sim::ai::State loaded;
+    sim::ai::Loader loader(reader, sim::ai::kStateWithFleetDefense);
+    loader(loaded);
+    REQUIRE(reader.ok());
+    CHECK(loaded.players[0].ships.back().mission == sim::ai::kMissionDefend);
+    CHECK(loaded.players[0].ships.back().param == 3);
+    // The defense over, the state falls back to the version it had.
+    loaded.players[0].ships.back().mission = 0;
+    annokit::core::ByteWriter plain;
+    sim::ai::Saver plain_saver(plain, before);
+    plain_saver(loaded);
+    const auto plain_bytes = plain.take();
+    annokit::core::ByteReader plain_in(plain_bytes);
+    REQUIRE(computers.load(plain_in, before));
+    CHECK(computers.state_version() == before);
+    CHECK(saved(computers) == plain_bytes);
+}

@@ -1338,6 +1338,9 @@ void Engine::missions(AiPlayer& p) {
             }
             continue;
         }
+        if (n.mission == kMissionDefend) {
+            continue;  // fleet_defense
+        }
         Ship* s = m_world.ship(n.id);
         const bool surprise = n.mission == kMissionStage || n.mission == kMissionSurprise;
         if (s == nullptr || ((s->held || s->repairing) && !(surprise && p.strategy.raid_until_ms != 0))) {
@@ -2414,6 +2417,139 @@ std::vector<Ship*> Engine::free_warships(AiPlayer& p) {
         out.push_back(o);
     }
     return out;
+}
+
+void Engine::fleet_defense(AiPlayer& p) {
+    // Open1602 (step 6): a hostile fleet off an own island. The free healthy armed ships
+    // (free_warships: no supply run, no mission) meet it all together when they outgun it
+    // (ship_strength, the seen cannons), instead of meeting it one by one on patrol; against a
+    // stronger fleet they wait at the Kontor. Ships already defending one threatened island, or
+    // patrolling it, stay with it. Once no hostile ship is off the island they stop and go back to
+    // work.
+    struct Threat {
+        std::uint16_t island = 0;
+        const City* port = nullptr;
+        std::uint32_t strength = 0;
+        const Ship* nearest = nullptr;
+    };
+    std::vector<Threat> threats;
+    std::uint32_t war_mounted = 0;
+    std::uint32_t war_most = 0;
+    std::uint32_t merchant_mounted = 0;
+    std::uint32_t merchant_most = 0;
+    own_cannons(p.player, true, war_mounted, war_most);
+    own_cannons(p.player, false, merchant_mounted, merchant_most);
+    for (const City* c : view(p).own_cities()) {
+        if (std::ranges::any_of(threats, [&](const Threat& t) { return t.island == c->island; })) {
+            continue;
+        }
+        Threat t{c->island, c, 0, nullptr};
+        const WorldIsland& isl = island_of(c->island);
+        std::int64_t best = -1;
+        for (const Ship& o : m_world.ships()) {  // ai-view: gesehen: ships are drawn everywhere
+            const assets::FigureType* type = armable(o);
+            if (type == nullptr || o.owner == p.player || o.sinking || o.held || !near_island(isl, o) ||
+                m_world.acts_as(o.owner, FactionBehaviour::Pirates) ||
+                !m_world.diplomacy().hostile(p.player, o.owner)) {
+                continue;
+            }
+            const bool war = warship(o.figure);
+            const std::uint32_t cannons = sees_all() ? o.cannons
+                                                     : guessed_cannons(o, *type, war ? war_mounted : merchant_mounted,
+                                                                       war ? war_most : merchant_most);
+            if (cannons == 0) {
+                continue;
+            }
+            t.strength += ship_strength(health128(o), cannons);
+            // The one nearest the island's middle comes first.
+            const std::int64_t d = std::max(std::abs(2 * std::int64_t{o.x} - 2 * isl.x - isl.map.width()),
+                                            std::abs(2 * std::int64_t{o.y} - 2 * isl.y - isl.map.height()));
+            if (best < 0 || d < best) {
+                best = d;
+                t.nearest = &o;
+            }
+        }
+        if (t.nearest != nullptr) {
+            threats.push_back(t);
+        }
+    }
+    const auto threat_on = [&](std::uint16_t island) { return std::ranges::find(threats, island, &Threat::island); };
+    // Defenders whose island is clear, or who are damaged, go back to work (yard_service calls the
+    // damaged ones).
+    for (ShipNote& n : p.ships) {
+        Ship* s = n.mission == kMissionDefend ? m_world.ship(n.id) : nullptr;  // ai-view: eigen: its own ship
+        if (s == nullptr) {
+            continue;
+        }
+        const bool clear = threat_on(static_cast<std::uint16_t>(n.param)) == threats.end();
+        if (clear || !healthy(*s)) {
+            log(p, "ship %u ends its fleet defense of island %u: %s", s->id, n.param, clear ? "clear" : "damaged");
+            if (s->repairing) {
+                n.mission = 0;
+            } else {
+                stop_ship(p, *s);
+            }
+        }
+    }
+    std::vector<Ship*> free = free_warships(p);
+    std::erase_if(free, [&](const Ship* s) { return s->id == p.settle.plan_ship; });
+    for (const Threat& t : threats) {
+        std::vector<Ship*> mine;
+        for (const ShipNote& n : p.ships) {
+            if (n.mission == kMissionDefend && n.param == t.island) {
+                if (Ship* s = m_world.ship(n.id)) {  // ai-view: eigen: its own ship
+                    mine.push_back(s);
+                }
+            }
+        }
+        std::uint32_t own = 0;
+        for (const Ship* s : mine) {
+            own += ship_strength(health128(*s), s->cannons);
+        }
+        // The free ships: not one patrolling another threatened island.
+        std::vector<Ship*> joining;
+        for (Ship* s : free) {
+            const ShipNote& n = note(p, s->id);
+            if (n.patrol && n.patrol_island != t.island && threat_on(n.patrol_island) != threats.end()) {
+                continue;
+            }
+            joining.push_back(s);
+            own += ship_strength(health128(*s), s->cannons);
+        }
+        // Against a fleet they cannot beat, only the ships patrolling the island or lying off it go
+        // to its Kontor, under its towers.
+        const bool meet = own > t.strength;
+        const WorldIsland& isl = island_of(t.island);
+        const Target at = meet ? Target::other_ship(t.nearest->id) : Target::city_of(t.port->island, t.port->index);
+        for (Ship* s : joining) {
+            const ShipNote& n = note(p, s->id);
+            if (meet || (n.patrol && n.patrol_island == t.island) || (!n.patrol && near_island(isl, *s))) {
+                mine.push_back(s);
+                std::erase(free, s);
+            }
+        }
+        log(p, "fleet off island %u: strength %u, own %u, %zu ships %s", t.island, t.strength, own, mine.size(),
+            meet ? "meet it" : "lie at the Kontor");
+        for (Ship* s : mine) {
+            ShipNote& n = note(p, s->id);
+            if (n.mission == kMissionDefend && s->order == at) {
+                continue;
+            }
+            ShipOrder order;
+            order.player = p.player;
+            order.ship = s->id;
+            order.target = at;
+            order.attack_move = meet;
+            if (!execute(order).accepted) {
+                continue;
+            }
+            n.mission = kMissionDefend;
+            n.param = t.island;
+            n.counter = 0;
+            n.patrol = false;
+            n.supply = false;
+        }
+    }
 }
 
 Ship* Engine::free_warship(AiPlayer& p) {

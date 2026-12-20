@@ -1521,6 +1521,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     for (const ai::AiPlayer& p : m_state->players) {
+        if (std::ranges::any_of(p.ships, [](const ai::ShipNote& n) { return n.mission == ai::kMissionDefend; })) {
+            return static_cast<std::uint16_t>(ai::kStateWithFleetDefense);
+        }
+    }
+    for (const ai::AiPlayer& p : m_state->players) {
         if (std::ranges::any_of(p.plans, [](const ai::CityPlan& c) {
                 return c.post_cursor > std::numeric_limits<std::uint8_t>::max();
             })) {
