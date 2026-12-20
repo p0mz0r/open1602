@@ -109,7 +109,7 @@ Each linked run record names the revisions and SHA-256 digests of the binaries. 
 
 [District review](../../measurements/industrialist-sprawl/district-review/) holds small tool runs constant. Both builds predate upstream #958. The next comparison starts from the merge of #958 at `419b839d`. That change reopens exhausted housing and market searches after losses. With the new layout and rebuilding together the arena reached 167 / 165 houses at the hour, meeting upstream's stronger minimum of 165 each.
 
-At 120 minutes, mean inhabitants went from 45,402 to 44,335 overall and 20,157 to 20,272 on the giants. Off the giants the loss was 1,182 residents and 85 houses. The trace selected 42 centres and logged no house swaps. Markets changed by ?21/?14/?1 and chapels by +7/+17/+34 across phases. Mean taxes fell by 2,886 per minute and upkeep by 1,029, leaving a smaller operating surplus. Gold fell by 39,541. Fewer houses outside the giants and lost tax income explain more of the shortfall than direct placement costs. Mean ticks were 24.45 ? 24.62 ms. Peak memory stayed below 781 MB. Both arms had zero houses lacking current-class services, though only 81% of houses in the changed phase 0 were in fire-station range (85% before).
+At 120 minutes, mean inhabitants went from 45,402 to 44,335 overall and 20,157 to 20,272 on the giants. Off the giants the loss was 1,182 residents and 85 houses. The trace selected 42 centres and logged no house swaps. Markets changed by -21/-14/-1 and chapels by +7/+17/+34 across phases. Mean taxes fell by 2,886 per minute and upkeep by 1,029, leaving a smaller operating surplus. Gold fell by 39,541. Fewer houses outside the giants and lost tax income explain more of the shortfall than direct placement costs. Mean ticks were 24.45 to 24.62 ms. Peak memory stayed below 781 MB. Both arms had zero houses lacking current-class services, though only 81% of houses in the changed phase 0 were in fire-station range (85% before).
 
 ### Frontier markets
 
@@ -126,6 +126,8 @@ The extra steps raised mean ticks from 20.98 to 31.84 ms (+52%), average phase m
 ### Construction ledger
 
 [Ledger comparison](../../measurements/industrialist-sprawl/ledger/) isolates booking temporary construction reservations. A successful build now accounts for the goods once. The changed arm is the new ledger baseline. The construction totals are stock units (32 per tonne) over the last 60 closed minutes per city, fewer for new cities. Ware 22 is tools, 23 wood and 24 bricks. Minutes are summed over the cities reporting each ware.
+
+The controls reproduced all three search-step end saves byte for byte. Mean reported last-hour construction fell from 10,270 to 4,333 tonnes of tools, 18,110 to 7,720 of wood and 22,959 to 14,952 of bricks. This corrects the accounts. Population (45,693 overall and 20,575 on giants), houses, gold, taxes and upkeep matched in every phase. The same single current-class gap remained in phase 900. Mean ticks were 37.57 and 37.46 ms, peak memory 772 MB in both arms. The phase-0 trace logged 72 small runs carrying 316 tonnes. Five of 16 donors later received a run, the earliest after 60 seconds.
 
 ### Material budget
 
