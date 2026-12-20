@@ -219,15 +219,15 @@ void Engine::plan_strategy(AiPlayer& p) {
     if (st.character == character::kNone) {
         // The characters are dealt out: one of those the fewest other computers have, so that four
         // computers are not all of a kind.
-        std::array<std::uint32_t, character::kCount + 1> taken{};
+        std::array<std::uint32_t, character::kIndustrialist + 1> taken{};
         for (const AiPlayer& o : m_state.players) {
             if (&o != &p && !o.pirates) {
                 ++taken[o.strategy.character];
             }
         }
         // Open1602: the aggressor only in games that deal it (Rules::aggressors); a game saved before
-        // deals the three it dealt.
-        const std::uint8_t dealt = m_sim.rules().aggressors ? character::kCount : character::kSettler;
+        // deals the three it dealt. The industrialist is not dealt yet (only given, set_character).
+        const std::uint8_t dealt = m_sim.rules().aggressors ? character::kAggressor : character::kSettler;
         const std::uint32_t fewest = *std::min_element(taken.begin() + 1, taken.begin() + 1 + dealt);
         std::vector<std::uint8_t> open;
         for (std::uint8_t c = 1; c <= dealt; ++c) {
@@ -384,7 +384,8 @@ void Engine::plan_strategy(AiPlayer& p) {
     } else if (aristocrats_near && !p.present[kSlotGoldMine]) {
         g = goal::kGold;
     } else if (p.cities < city_room(p) &&
-               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && p.cities < 3)) &&
+               (character::decides_as(st.character) == character::kSettler || aggressor(p) ||
+                (money >= 8000 && p.cities < 3)) &&
                p.max_stage >= stage::kMain2) {
         g = goal::kLand;
     }
@@ -725,8 +726,8 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         stage_attack(p);
         return;
     }
-    const bool willing =
-        st.character == character::kConqueror || (st.character == character::kSettler && level >= 2) || level >= 3;
+    const bool willing = st.character == character::kConqueror ||
+                         (character::decides_as(st.character) == character::kSettler && level >= 2) || level >= 3;
     if (!willing || !war_supplied(p) || (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < kWarRestMs)) {
         return;
     }

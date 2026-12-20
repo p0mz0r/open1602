@@ -456,7 +456,8 @@ public:
     /// Open1602 (o1602-tool aggressor): gives the computer of seat `player` the `character`. A
     /// computer seat without a state yet (a person's seat in a game saved after the host left) is
     /// taken on first, as the next step would. False for the original's computers, the pirates, a
-    /// seat no computer plays (built_in: also a scripted faction's) and a character that is none.
+    /// seat no computer plays (built_in: also a scripted faction's) and a character that is none or
+    /// above character::kIndustrialist.
     bool set_character(PlayerId player, std::uint8_t character);
     /// Whether the computer plays seat `pl`: a computer's or the pirates', not a scripted faction's
     /// (Faction::scripted). Shared by reset and adopt_new_computers.
