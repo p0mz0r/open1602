@@ -1465,6 +1465,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
             }
         }
     }
+    if (settling_district(p, r) && r.land >= kGrowFrom && develop_district(p, c, r)) {
+        return;
+    }
     // Open1602: a colony makes the food and cloth its home city has no room left to make.
     if (r.stage != stage::kFounded && r.stage != stage::kPioneers && &c != home_city(p) && grow_for_home(p, c, r)) {
         return;
@@ -2116,9 +2119,10 @@ bool Engine::supplies_growth(const City& c) const {
     const std::uint8_t food = m_buildings.food_ware();
     const bool stocked = rivals() && std::uint64_t{supply(c, food)} * 4 >= std::uint64_t{demand(c, food)} * 3 &&
                          std::uint64_t{c.stock(food)} >= std::uint64_t{demand(c, food)} * kFoodAheadMinutes;
-    if (!food_ahead(c) && !stocked) {
-        return false;
-    }
+    return (food_ahead(c) || stocked) && residents_ready(c);
+}
+
+bool Engine::residents_ready(const City& c) const {
     for (std::size_t k = 0; k < c.inhabitants.size() && k < c.satisfaction.size(); ++k) {
         if (c.inhabitants[k] != 0 && c.satisfaction[k] < kContentForGrowth) {
             return false;
@@ -2540,6 +2544,188 @@ bool Engine::saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& 
     }
     const auto* smith = additional_smith(p, c, r);
     return smith && c.available(m_buildings.materials().tools) <= smith->build_cost.tools;
+}
+
+bool Engine::district_growth_allowed(AiPlayer& p) {
+    if (!rivals() || p.pirates || p.strategy.character != character::kSettler) {
+        return false;
+    }
+    const City* home = home_city(p);
+    if (!home || !population(*home) || home->food_ratio < 128 || food_short(*home) || net_income(p) < 0) {
+        return false;
+    }
+    const auto& classes = m_buildings.resident_classes();
+    for (std::size_t k = 0; k < classes.size() && k < home->inhabitants.size(); ++k) {
+        if (home->inhabitants[k] == 0) {
+            continue;
+        }
+        for (const auto& need : classes[k].needs) {
+            if (need.ware != m_buildings.food_ware() &&
+                (need.ware >= home->supply.size() || home->supply[need.ware].ratio < 128)) {
+                return false;
+            }
+        }
+    }
+    return std::ranges::none_of(m_world.houses(), [&](const House& h) {  // ai-view: eigen: capital houses
+        return h.island == home->island && h.city == home->index && h.inhabitants() &&
+               !has_services(h, m_buildings, h.resident_class);
+    });
+}
+
+bool Engine::district_services(AiPlayer& p, const City& c, const CityPlan& r) {
+    const auto before = p.stack.size();
+    // Fill real coverage gaps first, including fire protection which isn't
+    // a requirement for promotion. The usual ascent gates still apply.
+    for (const auto slot : {kSlotBrunnen, kSlotKapelle, kSlotWirt, kSlotSchule, kSlotKlinik, kSlotKirche, kSlotBadehaus,
+                            kSlotHochschule, kSlotTheater}) {
+        const auto* def = computer_slot(slots(), slot);
+        const bool chapel =
+            slot == kSlotKapelle && m_buildings.first_house(1) && !c.inhabitants.empty() && c.inhabitants[0] != 0;
+        if (def == nullptr || def->kind != ComputerSlot::Kind::Public ||
+            (!chapel && r.slots[slot].fail_level >= kNoSiteLevel)) {
+            continue;
+        }
+        const auto unprotected = [&](const House& h) {
+            return h.island == c.island && h.city == c.index && !(h.services & def->service);
+        };
+        const auto& homes = m_world.houses();  // ai-view: eigen: fire protection in this city
+        const bool gap =
+            chapel ? std::ranges::any_of(homes, [&](const House& h) { return h.resident_class == 0 && unprotected(h); })
+            : slot == kSlotBrunnen ? std::ranges::count_if(homes, unprotected) >= def->min_houses
+                                   : service_gap(c, *def);
+        if (gap) {
+            (void)need_public(p, slot, r.slots[slot].count + 1U, true);
+            if (p.stack.size() > before) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
+    const auto before = p.stack.size();
+    const auto queued = [&] { return p.stack.size() > before; };
+    const auto smiths = r.slots[kSlotToolsmith].count;
+    const auto visit = visit_budget(p);
+    const bool home = &c == home_city(p);
+    if (p.budget < visit / 2 || food_short(c) || !district_growth_allowed(p)) {
+        return false;
+    }
+    Budget budget = gold_budget(p);
+    budget.reserved = std::max(budget.reserved, colony_savings(p)) + yard_savings(p);
+    const auto* house = by_id(id::kHouse);
+    if (house == nullptr) {
+        return false;
+    }
+    const auto batch = growth_batch(budget, Commitment{house->build_cost.money, house->running_cost});
+    if (batch == 0) {
+        return false;
+    }
+    // A richer capital gets more decisions per visit. Each building still goes
+    // through the normal search, reservation and affordability checks.
+    const auto spent = visit - p.budget;
+    if (spent > static_cast<int>(batch / (home ? 2 : 4))) {
+        return false;
+    }
+    const auto houses = r.slots[kSlotHouses].count;
+    const auto food = m_buildings.food_ware();
+    const auto forecast = [&](std::uint8_t ware) {
+        // Count the incoming families as settlers, plus upgrades in existing homes.
+        const std::uint64_t people = batch * m_sheet.max_per_house(1);
+        const auto amount = ware == food ? m_sheet.food_need() : m_sheet.need_amount(1, ware);
+        return demand_ahead(c, ware) + Sheet::per_minute(people * amount);
+    };
+    const auto made = supply(c, food);
+    const auto eat = forecast(food);
+    const bool fed = feeds_batch(made, eat, c.stock(food));
+    // Give production a turn even with a full store. A newly built farm needs
+    // time to produce, so don't spend the entire visit repeating its order.
+    if (made < eat && (spent == 1 || !fed)) {
+        (void)more_food(p, c, r, true);
+        if (queued()) {
+            return true;
+        }
+    }
+
+    // Start the timber supply before the last planks go into houses. Without
+    // them a city can no longer build either its services or its next forester.
+    const auto wood = m_buildings.materials().wood;
+    const auto pioneers = pioneer_houses(c);
+    const auto* settler = m_buildings.first_house(1);
+    const auto forecast_material = [&](std::uint8_t w) { return district_materials(town_zone(p), w, pioneers, batch); };
+    const auto shortfall = [&](std::uint8_t w) {
+        const auto target = forecast_material(w);
+        return c.available(w) < target &&
+               stock_change(c, w, GoodsLedger::kQuarterMinutes) < static_cast<std::int64_t>(target - c.available(w));
+    };
+    const auto limit = kMostWoodcutters + (settler ? houses / kDistrictHouses : 0U);
+    const auto cutters = r.slots[kSlotWoodcutter].count;
+    if (spent == 1 && cutters < limit &&
+        (cutters < kMostWoodcutters ? c.available(wood) < forecast_material(wood) : shortfall(wood))) {
+        (void)need(p, kSlotWoodcutter, cutters + 1U);
+        if (queued()) {
+            return true;
+        }
+    }
+    const auto tools = m_buildings.materials().tools;
+    if (spent == 1 && settler && !smiths && c.available(ware::kIron) >= kGrowStock * kTon && shortfall(tools)) {
+        const auto* smith = producer(tools, ware::kIron);
+        const auto* rates = smith ? m_sheet.producer(*smith) : nullptr;
+        const auto iron = c.ledger.totals(ware::kIron, GoodsLedger::kQuarterMinutes);
+        // Keep enough iron for existing workshops before committing another smith.
+        if (rates && rates->output &&
+            std::uint64_t{c.available(ware::kIron)} + iron.in() >=
+                iron.out() + rates->raw_use * GoodsLedger::kQuarterMinutes) {
+            (void)need(p, kSlotToolsmith, 1);
+            if (queued()) {
+                return true;
+            }
+        }
+    }
+    if (district_services(p, c, r)) {
+        return true;
+    }
+
+    // Prefer a missing processing link to planting still more raw material.
+    // Draw on imports while the warehouse covers the projected shortfall.
+    if (spent == 1 || goods_lacking(c, true)) {
+        (void)processing(p);
+        if (queued()) {
+            return true;
+        }
+        for (const auto& crop : luxury_crops(p)) {
+            const auto used = forecast(crop.good);
+            const auto local = supply(c, crop.good);
+            if (!crop.eligible || used <= local || c.stock(crop.good) >= (used - local) * kFoodAheadMinutes ||
+                view(p).fertility(c.island, crop.field).value_or(0) != 128) {
+                continue;
+            }
+            (void)need(p, crop.slot, r.slots[crop.slot].count + 1U);
+            if (queued()) {
+                return true;
+            }
+        }
+        (void)supply_ahead(p, c, r, false);
+        if (queued()) {
+            return true;
+        }
+    }
+    // A rolling target independent of the last stage's order. Bound the number
+    // still waiting to rise, and check satisfaction and goods before every house.
+    const bool ready = fed && pioneers < batch && pioneers * 8 <= houses && residents_ready(c);
+    if (ready) {
+        (void)need_houses(p, houses + batch);
+    }
+    if (logging()) {
+        log(p, "city %u/%u: district batch %u food %u/%llu pioneers %d: %s", c.island, c.index, batch, made,
+            static_cast<unsigned long long>(eat), static_cast<int>(pioneers),
+            queued() ? "housing"
+            : !fed   ? "food"
+            : !ready ? "waiting for residents or goods"
+                     : "construction");
+    }
+    return queued();
 }
 
 bool Engine::supply_ahead(AiPlayer& p, const City& c, const CityPlan& r, bool growing) {

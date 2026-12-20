@@ -192,3 +192,4 @@ kDistrictHouses | engine/sim/src/ai/ai_tables.hpp | derived from: the largest de
 22 | engine/sim/src/ai/ai_sites.cpp | derived from: third probe one kOpenLandRange beyond the second at 16 tiles
 12 | engine/sim/src/ai/ai_core.cpp | derived from: one more search step per kZoneSpareHouses road segments, as in sprawl
 4 | engine/sim/src/ai/ai_planner.cpp | derived from: three quarters of rated output in the last ledger quarter before adding a toolsmith
+8 | engine/sim/src/ai/ai_planner.cpp | derived from: the existing one-in-eight pioneer limit in houses_wanted, also used for rolling district housing

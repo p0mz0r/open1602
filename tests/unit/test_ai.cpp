@@ -932,6 +932,51 @@ TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road se
     }
 }
 
+TEST_CASE("ai: district growth pauses for lost capital coverage and excludes other characters") {
+    LongCity g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto p = g.player();
+    p.home_valid = true;
+    p.home_island = p.island;
+    p.home_city = p.city;
+    p.strategy.character = sim::ai::character::kSettler;
+    auto& home = *g.world.city(0, 0);
+    home.inhabitants = {2};
+    home.ensure_ware(g.buildings.food_ware());
+    home.goods[g.buildings.food_ware()] = 60 * 32;
+    REQUIRE(engine.district_growth_allowed(p));
+    sim::House h;
+    h.city = 0;
+    h.inhabitants64 = 2 * 64;
+    h.resident_class = 1;
+    h.market = true;
+    g.world.add_house(h);
+    CHECK(!engine.district_growth_allowed(p));
+    g.world.houses().back().services = sim::house_service::kKapelle;
+    REQUIRE(engine.district_growth_allowed(p));
+    sim::Production workshop;
+    workshop.x = 30;
+    workshop.y = 94;
+    workshop.enabled = true;
+    g.world.set_production(workshop);
+    g.buildings.by_id(20990)->running_cost = 100;
+    CHECK(!engine.district_growth_allowed(p));
+    g.buildings.by_id(20990)->running_cost = 0;
+    REQUIRE(engine.district_growth_allowed(p));
+    home.food_ratio = 127;
+    CHECK(!engine.district_growth_allowed(p));
+    home.food_ratio = 128;
+    p.strategy.character = sim::ai::character::kTrader;
+    CHECK(!engine.district_growth_allowed(p));
+    p.strategy.character = sim::ai::character::kSettler;
+    p.pirates = true;
+    CHECK(!engine.district_growth_allowed(p));
+    p.pirates = false;
+    CHECK(engine.district_growth_allowed(p));
+}
+
 TEST_CASE("ai: a district keeps one upgrade in stock and reopens chapel placement for a new pioneer") {
     for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
         for (const auto [wood, tools] : {std::pair{4U, 1U}, std::pair{5U, 0U}, std::pair{5U, 1U}}) {

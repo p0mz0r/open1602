@@ -150,6 +150,9 @@ inline constexpr std::int32_t kWoodcutterReach = 16;
 /// Pushes a city visit allows: with fewer than three cities, and with more.
 inline constexpr std::int32_t kBudgetFew = 16;
 inline constexpr std::int32_t kBudgetMany = 8;
+inline constexpr std::int32_t visit_budget(const AiPlayer& p) noexcept {
+    return p.cities < 3 ? kBudgetFew : kBudgetMany;
+}
 inline constexpr std::size_t kMaxStack = 256;
 inline constexpr auto kTon = static_cast<std::int32_t>(kStockUnitsPerTon);
 
@@ -571,6 +574,8 @@ public:
     /// town style; nothing of `p` is written. The reference stays valid until the island's tiles
     /// change and land_use() is asked again for the city (the scans themselves stay in place).
     [[nodiscard]] const LandUse& land_use(const AiPlayer& p);
+    /// A Settler may grow another district only while the capital is served and the empire pays its bills.
+    [[nodiscard]] bool district_growth_allowed(AiPlayer& p);
     /// Building materials for the selected neighbourhood and outstanding pioneer promotions. A
     /// nearly filled zone counts at least `minimum_sites` sites (the next growth batch): what does
     /// not fit there opens the next district.
@@ -1412,6 +1417,9 @@ private:
     const assets::BuildingType* additional_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
     bool saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
     bool keeps_upgrades(const City& c, const assets::BuildingType::BuildCost& cost) const;
+    bool residents_ready(const City& c) const;
+    bool district_services(AiPlayer& p, const City& c, const CityPlan& r);
+    bool develop_district(AiPlayer& p, const City& c, const CityPlan& r);
     bool settling_district(const AiPlayer& p, const CityPlan& r) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);
