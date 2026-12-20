@@ -1362,6 +1362,58 @@ TEST_CASE("ai: an improved computer builds a further Kontor at a coast far from 
     std::printf("extra Kontor estimate before=%u after=%u seconds\n", *before, *after);
 }
 
+TEST_CASE("ai: free_land counted per block equals a full count after every change of the island") {
+    LongCity g;
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules{});
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    const auto same_as_full_count = [&] {
+        sim::ai::State fresh_state;
+        const sim::ai::Engine fresh(s, fresh_state);  // nothing cached: counts every tile
+        for (const std::uint8_t own : {sim::MapCell::kNoCity, std::uint8_t{0}, std::uint8_t{1}}) {
+            std::uint32_t percent = 0;
+            std::uint32_t fresh_percent = 0;
+            CHECK(engine.free_land_for(0, own, &percent) == fresh.free_land_for(0, own, &fresh_percent));
+            CHECK(percent == fresh_percent);
+        }
+    };
+    same_as_full_count();
+    sim::IslandMap& map = g.world.island(0).map;
+    const std::uint32_t before = engine.free_land_for(0, 0, nullptr);
+    // Another city claims land.
+    for (std::uint32_t y = 0; y < 20; ++y) {
+        for (std::uint32_t x = 0; x < 10; ++x) {
+            map.set_city(x, y, 1, kHuman);
+        }
+    }
+    same_as_full_count();
+    CHECK(engine.free_land_for(0, 0, nullptr) == before - 200);
+    // A tile changes its picture in place, as a field growing does (here to the beach's).
+    map.set_sprite(5, 50, map.top(36, 50).sprite);
+    same_as_full_count();
+    // A building placed across blocks, then demolished.
+    g.place(kKontor, 15, 63);
+    same_as_full_count();
+    for (std::uint32_t y = 63; y < 66; ++y) {
+        for (std::uint32_t x = 15; x < 18; ++x) {
+            map.restore_ground(x, y);
+        }
+    }
+    same_as_full_count();
+    // A reload: the island's map replaced by another one, of the same size and of another.
+    for (const auto& [w, h] : {std::pair{40U, 110U}, std::pair{50U, 30U}}) {
+        sim::IslandMap other(w, h);
+        for (std::uint32_t y = 0; y < h; ++y) {
+            for (std::uint32_t x = 0; x < w; ++x) {
+                const assets::BuildingType& b = *g.buildings.by_id(x % 3 == 0 ? kBeach : kGround);
+                REQUIRE(other.place(b, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y), 3, 0).ok());
+            }
+        }
+        map = std::move(other);
+        same_as_full_count();
+    }
+}
+
 TEST_CASE("ai: no further Kontor near the first, without a market or the setting, or below Kontor II") {
     const auto wants = [](LongCity& g, bool classic, std::uint16_t markets) {
         sim::Rules rules;

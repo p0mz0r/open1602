@@ -294,6 +294,11 @@ void Engine::build_segments(AiPlayer& p) {
     const auto h = static_cast<std::int32_t>(map.height());
     // Road piece of the current city: 0 straight, 1 curve, 2 T, 3 cross; -1 no road.
     const auto piece = [&](std::int32_t x, std::int32_t y) -> std::int32_t {
+        // Most of the island is not the city's: its tiles are passed over without decoding them.
+        if (!map.contains(x, y) ||
+            map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city != p.city) {
+            return -1;
+        }
         const Tile t = tile(island, x, y);
         if (!t.valid() || t.city != p.city || (t.kind != kind::kRoad && t.kind != kind::kBridge)) {
             return -1;

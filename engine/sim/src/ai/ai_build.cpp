@@ -1905,7 +1905,8 @@ void Engine::task_survey(AiPlayer& p) {
         known.survey_tiles.clear();
         for (std::uint32_t y = 0; y < map.height(); ++y) {
             for (std::uint32_t x = 0; x < map.width(); ++x) {
-                if (survey_tile(p, *c, *r, x, y, finds)) {
+                // Only the city's tiles count: the rest are passed over without decoding them.
+                if (map.top(x, y).city == p.city && survey_tile(p, *c, *r, x, y, finds)) {
                     known.survey_tiles.emplace_back(static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y));
                 }
             }

@@ -220,18 +220,22 @@ std::uint32_t Engine::building_count(const City& c) const {
     return n;
 }
 
-std::uint32_t Engine::free_land(std::uint16_t island, std::uint8_t own, std::uint32_t* percent) const {
-    const IslandMap& map = m_world.islands()[island].map;
-    const std::uint32_t total = map.width() * map.height();
-    std::int64_t n = total;
-    for (std::uint32_t y = 0; y < map.height(); ++y) {
-        for (std::uint32_t x = 0; x < map.width(); ++x) {
+namespace {
+
+/// The land a 16x16 block of the map takes from free_land's count for city `own`.
+std::int64_t lost_land(const IslandMap& map, const assets::BuildingTable& buildings, std::size_t block,
+                       std::uint8_t own) {
+    std::int64_t n = 0;
+    const std::uint32_t x0 = static_cast<std::uint32_t>(block % map.blocks_x()) * IslandMap::kBlockSide;
+    const std::uint32_t y0 = static_cast<std::uint32_t>(block / map.blocks_x()) * IslandMap::kBlockSide;
+    for (std::uint32_t y = y0; y < std::min(y0 + IslandMap::kBlockSide, map.height()); ++y) {
+        for (std::uint32_t x = x0; x < std::min(x0 + IslandMap::kBlockSide, map.width()); ++x) {
             const MapCell& c = map.top(x, y);
             if (c.city != MapCell::kNoCity && c.city != own) {
-                --n;
+                ++n;
                 continue;
             }
-            const assets::BuildingType* b = c.empty() ? nullptr : m_buildings.by_sprite(c.sprite);
+            const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
             if (b == nullptr) {
                 continue;
             }
@@ -249,21 +253,41 @@ std::uint32_t Engine::free_land(std::uint16_t island, std::uint8_t own, std::uin
                 case kind::kPier:
                 case kind::kSlope:
                 case kind::kSlopeCorner:
-                    n -= 1;
+                    n += 1;
                     break;
                 case kind::kRiver:
                 case kind::kRiverCorner:
                 case kind::kBridge:
-                    n -= 4;
+                    n += 4;
                     break;
                 case kind::kBeachOuter:
                 case kind::kBeachInner:
-                    n -= 2;
+                    n += 2;
                     break;
                 default:
                     break;
             }
         }
+    }
+    return n;
+}
+
+}  // namespace
+
+std::uint32_t Engine::free_land(std::uint16_t island, std::uint8_t own, std::uint32_t* percent) const {
+    // Counted per 16x16 block, and again only for the blocks whose revision changed
+    // (IslandMap::block_revision()): growing fields touch a few blocks, not the whole island.
+    // Revisions are unique among all maps, so a reload or a new map never matches a stale count.
+    const IslandMap& map = m_world.islands()[island].map;
+    const std::uint32_t total = map.width() * map.height();
+    std::vector<FreeLandBlock>& blocks = m_free_land[{island, own}];
+    blocks.resize(std::size_t{map.blocks_x()} * map.blocks_y());
+    std::int64_t n = total;
+    for (std::size_t b = 0; b < blocks.size(); ++b) {
+        if (blocks[b].revision != map.block_revision(b)) {
+            blocks[b] = {map.block_revision(b), lost_land(map, m_buildings, b, own)};
+        }
+        n -= blocks[b].lost;
     }
     const auto result = static_cast<std::uint32_t>(std::max<std::int64_t>(n, 0));
     if (percent != nullptr) {
