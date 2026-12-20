@@ -3102,3 +3102,93 @@ TEST_CASE("ai defense: troops for a colony leave home's own defence behind when 
     CHECK(boarding(false) == 4);
     CHECK(boarding(true) == 3);
 }
+
+namespace {
+
+/// Ship safety: the computer's Kontor on island 0, armed ships of both players (6 cannons, whole
+/// hull) placed with ship(), a war set with war(), then one logistics pass().
+struct SeaBoard {
+    Coast a;
+    sim::ai::AiPlayer p;
+
+    SeaBoard() {
+        a.figures = make_figures(true);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+    }
+    std::uint32_t ship(sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
+        sim::Ship sh = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+        sh.cargo.resize(4);
+        sh.cannons = 6;
+        sh.health = 50 * 32;
+        a.world.add_ship(sh);
+        const std::uint32_t id = a.world.ships().back().id;
+        if (owner == kComputer) {
+            p.ships.emplace_back().id = id;
+        }
+        return id;
+    }
+    /// `peace`: the treaty the computer holds towards the human (Offered: it offered peace after
+    /// its war, as end_war does).
+    void war(sim::Treaty peace = sim::Treaty::None) {
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        if (peace == sim::Treaty::Offered) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kComputer, kHuman, sim::Treaty::Offered, a.world.time_ms()));
+        }
+    }
+    void pass() {
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        engine.logistics_for(p);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai ships: a ship sails goods home past an armed enemy at war only if it outguns it") {
+    // Naval bench (round 2): a warship on a supply run and an unarmed one taking soldiers home were
+    // sunk on the way. A ship with goods for home and an armed enemy at war off the home Kontor: an
+    // unarmed one waits, an armed one that outguns the enemy sails, and so does any once the war ends.
+    const auto sent = [](std::uint8_t cannons, sim::Treaty peace) {
+        SeaBoard b;
+        const std::uint32_t carrier = b.ship(kComputer, 41, 46);
+        sim::Ship& c = *b.a.world.ship(carrier);
+        c.cannons = cannons;
+        c.cargo[0].ware = b.a.buildings.food_ware();
+        c.cargo[0].amount = 10 * 32;
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        b.a.world.ship(b.ship(kHuman, 48, 34))->health = 50 * 16;  // half sunk
+        b.war(peace);
+        b.pass();
+        return b.a.world.ship(carrier)->order == sim::Target::city_of(0, 0);
+    };
+    CHECK(!sent(0, sim::Treaty::None));
+    CHECK(sent(6, sim::Treaty::None));
+    CHECK(sent(0, sim::Treaty::Offered));  // the war is over: its offer of peace is pending
+}
+
+TEST_CASE("ai ships: soldiers aboard an unarmed ship wait for home while an armed enemy at war lies off it") {
+    const auto sent = [](sim::Treaty peace) {
+        SeaBoard b;
+        const std::uint32_t ship = b.ship(kComputer, 41, 46);
+        sim::Ship& s = *b.a.world.ship(ship);
+        s.cannons = 0;
+        for (std::size_t k = 0; k < 2; ++k) {
+            s.cargo[k].ware = assets::unit_ware(kSword);
+            s.cargo[k].amount = sim::kHoldCapacity;
+        }
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        b.a.world.ship(b.ship(kHuman, 48, 34))->health = 50 * 16;
+        b.war(peace);
+        b.pass();
+        return b.a.world.ship(ship)->order == sim::Target::city_of(0, 0);
+    };
+    CHECK(!sent(sim::Treaty::None));
+    CHECK(sent(sim::Treaty::Offered));
+}
