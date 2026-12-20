@@ -3568,3 +3568,23 @@ TEST_CASE("ai ships: soldiers aboard an unarmed ship wait for home while an arme
     CHECK(!sent(sim::Treaty::None));
     CHECK(sent(sim::Treaty::Offered));
 }
+
+TEST_CASE("ai ships: a damaged ship whose job ends beside an enemy at war turns for home, it does not stop there") {
+    // Naval bench (round 2): two armed trade ships ended their fleet defense damaged and sank 26 s
+    // and 8 s later where they had stopped, beside the enemy, waiting for the yard to call them.
+    const auto order_after = [](bool enemy_near) {
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 25);
+        b.ship(kHuman, enemy_near ? 48 : 95, enemy_near ? 34 : 47);
+        b.start();
+        sim::ai::ShipNote& n = b.note(own);
+        n.mission = sim::ai::kMissionDefend;
+        n.param = enemy_near ? 0 : 1;          // without an enemy: a defense of another island that ends
+        b.a.world.ship(own)->health = 50 * 8;  // a quarter of its hull: not healthy
+        b.pass();
+        REQUIRE(b.note(own).mission != sim::ai::kMissionDefend);
+        return b.a.world.ship(own)->order;
+    };
+    CHECK(order_after(true) == sim::Target::city_of(0, 0));  // no yard: the home Kontor
+    CHECK(order_after(false).empty());                       // nothing near: it waits for the yard, as before
+}
