@@ -190,3 +190,4 @@ kDistrictHouses | engine/sim/src/ai/ai_tables.hpp | derived from: the largest de
 10 | engine/sim/src/ai/ai_sites.cpp | derived from: first probe at a quarter of kClaimPath and the denominator of the diagonal approximation 7/10
 16 | engine/sim/src/ai/ai_sites.cpp | derived from: second probe one kOpenLandRange beyond the first at 10 tiles
 22 | engine/sim/src/ai/ai_sites.cpp | derived from: third probe one kOpenLandRange beyond the second at 16 tiles
+12 | engine/sim/src/ai/ai_core.cpp | derived from: one more search step per kZoneSpareHouses road segments, as in sprawl

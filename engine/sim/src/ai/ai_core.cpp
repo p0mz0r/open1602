@@ -861,7 +861,14 @@ void Engine::run_task(AiPlayer& p) {
             break;
         default:
             if ((id >= kWoodcutter && id <= kDenkmal) || (id >= kOwnPublicFirst && id <= kOwnPublicLast)) {
-                task_building(p, id);
+                // Long road networks need more search steps. Stop as soon as the task ends.
+                const auto* plan = rivals() && !p.pirates ? current_plan(p) : nullptr;
+                const auto steps = plan && plan->slots[kSlotHouses].count >= kDistrictHouses
+                                       ? std::min<std::size_t>(kBudgetMany, 1 + p.segments.size() / 12)
+                                       : 1;
+                for (std::size_t i = 0; i < steps && top(p) == id; ++i) {
+                    task_building(p, id);
+                }
             } else {
                 pop(p);  // unknown ids never stay on the stack
             }
