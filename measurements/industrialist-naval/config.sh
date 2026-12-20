@@ -6,7 +6,13 @@ AFTER_SHA=9151f797    # p0mz0r/industrialist with step 6 merged
 # commits above). ctl vs 9151f797 is step 6 alone; 61deed9d vs 9151f797 also has the search steps.
 # FIX_SHA: p0mz0r/industrialist-fleet-fixes (fleet defense fixes, the rest of step 6), run against ctl.
 FIX_SHA=fd8434a6
-ARMS=${ARMS:-"$BEFORE_SHA ctl $AFTER_SHA $FIX_SHA"}
+# Round 2: WARLOG_SHA = FIX_SHA + the attack-war log line (same games); HOLD_SHA adds the hold at the
+# Kontor; HOLD_SHA"noeq" is HOLD_SHA built with the equal-strength rule off (a local build, not a
+# commit); FINAL_SHA = HOLD_SHA + the sink log line (same games as HOLD_SHA).
+WARLOG_SHA=b26c6869
+HOLD_SHA=19fe7908
+FINAL_SHA=c6cf584b
+ARMS=${ARMS:-"$BEFORE_SHA ctl $AFTER_SHA $FIX_SHA $WARLOG_SHA $HOLD_SHA ${HOLD_SHA}noeq $FINAL_SHA"}
 # Base saves, made with the after exe (all three are 6-player own worlds, 612x429, level 3):
 #   s11/s5: o1602-tool bench --players 6 --level 3 --seed 11|5 --minutes 5 --out sN.o1602
 #           (natural characters: s11 has a conqueror and an aggressor, s5 likewise)

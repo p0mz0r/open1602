@@ -230,3 +230,81 @@ Open:
 - The cost in warships of meeting equal fleets and chasing them needs phases before the rule can be called a gain.
 - `declare_war_by_attack` is invisible to the AI log. A log line there would let a measurement tell an engine war from a former enemy.
 - An idle ship with goods aboard can be sent on patrol instead of home (seen while building the supply fixture: it circled the island with 10 t of food). That is pre-existing logistics behavior, outside the fleet hook and not changed here.
+
+### Round 2: war log, hold at the Kontor, equal strength isolated
+
+Same branch, four commits on top of the fleet fixes:
+
+| Commit | Change | Check |
+|---|---|---|
+| `b26c6869` | `Military::declare_war_by_attack` writes `attack starts the war on player N` to the O1602_AI_LOG trace (player, other player, time). Log only | Golden and arena hashes unchanged; the exe gives the same games as `fd8434a6` (all per-player values equal) |
+| `19fe7908` | **Hold.** When a defended island clears, its defenders lie at its Kontor for `kFleetHold` = 24 passes (240 s) and meet no fleet meanwhile, a returning one included. Then they are freed, or meet a fleet still there. The hold is the ShipNote `counter` (archived) | New fixture: a threat that comes back inside the hold leaves the ships at the Kontor; one that comes back after it finds them freed and they meet it again. It failed before (the ship was freed at once). Two older fixtures now pass the hold before they check "freed" |
+| `c6cf584b` | `Fleet::sink` writes `ship N sinks: figure, cannons, place, order, by player` to the trace. Log only | Golden/arena unchanged; same games as `19fe7908` |
+
+**Why 240 s.** In round 1, threats came back 10 to 250 s after the defenders were freed (median 110 s, 20 returns in s5 and g11). A hold at the median would still catch only half of them; 240 s catches 18 of the 20. Longer holds keep ships out of freight for little gain, since the two remaining returns came at 250 s.
+
+**Equal strength, isolated.** `19fe7908` was also built with the equal-strength rule off (`19fe7908noeq`, a local build, not committed) and run on the same saves. In s5 and g11 the two games are identical in every value: after the hold, the rule never decided anything there. In s11, without the rule, player 0 lost a warship and its island fell (razed 0 → 1, flips 0 → 1). **The rule does not explain the warship losses, so it stays.**
+
+**Where the warships were lost** (sink lines of `c6cf584b`, the same games as `19fe7908`):
+- s5: player 0's warship 26 (8 cannons) on a supply run with 10 t aboard. It had struck the white flag three times, then was sunk by player 5. Player 5 is not a computer, most likely the pirates. This is logistics sending a warship on freight, not fleet defense.
+- g11: player 0's new warship 83 (0 cannons) bringing 2 fetched soldiers home, sunk by player 3. The census missed it: the ship was bought and lost within one segment. Not fleet defense either.
+- No ship sank while on a defend mission. Two armed merchants (figure 21, 4 cannons: s11 ship 1, g11 ship 1) sank 26 s and 8 s after they ended their defense damaged, on the way back. Those are fleet-defense losses, though the census counts them as merchants, not warships. Round 1 had no sink line, so it cannot be told whether the hold changed them.
+- g11 also has a series of unarmed figure-37 ships, sunk one every 40 s at (59,142) by player 0. Mostly player 3's, from 19326 to 19685 s; nothing in fleet defense, not followed further.
+
+**Re-measurement, final code `c6cf584b`** against ctl and the step-6 exe `9151f797`. Same saves, 150 minutes, one run per case. **Evidence: mechanism, n=1.** The control-vs-`61deed9d` swing (+8 % to +56 % inhabitants) bounds every outcome claim.
+
+Per player, `ctl` → `c6cf584b` (fleet columns for `c6cf584b` only):
+
+| Case | Player | Lost (war) | Inhabitants | Gold | Operating | Food / tools samples | Fleet passes (no ship) | Meet passes | Holds | Defend ends clr/dmg | Flips |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| s11 | 0 | 5/1 → 5/0 | 0 → 10 | 69 → -1243 | 0 → -16 | 0/0 → 0/2 | 75 (32) | 17 | 1 | 1/1 | 0 |
+| s11 | 1 | 0/0 → 0/0 | 777 → 669 | 5258 → 6796 | 136 → 129 | 1/0 → 1/0 | 0 | 0 | 0 | 0/0 | 0 |
+| s11 | 2 | 0/0 → 0/0 | 534 → 665 | 3417 → 271 | -12 → 154 | 0/0 → 0/0 | 0 | 0 | 0 | 0/0 | 0 |
+| s11 | 3 | 0/0 → 0/0 | 833 → 835 | 4057 → 1055 | 649 → 459 | 0/0 → 0/2 | 0 | 0 | 0 | 0/0 | 0 |
+| s11 | 7 | 0/0 → 0/0 | 820 → 634 | 3736 → 6040 | 544 → 629 | 0/0 → 0/0 | 7 (0) | 5 | 3 | 2/0 | 0 |
+| s11 | 8 | 0/0 → 0/0 | 697 → 690 | 1072 → 3240 | 12 → 99 | 1/4 → 1/0 | 0 | 0 | 0 | 0/0 | 0 |
+| s5 | 0 | 0/0 → 2/1 | 972 → 727 | 3622 → 130 | 583 → 63 | 1/0 → 0/0 | 9 (9) | 0 | 0 | 0/0 | 0 |
+| s5 | 1 | 0/0 → 0/0 | 619 → 719 | 1450 → 1135 | 377 → 320 | 0/0 → 0/0 | 0 | 0 | 0 | 0/0 | 0 |
+| s5 | 2 | 3/0 → 2/0 | 0 → 0 | -496 → -502 | 0 → 0 | 0/0 → 0/0 | 48 (30) | 0 | 0 | 1/0 | 0 |
+| s5 | 3 | 0/0 → 2/0 | 274 → 960 | -539 → 38698 | -315 → 841 | 0/6 → 0/5 | 51 (28) | 11 | 2 | 1/1 | 0 |
+| s5 | 7 | 2/0 → 0/0 | 809 → 867 | 3068 → 1543 | 327 → 174 | 0/0 → 0/0 | 30 (11) | 2 | 3 | 3/0 | 0 |
+| s5 | 8 | 3/0 → 0/0 | 218 → 747 | 763 → 5726 | -31 → -73 | 0/15 → 0/0 | 0 | 0 | 0 | 0/0 | 0 |
+| g11 | 0 | 1/0 → 3/0 | 740 → 704 | 1142 → 855 | 313 → 304 | 0/1 → 0/1 | 286 (240) | 5 | 5 | 4/1 | 1 |
+| g11 | 1 | 2/0 → 5/0 | 80 → 88 | -3565 → 543 | -90 → -437 | 0/3 → 0/3 | 24 (24) | 0 | 0 | 0/0 | 0 |
+| g11 | 2 | 1/0 → 0/0 | 676 → 1183 | 1154 → 1280 | 233 → 690 | 0/13 → 0/9 | 35 (6) | 17 | 8 | 3/0 | 0 |
+| g11 | 3 | 0/0 → 2/0 | 713 → 799 | 931 → 1121 | 74 → 559 | 0/0 → 0/14 | 74 (51) | 12 | 5 | 4/2 | 2 |
+| g11 | 7 | 0/0 → 1/0 | 102 → 612 | -22430 → 1653 | -235 → -50 | 3/0 → 2/2 | 119 (37) | 24 | 9 | 5/1 | 1 |
+| g11 | 8 | 0/0 → 0/0 | 856 → 868 | 708 → 1358 | 283 → 456 | 0/0 → 0/2 | 0 | 0 | 0 | 0/0 | 0 |
+
+Case totals. Warships lost is the census between saves. "Outside a war" for `fd8434a6` comes from its own trace, which lacks the attack-war line; `b26c6869`, with the same games, gives 0/0/0. `fd8434a6` is the round 1 arm:
+
+| Case | Arm | Lost | Warships lost | Inhabitants | Razed | Passes | No ship | Outside a war | Flips | Meet | Holds | Clr/dmg | Food | Tools |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| s11 | ctl | 5 | 1 | 3661 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0/0 | 2 | 4 |
+| s11 | 9151f797 | 8 | 1 | 2862 | 2 | 162 | 99 (61 %) | 25 | 0 | 0 | 0 | 1/1 | 2 | 0 |
+| s11 | fd8434a6 | 3 | 0 | 3734 | 0 | 89 | 40 (44 %) | 0 | 0 | 23 | 0 | 1/1 | 11 | 8 |
+| s11 | 19fe7908noeq | 5 | 1 | 3531 | 1 | 124 | 32 (25 %) | 0 | 1 | 0 | 4 | 5/0 | 1 | 2 |
+| s11 | c6cf584b | 5 | 0 | 3503 | 0 | 82 | 32 (39 %) | 0 | 0 | 22 | 4 | 3/1 | 2 | 4 |
+| s5 | ctl | 8 | 0 | 2892 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0/0 | 1 | 21 |
+| s5 | 9151f797 | 9 | 1 | 3000 | 2 | 234 | 161 (68 %) | 38 | 4 | 35 | 0 | 17/0 | 1 | 9 |
+| s5 | fd8434a6 | 8 | 2 | 2661 | 1 | 249 | 150 (60 %) | 65 | 5 | 65 | 0 | 43/4 | 0 | 7 |
+| s5 | 19fe7908noeq | 6 | 1 | 4020 | 1 | 138 | 78 (56 %) | 0 | 0 | 13 | 5 | 5/1 | 0 | 5 |
+| s5 | c6cf584b | 6 | 1 | 4020 | 1 | 138 | 78 (56 %) | 0 | 0 | 13 | 5 | 5/1 | 0 | 5 |
+| g11 | ctl | 4 | 0 | 3167 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0/0 | 3 | 17 |
+| g11 | 9151f797 | 7 | 0 | 4170 | 0 | 1031 | 921 (89 %) | 727 | 7 | 77 | 0 | 43/3 | 5 | 26 |
+| g11 | fd8434a6 | 12 | 5 | 4265 | 0 | 538 | 339 (63 %) | 225 | 15 | 158 | 0 | 92/3 | 1 | 48 |
+| g11 | 19fe7908noeq | 11 | 0 | 4254 | 0 | 538 | 358 (66 %) | 0 | 4 | 58 | 27 | 16/4 | 2 | 31 |
+| g11 | c6cf584b | 11 | 0 | 4254 | 0 | 538 | 358 (66 %) | 0 | 4 | 58 | 27 | 16/4 | 2 | 31 |
+
+Against the targets:
+- **Outside a war: 0 in all three cases.** With the attack-war line the remaining 65 (s5) and 226 (g11) passes all fall inside wars. One g11 pass came out as outside only because the war's end was logged in the same second, after the pass; the metric now orders by log line.
+- **Flips: s11 0, s5 0, g11 4**, against step-6 0/4/7 and round 1 0/5/15. That is at or below step-6. ctl has no fleet defense, so it has no flips to compare. The four g11 flips are threats that came back 280–420 s after the first clear, 40–180 s after the hold ended (players 0, 3, 3, 7). In two of them the ship only lay at the Kontor. A longer hold would fit this seed, so it is left at 240 s.
+- **Warships lost (census): 0/1/0** against ctl 1/0/0, equal in total. s5 is one above ctl: the pirate loss on a supply run above, not fleet defense. The sink trace counts 0/1/1 warships, the g11 one bought and lost inside a segment.
+- Ships lost overall: 5/6/11 against ctl 5/8/4. g11's extra losses are merchants and unarmed ships of players 0, 1, 3 and 7. They were sunk by players 2, 3, 7 and 8 (see the sink lines); only player 0's ship 1 came from fleet defense. Razed 0/1/0 against ctl 1/1/0.
+- No-free-ship share 39 %/56 %/66 % (step-6 61/68/89 %).
+- Tick cost: 431/564/554 µs against ctl 402/528/538 in the timing pass. Re-timed back to back on s5: ctl 528, `c6cf584b` 533, `fd8434a6` 531 µs. So the first pass was machine drift, and there is **no measurable cost**.
+
+Open:
+- Logistics sends warships on freight through pirate waters (s5), and unarmed new warships fetch soldiers through a war (g11). Both are outside fleet defense.
+- A threat that keeps coming back every 5–7 minutes still flips after the hold (g11, 4).
+- The census misses ships bought and lost within one segment; the sink line (only in exes from `c6cf584b` on) counts them.
