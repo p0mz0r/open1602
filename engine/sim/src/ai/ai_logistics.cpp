@@ -717,9 +717,12 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
     // Open1602: an improved computer sends no ship past a danger near it or the home Kontor that it
     // does not outgun (sails_safe); a stronger one goes, or the run waits.
     const City* home = home_city(p);
+    std::uint32_t held = 0;  // ships passed over for it, told when no ship goes
     const auto unsafe = [&](const Ship& s) {
         // At the home Kontor it only unloads; a run out of it is weighed in supply_source.
-        return rivals() && home != nullptr && !ship_at_city(s, *home) && !sails_safe(p, s, city_point(*home));
+        const bool no = rivals() && home != nullptr && !ship_at_city(s, *home) && !sails_safe(p, s, city_point(*home));
+        held += no ? 1U : 0U;
+        return no;
     };
     for (Ship* s : own_ships(p)) {
         ShipNote& n = note(p, s->id);
@@ -770,6 +773,9 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
             best = s;
             best_cannons = s->cannons;
         }
+    }
+    if (best == nullptr && held != 0) {
+        log(p, "supply waits: %u ships do not outgun a danger by them or off home", held);
     }
     return best;
 }
