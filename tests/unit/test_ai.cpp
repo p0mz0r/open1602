@@ -1248,6 +1248,33 @@ TEST_CASE("ai: both rival characters prefer an existing chapel over an unserved 
     }
 }
 
+TEST_CASE("ai: only mature cities take extra search steps on long roads, bounded by the visit budget") {
+    for (const auto houses : {sim::ai::kDistrictHouses - 1, sim::ai::kDistrictHouses}) {
+        for (const int segments : {11, 12, 120}) {
+            LongCity g;
+            g.prepare_district(houses);
+            g.buildings.by_id(20809)->ware = 1;
+            sim::Simulation s(g.world, g.buildings, g.figures);
+            sim::ai::State state;
+            state.initialised = true;
+            auto& p = state.players.emplace_back(g.player());
+            p.cities = p.surveyed = 1;
+            p.plans.emplace_back().slots[sim::ai::kSlotHouses].count = static_cast<std::uint16_t>(houses);
+            p.stack = {sim::ai::kToolsmith};
+            p.segments.assign(static_cast<std::size_t>(segments), {26, 87, 27, 87, 1, 0, 0, 1, false});
+            p.search.slot = sim::ai::kSlotToolsmith;
+            p.search.building = 20990;
+            p.search.x = p.search.ref_x = 27;
+            p.search.y = p.search.ref_y = 87;
+            sim::ai::Engine engine(s, state);
+            engine.tick(50);
+            REQUIRE(p.search.best > 0);
+            const int expected = houses < sim::ai::kDistrictHouses || segments == 11 ? 1 : segments == 12 ? 2 : 8;
+            CHECK(p.search.segment == expected);
+        }
+    }
+}
+
 TEST_CASE("ai: new workshops open connected land on opposite frontiers without chaining markets") {
     for (const auto character : {sim::ai::character::kSettler, sim::ai::character::kTrader,
                                  sim::ai::character::kAggressor, sim::ai::character::kConqueror}) {
