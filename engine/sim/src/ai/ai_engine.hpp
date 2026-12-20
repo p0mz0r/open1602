@@ -655,6 +655,8 @@ public:
     bool want_colony_for(AiPlayer& p, std::uint8_t mode, bool food) { return want_colony(p, mode, false, food); }
     void continue_colony_load_for(AiPlayer& p) { continue_colony_load(p); }
     void logistics_for(AiPlayer& p) { logistics(p); }
+    /// The lines fleet_defense writes for its threats (counted with and without O1602_AI_LOG); for tests.
+    [[nodiscard]] std::uint32_t fleet_lines_for() const { return m_fleet_lines; }
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
     /// free_land, cached per block of the map; for tests.
@@ -1104,6 +1106,10 @@ private:
     void guard_idle_ship(AiPlayer& p, bool healthy);
     /// Open1602 (step 6): free armed ships against a hostile fleet off an own island (kMissionDefend).
     void fleet_defense(AiPlayer& p);
+    /// The strength (ship_strength, the seen cannons) of the armed ships of players at war with `p`
+    /// within `ring` tiles of the island, and the one nearest its middle (nullptr: none).
+    [[nodiscard]] std::pair<std::uint32_t, const Ship*> hostile_fleet(const AiPlayer& p, std::uint16_t island,
+                                                                      std::int32_t ring) const;
     /// Whether a pirate ship lies near `s` (an improved computer's held ship waits for it).
     [[nodiscard]] bool pirate_near(const Ship& s) const;
     [[nodiscard]] bool island_allowed(const AiPlayer& p, std::uint16_t island) const;
@@ -1892,7 +1898,10 @@ private:
     std::vector<Ship*> free_warships(AiPlayer& p);
     /// Open1602: the first of free_warships() (breach).
     Ship* free_warship(AiPlayer& p);
-    Ship* best_armed_ship(AiPlayer& p, const Target& ref, std::uint32_t max_same);
+    /// The strongest free armed ship that takes a party; with `near_city` (step 6: troops for a
+    /// colony) the one nearest that city's Kontor among those well armed enough.
+    Ship* best_armed_ship(AiPlayer& p, const Target& ref, std::uint32_t max_same, const City* near_city = nullptr,
+                          std::uint32_t at_least = 0);
     /// `convoy`: how many ships take the party (1 but where towers no fleet wrecks are stormed).
     /// Open1602 (feedback 17, K2): the attacks `p` started on city `t` within kAttackTriesMs that
     /// landed no soldier since (Strategy::attack_tries), older ones dropped.
@@ -2232,6 +2241,19 @@ private:
     mutable std::vector<YardWait> m_yard_logged;
     /// Player and city whose sealed beaches were logged (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_sealed_logged;
+    /// fleet_defense's threats as last logged, per player and island (only the log): a line when the
+    /// ships sent or the choice to meet change, and one with the passes when the threat is gone.
+    struct FleetLogged {
+        PlayerId player = 0;
+        std::uint16_t island = 0;
+        std::size_t ships = 0;
+        bool meet = false;
+        PlayerId nearest = 0;  ///< the owner of the hostile ship nearest the island
+        std::uint32_t passes = 0;
+        std::uint32_t idle = 0;  ///< passes with no ship to send
+    };
+    std::vector<FleetLogged> m_fleet_logged;
+    std::uint32_t m_fleet_lines = 0;
     /// open_sea_joined's last island.
     struct OpenSea {
         std::uint16_t island = 0;

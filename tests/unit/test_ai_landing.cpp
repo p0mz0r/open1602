@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -3200,7 +3201,327 @@ TEST_CASE("ai defense: fleet defense keeps another island's defender and ends wi
     });
     CHECK(meets);
     REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Signed, a.world.time_ms()));
-    engine.logistics_for(p);
+    for (int k = 0; k <= 24; ++k) {  // the hold at the Kontor (kFleetHold), then free
+        engine.logistics_for(p);
+    }
     CHECK(
         std::ranges::none_of(p.ships, [](const sim::ai::ShipNote& n) { return n.mission == sim::ai::kMissionDefend; }));
+}
+
+namespace {
+
+/// Fleet defense in one logistics pass at a time: the computer's Kontor on island 0, armed ships
+/// of both players (6 cannons, whole hull) placed with own() and enemy(), then start().
+struct FleetBoard {
+    Coast a;
+    std::unique_ptr<sim::Simulation> s;
+    sim::ai::State state;
+    std::unique_ptr<sim::ai::Engine> engine;
+    sim::ai::AiPlayer p;
+
+    FleetBoard() {
+        a.figures = make_figures(true, "1.0");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+    }
+    std::uint32_t ship(sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
+        sim::Ship sh = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+        sh.cargo.resize(4);
+        sh.cannons = 6;
+        sh.health = 50 * 32;
+        a.world.add_ship(sh);
+        const std::uint32_t id = a.world.ships().back().id;
+        if (owner == kComputer) {
+            p.ships.emplace_back().id = id;
+        }
+        return id;
+    }
+    void tower(std::int32_t x, std::int32_t y) {
+        REQUIRE(a.world.island(0).map.place(*a.buildings.by_id(kTower), x, y, 0, 0, kComputer, 0).ok());
+        sim::Tower tw;
+        tw.island = 0;
+        tw.x = static_cast<std::uint16_t>(x);
+        tw.y = static_cast<std::uint16_t>(y);
+        tw.owner = kComputer;
+        tw.figure = 38;  // KANONTURM
+        a.world.towers().push_back(tw);
+    }
+    /// `peace`: the treaty the computer holds towards the human (Offered: it offered peace after
+    /// its war, as end_war does).
+    void start(sim::Treaty peace = sim::Treaty::None) {
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        if (peace != sim::Treaty::None) {  // Received: the human offered it
+            const bool own = peace == sim::Treaty::Offered;
+            REQUIRE(a.world.diplomacy().set_peace(a.world, own ? kComputer : kHuman, own ? kHuman : kComputer,
+                                                  sim::Treaty::Offered, a.world.time_ms()));
+        }
+        s = std::make_unique<sim::Simulation>(a.world, a.buildings, a.figures);
+        engine = std::make_unique<sim::ai::Engine>(*s, state);
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+    }
+    sim::ai::ShipNote& note(std::uint32_t id) { return *std::ranges::find(p.ships, id, &sim::ai::ShipNote::id); }
+    void move(std::uint32_t id, std::uint32_t x, std::uint32_t y) { a.world.ship(id)->place(x, y); }
+    void pass() { engine->logistics_for(p); }
+};
+
+}  // namespace
+
+TEST_CASE("ai defense: fleet defense meets only a player at war, not a former enemy whose peace is pending") {
+    // Naval bench g11: 84 % of the fleet passes came after the war ended. end_war only offers peace,
+    // hostile() stays true until it is signed, and the defenders chased the former enemy's ships.
+    const auto defends = [](sim::Treaty peace) {
+        FleetBoard b;
+        const std::uint32_t own0 = b.ship(kComputer, 41, 18);
+        const std::uint32_t own1 = b.ship(kComputer, 41, 21);
+        b.ship(kHuman, 48, 34);
+        b.start(peace);
+        b.pass();
+        return b.note(own0).mission == sim::ai::kMissionDefend || b.note(own1).mission == sim::ai::kMissionDefend;
+    };
+    CHECK(defends(sim::Treaty::None));
+    CHECK(!defends(sim::Treaty::Offered));   // its own offer after the war
+    CHECK(!defends(sim::Treaty::Received));  // the former enemy's offer
+}
+
+TEST_CASE("ai defense: a defender stays while the enemy lingers just outside the ring, and is freed once it is far") {
+    // Naval bench g11: a hostile ship along the 16-tile ring around an island made its defender end
+    // "clear", go back to freight, and be sent again 110 to 650 s later (26 flips for one player).
+    FleetBoard b;
+    const std::uint32_t own = b.ship(kComputer, 41, 18);
+    const std::uint32_t enemy = b.ship(kHuman, 48, 34);  // within 16 tiles of island 0 (10..39)
+    b.start();
+    b.pass();
+    REQUIRE(b.note(own).mission == sim::ai::kMissionDefend);
+    b.move(enemy, 58, 45);  // 19 tiles east of the island: outside the ring, not clearly away
+    b.pass();
+    CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+    b.move(enemy, 70, 45);  // 31 tiles away
+    for (int k = 0; k <= 24; ++k) {  // the hold at the Kontor (kFleetHold), then free
+        b.pass();
+    }
+    CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+    b.move(enemy, 58, 45);  // back near, still outside the ring: no new defense
+    b.pass();
+    CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+}
+
+TEST_CASE("ai defense: after a threat clears the defenders hold at the Kontor, and recommit only after the hold") {
+    // Naval bench s5/g11 (fleet fixes): freed defenders were sent again 10 to 250 s after a clear
+    // (median 110 s, 20 returns), as the chased ship came back. The hold is 24 passes (240 s).
+    constexpr int kHold = 24;
+    const auto kontor = sim::Target::city_of(0, 0);
+    {  // back inside the hold: they stay at the Kontor
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 18);
+        b.ship(kComputer, 41, 21);  // two against one: they meet it
+        const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+        b.start();
+        b.pass();
+        REQUIRE(b.a.world.ship(own)->order == sim::Target::other_ship(enemy));
+        b.move(enemy, 90, 45);
+        b.pass();
+        CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+        CHECK(b.a.world.ship(own)->order == kontor);
+        b.move(enemy, 48, 34);
+        for (int k = 0; k < kHold - 2; ++k) {
+            b.pass();
+            CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+            CHECK(b.a.world.ship(own)->order == kontor);
+        }
+    }
+    {  // back after the hold: freed first, then sent again
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 18);
+        b.ship(kComputer, 41, 21);  // two against one: they meet it
+        const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+        b.start();
+        b.pass();
+        b.move(enemy, 90, 45);
+        for (int k = 0; k < kHold; ++k) {
+            b.pass();
+            CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+        }
+        b.pass();
+        CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+        b.move(enemy, 48, 34);
+        b.pass();
+        CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+        CHECK(b.a.world.ship(own)->order == sim::Target::other_ship(enemy));
+    }
+}
+
+TEST_CASE("ai defense: against an equal fleet a defender engages under its Kontor or towers, elsewhere it waits") {
+    // Naval bench s11: one warship against one equal one waited at the Kontor (own > strength was
+    // strict), was damaged there anyway and the island fell.
+    const auto engages = [](std::uint32_t x, std::uint32_t y, bool tower) {
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, x, y);
+        const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+        if (tower) {
+            b.tower(29, 29);  // the south-east corner of the beach, world (39, 39)
+        }
+        b.start();
+        b.pass();
+        REQUIRE(b.note(own).mission == sim::ai::kMissionDefend);
+        return b.a.world.ship(own)->order == sim::Target::other_ship(enemy);
+    };
+    CHECK(engages(41, 25, false));   // at its Kontor
+    CHECK(!engages(41, 45, false));  // off the island's south, nothing of its own to cover it
+    CHECK(engages(41, 45, true));    // within the tower's range
+}
+
+TEST_CASE("ai defense: a fleet with no ship to send against it is logged once, and once when it is gone") {
+    // Naval bench g11: "fleet off island ... 0 ships lie at the Kontor" every 10 s, 921 lines.
+    FleetBoard b;
+    const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+    b.start();
+    for (int k = 0; k < 5; ++k) {
+        b.pass();
+    }
+    CHECK(b.engine->fleet_lines_for() == 1);
+    b.move(enemy, 90, 45);
+    b.pass();
+    b.pass();
+    CHECK(b.engine->fleet_lines_for() == 2);  // the threat's end with its passes
+    b.move(enemy, 48, 34);
+    b.pass();
+    CHECK(b.engine->fleet_lines_for() == 3);  // a new threat
+}
+
+TEST_CASE("ai defense: troops for a colony go on the nearest well armed free ship, not the strongest far away") {
+    // Step 6 (rest): best_armed_ship sent the strongest free ship, wherever it lay, while a ship
+    // at the home's Kontor could take the troops at once.
+    const auto sent = [](std::uint8_t near_cannons, bool enemy_ship) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 2, 14, kComputer, 1);
+        a.build(kMarket, 10, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        a.add(kHuman, 2 * (60 + 20), 2 * (10 + 25), 1);
+        a.add(kHuman, 2 * (60 + 21), 2 * (10 + 25), 1);
+        const auto add_ship = [&](std::uint32_t x, std::uint32_t y, std::uint8_t cannons) {
+            sim::Ship ship = sim::make_ship("Ship", x, y, kShipFigure, kComputer, 2);
+            ship.cargo.resize(4);
+            ship.cannons = cannons;
+            ship.health = 50 * 32;
+            a.world.add_ship(ship);
+            return a.world.ships().back().id;
+        };
+        const std::uint32_t far = add_ship(50, 46, 6);              // the strongest, 20 tiles out
+        const std::uint32_t near = add_ship(41, 25, near_cannons);  // at the home's Kontor
+        if (enemy_ship) {  // off the colony, at war: 16 against the near ship's 10 and the far one's 20
+            sim::Ship ship = sim::make_ship("Enemy", 75, 44, kShipFigure, kHuman, 2);
+            ship.cargo.resize(4);
+            ship.cannons = 4;
+            ship.health = 50 * 32;
+            a.world.add_ship(ship);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.recruit_cursor = 0;  // the next city is the colony
+        p.ships.emplace_back().id = far;
+        p.ships.emplace_back().id = near;
+        engine.recruit_for(p);
+        const auto mission = [&](std::uint32_t id) {
+            return std::ranges::find(p.ships, id, &sim::ai::ShipNote::id)->mission;
+        };
+        return mission(near) == 1 ? 'n' : mission(far) == 1 ? 'f' : '-';
+    };
+    CHECK(sent(4, false) == 'n');
+    CHECK(sent(1, false) == 'n');  // nothing on the way: any healthy armed ship will do
+    CHECK(sent(1, true) == 'f');   // too weak for the enemy off the colony: the strong one goes
+}
+
+TEST_CASE("ai defense: under a fleet threat a ship bringing food home keeps on, not drafted to fight") {
+    // Step 6 (rest): "protect civilian supply". With a fleet off the home island that the free
+    // warship and the armed ship with food together would outgun, the ship with food is never
+    // counted for the defense: it sails on, berths and its food reaches the city. `routed`: a
+    // supply run on its one-way route (food relief); else a ship the logistics sent home with
+    // goods aboard (send_to_city), which has no route and so no supply mark.
+    const auto run_home = [](bool routed) {
+        Coast a(0, -1, "1.3");
+        a.figures = make_figures(true);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        const std::uint8_t food = a.buildings.food_ware();
+        const auto add_ship = [&](sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
+            sim::Ship ship = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+            ship.cargo.resize(4);
+            ship.cannons = 6;
+            ship.health = 50 * 32;
+            a.world.add_ship(ship);
+            return a.world.ships().back().id;
+        };
+        const std::uint32_t warship = add_ship(kComputer, 41, 18);
+        const std::uint32_t carrier = add_ship(kComputer, 41, 46);
+        sim::Ship& c = *a.world.ship(carrier);
+        c.cargo[0].ware = food;
+        c.cargo[0].amount = 10 * 32;  // what the city's Kontor holds
+        if (routed) {
+            c.route.stops[0].target = sim::Target::city_of(0, 0);
+            c.route.stops[0].entries[0] = sim::RouteEntry{food, true, 10 * 32};
+            c.route.one_way = true;
+            c.route.active = true;
+            c.target = sim::Target::city_of(0, 0);  // as RouteEdit Start sets it
+        }
+        const std::uint32_t enemy = add_ship(kHuman, 48, 34);
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        REQUIRE(a.world.city(0, 0)->stock(food) == 0);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        // Only this test's engine plays the computer: the simulation's own leaves a human's seat alone.
+        a.world.player(kComputer)->role = sim::PlayerRole::Human;
+        if (!routed) {  // sent home with its goods, as send_to_city does
+            sim::ShipOrder home;
+            home.player = kComputer;
+            home.ship = carrier;
+            home.target = sim::Target::city_of(0, 0);
+            REQUIRE(s.execute(home).accepted);
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.ships.emplace_back().id = warship;
+        p.ships.emplace_back().id = carrier;
+        p.ships.back().supply = routed;
+        bool drafted = false;
+        bool threatened = false;
+        std::uint32_t delivered_s = 0;
+        for (std::uint32_t t = 0; t < 180 && delivered_s == 0; t += 10) {
+            engine.logistics_for(p);
+            const sim::ai::ShipNote& n = *std::ranges::find(p.ships, carrier, &sim::ai::ShipNote::id);
+            // An empty ship may fight; one with the food still aboard may not.
+            drafted = drafted || (n.mission == sim::ai::kMissionDefend && a.world.ship(carrier)->load(food) != 0);
+            const sim::Ship* e = a.world.ship(enemy);
+            threatened = threatened || (e != nullptr && !e->sinking);
+            run(s, 10'000);
+            if (a.world.city(0, 0)->stock(food) >= 10 * 32) {
+                delivered_s = t + 10;
+            }
+        }
+        CHECK(threatened);
+        CHECK(!drafted);
+        return delivered_s;
+    };
+    CHECK(run_home(true) != 0);
+    CHECK(run_home(false) != 0);
+    CHECK(run_home(false) <= 30);  // drafted, it berthed only after the fight, at 50 s
 }
