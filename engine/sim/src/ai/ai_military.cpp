@@ -1308,6 +1308,7 @@ void Engine::troops_home(AiPlayer& p, ShipNote& n) {
     if (!ship_at_city(*s, *home)) {
         // Open1602: not past a danger it does not outgun (sails_safe); it waits for it to leave.
         if (rivals() && !sails_safe(p, *s, city_point(*home))) {
+            log(p, "ship %u waits with %u soldiers aboard: a danger it does not outgun", s->id, soldiers_aboard(*s));
             return;
         }
         log(p, "ship %u has %u soldiers aboard and no mission: home to unload them", s->id, soldiers_aboard(*s));
