@@ -3299,7 +3299,7 @@ TEST_CASE("ai defense: a defender stays while the enemy lingers just outside the
     b.move(enemy, 58, 45);  // 19 tiles east of the island: outside the ring, not clearly away
     b.pass();
     CHECK(b.note(own).mission == sim::ai::kMissionDefend);
-    b.move(enemy, 70, 45);  // 31 tiles away
+    b.move(enemy, 70, 45);           // 31 tiles away
     for (int k = 0; k <= 24; ++k) {  // the hold at the Kontor (kFleetHold), then free
         b.pass();
     }
