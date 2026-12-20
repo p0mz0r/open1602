@@ -42,6 +42,10 @@ constexpr std::int32_t kNearIsland = 16;
 /// Open1602 (fleet_defense): a fleet already met counts as gone only half the ring farther out, so
 /// that a ship along the ring does not free and recall the defenders in turn.
 constexpr std::int32_t kFleetGoneRing = kNearIsland + kNearIsland / 2;
+/// Open1602 (fleet_defense): logistics passes (10 s) the defenders of a cleared island hold at its
+/// Kontor before they go back to work or meet a fleet again. Naval bench (fleet fixes, s5/g11):
+/// the chased ship came back 10 to 250 s after a clear, 18 of 20 times within 240 s.
+constexpr std::uint8_t kFleetHold = 24;
 
 /// Whether a ship lies within `ring` (16) tiles of the island's rectangle: farther out it reaches no
 /// beach tile of it (landing_beach's danger, and the ships off the island the landing log follows).
@@ -2508,8 +2512,30 @@ void Engine::fleet_defense(AiPlayer& p) {
             continue;
         }
         const bool clear = threat_on(static_cast<std::uint16_t>(n.param)) == threats.end();
-        if (clear || !healthy(*s)) {
-            log(p, "ship %u ends its fleet defense of island %u: %s", s->id, n.param, clear ? "clear" : "damaged");
+        // A cleared island's defenders first hold at its Kontor for kFleetHold passes (counter: the
+        // passes left), also if the fleet comes back meanwhile; then they are freed, or meet it again.
+        const bool holding = n.counter != 0;
+        n.counter = holding ? static_cast<std::uint8_t>(n.counter - 1) : n.counter;
+        const City* port = nullptr;
+        for (const City* c : view(p).own_cities()) {
+            port = port == nullptr && c->island == n.param ? c : port;
+        }
+        if (healthy(*s) && clear && !holding && port != nullptr) {
+            log(p, "ship %u holds at the Kontor of island %u", s->id, n.param);
+            n.counter = kFleetHold;
+            const Target home = Target::city_of(port->island, port->index);
+            if (s->order != home) {
+                ShipOrder order;
+                order.player = p.player;
+                order.ship = s->id;
+                order.target = home;
+                execute(order);
+            }
+            continue;
+        }
+        if ((clear && n.counter == 0) || !healthy(*s)) {
+            log(p, "ship %u ends its fleet defense of island %u: %s", s->id, n.param,
+                healthy(*s) ? "clear" : "damaged");
             if (s->repairing) {
                 n.mission = 0;
             } else {
@@ -2568,10 +2594,11 @@ void Engine::fleet_defense(AiPlayer& p) {
                 return f && f->cells.distance(cx, cy) <= f->range8 / 4;
             });
         };
+        const bool held = std::ranges::any_of(mine, [&](const Ship* s) { return note(p, s->id).counter != 0; });
         const bool meet =
-            own > t.strength ||
-            (own == t.strength && own != 0 && std::ranges::all_of(mine, [&](const Ship* s) { return covered(*s); }) &&
-             std::ranges::all_of(joining, [&](const Ship* s) { return covered(*s); }));
+            !held && (own > t.strength || (own == t.strength && own != 0 &&
+                                           std::ranges::all_of(mine, [&](const Ship* s) { return covered(*s); }) &&
+                                           std::ranges::all_of(joining, [&](const Ship* s) { return covered(*s); })));
         const WorldIsland& isl = island_of(t.island);
         const Target at = meet ? Target::other_ship(t.nearest->id) : Target::city_of(t.port->island, t.port->index);
         for (Ship* s : joining) {

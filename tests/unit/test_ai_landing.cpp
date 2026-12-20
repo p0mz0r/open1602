@@ -3201,7 +3201,9 @@ TEST_CASE("ai defense: fleet defense keeps another island's defender and ends wi
     });
     CHECK(meets);
     REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Signed, a.world.time_ms()));
-    engine.logistics_for(p);
+    for (int k = 0; k <= 24; ++k) {  // the hold at the Kontor (kFleetHold), then free
+        engine.logistics_for(p);
+    }
     CHECK(
         std::ranges::none_of(p.ships, [](const sim::ai::ShipNote& n) { return n.mission == sim::ai::kMissionDefend; }));
 }
@@ -3298,11 +3300,58 @@ TEST_CASE("ai defense: a defender stays while the enemy lingers just outside the
     b.pass();
     CHECK(b.note(own).mission == sim::ai::kMissionDefend);
     b.move(enemy, 70, 45);  // 31 tiles away
-    b.pass();
+    for (int k = 0; k <= 24; ++k) {  // the hold at the Kontor (kFleetHold), then free
+        b.pass();
+    }
     CHECK(b.note(own).mission != sim::ai::kMissionDefend);
     b.move(enemy, 58, 45);  // back near, still outside the ring: no new defense
     b.pass();
     CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+}
+
+TEST_CASE("ai defense: after a threat clears the defenders hold at the Kontor, and recommit only after the hold") {
+    // Naval bench s5/g11 (fleet fixes): freed defenders were sent again 10 to 250 s after a clear
+    // (median 110 s, 20 returns), as the chased ship came back. The hold is 24 passes (240 s).
+    constexpr int kHold = 24;
+    const auto kontor = sim::Target::city_of(0, 0);
+    {  // back inside the hold: they stay at the Kontor
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 18);
+        b.ship(kComputer, 41, 21);  // two against one: they meet it
+        const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+        b.start();
+        b.pass();
+        REQUIRE(b.a.world.ship(own)->order == sim::Target::other_ship(enemy));
+        b.move(enemy, 90, 45);
+        b.pass();
+        CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+        CHECK(b.a.world.ship(own)->order == kontor);
+        b.move(enemy, 48, 34);
+        for (int k = 0; k < kHold - 2; ++k) {
+            b.pass();
+            CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+            CHECK(b.a.world.ship(own)->order == kontor);
+        }
+    }
+    {  // back after the hold: freed first, then sent again
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 18);
+        b.ship(kComputer, 41, 21);  // two against one: they meet it
+        const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+        b.start();
+        b.pass();
+        b.move(enemy, 90, 45);
+        for (int k = 0; k < kHold; ++k) {
+            b.pass();
+            CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+        }
+        b.pass();
+        CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+        b.move(enemy, 48, 34);
+        b.pass();
+        CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+        CHECK(b.a.world.ship(own)->order == sim::Target::other_ship(enemy));
+    }
 }
 
 TEST_CASE("ai defense: against an equal fleet a defender engages under its Kontor or towers, elsewhere it waits") {
