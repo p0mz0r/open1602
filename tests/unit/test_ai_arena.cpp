@@ -669,6 +669,11 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
         CHECK(!s.state_damaged());
         CHECK(a.houses(kFirst) >= 100);
         CHECK(a.houses(kSecond) >= 100);
+        if (minutes == 60) {
+            // Without rebuilding, fire left these districts with 115 and 104 houses.
+            CHECK(a.houses(kFirst) >= 165);
+            CHECK(a.houses(kSecond) >= 165);
+        }
         if (const auto path = annokit::core::environment_variable("O1602_HASH_OUT")) {
             std::ofstream(*path, std::ios::binary) << out;
         }
@@ -687,8 +692,10 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // With Rules::aggressors (its key in the rules) the aggressor dealt out among the characters; its
             // army against the strongest rival of either role, by level, and its staged raids.
             // Market districts favour fire coverage or gaps between unprotected houses.
+            // Improved computers build again the houses and markets they lost, and a market for houses left without
+            // one.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0x348a3401708ab3f6ULL : 0xd5dd3ee80faaae29ULL);
+                               s.state_hash(), aggressors ? 0x2819c67e4fcf8b50ULL : 0x8b9bea71ede938a9ULL);
         }
     }
 }
