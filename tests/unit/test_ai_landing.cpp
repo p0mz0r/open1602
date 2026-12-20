@@ -3,6 +3,7 @@
 // market or Kontor, sends an armed ship home for the soldiers beside its Kontor, plans a landing on
 // a beach near the target's market and puts the troops ashore there.
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <tuple>
@@ -2936,4 +2937,60 @@ TEST_CASE("ai settle: an improved computer loads its colony ship from the home's
     engine.load_colony_ship_for(p, home, ship, false);
     CHECK(ship.load(wood) != 0);
     CHECK(home.stock(wood) < kAtHome);
+}
+
+TEST_CASE("ai defense: a colony short of soldiers against a landing gets troops from home, home not stripped") {
+    // Step 6 (shared tactics): two enemy soldiers land on the computer's colony island. Troops come
+    // from home by an armed ship only while the colony has fewer than a quarter more than they
+    // are; not on a ship that is damaged or on a supply run, and not while home is threatened too.
+    struct Case {
+        std::int32_t local = 0;  // own soldiers on the colony island
+        bool home_threat = false;
+        bool damaged = false;
+        bool supply = false;
+    };
+    const auto sends = [](const Case& c) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 2, 14, kComputer, 1);
+        a.build(kMarket, 10, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        for (std::int32_t k = 0; k < c.local; ++k) {
+            a.add(kComputer, 2 * (60 + 4) + k, 2 * (10 + 20), 1);
+        }
+        a.add(kHuman, 2 * (60 + 20), 2 * (10 + 25), 1);
+        a.add(kHuman, 2 * (60 + 21), 2 * (10 + 25), 1);
+        if (c.home_threat) {
+            a.add(kHuman, 2 * (10 + 5), 2 * (10 + 25), 0);
+            a.add(kHuman, 2 * (10 + 6), 2 * (10 + 25), 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        ship.health = c.damaged ? 50 * 32 / 4 : 50 * 32;
+        a.world.add_ship(ship);
+        const std::uint32_t id = a.world.ships().back().id;
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.recruit_cursor = 0;  // the next city is the colony
+        p.ships.emplace_back().id = id;
+        p.ships.back().supply = c.supply;
+        engine.recruit_for(p);
+        return std::ranges::any_of(p.ships, [](const sim::ai::ShipNote& n) { return n.mission == 1; });
+    };
+    CHECK(sends({}));
+    CHECK(!sends({.local = 3}));  // three against two hold the colony
+    CHECK(!sends({.damaged = true}));
+    CHECK(!sends({.supply = true}));  // civilian supply goes on
+    CHECK(!sends({.home_threat = true}));
 }
