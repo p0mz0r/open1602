@@ -3304,3 +3304,23 @@ TEST_CASE("ai defense: a defender stays while the enemy lingers just outside the
     b.pass();
     CHECK(b.note(own).mission != sim::ai::kMissionDefend);
 }
+
+TEST_CASE("ai defense: against an equal fleet a defender engages under its Kontor or towers, elsewhere it waits") {
+    // Naval bench s11: one warship against one equal one waited at the Kontor (own > strength was
+    // strict), was damaged there anyway and the island fell.
+    const auto engages = [](std::uint32_t x, std::uint32_t y, bool tower) {
+        FleetBoard b;
+        const std::uint32_t own = b.ship(kComputer, x, y);
+        const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+        if (tower) {
+            b.tower(29, 29);  // the south-east corner of the beach, world (39, 39)
+        }
+        b.start();
+        b.pass();
+        REQUIRE(b.note(own).mission == sim::ai::kMissionDefend);
+        return b.a.world.ship(own)->order == sim::Target::other_ship(enemy);
+    };
+    CHECK(engages(41, 25, false));   // at its Kontor
+    CHECK(!engages(41, 45, false));  // off the island's south, nothing of its own to cover it
+    CHECK(engages(41, 45, true));    // within the tower's range
+}

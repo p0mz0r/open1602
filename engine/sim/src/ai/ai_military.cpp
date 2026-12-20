@@ -2532,7 +2532,28 @@ void Engine::fleet_defense(AiPlayer& p) {
         }
         // Against a fleet they cannot beat, only the ships patrolling the island or lying off it go
         // to its Kontor, under its towers.
-        const bool meet = own > t.strength;
+        // Against an equal fleet they meet it only where all of them fight under their own Kontor or
+        // towers (naval bench s11: one warship waited at the Kontor against an equal one, was damaged
+        // there anyway and the island fell); elsewhere they wait as against a stronger one.
+        const auto covered = [&](const Ship& s) {
+            if (city_kontor_in_reach(m_world, m_buildings, *t.port, static_cast<std::int32_t>(s.x),
+                                     static_cast<std::int32_t>(s.y))) {
+                return true;
+            }
+            const std::int32_t cx = 2 * static_cast<std::int32_t>(s.x) + 1;
+            const std::int32_t cy = 2 * static_cast<std::int32_t>(s.y) + 1;
+            return std::ranges::any_of(m_world.towers(), [&](const Tower& tw) {  // ai-view: eigen: own towers
+                if (tw.owner != p.player || tw.island != t.island) {
+                    return false;
+                }
+                const auto f = m_sim.combat().fighter(Target::building(tw.island, tw.x, tw.y));
+                return f && f->cells.distance(cx, cy) <= f->range8 / 4;
+            });
+        };
+        const bool meet =
+            own > t.strength ||
+            (own == t.strength && own != 0 && std::ranges::all_of(mine, [&](const Ship* s) { return covered(*s); }) &&
+             std::ranges::all_of(joining, [&](const Ship* s) { return covered(*s); }));
         const WorldIsland& isl = island_of(t.island);
         const Target at = meet ? Target::other_ship(t.nearest->id) : Target::city_of(t.port->island, t.port->index);
         for (Ship* s : joining) {
