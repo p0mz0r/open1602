@@ -653,6 +653,10 @@ public:
     void logistics_for(AiPlayer& p) { logistics(p); }
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
+    /// free_land, cached per block of the map; for tests.
+    [[nodiscard]] std::uint32_t free_land_for(std::uint16_t island, std::uint8_t city, std::uint32_t* percent) const {
+        return free_land(island, city, percent);
+    }
     [[nodiscard]] bool conquest_ready_for(AiPlayer& p) { return conquest_ready(p); }
     [[nodiscard]] std::int64_t dominance_bonus_for(const AiPlayer& p, PlayerId b) const {
         return dominance_bonus(p, b);
@@ -2147,6 +2151,13 @@ private:
         std::int64_t reliable = 0;
     };
     mutable std::vector<BudgetCache> m_budgets;
+    /// free_land's count per island and city, by block of the map: the block's revision and the
+    /// land its tiles take (revision 0: not counted yet; revisions start at 1).
+    struct FreeLandBlock {
+        std::uint64_t revision = 0;
+        std::int64_t lost = 0;
+    };
+    mutable std::map<std::pair<std::uint16_t, std::uint8_t>, std::vector<FreeLandBlock>> m_free_land;
     /// cart_reach() of the last city asked, and its finder.
     mutable CartReach m_cart_reach;
     mutable PathFinder m_reach_finder;
