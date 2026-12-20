@@ -308,3 +308,49 @@ Open:
 - Logistics sends warships on freight through pirate waters (s5), and unarmed new warships fetch soldiers through a war (g11). Both are outside fleet defense.
 - A threat that keeps coming back every 5–7 minutes still flips after the hold (g11, 4).
 - The census misses ships bought and lost within one segment; the sink line (only in exes from `c6cf584b` on) counts them.
+
+### Ship safety (branch `p0mz0r/ship-safety` from `874c39c1`)
+
+Two Improved-AI faults the naval traces showed, both about which ships may sail where:
+
+| Commit | Change | Fixture (fails before) |
+|---|---|---|
+| `f4879e80` | **No ship past a danger it does not outgun.** `danger_near`: the strength (`ship_strength`, seen cannons as fleet defense weighs them) of pirate ships and armed ships of players at war within `pirate_threat`'s 24 tiles of a place. `sails_safe`: the ship outguns the danger at its own place and at the trip's end. A supply run takes no ship that fails it for the home Kontor (`pick_logistics_ship`), nor a source port that fails it (`supply_source`). Soldiers aboard go home (`troops_home`), and stranded soldiers are fetched (`fetch_stranded`), only so too. A stronger ship sails instead, or the run waits. A ship already at the home Kontor still unloads | A ship with food for home and an armed enemy at war off it: unarmed, it was sent → it waits. A 6-cannon ship that outguns the half-sunk enemy still sails, and so does the unarmed one once peace is offered. The same for an unarmed ship with 2 soldiers aboard |
+| `e5980c58` | **A damaged ship does not stop beside a danger.** `stop_ship`, which the damaged ends of a fleet defense and a worn patrol go through, sends a damaged ship with a danger near to the yard, or to the home Kontor without one. With nothing near it stops and waits for the yard's call as before (the anti-crowding rule of `pick_patrol_ship` stays) | A damaged defender beside an enemy at war: order None (stopped) → the home Kontor. With no enemy near it still stops |
+| `7881ad75` | Log only: `supply waits: N ships do not outgun a danger …` when no ship takes the run because of the danger, and `ship N waits with N soldiers aboard: a danger …` | Same games as `e5980c58` (all per-player values equal) |
+
+No new constant: the reach is `pirate_threat`'s. Classic computers, scripted seats and the pirates as actors are unchanged (`rivals()` gates everything; the pirates are a danger, not deciders).
+
+**Re-measurement.** The previous final exe was frozen from `874c39c1`; it gives the same games as `c6cf584b`. Arms: `874c39c1`, `f4879e80` (only the first fix) and `7881ad75` (both fixes plus the wait log). Same saves and 150 minutes, one run per case. **Evidence: mechanism, n=1.** The `ctl`-vs-`61deed9d` swing (+8 % to +56 % inhabitants) bounds every outcome. Ships are counted from the sink log. `ctl` has no sink log, so it shows census counts only, for reference. Figure 37 is a **trade cart on land** (`kTradeCart`; `Fleet::sink` destroys carts too), so carts are counted apart from ships. A sunk ship's job is its last job line within 900 s; "other/idle" means no such line, for example a ship sent home by `send_to_city`, which writes none.
+
+| Case | Arm | Inhabitants | Gold | Razed | Ships sunk | Warships | on freight | troops | defense | attack | other/idle | Carts | Supply runs | Supply waits | Troop waits | Food / tools samples |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| s11 | ctl (census) | 3661 | 17609 | 1 | 5 | 1 | – | – | – | – | – | – | – | – | – | 2 / 4 |
+| s11 | 874c39c1 | 3503 | 16159 | 0 | 5 | 0 | 4 | 0 | 1 | 0 | 0 | 0 | 543 | – | – | 2 / 4 |
+| s11 | f4879e80 | 3831 | 69319 | 1 | 4 | 1 | 1 | 0 | 1 | 0 | 2 | 0 | 377 | – | – | 0 / 6 |
+| s11 | 7881ad75 | 3929 | 74309 | 1 | 4 | 1 | 1 | 0 | 0 | 0 | 3 | 0 | 371 | 58 | 0 | 0 / 7 |
+| s5 | ctl (census) | 2892 | 7868 | 1 | 8 | 0 | – | – | – | – | – | – | – | – | – | 1 / 21 |
+| s5 | 874c39c1 | 4020 | 46730 | 1 | 6 | 1 | 3 | 0 | 0 | 0 | 3 | 1 | 402 | – | – | 0 / 5 |
+| s5 | f4879e80 | 3475 | 7747 | 2 | 12 | 1 | 6 | 0 | 0 | 1 | 5 | 0 | 494 | – | – | 2 / 25 |
+| s5 | 7881ad75 | 3300 | 6590 | 2 | 12 | 1 | 5 | 0 | 0 | 1 | 6 | 0 | 494 | 90 | 1 | 2 / 21 |
+| g11 | ctl (census) | 3167 | -22060 | 0 | 3 | 0 | – | – | – | – | – | – | – | – | – | 3 / 17 |
+| g11 | 874c39c1 | 4254 | 6810 | 0 | 11 | 1 | 7 | 1 | 2 | 0 | 1 | 17 | 625 | – | – | 2 / 31 |
+| g11 | f4879e80 | 3797 | -3471 | 0 | 10 | 0 | 9 | 0 | 0 | 1 | 0 | 127 | 600 | – | – | 0 / 11 |
+| g11 | 7881ad75 | 3704 | 5277 | 0 | 5 | 0 | 5 | 0 | 0 | 0 | 0 | 250 | 683 | 78 | 2 | 0 / 16 |
+
+What the numbers show (base `874c39c1` → final `7881ad75`):
+- **Sunk on a job the fixes cover:** freight 4/3/7 → 1/5/5 (14 → 11), troops 0/0/1 → 0, defense 1/0/2 → 0. All ships sunk 5/6/11 → 4/12/5 (22 → 21). Warships sunk 0/1/1 → 1/1/0. The s11 warship (figure 25, 0 cannons, sunk by player 2) had no job line: a new ship on its way to a city, which no fix covers.
+- **s5 diverged** from 14491 s on: player 0's first ship was lost 3800 s earlier, player 0 fought 4 wars instead of 2, and it sank 9 ships of players 2 and 3, mostly unarmed ones sailing toward a city. Player 3 was razed (960 → 0) with 4 freighters lost. Those ships sank on the way, which the rule does not weigh: it looks only at the ship's place and the trip's ends when it picks a ship. The s5 rise in sinkings is that different war, not a measured effect.
+- **Freight cost:** supply runs 543/402/625 → 371/494/683 (1570 → 1548). Passes in which no ship took the run because of a danger: 58/90/78, about 1–1.7 % of the computers' logistics passes (6 players × 900). Ports skipped in `supply_source` are not counted. Food shortage samples 2/0/2 → 0/2/0; tools stock-out samples 4/5/31 → 7/21/16 (40 → 44, s5's from the divergence above). No delivery gap the rule clearly causes, and none it clearly closes.
+- Inhabitants 3503/4020/4254 → 3929/3300/3704; razed 0/1/0 → 1/2/0. All within the control swing.
+- **Carts:** g11 lost 17 → 250 trade carts, almost all player 2's at one spot (≈127,248), destroyed by player 0. `cart_supply` keeps sending carts past an enemy tower. That's pre-existing (the base already lost 17 at (59,142)), on land, and outside these fixes. The 250 depends on the diverged game, not on the rule.
+
+**Upstream to main on their own:**
+- **Alone:** the war log (`b26c6869`) and the sink log (`c6cf584b`). Both are sim-only and cherry-pick cleanly.
+- **Port as one change:** `f4879e80` + `e5980c58` + `7881ad75` (`e5980c58` uses `danger_near`). The logic needs only what main already has (`pirate_threat`, `ship_strength`, `guessed_cannons`, `stop_ship`). But `f4879e80` conflicts on main: its functions sit beside fleet defense, and the fixtures use `FleetBoard` and `kMissionDefend`, which main lacks. The port needs the functions moved and fixtures without fleet defense.
+- The hold, the war-only and equal-strength rules, and the fleet-defense log depend on fleet defense.
+
+Open:
+- The rule checks the trip's ends when it picks a ship, not the water in between. A danger that crosses the route later still sinks unarmed ships (s5).
+- New, unarmed warships sent to a city by `send_to_city` are not covered (s11).
+- `cart_supply` drives carts past enemy towers (g11, 250 carts).

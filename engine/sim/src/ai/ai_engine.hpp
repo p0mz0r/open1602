@@ -1112,6 +1112,11 @@ private:
                                                                       std::int32_t ring) const;
     /// Whether a pirate ship lies near `s` (an improved computer's held ship waits for it).
     [[nodiscard]] bool pirate_near(const Ship& s) const;
+    /// Open1602 (ship safety): the strength (ship_strength, the seen cannons) of the pirate ships and
+    /// of the armed ships of players at war with `p` within pirate_threat's reach of a place.
+    [[nodiscard]] std::uint32_t danger_near(const AiPlayer& p, std::pair<std::int32_t, std::int32_t> at) const;
+    /// Whether `s` outguns the danger_near its own place and `at` (none there: always).
+    [[nodiscard]] bool sails_safe(const AiPlayer& p, const Ship& s, std::pair<std::int32_t, std::int32_t> at) const;
     [[nodiscard]] bool island_allowed(const AiPlayer& p, std::uint16_t island) const;
     /// Improved computers: an island of a small, weaker rival that has what the colony looks for.
     [[nodiscard]] bool island_contested(const AiPlayer& p, std::uint16_t island) const;
