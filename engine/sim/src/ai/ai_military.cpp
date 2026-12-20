@@ -2448,9 +2448,13 @@ void Engine::fleet_defense(AiPlayer& p) {
         std::int64_t best = -1;
         for (const Ship& o : m_world.ships()) {  // ai-view: gesehen: ships are drawn everywhere
             const assets::FigureType* type = armable(o);
+            // Only a player at war (no peace and none offered), as peacetime_orders defends against:
+            // end_war only offers peace, and a former enemy's ships, its armed traders too, are not
+            // chased while the offer is pending (naval bench g11: 84 % of the passes).
             if (type == nullptr || o.owner == p.player || o.sinking || o.held || !near_island(isl, o) ||
                 m_world.acts_as(o.owner, FactionBehaviour::Pirates) ||
-                !m_world.diplomacy().hostile(p.player, o.owner)) {
+                !m_world.diplomacy().hostile(p.player, o.owner) ||
+                m_world.diplomacy().relation(p.player, o.owner).peace != Treaty::None) {
                 continue;
             }
             const bool war = warship(o.figure);

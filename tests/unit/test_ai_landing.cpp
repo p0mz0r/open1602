@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -3203,4 +3204,83 @@ TEST_CASE("ai defense: fleet defense keeps another island's defender and ends wi
     engine.logistics_for(p);
     CHECK(
         std::ranges::none_of(p.ships, [](const sim::ai::ShipNote& n) { return n.mission == sim::ai::kMissionDefend; }));
+}
+
+namespace {
+
+/// Fleet defense in one logistics pass at a time: the computer's Kontor on island 0, armed ships
+/// of both players (6 cannons, whole hull) placed with own() and enemy(), then start().
+struct FleetBoard {
+    Coast a;
+    std::unique_ptr<sim::Simulation> s;
+    sim::ai::State state;
+    std::unique_ptr<sim::ai::Engine> engine;
+    sim::ai::AiPlayer p;
+
+    FleetBoard() {
+        a.figures = make_figures(true, "1.0");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+    }
+    std::uint32_t ship(sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
+        sim::Ship sh = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+        sh.cargo.resize(4);
+        sh.cannons = 6;
+        sh.health = 50 * 32;
+        a.world.add_ship(sh);
+        const std::uint32_t id = a.world.ships().back().id;
+        if (owner == kComputer) {
+            p.ships.emplace_back().id = id;
+        }
+        return id;
+    }
+    void tower(std::int32_t x, std::int32_t y) {
+        REQUIRE(a.world.island(0).map.place(*a.buildings.by_id(kTower), x, y, 0, 0, kComputer, 0).ok());
+        sim::Tower tw;
+        tw.island = 0;
+        tw.x = static_cast<std::uint16_t>(x);
+        tw.y = static_cast<std::uint16_t>(y);
+        tw.owner = kComputer;
+        tw.figure = 38;  // KANONTURM
+        a.world.towers().push_back(tw);
+    }
+    /// `peace`: the treaty the computer holds towards the human (Offered: it offered peace after
+    /// its war, as end_war does).
+    void start(sim::Treaty peace = sim::Treaty::None) {
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        if (peace != sim::Treaty::None) {  // Received: the human offered it
+            const bool own = peace == sim::Treaty::Offered;
+            REQUIRE(a.world.diplomacy().set_peace(a.world, own ? kComputer : kHuman, own ? kHuman : kComputer,
+                                                  sim::Treaty::Offered, a.world.time_ms()));
+        }
+        s = std::make_unique<sim::Simulation>(a.world, a.buildings, a.figures);
+        engine = std::make_unique<sim::ai::Engine>(*s, state);
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+    }
+    sim::ai::ShipNote& note(std::uint32_t id) { return *std::ranges::find(p.ships, id, &sim::ai::ShipNote::id); }
+    void move(std::uint32_t id, std::uint32_t x, std::uint32_t y) { a.world.ship(id)->place(x, y); }
+    void pass() { engine->logistics_for(p); }
+};
+
+}  // namespace
+
+TEST_CASE("ai defense: fleet defense meets only a player at war, not a former enemy whose peace is pending") {
+    // Naval bench g11: 84 % of the fleet passes came after the war ended. end_war only offers peace,
+    // hostile() stays true until it is signed, and the defenders chased the former enemy's ships.
+    const auto defends = [](sim::Treaty peace) {
+        FleetBoard b;
+        const std::uint32_t own0 = b.ship(kComputer, 41, 18);
+        const std::uint32_t own1 = b.ship(kComputer, 41, 21);
+        b.ship(kHuman, 48, 34);
+        b.start(peace);
+        b.pass();
+        return b.note(own0).mission == sim::ai::kMissionDefend || b.note(own1).mission == sim::ai::kMissionDefend;
+    };
+    CHECK(defends(sim::Treaty::None));
+    CHECK(!defends(sim::Treaty::Offered));   // its own offer after the war
+    CHECK(!defends(sim::Treaty::Received));  // the former enemy's offer
 }
