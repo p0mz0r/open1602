@@ -115,6 +115,8 @@ At 120 minutes, mean inhabitants went from 45,402 to 44,335 overall and 20,157 t
 
 [Frontier markets](../../measurements/industrialist-sprawl/markets/) compares Settler expansion with the merged districts and fire recovery. A local search must place the road and market together and put the target within half a market radius. The income and cash test also budgets the next building. The weighted search for mine routes stays separate. The trace counts distinct city and target pairs.
 
+Phase 0 logged eight frontier markets for players 2, 7 and 9, four on giant islands 3 and 7. Mean giant markets went from 344 to 353, houses from 926 to 911 and inhabitants from 20,271 to 20,113. Overall inhabitants went from 44,339 to 44,980 and gold from 2.98 M to 2.95 M. No current-class service gaps were reported at the end. Mean tick time rose from 19.96 to 20.20 ms, average phase maximum stayed at 187.5 ms, computer share went from 83.4% to 83.9% and peak memory stayed at or below 780 MB. The land claims worked without a corresponding increase in giant housing.
+
 ### Search steps per visit
 
 [Search steps](../../measurements/industrialist-sprawl/steps/) isolates the additional cursor advances in mature Improved cities. Each twelve road segments earn another step up to the existing eight-step budget. The loop ends when the task changes.
