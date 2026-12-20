@@ -3396,3 +3396,83 @@ TEST_CASE("ai defense: troops for a colony go on the nearest well armed free shi
     CHECK(sent(1, false) == 'n');  // nothing on the way: any healthy armed ship will do
     CHECK(sent(1, true) == 'f');   // too weak for the enemy off the colony: the strong one goes
 }
+
+TEST_CASE("ai defense: under a fleet threat a ship bringing food home keeps on, not drafted to fight") {
+    // Step 6 (rest): "protect civilian supply". With a fleet off the home island that the free
+    // warship and the armed ship with food together would outgun, the ship with food is never
+    // counted for the defense: it sails on, berths and its food reaches the city. `routed`: a
+    // supply run on its one-way route (food relief); else a ship the logistics sent home with
+    // goods aboard (send_to_city), which has no route and so no supply mark.
+    const auto run_home = [](bool routed) {
+        Coast a(0, -1, "1.3");
+        a.figures = make_figures(true);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        const std::uint8_t food = a.buildings.food_ware();
+        const auto add_ship = [&](sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
+            sim::Ship ship = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+            ship.cargo.resize(4);
+            ship.cannons = 6;
+            ship.health = 50 * 32;
+            a.world.add_ship(ship);
+            return a.world.ships().back().id;
+        };
+        const std::uint32_t warship = add_ship(kComputer, 41, 18);
+        const std::uint32_t carrier = add_ship(kComputer, 41, 46);
+        sim::Ship& c = *a.world.ship(carrier);
+        c.cargo[0].ware = food;
+        c.cargo[0].amount = 10 * 32;  // what the city's Kontor holds
+        if (routed) {
+            c.route.stops[0].target = sim::Target::city_of(0, 0);
+            c.route.stops[0].entries[0] = sim::RouteEntry{food, true, 10 * 32};
+            c.route.one_way = true;
+            c.route.active = true;
+            c.target = sim::Target::city_of(0, 0);  // as RouteEdit Start sets it
+        }
+        const std::uint32_t enemy = add_ship(kHuman, 48, 34);
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        REQUIRE(a.world.city(0, 0)->stock(food) == 0);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        // Only this test's engine plays the computer: the simulation's own leaves a human's seat alone.
+        a.world.player(kComputer)->role = sim::PlayerRole::Human;
+        if (!routed) {  // sent home with its goods, as send_to_city does
+            sim::ShipOrder home;
+            home.player = kComputer;
+            home.ship = carrier;
+            home.target = sim::Target::city_of(0, 0);
+            REQUIRE(s.execute(home).accepted);
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.ships.emplace_back().id = warship;
+        p.ships.emplace_back().id = carrier;
+        p.ships.back().supply = routed;
+        bool drafted = false;
+        bool threatened = false;
+        std::uint32_t delivered_s = 0;
+        for (std::uint32_t t = 0; t < 180 && delivered_s == 0; t += 10) {
+            engine.logistics_for(p);
+            const sim::ai::ShipNote& n = *std::ranges::find(p.ships, carrier, &sim::ai::ShipNote::id);
+            // An empty ship may fight; one with the food still aboard may not.
+            drafted = drafted || (n.mission == sim::ai::kMissionDefend && a.world.ship(carrier)->load(food) != 0);
+            const sim::Ship* e = a.world.ship(enemy);
+            threatened = threatened || (e != nullptr && !e->sinking);
+            run(s, 10'000);
+            if (a.world.city(0, 0)->stock(food) >= 10 * 32) {
+                delivered_s = t + 10;
+            }
+        }
+        CHECK(threatened);
+        CHECK(!drafted);
+        return delivered_s;
+    };
+    CHECK(run_home(true) != 0);
+    CHECK(run_home(false) != 0);
+    CHECK(run_home(false) <= 30);  // drafted, it berthed only after the fight, at 50 s
+}

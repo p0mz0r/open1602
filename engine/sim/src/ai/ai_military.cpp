@@ -2518,7 +2518,13 @@ void Engine::fleet_defense(AiPlayer& p) {
         }
     }
     std::vector<Ship*> free = free_warships(p);
-    std::erase_if(free, [&](const Ship* s) { return s->id == p.settle.plan_ship; });
+    // Nor a ship with goods aboard: the logistics sent it home with them (send_to_city), without a
+    // route and so without the supply mark; drafted, its food berthed only after the fight.
+    std::erase_if(free, [&](const Ship* s) {
+        return s->id == p.settle.plan_ship || std::ranges::any_of(s->cargo, [](const CargoSlot& h) {
+                   return assets::is_good_number(h.ware) && h.amount != 0;
+               });
+    });
     for (const Threat& t : threats) {
         std::vector<Ship*> mine;
         for (const ShipNote& n : p.ships) {
