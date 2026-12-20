@@ -3324,3 +3324,21 @@ TEST_CASE("ai defense: against an equal fleet a defender engages under its Konto
     CHECK(!engages(41, 45, false));  // off the island's south, nothing of its own to cover it
     CHECK(engages(41, 45, true));    // within the tower's range
 }
+
+TEST_CASE("ai defense: a fleet with no ship to send against it is logged once, and once when it is gone") {
+    // Naval bench g11: "fleet off island ... 0 ships lie at the Kontor" every 10 s, 921 lines.
+    FleetBoard b;
+    const std::uint32_t enemy = b.ship(kHuman, 48, 34);
+    b.start();
+    for (int k = 0; k < 5; ++k) {
+        b.pass();
+    }
+    CHECK(b.engine->fleet_lines_for() == 1);
+    b.move(enemy, 90, 45);
+    b.pass();
+    b.pass();
+    CHECK(b.engine->fleet_lines_for() == 2);  // the threat's end with its passes
+    b.move(enemy, 48, 34);
+    b.pass();
+    CHECK(b.engine->fleet_lines_for() == 3);  // a new threat
+}

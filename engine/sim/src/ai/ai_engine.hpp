@@ -655,6 +655,8 @@ public:
     bool want_colony_for(AiPlayer& p, std::uint8_t mode, bool food) { return want_colony(p, mode, false, food); }
     void continue_colony_load_for(AiPlayer& p) { continue_colony_load(p); }
     void logistics_for(AiPlayer& p) { logistics(p); }
+    /// The lines fleet_defense writes for its threats (counted with and without O1602_AI_LOG); for tests.
+    [[nodiscard]] std::uint32_t fleet_lines_for() const { return m_fleet_lines; }
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
     /// free_land, cached per block of the map; for tests.
@@ -2232,6 +2234,18 @@ private:
     mutable std::vector<YardWait> m_yard_logged;
     /// Player and city whose sealed beaches were logged (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_sealed_logged;
+    /// fleet_defense's threats as last logged, per player and island (only the log): a line when the
+    /// ships sent or the choice to meet change, and one with the passes when the threat is gone.
+    struct FleetLogged {
+        PlayerId player = 0;
+        std::uint16_t island = 0;
+        std::size_t ships = 0;
+        bool meet = false;
+        std::uint32_t passes = 0;
+        std::uint32_t idle = 0;  ///< passes with no ship to send
+    };
+    std::vector<FleetLogged> m_fleet_logged;
+    std::uint32_t m_fleet_lines = 0;
     /// open_sea_joined's last island.
     struct OpenSea {
         std::uint16_t island = 0;
