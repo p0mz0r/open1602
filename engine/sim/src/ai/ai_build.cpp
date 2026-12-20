@@ -662,6 +662,7 @@ void Engine::task_farm(AiPlayer& p, std::uint8_t task) {
             }
             slot_ok(p, s.slot);
             slot_ok(p, kSlotMarket);
+            expand_frontier(p, s, *b, field);
             return;
         }
         // The build failed. The original counts no failure and searches the same site again at
@@ -713,6 +714,7 @@ void Engine::task_workshop(AiPlayer& p) {
             slot_built(p, s.slot);
             slot_ok(p, s.slot);
             slot_ok(p, kSlotMarket);
+            expand_frontier(p, s, *b, 0);
         } else if (!classic()) {
             // As for the farms: an improved computer counts a build that failed.
             log(p, "city %u/%u: building %u at %d,%d could not be built", p.island, p.city, b->id, s.best_x0,
@@ -722,8 +724,12 @@ void Engine::task_workshop(AiPlayer& p) {
         return;
     }
     log_no_site(p, b->id);
-    if (slot_fail(p, s.slot) == 0 && task != kStonemason) {
-        push(p, kRoads, true);
+    if (slot_fail(p, s.slot) == 0) {
+        if (task != kStonemason) {
+            push(p, kRoads, true);
+        }
+    } else if (task != kStonemason && task != kHunter) {
+        expand_frontier(p, s, *b, 0);
     }
 }
 
@@ -781,11 +787,14 @@ void Engine::task_houses(AiPlayer& p) {
                 }
             }
         }
+        expand_frontier(p, s, *b, 0);
         return;
     }
     log_no_site(p, s.building);
     if (slot_fail(p, kSlotHouses) == 0) {
         push(p, kRoads, true);
+    } else {
+        expand_frontier(p, s, *b, 0);
     }
 }
 

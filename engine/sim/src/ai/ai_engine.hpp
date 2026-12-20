@@ -1496,10 +1496,12 @@ private:
                                         std::uint8_t dir) const;
     /// Open1602: an improved computer claims open land for a farm's slot with a market (field_land).
     /// Open1602: a market at the edge of the city's land towards (x, y), with a road to it.
-    bool claim_by_path(AiPlayer& p, std::int32_t x, std::int32_t y);
+    bool claim_by_path(AiPlayer& p, std::int32_t x, std::int32_t y, bool local = false);
+    void expand_frontier(AiPlayer& p, const Search& built, const assets::BuildingType& b, std::uint8_t field);
     /// Open1602: a walk over the city's open ground from its roads (walk_ground), for claim_by_path
     /// and farm_by_path.
     struct GroundWalk {
+        TilePos origin{};
         std::int32_t width = 0;
         std::int32_t limit = 0;          ///< stop expanding after this many steps (0: no limit)
         bool own_only = false;           ///< through_free: the city's own ground only after all
@@ -1515,7 +1517,7 @@ private:
     /// up to GroundWalk::limit (develop_mine).
     bool walk_ground(AiPlayer& p, GroundWalk& walk,
                      const std::function<void(std::int32_t i, std::int32_t x, std::int32_t y)>& visit,
-                     bool through_free = false);
+                     bool through_free = false, std::optional<TilePos> target = std::nullopt);
     bool farm_by_path(AiPlayer& p, const assets::BuildingType& b, bool grain);
     bool claim_fields(AiPlayer& p, std::uint8_t slot, std::uint8_t field);
     /// Open1602: tiles of the city or of nobody within `r` of (x, y) that fields could take.

@@ -1248,6 +1248,79 @@ TEST_CASE("ai: both rival characters prefer an existing chapel over an unserved 
     }
 }
 
+TEST_CASE("ai: new workshops open connected land on opposite frontiers without chaining markets") {
+    for (const auto character : {sim::ai::character::kSettler, sim::ai::character::kTrader,
+                                 sim::ai::character::kAggressor, sim::ai::character::kConqueror}) {
+        LongCity g(2, 54);
+        auto& map = g.world.island(0).map;
+        g.world.player(kComputer)->money = 30000;
+        g.world.player(kComputer)->sales = 100 * 480;
+        g.buildings.by_id(20809)->radius = 16;
+        // Two unclaimed woods, one on either side of the town's east-west road.
+        for (const int row : {36, 71}) {
+            for (int y = row - 6; y <= row + 6; ++y) {
+                for (int x = 12; x <= 35; ++x) {
+                    REQUIRE(map.place(*g.buildings.by_id(kTree), x, y, 0, 0).ok());
+                    map.set_city(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), sim::MapCell::kNoCity,
+                                 sim::kNoPlayer);
+                }
+            }
+        }
+        for (int x = 22; x <= 31; ++x) {
+            g.place(20411, x, 54);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        state.initialised = true;
+        state.players.push_back(g.player());
+        auto& p = state.players.front();
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kMain;
+        plan.land = 3600;
+        plan.slots[sim::ai::kSlotHouses].count = 40;
+        plan.slots[sim::ai::kSlotMarket].count = 1;
+        sim::ai::Engine engine(s, state);
+        for (const int y : {52, 55}) {
+            // Resume the workshop search at its winning site. The normal task performs the build.
+            p.stack = {sim::ai::kToolsmith};
+            p.segments.clear();
+            p.search = {};
+            p.search.slot = sim::ai::kSlotToolsmith;
+            p.search.building = 20990;
+            p.search.best = 1;
+            p.search.best_x0 = 27;
+            p.search.best_x1 = 28;
+            p.search.best_y0 = y;
+            p.search.best_y1 = y + 1;
+            const auto target = y == 52 ? 36U : 71U;
+            REQUIRE(map.top(27, target).city == sim::MapCell::kNoCity);
+            engine.tick(50);
+            if (character != sim::ai::character::kSettler) {
+                CHECK(map.top(27, target).city == sim::MapCell::kNoCity);
+                CHECK(plan.slots[sim::ai::kSlotMarket].count == 1);
+                continue;
+            }
+            REQUIRE(map.top(27, target).city == p.city);
+            const auto markets = y == 52 ? 2 : 3;
+            CHECK(plan.slots[sim::ai::kSlotMarket].count == markets);
+            // A new road branches from the old road on this side of the town.
+            bool connected = false;
+            for (std::uint32_t x = 22; x <= 31; ++x) {
+                const auto* tile = g.buildings.by_sprite(map.top(x, y == 52 ? 53U : 55U).sprite);
+                connected = connected || (tile != nullptr && tile->kind == 1);
+            }
+            CHECK(connected);
+            REQUIRE(p.stack.size() == 1);
+            CHECK(p.stack.back() == sim::ai::kLayout);
+            engine.tick(50);
+            CHECK(p.stack.empty());
+            CHECK(plan.slots[sim::ai::kSlotMarket].count == markets);
+        }
+    }
+}
+
 TEST_CASE("ai: an improved computer builds a further Kontor at a coast far from its first (Rules::more_kontors)") {
     LongCity g;
     sim::Rules rules;
