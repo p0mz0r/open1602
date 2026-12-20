@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 MERCHANT, WAR = {21, 23}, {25, 27}  # figure::kShips; types 2.. are warships
+CART = 37  # figure::kTradeCart, a trade cart on land (counted as "other" by the census)
 EPISODE_GAP = 60  # s between "fleet off" lines of one island that still count as one threat
 
 
@@ -17,6 +18,18 @@ def ships(path):
     return c
 
 
+# A ship's job by its last line naming it (within JOB_S before it sank; else "idle").
+JOB_S = 900
+JOBS = [(cat, re.compile(rx)) for cat, rx in [
+    ("freight", r"supply ship (\d+):"),
+    ("troops", r"ship (\d+) (?:has \d+ soldiers aboard and no mission|fetches|has fetched)"),
+    ("attack", r"(?:attack on city \S+ of player \d+ with ship (\d+)|ship (\d+) (?:lands|stages|storms|joins the attack|calls"
+               r" its attack off|withdraws|waits for the soldiers))"),
+    ("defense", r"ship (\d+) (?:defends island|holds at the Kontor|ends its fleet defense)"),
+    ("guard", r"ship (\d+) has no job: guards"),
+    ("scout", r"scouting island \d+ with ship (\d+)"),
+    ("yard", r"ship (\d+): (?:repair at the yard|no material at the yard)"),
+]]
 PASS_S = 10  # one logistics pass, the fleet defense's period
 FLIP_S = 300  # a clear end followed by ships sent to the same island within this counts as a flip
 
@@ -90,6 +103,7 @@ def arm(d):
     ticks = []
     states, gones, clears, wars = [], [], [], []
     seq = 0  # log line number across the segments
+    last_job = {}  # (player, ship) -> (t, job) of its last job line, for the sink lines
     for s in segs:
         now = ships(s.with_suffix(".ships"))
         for k in set(prev) | set(now):
@@ -112,6 +126,11 @@ def arm(d):
             seq += 1
             pl, t, msg = int(m[1]), int(m[2]), m[3]
             q = p[pl]
+            for cat, rx in JOBS:
+                if j := rx.match(msg):
+                    last_job[(pl, int(next(g for g in j.groups() if g)))] = (t, cat)
+                    q["supply_runs"] += cat == "freight"
+                    break
             if f := re.match(r"fleet off island (\d+): strength \d+, own \d+, (\d+) ships (meet it|lie at the Kontor)"
                              r"(?: \(nearest of player (\d+)\))?", msg):
                 owner = int(f[4]) if f[4] else None
@@ -123,9 +142,19 @@ def arm(d):
                 clears.append((pl, int(f[1]), t))
             elif re.match(r"ship \d+ ends its fleet defense of island \d+: damaged", msg):
                 q["defend_end_damaged"] += 1
-            elif f := re.match(r"ship \d+ sinks: figure (\d+)", msg):  # exes with the sink line only
+            elif (f := re.match(r"ship (\d+) sinks: figure (\d+)", msg)) and int(f[2]) == CART:
+                q["carts_lost"] += 1  # a trade cart on land, destroyed (Fleet::sink takes carts too)
+            elif f := re.match(r"ship (\d+) sinks: figure (\d+)", msg):  # exes with the sink line only
                 q["sunk_logged"] += 1
-                q["war_sunk_logged"] += int(f[1]) in WAR
+                q["war_sunk_logged"] += int(f[2]) in WAR
+                jt, job = last_job.get((pl, int(f[1])), (None, "idle"))
+                job = job if jt is not None and t - jt <= JOB_S else "idle"
+                q[f"sunk_{job}"] += 1
+                q[f"war_sunk_{job}"] += int(f[2]) in WAR
+            elif msg.startswith("supply waits: "):  # ship safety: no ship outguns the danger
+                q["supply_wait_passes"] += 1
+            elif re.match(r"ship \d+ waits with \d+ soldiers aboard: a danger", msg):
+                q["troop_wait_passes"] += 1
             elif re.match(r"ship \d+ holds at the Kontor of island \d+", msg):
                 q["defend_holds"] += 1
             elif msg.startswith("ship ") and " defends island " in msg:
