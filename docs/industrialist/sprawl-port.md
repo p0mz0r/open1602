@@ -52,3 +52,24 @@ Over all cities, mines rose from 38 to 48 in `ind` phase 0, all of them off the 
 Phase 0 selected 37 distinct district centres in 20 cities, 10 centres on giant islands. This counts each player, city and market centre once, including plans on load. Selection does not imply a house was built. Tracing produced a byte-identical end save. All six untraced saves reported zero houses lacking services for their current class (`--towns`).
 
 Giant islands gained houses against baseline in two phases. Total inhabitants and gold were lower in all three. Mean ticks ran 15.0–17.2 ms and memory peaked at 767–772 MB with at most three district runs together and other work on the machine. The baseline ran eight together. These are mechanism observations from one save.
+
+### District review before rolling growth
+
+The same one-hour Improved arena, including its ten-minute reloads, has no fire station and only pioneer houses. The table shows both computers' house counts. The control changed only `Rules::fires` to `Outbreaks::Off`.
+
+| Build | Minute 10 | Minute 60 | Minute 60, fires off |
+|---|---:|---:|---:|
+| Before districts, 6e93dd60 | 153 / 153 | 158 / 144 | 165 / 153 |
+| Districts, 4577a4e7 | 124 / 153 | 115 / 73 | 165 / 159 |
+
+Both builds logged fires before minute 10. The district layout made the loss worse. The fixture cannot build a brigade, and `without_fire` counts potential plots for the later material forecast. It does not direct placement. House search now favours plots within a fire station's radius, then gaps between unprotected houses when fires are enabled. This works even without a settler building in the rules. The arena ends at 115 / 104, above the restored hour-end minimum of 100 each but still below the previous build.
+
+For the original district runs above, differences from the [mine-chain runs](../../measurements/industrialist-sprawl/mines/) at minute 120 follow. These also include the small tool runs. Counts cover all cities unless specified.
+
+| Phase | Inhabitants | Gold | Giant houses | Other houses | Markets | Chapels | Running costs/min |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0 | -1,269 | -155,882 | -1 | -77 | +12 | +30 | -437 |
+| 300 | -496 | +131,519 | +27 | -133 | -39 | +22 | -2,179 |
+| 900 | -446 | -104,374 | +12 | -79 | -18 | +20 | +1,146 |
+
+The phase-0 trace logged no house swaps. At the logged prices of 100 per chapel and 200 per market, the extra buildings standing in phase 0 represent 5,400 gold and 270 upkeep per minute. In the other phases fewer markets offset the extra chapels. These snapshots cannot reconstruct cumulative costs, demolition or lost production. The consistent shortfall is in houses off the giants during normal stage growth. There is no consistent rise in upkeep or fall in gold against the mine arm. The three deferred checks in `need_houses`, `task_houses` and `need_public` still allow construction to spend upgrade materials. Whether that diverted growth needs a separate budget comparison.

@@ -796,9 +796,11 @@ bool Engine::search_houses(AiPlayer& p) {
                 continue;
             }
             any = true;
+            bool adjacent_house = false;
             Acc acc;
             rings(p, RingFilter::Own, c.x0, c.y0, c.x1, c.y1, 14,
                   [&](const Tile& t, std::int32_t, std::int32_t, std::int32_t d) {
+                      adjacent_house |= d == 0 && t.prod == prod::kHouse;
                       if (coast(t.kind) && d < 8) {
                           acc.score += d - 8;
                       }
@@ -878,8 +880,7 @@ bool Engine::search_houses(AiPlayer& p) {
                     score = std::max(1, score / kZoneTier);
                 }
             }
-            if (zone != nullptr && out <= 0 && zone->house_sites != 0 && m_buildings.first_house(1) && acc.market &&
-                score > 0) {
+            if (zone != nullptr && out <= 0 && zone->house_sites != 0 && acc.market && score > 0) {
                 House future;
                 future.market = true;
                 for (const auto& a : zone->services) {
@@ -887,13 +888,22 @@ bool Engine::search_houses(AiPlayer& p) {
                         future.services |= a.bit;
                     }
                 }
+                // Roads and open ground break the spread of fire between unprotected houses.
+                if (m_sim.rules().fires != Outbreaks::Off) {
+                    if (future.services & house_service::kBrunnen) {
+                        score += 2 * kZoneTier;
+                    } else if (!adjacent_house) {
+                        score += kZoneTier;
+                    }
+                }
                 // Prefer sites that can rise now, then those with more stages covered.
-                if (has_services(future, m_buildings, 1)) {
+                const bool can_rise = m_buildings.first_house(1) != nullptr;
+                if (can_rise && has_services(future, m_buildings, 1)) {
                     score += 2 * kZoneTier;
                     for (std::uint8_t k = 2; k < kResidentClasses && has_services(future, m_buildings, k); ++k) {
                         score += kZoneTier / (kResidentClasses - 1);
                     }
-                } else if (const auto* chapel = by_id(id::kKapelle); chapel &&
+                } else if (const auto* chapel = by_id(id::kKapelle); can_rise && chapel &&
                                                                      (service_of(*chapel) & house_service::kKapelle) &&
                                                                      !chapel_site(p, *chapel, c.x0, c.y0)) {
                     continue;

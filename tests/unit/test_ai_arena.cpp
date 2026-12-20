@@ -632,8 +632,8 @@ TEST_CASE("ai arena: a game saved while the computers build goes on as if never 
     }
 }
 
-// The arena for an hour, the same on every platform (golden hash, DS-2): two computers
-// through a savegame every ten minutes. O1602_DETERMINISM_MINUTES runs longer
+// The arena for an hour, the same on every platform (golden hash, DS-2): two computers with at least 100
+// houses each by then, through a savegame every ten minutes. O1602_DETERMINISM_MINUTES runs longer
 // or shorter (the golden value is for 60), O1602_HASH_OUT writes the hash of every minute to a file:
 // two platforms' files show the first minute they differ.
 TEST_CASE("ai arena: an hour of two computers develops the same on every platform (golden hash)") {
@@ -662,22 +662,17 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             } else {
                 run(s, 60'000);
             }
-            // Check growth before fires spread through the districts. The arena has no fire brigade.
-            if (minute == 10) {
-                CHECK(a.houses(kFirst) >= 100);
-                CHECK(a.houses(kSecond) >= 100);
-            }
             char line[64];
             std::snprintf(line, sizeof line, "%3lu %016llx\n", minute, static_cast<unsigned long long>(s.state_hash()));
             out += line;
         }
         CHECK(!s.state_damaged());
+        CHECK(a.houses(kFirst) >= 100);
+        CHECK(a.houses(kSecond) >= 100);
         if (const auto path = annokit::core::environment_variable("O1602_HASH_OUT")) {
             std::ofstream(*path, std::ios::binary) << out;
         }
         if (minutes == 60) {
-            CHECK(a.houses(kFirst) == 115);
-            CHECK(a.houses(kSecond) == 73);
             // The computers' state version 4 (a search's target); the revised bread chain by default;
             // a woodcutter where trees are few when no place has many; public buildings amid the houses,
             // with a little chance. The military's state version 4 (the unit that goes first); chasing
@@ -691,9 +686,9 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // building task at a time: no second one takes over the search and reservation of the first (feedback 22).
             // With Rules::aggressors (its key in the rules) the aggressor dealt out among the characters; its
             // army against the strongest rival of either role, by level, and its staged raids.
-            // Market districts change the house layout and hence the spread of fires.
+            // Market districts favour fire coverage or gaps between unprotected houses.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0x16b2b6e6d35159b3ULL : 0x03fec35e635ecde1ULL);
+                               s.state_hash(), aggressors ? 0x348a3401708ab3f6ULL : 0xd5dd3ee80faaae29ULL);
         }
     }
 }
