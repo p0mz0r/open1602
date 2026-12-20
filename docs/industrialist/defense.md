@@ -135,7 +135,7 @@ The spread between cases is wider than any difference between arms: **no measura
 ### What the mechanisms did
 
 - **Fleet defense fires often, but mostly finds nothing to send.** There were 1427 `fleet off island` passes in the three after runs. In 1181 (83 %) the computer had **no free healthy armed ship** for the island (`0 ships`), so the pass did nothing. Ships were sent on 112 meet passes and on the rest at the Kontor. 61 defense missions ended `clear` and 4 `damaged`.
-- **Meets did not stop the losses.** Most ships lost were merchant ships, and the after arm lost more in all three cases: 17 → 24 in total, 1 → 2 warships. Two players were razed in the after arm that survived in `ctl` (s11 player 8, s5 player 3), and one survived that nearly died in `ctl` (g11 player 7: 102 → 642 inhabitants). One phase per case cannot separate this from chance: `61deed9d` against `ctl`, which have no difference in war code, already moved the case inhabitants by −8 % to −36 % and the ships lost by −5 to +8. **No gain or harm is shown.**
+- **Meets did not stop the losses.** Most ships lost were merchant ships, and the after arm lost more in all three cases: 17 → 24 in total, 1 → 2 warships. Two players were razed in the after arm that survived in `ctl` (s11 player 8, s5 player 3), and one survived that nearly died in `ctl` (g11 player 7: 102 → 642 inhabitants). One phase per case cannot separate this from chance: `61deed9d` against `ctl`, which have no difference in war code, already moved the case inhabitants by +8 % to +56 % (3661 → 3969, 2892 → 4500, 3167 → 3979) and the ships lost by −5 to +8. **No gain or harm is shown.**
 - **Threats last long.** The mean episode per player is 30 to 290 s. A few last much longer: g11 player 0 had 6130 s of threat in 36 episodes over 150 minutes, mostly with no ship to send.
 - **Civilian supply.** Food shortages (`food_short`) were rare in both arms (at most 5 samples per player). Tools stock-out samples moved both ways (s11: 4 → 0, s5: 21 → 9, g11: 17 → 26). Nothing points to supply runs being taken, and in code they never are.
 - **Home reserve, outpost ship on peace, fixed army** (the first part of step 6) log nothing of their own and could not be traced in these runs. 9 / 13 `has fetched` and 6 / 5 `calls its attack off` lines (after / ctl) show the landings working in both arms.
@@ -154,3 +154,79 @@ The spread between cases is wider than any difference between arms: **no measura
 - "Ships lost" is a drop in the count between 10-minute marks. A ship built and sunk within one segment is missed, and a captured ship counts as lost.
 - Damage taken before the defense starts, per-ship hull and who owns the threatening ships are not in the AI log, so they are not measured. Time to clear is measured in the after arm only, because the before arms have no threat detection to time against.
 - The home-reserve, outpost and fixed-army fixes are not exercised in a traceable way. The fixtures stay their evidence.
+
+### Fleet fixes and the rest of step 6
+
+Branch `p0mz0r/industrialist-fleet-fixes` from the measurement commit. Each change has its own commit and an `ai defense:` fixture in `tests/unit/test_ai_landing.cpp` that fails before it. The changes are in `ai_military.cpp`, plus declarations and a log-only record in `ai_engine.hpp`.
+
+| Change | Fixture before → after |
+|---|---|
+| **War only.** A threat is a ship of a player with `peace == None`, the test `peacetime_orders` defends with. A pending offer (`Offered`/`Received`) after `end_war` no longer counts | Defenders went out against a former enemy with an offer pending → they stay home. At war they still go |
+| **Hysteresis.** A fleet the island's defenders already meet counts as gone only beyond `kFleetGoneRing` (24 tiles, 16 + 8). A new defense still starts inside 16 | Enemy just outside the 16 ring: the defender ended `clear` → it stays. Far out it is freed, and when it comes back just outside, no ship is sent |
+| **Equal strength.** `own == strength` engages only when every ship that would go lies in reach of the island's Kontor (`city_kontor_in_reach`) or in range of an own tower. Elsewhere they still wait | Equal strength at the Kontor or under a tower: waited → meets it. In open water it waits (unchanged) |
+| **Log.** One line when the ships sent, the choice or the nearest enemy's owner change. One line per ship that starts defending (`ship N defends island I`), and `fleet off island I gone after N passes, M with no ship to send` at the end | A threat with no ship to send: a line every pass → one line, one more when the state changes, one when it is gone |
+| **Troop ship.** Troops for a colony go on the nearest ship (to the home's Kontor) that takes a party and outguns the fleet at war off the colony (`hostile_fleet`), not the strongest one. Attacks keep the strongest | Strong ship far out, smaller armed ship at the Kontor: the far one went → the near one goes. With a warring fleet off the colony that outguns the near ship, the far one goes |
+| **Supply under threat.** A ship with goods aboard is not drafted into fleet defense. Once it has unloaded it may join | A ship the logistics sent home with food (`send_to_city`, no route, so no supply mark) was drafted while food was aboard → it delivers first (within 30 s in the fixture). A routed supply run (food relief) was already left alone (guard) |
+
+Checks: clang-format 18; `-Werror` clang build of all targets with no warnings; clang-tidy 18 on `ai_military.cpp` shows only the known `world.hpp:591`; `check_ai_constants.py` (with two allowlist entries for the ring constants) and `check_ai_view.py` pass. The full suite has 2127 tests run, 8 failed, all of them the known savegame/history-edition data tests. The golden and arena hashes are unchanged.
+
+### Re-measurement
+
+Same three start saves and 150 minutes, the same `ctl` exe (its runs are deterministic and reused). The new arm is `fd8434a6` (SHA-256 `79036f8c…`): the six changes plus a log-only commit that names the nearest enemy's owner. It gives identical games to `d1c0338e` without that commit (all per-player values equal). **Evidence: mechanism, n=1 per case, no significance.** `61deed9d` against `ctl` already moved the case inhabitants by +8 % to +56 % (3661 → 3969, 2892 → 4500, 3167 → 3979), and that swing bounds every outcome below.
+
+Per player, `ctl` → `fd8434a6` (fleet columns are `fd8434a6` only). Lost = all ships lost (warships). Flips are clear ends followed by ships sent to the same island within 300 s, one per island event.
+
+| Case | Player | Lost (war) | Inhabitants | Gold | Operating | Food / tools samples | Fleet passes (no ship) | Meet passes | Defend ends clr/dmg | Flips | Episodes, mean s |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| s11 | 0 | 5/1 → 3/0 | 0 → 8 | 69 → -1341 | 0 → -5 | 0/0 → 10/2 | 89 (40) | 23 | 1/1 | 0 | 3, 300 |
+| s11 | 1 | 0/0 → 0/0 | 777 → 636 | 5258 → 23085 | 136 → 445 | 1/0 → 0/0 | 0 | 0 | 0/0 | 0 | – |
+| s11 | 2 | 0/0 → 0/0 | 534 → 835 | 3417 → 1003 | -12 → 598 | 0/0 → 0/0 | 0 | 0 | 0/0 | 0 | – |
+| s11 | 3 | 0/0 → 0/0 | 833 → 960 | 4057 → 1429 | 649 → 987 | 0/0 → 0/4 | 0 | 0 | 0/0 | 0 | – |
+| s11 | 7 | 0/0 → 0/0 | 820 → 602 | 3736 → 19600 | 544 → 605 | 0/0 → 0/0 | 0 | 0 | 0/0 | 0 | – |
+| s11 | 8 | 0/0 → 0/0 | 697 → 693 | 1072 → 2926 | 12 → 82 | 1/4 → 1/2 | 0 | 0 | 0/0 | 0 | – |
+| s5 | 0 | 0/0 → 5/2 | 972 → 606 | 3622 → -731 | 583 → -38 | 1/0 → 0/0 | 16 (15) | 1 | 0/1 | 0 | 5, 32 |
+| s5 | 1 | 0/0 → 0/0 | 619 → 492 | 1450 → 1013 | 377 → 68 | 0/0 → 0/2 | 64 (64) | 0 | 0/0 | 0 | 7, 91 |
+| s5 | 2 | 3/0 → 2/0 | 0 → 0 | -496 → -502 | 0 → 0 | 0/0 → 0/0 | 48 (30) | 0 | 1/0 | 0 | 2, 250 |
+| s5 | 3 | 0/0 → 1/0 | 274 → 92 | -539 → 816 | -315 → -5 | 0/6 → 0/5 | 46 (25) | 8 | 4/0 | 2 | 10, 46 |
+| s5 | 7 | 2/0 → 0/0 | 809 → 731 | 3068 → 969 | 327 → 141 | 0/0 → 0/0 | 66 (16) | 50 | 30/2 | 2 | 16, 42 |
+| s5 | 8 | 3/0 → 0/0 | 218 → 740 | 763 → 2425 | -31 → 139 | 0/15 → 0/0 | 9 (0) | 6 | 8/1 | 1 | 2, 65 |
+| g11 | 0 | 1/0 → 8/3 | 740 → 726 | 1142 → 11774 | 313 → 289 | 0/1 → 0/0 | 103 (100) | 0 | 1/0 | 0 | 33, 43 |
+| g11 | 1 | 2/0 → 0/0 | 80 → 150 | -3565 → -333 | -90 → -284 | 0/3 → 0/14 | 136 (128) | 5 | 1/0 | 0 | 16, 112 |
+| g11 | 2 | 1/0 → 0/0 | 676 → 1136 | 1154 → 1570 | 233 → 536 | 0/13 → 0/12 | 116 (21) | 95 | 58/1 | 11 | 23, 60 |
+| g11 | 3 | 0/0 → 1/1 | 713 → 688 | 931 → 1068 | 74 → 214 | 0/0 → 0/17 | 73 (13) | 51 | 24/2 | 4 | 15, 54 |
+| g11 | 7 | 0/0 → 0/0 | 102 → 793 | -22430 → 1050 | -235 → 179 | 3/0 → 1/3 | 27 (21) | 0 | 1/0 | 0 | 7, 38 |
+| g11 | 8 | 0/0 → 3/1 | 856 → 772 | 708 → 1347 | 283 → 329 | 0/0 → 0/2 | 83 (56) | 7 | 7/0 | 0 | 12, 87 |
+
+Case totals over the players (`ctl` and `61deed9d` have no fleet defense). Razed = 0 inhabitants at the end; Food/Tools = shortage samples; Clr/dmg = defend ends by clear / by damage:
+
+| Case | Arm | Lost | War lost | Inhabitants | Razed | Passes | No ship | Outside logged war | Never at peace | Flips | Meet | Clr/dmg | Food | Tools |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| s11 | ctl | 5 | 1 | 3661 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0/0 | 2 | 4 |
+| s11 | 61deed9d | 5 | 0 | 3969 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0/0 | 1 | 0 |
+| s11 | 9151f797 | 8 | 1 | 2862 | 2 | 162 | 99 (61 %) | 25 | 0 | 0 | 0 | 1/1 | 2 | 0 |
+| s11 | fd8434a6 | 3 | 0 | 3734 | 0 | 89 | 40 (44 %) | 0 | 0 | 0 | 23 | 1/1 | 11 | 8 |
+| s5 | ctl | 8 | 0 | 2892 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0/0 | 1 | 21 |
+| s5 | 61deed9d | 0 | 0 | 4500 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0/0 | 0 | 29 |
+| s5 | 9151f797 | 9 | 1 | 3000 | 2 | 234 | 161 (68 %) | 38 | 0 | 4 | 35 | 17/0 | 1 | 9 |
+| s5 | fd8434a6 | 8 | 2 | 2661 | 1 | 249 | 150 (60 %) | 65 | 0 | 5 | 65 | 43/4 | 0 | 7 |
+| g11 | ctl | 4 | 0 | 3167 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0/0 | 3 | 17 |
+| g11 | 61deed9d | 9 | 3 | 3979 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0/0 | 1 | 17 |
+| g11 | 9151f797 | 7 | 0 | 4170 | 0 | 1031 | 921 (89 %) | 726 | 0 | 7 | 77 | 43/3 | 5 | 26 |
+| g11 | fd8434a6 | 12 | 5 | 4265 | 0 | 538 | 339 (63 %) | 226 | 0 | 15 | 158 | 92/3 | 1 | 48 |
+
+Tick cost, alone, `--wall --repeat 3`, the first 20 minutes: `ctl` / `fd8434a6` 402 / 411 µs (s11), 528 / 535 (s5), 538 / 535 (g11). That is within the spread between arms in the first measurement: **no measurable cost.**
+
+What the numbers show:
+
+- **No free ship** dropped from 61–89 % of the passes to 44–63 %. In g11 the passes halved (1031 → 538), mostly the former-enemy passes that are gone now.
+- **Outside a war.** "Outside a logged war" pairs each pass (computer, owner of the nearest threat, from the new log field) with the wars the AI log names (`declares war`, `takes up the open war`, `joins its ally`, `ends the war`). It is 0 in s11 but 65 in s5 and 226 in g11. No pass falls on a pair the log shows only at peace (`never at peace`: 0). The rest are wars the AI log cannot see. `Military::declare_war_by_attack` sets `peace = None` whenever a unit attacks another player's (a raiding party left on the island, a tower, an attack order). That withdraws a pending offer without any AI line. By the engine's rule these pairs are at war, and the fixture shows that `Offered`/`Received` never count. **So the log cannot prove the 0, and the code test is `peace == None` exactly.** The earlier step-6 count by player (726 in g11) used the same detector, now with `takes up the open war` added.
+- **Flips did not go down** (s5 4 → 5, g11 7 → 15) while clears doubled (g11 43 → 92 ship-ends). Threats came back 10 to 250 s after a clear (median 110 s, 20 returns in s5 and g11), so the 8-tile margin does not hold a ship that leaves and returns. Likely, but not traced: the defenders chase it past 24 tiles, stop, and it comes back. A short hold at the Kontor before freeing them would catch part of it; that is not done.
+- **More meets and more warships lost.** Meet passes doubled (equal strength now engages, former enemies no longer tie ships down). Warships lost: `ctl` 1 / 0 / 0 → `fd8434a6` 0 / 2 / 5 (s11/s5/g11), of all ships 5 / 8 / 4 → 3 / 8 / 12. Razed players 1 / 1 / 0 → 0 / 1 / 0. With n=1 and the `ctl`-vs-`61deed9d` swing as large as this, it is no measured harm, but it is the direction to watch: meeting equal fleets and chasing costs warships.
+- **Civilian supply.** Food shortages stayed rare except s11 player 0 (10 samples), whose island was nearly razed (8 inhabitants) where it was razed in `ctl`. Tools stock-outs rose in g11 (17 → 48 samples) and fell in s5 (21 → 7) and s11 (4 → 8, small).
+
+Open:
+
+- Flips need a hold in time (or at the Kontor) as well as the ring.
+- The cost in warships of meeting equal fleets and chasing them needs phases before the rule can be called a gain.
+- `declare_war_by_attack` is invisible to the AI log. A log line there would let a measurement tell an engine war from a former enemy.
+- An idle ship with goods aboard can be sent on patrol instead of home (seen while building the supply fixture: it circled the island with 10 t of food). That is pre-existing logistics behavior, outside the fleet hook and not changed here.

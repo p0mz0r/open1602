@@ -4,7 +4,9 @@ BEFORE_SHA=61deed9d   # p0mz0r/industrialist before step 6
 AFTER_SHA=9151f797    # p0mz0r/industrialist with step 6 merged
 # ctl: 61deed9d merged with ae22e630 (bounded search steps, af1656b6 brings it between the two
 # commits above). ctl vs 9151f797 is step 6 alone; 61deed9d vs 9151f797 also has the search steps.
-ARMS="$BEFORE_SHA ctl $AFTER_SHA"
+# FIX_SHA: p0mz0r/industrialist-fleet-fixes (fleet defense fixes, the rest of step 6), run against ctl.
+FIX_SHA=fd8434a6
+ARMS=${ARMS:-"$BEFORE_SHA ctl $AFTER_SHA $FIX_SHA"}
 # Base saves, made with the after exe (all three are 6-player own worlds, 612x429, level 3):
 #   s11/s5: o1602-tool bench --players 6 --level 3 --seed 11|5 --minutes 5 --out sN.o1602
 #           (natural characters: s11 has a conqueror and an aggressor, s5 likewise)

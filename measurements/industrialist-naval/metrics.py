@@ -17,15 +17,66 @@ def ships(path):
     return c
 
 
-def episodes(times):
-    """[(start, end)] of contiguous fleet-off lines (one logistics pass apart)."""
-    out = []
-    for t in sorted(times):
-        if out and t - out[-1][1] <= EPISODE_GAP:
-            out[-1][1] = t
-        else:
-            out.append([t, t])
-    return out
+PASS_S = 10  # one logistics pass, the fleet defense's period
+FLIP_S = 300  # a clear end followed by ships sent to the same island within this counts as a flip
+
+
+def fleet_stats(p, states, gones, clears, wars):
+    """Passes, threat time, flips and war share from the fleet lines. `states`: (player, island, t,
+    ships, meet, segment end, owner of the nearest hostile ship or None); the fixed exe logs a state
+    only when it changes, so it holds until the next line of that island, its "gone" line or the
+    segment's end; the earlier exes log every pass. `wars`: (t, start|end|treaty, a, b); a pass is
+    outside a declared war when its pair (or, without an owner, its player) is in none, and "never"
+    when that pair had no war or treaty line at all before it (no peace since the game began)."""
+    changes_only = bool(gones)
+    events = defaultdict(list)
+    for pl, isl, t, n, meet, end, owner in states:
+        events[(pl, isl)].append((t, n, meet, end, owner))
+    stops = defaultdict(list)
+    for pl, isl, t in gones:
+        stops[(pl, isl)].append(t)
+    active = set()  # declared wars as pairs, replayed in time order with the passes
+    seen = set()  # pairs with any war or treaty line so far
+    timeline = sorted([(t, 0, a, b, kind) for t, kind, a, b in wars])
+    intervals = defaultdict(list)
+    passes = []
+    for key, evs in events.items():
+        evs.sort()
+        for i, (t, n, meet, end, owner) in enumerate(evs):
+            if changes_only:
+                nxt = [e[0] for e in evs[i + 1:i + 2]] + [g for g in stops[key] if g > t] + [end]
+                stop = min(x for x in nxt if x > t) if any(x > t for x in nxt) else t + PASS_S
+            else:
+                stop = t + PASS_S
+            k = max(1, round((stop - t) / PASS_S))
+            passes.append((t, key[0], key[1], k, n, meet, owner))
+            intervals[key].append((t, stop))
+    for t, pl, isl, k, n, meet, owner in sorted(passes, key=lambda x: x[:6]):
+        while timeline and timeline[0][0] <= t:
+            _, _, a, b, kind = timeline.pop(0)
+            seen.add(frozenset((a, b)))
+            if kind != "treaty":
+                (active.add if kind == "start" else active.discard)(frozenset((a, b)))
+        q = p[pl]
+        q["fleet_passes"] += k
+        q["meet_passes" if meet else "kontor_passes"] += k
+        q["no_ship_passes"] += k if n == 0 else 0
+        pair = frozenset((pl, owner)) if owner is not None else None
+        outside = pair not in active if pair else not any(pl in w for w in active)
+        q["passes_outside_declared_war"] += k if outside else 0
+        q["passes_never_at_peace"] += k if outside and pair and pair not in seen else 0
+    for (pl, isl), iv in intervals.items():
+        merged = []
+        for a, b in sorted(iv):
+            if merged and a - merged[-1][1] <= EPISODE_GAP:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        p[pl]["threat_episodes"] += len(merged)
+        p[pl]["threat_seconds"] += sum(b - a for a, b in merged)
+    for pl, isl, t in sorted(set(clears)):  # one per island and pass, however many ships it freed
+        if any(e[0] > t and e[0] <= t + FLIP_S and e[1] > 0 for e in events[(pl, isl)]):
+            p[pl]["clear_recommit_flips"] += 1
 
 
 def arm(d):
@@ -35,7 +86,7 @@ def arm(d):
     prev = ships(d / "m0.ships")
     first = prev
     ticks = []
-    fleet = defaultdict(list)
+    states, gones, clears, wars = [], [], [], []
     for s in segs:
         now = ships(s.with_suffix(".ships"))
         for k in set(prev) | set(now):
@@ -51,22 +102,32 @@ def arm(d):
             elif cur is not None and (m := re.match(r"\s+taxes (-?\d+)/min, running costs (-?\d+)/min", line)):
                 p[cur]["operating"] = int(m[1]) - int(m[2])
                 p[cur]["operating_sum"] += int(m[1]) - int(m[2])
-        for line in s.with_suffix(".log").read_text(errors="replace").splitlines():
-            m = re.match(r"\[ai (\d+) (\d+)s\] (.*)", line)
-            if not m:
-                continue
+        lines = [m for m in (re.match(r"\[ai (\d+) (\d+)s\] (.*)", x) for x in
+                             s.with_suffix(".log").read_text(errors="replace").splitlines()) if m]
+        end = max((int(m[2]) for m in lines), default=0) + 1
+        for m in lines:
             pl, t, msg = int(m[1]), int(m[2]), m[3]
             q = p[pl]
-            if f := re.match(r"fleet off island (\d+): .* (meet it|lie at the Kontor)", msg):
-                q["fleet_passes"] += 1
-                q["meet_passes" if f[2] == "meet it" else "kontor_passes"] += 1
-                fleet[(pl, int(f[1]))].append(t)
-            elif re.match(r"ship \d+ ends its fleet defense of island \d+: clear", msg):
+            if f := re.match(r"fleet off island (\d+): strength \d+, own \d+, (\d+) ships (meet it|lie at the Kontor)"
+                             r"(?: \(nearest of player (\d+)\))?", msg):
+                owner = int(f[4]) if f[4] else None
+                states.append((pl, int(f[1]), t, int(f[2]), f[3] == "meet it", end, owner))
+            elif f := re.match(r"fleet off island (\d+) gone after", msg):
+                gones.append((pl, int(f[1]), t))
+            elif f := re.match(r"ship \d+ ends its fleet defense of island (\d+): clear", msg):
                 q["defend_end_clear"] += 1
+                clears.append((pl, int(f[1]), t))
             elif re.match(r"ship \d+ ends its fleet defense of island \d+: damaged", msg):
                 q["defend_end_damaged"] += 1
-            elif msg.startswith("declares war") or msg.startswith("joins its ally"):
+            elif msg.startswith("ship ") and " defends island " in msg:
+                q["defend_starts"] += 1
+            elif f := re.match(r"(declares war on|takes up the open war on|joins its ally \d+ in the war on) player (\d+)", msg):
                 q["wars"] += 1
+                wars.append((t, "start", pl, int(f[2])))
+            elif f := re.match(r"ends the war on player (\d+)", msg):
+                wars.append((t, "end", pl, int(f[1])))
+            elif f := re.match(r"(signs peace with|offers peace to) computer (\d+)", msg):
+                wars.append((t, "treaty", pl, int(f[2])))
             elif re.match(r"ship \d+ lands", msg):
                 q["landings"] += 1
             elif msg.startswith("report city"):  # the computer's own food_short, per city every 10 min
@@ -75,10 +136,7 @@ def arm(d):
                 for w, stock in re.findall(r" (\d+):\d+/\d+/\d+/\d+/(\d+)/\d+", msg):
                     if w == "22" and stock == "0":
                         q["tools_stockout_samples"] += 1
-    for (pl, isl), ts in fleet.items():
-        for a, b in episodes(ts):
-            p[pl]["threat_episodes"] += 1
-            p[pl]["threat_seconds"] += b - a + 10
+    fleet_stats(p, states, gones, clears, wars)
     for (pl, kind), n in lost.items():
         p[pl][f"{kind}_ships_lost"] += n
     for (pl, kind), n in prev.items():
@@ -110,5 +168,18 @@ def main(runs):
 
 
 if __name__ == "__main__":
-    assert episodes([0, 10, 20, 200, 210]) == [[0, 20], [200, 210]]
+    # Every-pass lines (earlier exes): 3 passes, one without a ship, outside any war; a clear end at
+    # 25 s recommitted at 30 s is a flip. Change-only lines (fixed exe): a state from 0 to the gone
+    # line at 50 s is 5 passes, inside a declared war.
+    q = defaultdict(lambda: defaultdict(float))
+    fleet_stats(q, [(1, 0, 0, 0, False, 99, None), (1, 0, 10, 1, True, 99, None), (1, 0, 30, 1, True, 99, None)], [],
+                [(1, 0, 25)], [])
+    assert (q[1]["fleet_passes"], q[1]["no_ship_passes"], q[1]["clear_recommit_flips"]) == (3, 1, 1)
+    assert q[1]["passes_outside_declared_war"] == 3 and q[1]["threat_seconds"] == 40
+    q = defaultdict(lambda: defaultdict(float))
+    fleet_stats(q, [(1, 0, 0, 0, False, 99, 2)], [(1, 0, 50)], [], [(-5, "start", 2, 1)])
+    assert (q[1]["fleet_passes"], q[1]["passes_outside_declared_war"]) == (5, 0)
+    q = defaultdict(lambda: defaultdict(float))  # the threat is player 3's, no line ever about 1 and 3
+    fleet_stats(q, [(1, 0, 0, 0, False, 99, 3)], [(1, 0, 50)], [], [(-5, "start", 2, 1)])
+    assert (q[1]["passes_outside_declared_war"], q[1]["passes_never_at_peace"]) == (5, 5)
     main(sys.argv[1])
