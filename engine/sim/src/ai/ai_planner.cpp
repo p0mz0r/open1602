@@ -1422,8 +1422,11 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     // Open1602: an improved computer whose people want a good none of its islands grows the crop
     // for asks for the colony at every look of its home city, once the gold for it is saved
     // (colony_savings); the orders asked only at their steps, hours apart.
+    // Food as the load when the bricks are short, as for the aggressor's room colony: a home city
+    // that never held a full load of bricks kept its ship for hours (colony_plan keeps it for
+    // either load).
     if (&c == home_city(p) && colony_savings(p) != 0 && player(p).money >= colony_money(p) &&
-        want_colony(p, 3, false, false)) {
+        want_colony(p, 3, false, !colony_load_in_stock(p, false))) {
         return;
     }
     // Open1602: the aggressor asks for its room colony at every look of its home city, after the
