@@ -745,7 +745,12 @@ void Engine::task_houses(AiPlayer& p) {
         return;
     }
     if (s.best > 0) {
-        // step 4: recheck the upgrade reserve after the house search.
+        // Other houses may have upgraded while the road search was running.
+        const auto* plan = current_plan(p);
+        const auto* city = current_city(p);
+        if (plan && city && settling_district(p, *plan) && !keeps_upgrades(*city, b->build_cost)) {
+            return;
+        }
         const std::uint32_t variants = std::max<std::uint32_t>(b->rand_count, 1);
         const std::uint32_t pick = rng().below(variants);
         const assets::BuildingType* v = m_buildings.by_record(b->record + pick * b->rand_add);

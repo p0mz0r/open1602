@@ -932,6 +932,132 @@ TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road se
     }
 }
 
+TEST_CASE("ai: a district keeps one upgrade in stock and reopens chapel placement for a new pioneer") {
+    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
+        for (const auto [wood, tools] : {std::pair{4U, 1U}, std::pair{5U, 0U}, std::pair{5U, 1U}}) {
+            LongCity g;
+            auto& city = *g.world.city(0, 0);
+            city.inhabitants = {20, 6};
+            const auto& m = g.buildings.materials();
+            city.goods[m.wood] = wood * 32;
+            city.goods[m.tools] = tools * 32;
+            sim::Simulation s(g.world, g.buildings, g.figures);
+            sim::ai::State state;
+            state.initialised = true;
+            auto& p = state.players.emplace_back(g.player());
+            p.strategy.character = character;
+            p.cities = p.surveyed = 1;
+            auto& plan = p.plans.emplace_back();
+            plan.stage = sim::ai::stage::kCitizens;
+            plan.slots[sim::ai::kSlotHouses].count = 48;
+            auto& chapel = plan.slots[sim::ai::kSlotKapelle];
+            chapel.fail_level = 2;
+            chapel.attempts = 2;
+            p.stack = {sim::ai::kHouses};
+            p.search.slot = sim::ai::kSlotHouses;
+            p.search.building = 20605;
+            p.search.best = 1;
+            p.search.best_x0 = 26;
+            p.search.best_y0 = 88;
+            sim::ai::Engine engine(s, state);
+            engine.tick(50);
+            const bool built = wood == 5 && tools == 1;
+            CHECK((g.world.house(0, 26, 88) != nullptr) == built);
+            CHECK(chapel.fail_level == (built ? 0 : 2));
+            CHECK(chapel.attempts == (built ? 0 : 2));
+            CHECK(city.stock(m.wood) == (built ? 3 : wood) * 32);
+            CHECK(city.stock(m.tools) == tools * 32);
+        }
+    }
+}
+
+TEST_CASE("ai: a busy district saves for a second toolsmith and spends the last upgrade reserve") {
+    enum class Case { Save, Early, Exports, Idle, Iron, NoSite, Poor, Timeout, Classic, Flat };
+    const auto check_smith = [](auto character, Case scenario) {
+        LongCity g;
+        auto& city = *g.world.city(0, 0);
+        const auto& m = g.buildings.materials();
+        auto& smith = *g.buildings.by_id(20990);
+        smith.ware = m.tools;
+        smith.raw_ware = assets::ware::kIron;
+        smith.interval = 60;
+        smith.raw_amount = smith.produce_amount = 32;
+        smith.build_cost.tools = 3 * 32;
+        smith.build_cost.money = 500;
+        city.inhabitants = {20, 6};
+        city.ensure_ware(smith.raw_ware);
+        city.goods[smith.raw_ware] = 45 * 32;
+        city.goods[m.tools] = (scenario == Case::Save || scenario == Case::Timeout ? 2 : 3) * 32;
+        city.ensure_ware(g.buildings.food_ware());
+        city.goods[g.buildings.food_ware()] = 60 * 32;
+        sim::Rules rules;
+        const bool save = scenario == Case::Save;
+        const bool build = save || scenario == Case::Early;
+        // stock_change needs a closed minute before the quarter.
+        const auto minutes = scenario == Case::Timeout ? 25U : 16U;
+        // A smith only while the stock falls; a flat low stock is a city spending on upgrades.
+        const bool falls = scenario != Case::Flat;
+        const auto output = scenario == Case::Idle ? 8U : 32U;
+        const auto iron_draw = scenario == Case::Iron ? 3U * 32 : 32U;
+        const bool use = scenario != Case::Exports;
+        rules.bugs.classic_ai = scenario == Case::Classic;
+        city.material_lock = scenario == Case::NoSite || scenario == Case::Poor || scenario == Case::Timeout;
+        if (scenario == Case::Early || scenario == Case::Flat) {
+            city.goods[m.tools] = 8 * 32;
+        }
+        if (falls) {
+            city.goods[m.tools] += minutes;
+        }
+        if (scenario == Case::Poor) {
+            g.world.player(kComputer)->money = 100;
+        }
+        for (unsigned i = 0; i < minutes; ++i) {
+            city.goods[m.tools] -= falls ? 1 : 0;
+            city.ledger.add(m.tools, sim::GoodsFlow::Produced, output);
+            city.ledger.add(m.tools, use ? sim::GoodsFlow::Construction : sim::GoodsFlow::Sold, 32);
+            city.ledger.add(smith.raw_ware, sim::GoodsFlow::Workshops, iron_draw);
+            city.ledger.close_minute(city.goods);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        // Simulation recounts storage from production records, which this map fixture omits.
+        city.capacity = 80 * 32;
+        sim::ai::State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.stack = {sim::ai::kDevelop};
+        auto& plan = p.plans.emplace_back();
+        plan.stage = sim::ai::stage::kCitizens;
+        plan.land = 3000;
+        plan.slots[sim::ai::kSlotHouses].count = 48;
+        plan.slots[sim::ai::kSlotToolsmith].count = 1;
+        plan.slots[sim::ai::kSlotToolsmith].fail_level = scenario == Case::NoSite ? 2 : 0;
+        sim::ai::Engine engine(s, state);
+        g.world.set_time_ms(6000);
+        engine.tick(50);
+        CHECK(!city.material_lock);
+        if (save) {
+            engine.tick(50);
+            CHECK(p.reserved.empty());
+            city.goods[m.tools] += 32;
+            p.stack = {sim::ai::kDevelop};
+        }
+        engine.tick(50);
+        CHECK((p.search.slot == sim::ai::kSlotToolsmith) == build);
+        if (build) {
+            CHECK(p.reserved.tools == 3 * 32);
+            CHECK(city.stock(m.tools) == (save ? 0 : 5 * 32));
+        }
+    };
+    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
+        for (const auto scenario : {Case::Save, Case::Early, Case::Exports, Case::Idle, Case::Iron, Case::NoSite,
+                                    Case::Poor, Case::Timeout, Case::Classic, Case::Flat}) {
+            check_smith(character, scenario);
+        }
+    }
+}
+
 TEST_CASE("ai: a mature city opens a district at the market with road frontage") {
     LongCity g;
     g.prepare_district();
@@ -1134,6 +1260,23 @@ TEST_CASE("ai: a workshop prefers clear ground but can use the last plot in a wo
             CHECK(p.search.best_x0 == 31);
         }
     }
+}
+
+TEST_CASE("ai: a district budgets shared buildings once and drops them as coverage arrives") {
+    LongCity g;
+    g.buildings.by_id(20809)->build_cost.bricks = 4 * 32;
+    g.buildings.by_id(20803)->build_cost.bricks = 3 * 32;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    const auto bricks = g.buildings.materials().bricks;
+    sim::ai::TownZone zone;
+    zone.house_sites = zone.without_chapel = 12;
+    CHECK(engine.district_materials(zone, bricks, 0) == 7 * 32);
+    zone.district = true;
+    CHECK(engine.district_materials(zone, bricks, 0) == 3 * 32);
+    zone.without_chapel = 0;
+    CHECK(engine.district_materials(zone, bricks, 0) == 0);
 }
 
 TEST_CASE("ai: a district woodcutter needs trees outside existing working land") {
@@ -3196,6 +3339,30 @@ TEST_CASE("ai: a city out of tools gets a small run from donors just over their 
     CHECK((run(bricks, 23 * kTon, false) == std::pair{0U, 0U}));  // other goods keep the full run
     CHECK((run(tools, 23 * kTon, true) == std::pair{0U, 0U}));    // a donor drawing its tools down
     CHECK((run(tools, 48 * kTon, true) == std::pair{20U, 20U}));  // still gives a full run
+}
+
+TEST_CASE("ai: a small tool run leaves a mature donor its own tool floor") {
+    using namespace sim::ai;
+    FreightGame g(100, 0);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    State state;
+    Engine engine(s, state);
+    auto& home = *g.world.city(g.west, 0);
+    auto& donor = *g.world.city(1, 0);
+    home.capacity = donor.capacity = 100 * kTon;
+    const auto tools = g.buildings.materials().tools;
+    donor.ensure_ware(tools);
+    donor.goods[tools] = 26 * kTon;
+    donor.inhabitants = {2};
+    auto& plan = g.p.plans.emplace_back();
+    plan.island = donor.island;
+    plan.city = donor.index;
+    plan.slots[kSlotHouses].count = kDistrictHouses;
+    auto& ship = g.world.ships().front();
+    CHECK(!engine.home_supply_route(g.p, ship, home));
+    plan.slots[kSlotHouses].count = 0;
+    REQUIRE(engine.home_supply_route(g.p, ship, home));
+    CHECK(ship.route.stops[0].entries[1].amount == 6 * kTon);
 }
 
 TEST_CASE("ai: a small tool run books its cargo and leaves urgent food first") {

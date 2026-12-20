@@ -2611,7 +2611,9 @@ void Engine::expand_frontier(AiPlayer& p, const Search& built, const assets::Bui
     const auto& m = m_buildings.materials();
     const auto& a = market->build_cost;
     const auto& next = b.build_cost;
-    // step 4: keep upgrade materials before a discretionary market.
+    if (settling_district(p, *r) && !keeps_upgrades(*c, a)) {
+        return;
+    }
     if (c->stock(m.wood) < a.wood + next.wood || c->stock(m.tools) < a.tools + next.tools ||
         c->stock(m.bricks) < a.bricks + next.bricks || c->stock(m.cannons) < a.cannons + next.cannons) {
         return;
