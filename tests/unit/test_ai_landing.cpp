@@ -3147,6 +3147,13 @@ TEST_CASE("ai defense: free armed ships meet a small hostile fleet together") {
     CHECK(f.own_damage <= 640);
 }
 
+TEST_CASE("ai defense: against a fleet it cannot beat, the ships lie at the Kontor") {
+    // Before, the patrols sailed past the stronger fleet and were sunk: one of one against three,
+    // two of two against four.
+    CHECK(fleet_fight(1, 3, 300'000).own_lost == 0);
+    CHECK(fleet_fight(2, 4, 300'000).own_lost == 0);
+}
+
 TEST_CASE("ai defense: fleet defense keeps another island's defender and ends with the threat") {
     Coast a;
     a.figures = make_figures(true);

@@ -2422,9 +2422,10 @@ std::vector<Ship*> Engine::free_warships(AiPlayer& p) {
 void Engine::fleet_defense(AiPlayer& p) {
     // Open1602 (step 6): a hostile fleet off an own island. The free healthy armed ships
     // (free_warships: no supply run, no mission) meet it all together when they outgun it
-    // (ship_strength, the seen cannons), instead of meeting it one by one on patrol. Ships already defending one
-    // threatened island, or patrolling it, stay with it. Once no hostile ship is off the island they stop and go back
-    // to work.
+    // (ship_strength, the seen cannons), instead of meeting it one by one on patrol; against a
+    // stronger fleet they wait at the Kontor. Ships already defending one threatened island, or
+    // patrolling it, stay with it. Once no hostile ship is off the island they stop and go back to
+    // work.
     struct Threat {
         std::uint16_t island = 0;
         const City* port = nullptr;
@@ -2515,18 +2516,20 @@ void Engine::fleet_defense(AiPlayer& p) {
             joining.push_back(s);
             own += ship_strength(health128(*s), s->cannons);
         }
-        if (own <= t.strength) {
-            for (Ship* s : mine) {
-                stop_ship(p, *s);
-            }
-            continue;
-        }
-        const Target at = Target::other_ship(t.nearest->id);
+        // Against a fleet they cannot beat, only the ships patrolling the island or lying off it go
+        // to its Kontor, under its towers.
+        const bool meet = own > t.strength;
+        const WorldIsland& isl = island_of(t.island);
+        const Target at = meet ? Target::other_ship(t.nearest->id) : Target::city_of(t.port->island, t.port->index);
         for (Ship* s : joining) {
-            mine.push_back(s);
-            std::erase(free, s);
+            const ShipNote& n = note(p, s->id);
+            if (meet || (n.patrol && n.patrol_island == t.island) || (!n.patrol && near_island(isl, *s))) {
+                mine.push_back(s);
+                std::erase(free, s);
+            }
         }
-        log(p, "fleet off island %u: strength %u, own %u, %zu ships meet it", t.island, t.strength, own, mine.size());
+        log(p, "fleet off island %u: strength %u, own %u, %zu ships %s", t.island, t.strength, own, mine.size(),
+            meet ? "meet it" : "lie at the Kontor");
         for (Ship* s : mine) {
             ShipNote& n = note(p, s->id);
             if (n.mission == kMissionDefend && s->order == at) {
@@ -2536,7 +2539,7 @@ void Engine::fleet_defense(AiPlayer& p) {
             order.player = p.player;
             order.ship = s->id;
             order.target = at;
-            order.attack_move = true;
+            order.attack_move = meet;
             if (!execute(order).accepted) {
                 continue;
             }
