@@ -4,6 +4,7 @@
 // a beach near the target's market and puts the troops ashore there.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
 #include <tuple>
@@ -3055,4 +3056,144 @@ TEST_CASE("ai defense: after peace a ship shelling an outpost is free for freigh
     };
     CHECK(mission_after(false) == 3);  // at war it shells on
     CHECK(mission_after(true) == 0);
+}
+
+namespace {
+
+/// Fleet tasking: `own` armed ships of the computer lie at its Kontor (island 0), `enemies` armed
+/// ships of the human stand off its coast, at war. Played for `ms`.
+struct FleetFight {
+    std::uint32_t own_lost = 0;          // computer's ships sunk
+    std::uint32_t enemy_lost = 0;        // human's ships sunk
+    std::uint64_t clear_ms = 0;          // when no human ship was left near island 0, 0 for never
+    std::uint32_t own_damage = 0;        // hull the computer's ships lost (1/32)
+    std::uint32_t first_hit_damage = 0;  // the computer's hull lost before its first hit on the enemy
+};
+
+FleetFight fleet_fight(std::uint32_t own, std::uint32_t enemies, std::uint32_t ms, bool peace_at = false) {
+    Coast a;
+    a.figures = make_figures(true);
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kMarket, 18, 14, kComputer, 0);
+    std::vector<std::uint32_t> mine;
+    std::vector<std::uint32_t> theirs;
+    for (std::uint32_t k = 0; k < own; ++k) {
+        sim::Ship ship = sim::make_ship("Ship", 41, 18 + 3 * k, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 6;
+        ship.health = 50 * 32;
+        a.world.add_ship(ship);
+        mine.push_back(a.world.ships().back().id);
+    }
+    for (std::uint32_t k = 0; k < enemies; ++k) {
+        sim::Ship ship = sim::make_ship("Enemy", 48, 34 + 2 * k, kShipFigure, kHuman, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 6;
+        ship.health = 50 * 32;
+        a.world.add_ship(ship);
+        theirs.push_back(a.world.ships().back().id);
+    }
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    FleetFight out;
+    const auto alive = [&](std::uint32_t id) {
+        const sim::Ship* sh = a.world.ship(id);
+        return sh != nullptr && !sh->sinking;
+    };
+    const auto hull = [&](const std::vector<std::uint32_t>& ids) {
+        std::uint32_t lost = 0;
+        for (const std::uint32_t id : ids) {
+            const sim::Ship* sh = a.world.ship(id);
+            lost += sh == nullptr || sh->sinking ? 50 * 32 : 50 * 32 - std::min<std::uint32_t>(sh->health, 50 * 32);
+        }
+        return lost;
+    };
+    bool hit = false;
+    for (std::uint32_t t = 0; t < ms; t += 1000) {
+        run(s, 1000);
+        if (!hit && hull(theirs) != 0) {
+            hit = true;
+            out.first_hit_damage = hull(mine);
+        }
+        if (peace_at && t == ms / 2) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Signed, a.world.time_ms()));
+        }
+        const bool near = std::ranges::any_of(theirs, [&](std::uint32_t id) {
+            const sim::Ship* sh = a.world.ship(id);
+            return alive(id) && sh->x <= 55 && sh->y <= 55;
+        });
+        if (!near && out.clear_ms == 0) {
+            out.clear_ms = t + 1000;
+        }
+    }
+    out.own_lost =
+        static_cast<std::uint32_t>(std::ranges::count_if(mine, [&](std::uint32_t id) { return !alive(id); }));
+    out.enemy_lost =
+        static_cast<std::uint32_t>(std::ranges::count_if(theirs, [&](std::uint32_t id) { return !alive(id); }));
+    out.own_damage = hull(mine);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("ai defense: free armed ships meet a small hostile fleet together") {
+    // Before fleet_defense the three ships met the one enemy one by one on patrol: it was never
+    // sunk in five minutes and they lost 1280 of 4800 hull, 128 of it before their first hit.
+    const FleetFight f = fleet_fight(3, 1, 300'000);
+    CHECK(f.enemy_lost == 1);
+    CHECK(f.own_lost == 0);
+    CHECK(f.clear_ms != 0);
+    CHECK(f.clear_ms <= 60'000);  // 38 s
+    CHECK(f.own_damage <= 640);
+}
+
+TEST_CASE("ai defense: fleet defense keeps another island's defender and ends with the threat") {
+    Coast a;
+    a.figures = make_figures(true);
+    a.build(kKontor, 28, 14, kComputer, 0);
+    a.build(kMarket, 18, 14, kComputer, 0);
+    a.build(kKontor, 2, 14, kComputer, 1);
+    a.build(kMarket, 10, 14, kComputer, 1);
+    const auto add_ship = [&](sim::PlayerId owner, std::uint32_t x, std::uint32_t y, std::uint32_t health = 50 * 32) {
+        sim::Ship ship = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 6;
+        ship.health = health;
+        a.world.add_ship(ship);
+        return a.world.ships().back().id;
+    };
+    const std::uint32_t near0 = add_ship(kComputer, 41, 18);
+    const std::uint32_t near0b = add_ship(kComputer, 41, 21);
+    const std::uint32_t guard1 = add_ship(kComputer, 75, 42);
+    const std::uint32_t enemy0 = add_ship(kHuman, 42, 45);
+    add_ship(kHuman, 76, 46, 50 * 16);  // off island 1 only, half sunk: weaker than its defender
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    sim::ai::AiPlayer p;
+    p.player = kComputer;
+    p.home_valid = true;
+    p.home_island = 0;
+    p.home_city = 0;
+    p.cities = 2;
+    for (const std::uint32_t id : {near0, near0b, guard1}) {
+        p.ships.emplace_back().id = id;
+    }
+    p.ships.back().mission = sim::ai::kMissionDefend;
+    p.ships.back().param = 1;
+    engine.logistics_for(p);
+    const auto mission = [&](std::uint32_t id) {
+        return std::ranges::find(p.ships, id, &sim::ai::ShipNote::id)->mission;
+    };
+    CHECK(mission(guard1) == sim::ai::kMissionDefend);
+    CHECK(std::ranges::find(p.ships, guard1, &sim::ai::ShipNote::id)->param == 1);
+    const bool meets = std::ranges::any_of(std::array{near0, near0b}, [&](std::uint32_t id) {
+        return mission(id) == sim::ai::kMissionDefend && a.world.ship(id)->order == sim::Target::other_ship(enemy0);
+    });
+    CHECK(meets);
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Signed, a.world.time_ms()));
+    engine.logistics_for(p);
+    CHECK(
+        std::ranges::none_of(p.ships, [](const sim::ai::ShipNote& n) { return n.mission == sim::ai::kMissionDefend; }));
 }

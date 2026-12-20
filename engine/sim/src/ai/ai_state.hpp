@@ -447,6 +447,8 @@ inline constexpr std::uint8_t kMissionFetch = 12;   ///< fetching soldiers stran
 // A surprise mission remembers the original owner in the high byte above the city key.
 inline constexpr std::uint8_t kMissionStage = 13;
 inline constexpr std::uint8_t kMissionSurprise = 14;
+/// Meeting a hostile fleet off an own island (param), or lying at its Kontor while it cannot be beaten.
+inline constexpr std::uint8_t kMissionDefend = 15;
 /// An attack sails with more soldiers aboard than this, else it is called off.
 inline constexpr std::uint32_t kFewSoldiers = 3;
 
@@ -454,7 +456,8 @@ struct ShipNote {
     std::uint32_t id = 0;       ///< Ship::id
     std::uint8_t mission = 0;   ///< 0 idle, 1 fetch troops, 2 go home, 3 shell an outpost, 5..9 attack,
                                 ///< 10 explore an island, 11 breach a walled coast, 12 fetch stranded
-                                ///< soldiers (improved computers)
+                                ///< soldiers, 13/14 surprise attack, 15 fleet defense (improved
+                                ///< computers)
     std::uint32_t param = 0;    ///< mission parameter (target city, owner)
     std::uint8_t counter = 0;   ///< tries left, or patrol stops left
     std::uint8_t cooldown = 0;  ///< logistics passes before the next job

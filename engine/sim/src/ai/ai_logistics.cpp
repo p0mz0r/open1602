@@ -396,6 +396,9 @@ void Engine::logistics(AiPlayer& p) {
         }
     }
     missions(p);
+    if (rivals()) {
+        fleet_defense(p);
+    }
     // Open1602: an improved computer's ship with nothing to carry explores before it patrols, as a
     // player sends his first ship around the islands.
     if (rivals() && p.cities != 0) {
