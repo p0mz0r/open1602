@@ -143,6 +143,17 @@ void Engine::stop_ship(AiPlayer& p, Ship& s) {
     ShipOrder stop;
     stop.player = p.player;
     stop.ship = s.id;
+    // Open1602: an improved computer's damaged ship does not stop beside a danger (danger_near) to
+    // wait for the yard's call: it turns for the yard, or the home Kontor. Two armed trade ships
+    // that ended their fleet defense damaged sank there seconds later (naval bench, round 2).
+    if (rivals() && !healthy(s) &&
+        danger_near(p, {static_cast<std::int32_t>(s.x), static_cast<std::int32_t>(s.y)}) != 0) {
+        if (p.yard_valid) {
+            stop.target = Target::building(p.yard_island, p.yard_x, p.yard_y);
+        } else if (const City* home = home_city(p)) {
+            stop.target = Target::city_of(home->island, home->index);
+        }
+    }
     execute(stop);
     ShipNote& n = note(p, s.id);
     n.patrol = false;

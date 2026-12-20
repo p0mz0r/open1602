@@ -3141,11 +3141,16 @@ struct SeaBoard {
             REQUIRE(a.world.diplomacy().set_peace(a.world, kComputer, kHuman, sim::Treaty::Offered, a.world.time_ms()));
         }
     }
-    void pass() {
+    /// One logistics pass, or with `stop` only stop_ship on that ship.
+    void pass(std::uint32_t stop = 0) {
         sim::Simulation s(a.world, a.buildings, a.figures);
         sim::ai::State state;
         sim::ai::Engine engine(s, state);
-        engine.logistics_for(p);
+        if (stop != 0) {
+            engine.stop_ship_for(p, *a.world.ship(stop));
+        } else {
+            engine.logistics_for(p);
+        }
     }
 };
 
@@ -3191,4 +3196,21 @@ TEST_CASE("ai ships: soldiers aboard an unarmed ship wait for home while an arme
     };
     CHECK(!sent(sim::Treaty::None));
     CHECK(sent(sim::Treaty::Offered));
+}
+
+TEST_CASE("ai ships: a damaged ship whose job ends beside an enemy at war turns for home, it does not stop there") {
+    // Naval bench (round 2): two armed trade ships whose job ended damaged sank 26 s and 8 s later
+    // where they had stopped, beside the enemy, waiting for the yard to call them. A worn patrol's
+    // job ends in stop_ship.
+    const auto order_after = [](bool enemy_near) {
+        SeaBoard b;
+        const std::uint32_t own = b.ship(kComputer, 41, 25);
+        b.ship(kHuman, enemy_near ? 48 : 95, enemy_near ? 34 : 47);
+        b.war();
+        b.a.world.ship(own)->health = 50 * 8;  // a quarter of its hull: not healthy
+        b.pass(own);
+        return b.a.world.ship(own)->order;
+    };
+    CHECK(order_after(true) == sim::Target::city_of(0, 0));  // no yard: the home Kontor
+    CHECK(order_after(false).empty());                       // nothing near: it waits for the yard, as before
 }

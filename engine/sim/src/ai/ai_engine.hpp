@@ -651,6 +651,8 @@ public:
     bool want_colony_for(AiPlayer& p, std::uint8_t mode, bool food) { return want_colony(p, mode, false, food); }
     void continue_colony_load_for(AiPlayer& p) { continue_colony_load(p); }
     void logistics_for(AiPlayer& p) { logistics(p); }
+    /// stop_ship for tests.
+    void stop_ship_for(AiPlayer& p, Ship& s) { stop_ship(p, s); }
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
     /// free_land, cached per block of the map; for tests.
