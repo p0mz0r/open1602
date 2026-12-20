@@ -828,7 +828,8 @@ void Engine::recruit(AiPlayer& p) {
     // Open1602: an improved computer deep in debt with its gold still falling disbands a soldier
     // every few seconds, as a player cuts the army's upkeep, down to half its inhabitants' army;
     // not while a war or a threat is worth the debt. An army beyond its budget otherwise only
-    // stops growing: disbanding costs gold, and the budget moves with the goal.
+    // stops growing: disbanding costs gold, and the budget moves with the goal. A scenario's fixed
+    // army (army_target) stays whole; it only adds nothing while in debt.
     const std::int32_t upkeep = rivals() ? military_cost(p) : 0;
     const std::int32_t budget = upkeep != 0 ? army_budget(p) : 0;
     if (rivals() && net_income(p) < 0 && player(p).money < -1000 && !war_economy(p)) {
@@ -848,7 +849,7 @@ void Engine::recruit(AiPlayer& p) {
             const std::uint32_t keep_cost = f->unit_upkeep(type->kind);
             return keep_cost != 0 && keep_cost * kDisbandPaybackMinutes >= f->unit_cost(type->kind);
         };
-        if (units > keep) {
+        if (units > keep && !player(p).scenario.has(scenario_flag::kFixedArmy)) {
             for (const Soldier& s : m_world.soldiers()) {
                 if (s.owner == p.player && !s.away() && !s.dying() && pays_back(s)) {
                     SoldierCommand cmd;
@@ -1066,15 +1067,24 @@ void Engine::recruit(AiPlayer& p) {
     if (home_c != nullptr && home_c != c && !classic()) {
         // Open1602: a colony with enemy soldiers on its island and fewer of its own than they have
         // gets troops from home at once; the original sends them only by the size of its army.
-        std::uint32_t threat = 0;
-        const std::vector<PlayerId> enemies = island_enemies(p, c->island);
-        for (const Soldier& o : m_world.soldiers()) {
-            threat += o.island == c->island && !o.away() &&
-                              std::find(enemies.begin(), enemies.end(), o.owner) != enemies.end()
-                          ? 1U
-                          : 0U;
-        }
-        if (threat != 0 && k < threat + threat / 4 + 1 && soldiers_near(p.player, *home_c, 8, 16).size() >= 4) {
+        const auto threat_on = [&](std::uint16_t island) {
+            std::uint32_t n = 0;
+            const std::vector<PlayerId> enemies = island_enemies(p, island);
+            for (const Soldier& o : m_world.soldiers()) {
+                n += o.island == island && !o.away() &&
+                             std::find(enemies.begin(), enemies.end(), o.owner) != enemies.end()
+                         ? 1U
+                         : 0U;
+            }
+            return n;
+        };
+        const std::uint32_t threat = threat_on(c->island);
+        // Open1602: home keeps a quarter more than the enemy soldiers on its own
+        // island besides the four that go, so that a second landing does not find it stripped.
+        const std::uint32_t home_threat = threat != 0 ? threat_on(home_c->island) : 0;
+        const std::uint32_t home_keeps = home_threat != 0 ? home_threat + home_threat / 4 + 1 : 0;
+        if (threat != 0 && k < threat + threat / 4 + 1 &&
+            soldiers_near(p.player, *home_c, 8, 16).size() >= 4 + home_keeps) {
             if (Ship* ship = best_armed_ship(p, Target::city_of(home_c->island, home_c->index), 1)) {
                 ship_send(p, *ship, Target::city_of(home_c->island, home_c->index), 1, city_param(*c));
                 return;
@@ -1498,6 +1508,17 @@ void Engine::missions(AiPlayer& p) {
                     log(p, "ship %u calls its attack off (too few soldiers: %u aboard)", s->id, aboard);
                     ship_send(p, *s, Target::city_of(home->island, home->index), 2, 0);  // S-101: home, not a stray ref
                 } else {
+                    mission_end(p, *s, n);
+                }
+                break;
+            }
+            case 3: {
+                // Open1602: a shelling of an outpost (raid_outpost) ends with the
+                // war or the outpost, so that the ship is free for freight again; the original's
+                // stayed on it for good.
+                const City* t = param_city(n.param);
+                if (rivals() && (t == nullptr || t->owner == p.player ||
+                                 m_world.diplomacy().relation(p.player, t->owner).peace == Treaty::Signed)) {
                     mission_end(p, *s, n);
                 }
                 break;
