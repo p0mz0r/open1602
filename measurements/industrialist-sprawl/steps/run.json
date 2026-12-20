@@ -1,0 +1,27 @@
+{
+  "question": "How much tick time and housing growth do extra search steps cost or gain?",
+  "save": "giants.o1602",
+  "sha256": "fddba221b8f15ea1074cd98b53923b1168f30fa8b11c74cbdd1d2665425d9b87",
+  "minutes": 120,
+  "period": 5,
+  "phases": [
+    0,
+    300,
+    900
+  ],
+  "trace": "steps",
+  "arms": [
+    {
+      "name": "markets",
+      "revision": "dafeddb5",
+      "exe": "build/giant/frozen/markets.exe",
+      "sha256": "2492057b4063231c5ae2ab7b7b4b7bfeea425cd227c9000d8204d9537675c7d3"
+    },
+    {
+      "name": "steps",
+      "revision": "ae22e630",
+      "exe": "build/giant/frozen/steps.exe",
+      "sha256": "0f482b4455cd294a471ce99941765a24a864ddfc7fa2c0dbd495e5683f413bed"
+    }
+  ]
+}

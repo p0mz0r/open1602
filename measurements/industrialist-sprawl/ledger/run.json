@@ -1,0 +1,27 @@
+{
+  "question": "How much construction use was being booked twice?",
+  "save": "giants.o1602",
+  "sha256": "fddba221b8f15ea1074cd98b53923b1168f30fa8b11c74cbdd1d2665425d9b87",
+  "minutes": 120,
+  "period": 5,
+  "phases": [
+    0,
+    300,
+    900
+  ],
+  "trace": "ledger",
+  "arms": [
+    {
+      "name": "steps",
+      "revision": "ae22e630",
+      "exe": "build/giant/frozen/steps.exe",
+      "sha256": "0f482b4455cd294a471ce99941765a24a864ddfc7fa2c0dbd495e5683f413bed"
+    },
+    {
+      "name": "ledger",
+      "revision": "26492387",
+      "exe": "build/giant/frozen/ledger.exe",
+      "sha256": "99d6192bbb8948f31a916a2612daddd13d9b6d2b34fe093af1c803971d134809"
+    }
+  ]
+}

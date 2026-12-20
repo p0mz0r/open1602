@@ -1,0 +1,27 @@
+{
+  "question": "Do Settlers claim connected open land without increasing tick cost excessively?",
+  "save": "giants.o1602",
+  "sha256": "fddba221b8f15ea1074cd98b53923b1168f30fa8b11c74cbdd1d2665425d9b87",
+  "minutes": 120,
+  "period": 5,
+  "phases": [
+    0,
+    300,
+    900
+  ],
+  "trace": "markets",
+  "arms": [
+    {
+      "name": "rebuild",
+      "revision": "419b839d",
+      "exe": "build/giant/frozen/rebuild.exe",
+      "sha256": "b438cf86ef86ec68afb3899d3e02961de82ca01352bbf20c58d5ef2fe25a8e9e"
+    },
+    {
+      "name": "markets",
+      "revision": "dafeddb5",
+      "exe": "build/giant/frozen/markets.exe",
+      "sha256": "2492057b4063231c5ae2ab7b7b4b7bfeea425cd227c9000d8204d9537675c7d3"
+    }
+  ]
+}

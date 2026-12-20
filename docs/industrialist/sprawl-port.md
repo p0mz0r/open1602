@@ -98,3 +98,33 @@ For the original district runs above, differences from the [mine-chain runs](../
 | 900 | -446 | -104,374 | +12 | -79 | -18 | +20 | +1,146 |
 
 The phase-0 trace logged no house swaps. At the logged prices of 100 per chapel and 200 per market, the extra buildings standing in phase 0 represent 5,400 gold and 270 upkeep per minute. In the other phases fewer markets offset the extra chapels. These snapshots cannot reconstruct cumulative costs, demolition or lost production. The consistent shortfall is in houses off the giants during normal stage growth. There is no consistent rise in upkeep or fall in gold against the mine arm. The three deferred checks in `need_houses`, `task_houses` and `need_public` still allow construction to spend upgrade materials. Whether that diverted growth needs a separate budget comparison.
+
+## Paired follow-ups on 9 Gigantes
+
+Each comparison uses two frozen llvm-mingw Release tools and the baseline save. For each phase (0, 300, 900), both arms play 120 minutes, sampling every five minutes with `--per-player`. All six untraced runs start together. The changed arm then repeats phase 0 alone with logging enabled. Compare tick times only within each pair. The district review overlapped builds and tests in a separate worktree. All results are mechanism evidence from one save.
+
+Each linked run record names the revisions and SHA-256 digests of the binaries. To repeat a pair, use the names and executables from the record as `-Arms` in [run.ps1](../../measurements/industrialist-sprawl/baseline/run.ps1), the changed arm as `-Trace` and an empty directory as `-Out`. Put the baseline `start-metrics.txt` there and run `python measurements/industrialist-sprawl/baseline/metrics.py OUT`. For the expanded summary, run `python measurements/industrialist-sprawl/baseline/paired.py OUT BEFORE AFTER REPORT_TOOL` with the two arm names and a tool supporting construction totals in `state --city-metrics`. It checks that the traced and untraced end saves match. The reports include per-player cash, taxes, costs and class content. A house lacking services means its current class lacks coverage. This does not measure goods fulfilment or fire safety.
+
+### District placement and fire coverage
+
+[District review](../../measurements/industrialist-sprawl/district-review/) holds small tool runs constant. Both builds predate upstream #958. The next comparison starts from the merge of #958 at `419b839d`. That change reopens exhausted housing and market searches after losses. With the new layout and rebuilding together the arena reached 167 / 165 houses at the hour, meeting upstream's stronger minimum of 165 each.
+
+### Frontier markets
+
+[Frontier markets](../../measurements/industrialist-sprawl/markets/) compares Settler expansion with the merged districts and fire recovery. A local search must place the road and market together and put the target within half a market radius. The income and cash test also budgets the next building. The weighted search for mine routes stays separate. The trace counts distinct city and target pairs.
+
+### Search steps per visit
+
+[Search steps](../../measurements/industrialist-sprawl/steps/) isolates the additional cursor advances in mature Improved cities. Each twelve road segments earn another step up to the existing eight-step budget. The loop ends when the task changes.
+
+### Construction ledger
+
+[Ledger comparison](../../measurements/industrialist-sprawl/ledger/) isolates booking temporary construction reservations. A successful build now accounts for the goods once. The changed arm is the new ledger baseline. The construction totals are stock units (32 per tonne) over the last 60 closed minutes per city, fewer for new cities. Ware 22 is tools, 23 wood and 24 bricks. Minutes are summed over the cities reporting each ware.
+
+### Material budget
+
+[Material budget](../../measurements/industrialist-sprawl/materials/) compares against the new ledger. The forecast covers pending promotions, the next housing batch, shared services, market and producers. A smith can delay another house but cannot lock promotions. A small tool run checks its donor's floor and forecast before subtracting ship bookings. The trace reports the shortest time from giving to subsequently receiving a small run by player and city. A receipt is a warning sign, not proof the first shipment caused the shortage.
+
+### Rolling district growth
+
+[Rolling growth](../../measurements/industrialist-sprawl/rolling/) adds Settler batches after the material budget. Optional growth pauses if the capital lacks food, required goods or current-class services, or taxes fall below city and military upkeep. Stage orders and recovery continue. A logged housing order is a queued search, not a completed house. Other characters retain their stage growth. There is no Industrialist character assignment or save change in this port.
