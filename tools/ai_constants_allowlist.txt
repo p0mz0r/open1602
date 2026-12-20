@@ -163,7 +163,7 @@ kCartInside | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart 
 kCartReached | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile the market's carts reach on roads (the former per-market reach mask)
 kTried | engine/sim/src/ai/ai_sites.cpp | derived from: the largest std::uint8_t NeedDef::attempts, so a mine search that failed blocks the slot past any computer order's attempts (develop_mine)
 2 | engine/sim/src/ai/ai_sites.cpp | derived from: GroundWalk's existing -2 sentinel for a tile not reached; a step on land of nobody costing two, one for the ground and one for the market that must claim it (develop_mine's walk); and the near search reaching twice the first stop's cost plus kClaimPath
-4 | engine/sim/src/ai/ai_sites.cpp | derived from: the four orthogonal orientations of a mine against its rock (kStep)
+4 | engine/sim/src/ai/ai_sites.cpp | derived from: the four orthogonal orientations of a mine against its rock (kStep), and the four-house frontier block per farm or growth check
 8000 | engine/sim/src/ai/ai_planner.cpp | derived from: the stage orders' existing Gold8000 (stage_gold(8000)), also used to open the first local mine after urgent needs (run_stage)
 kEmergencyRun | engine/sim/src/ai/ai_engine.hpp | derived from: the sprawl branch's 9 Gigantes case (8 giants without tools while their donors held 23 to 29 t over the 20 t floor own_spare keeps): the least of those spares, 3 t
 
@@ -174,4 +174,19 @@ kDistrictHouses | engine/sim/src/ai/ai_tables.hpp | derived from: the largest de
 24 | engine/sim/src/ai/ai_sites.cpp | derived from: two overlapping road positions per two-tile house in a batch of twelve
 3 | engine/sim/src/ai/ai_planner.cpp | derived from: two ordinary public site attempts and one interior chapel search for blocked pioneers
 3 | engine/sim/src/ai/ai_build.cpp | derived from: mark all three chapel searches exhausted after a failed house replacement
-3 | engine/sim/src/ai/ai_sites.cpp | derived from: sprawl's three frontage positions per existing home and three-tile central reserve for public buildings
+3 | engine/sim/src/ai/ai_sites.cpp | derived from: sprawl's three frontage positions per existing home and three-tile central reserve for public buildings, and the first stride above one coprime to eight compass directions
+
+# Settler frontier markets and growth batches.
+1000 | engine/sim/src/ai/ai_budget.cpp | derived from: the house order's 1000 gold float, kept after paying for a frontier market and its road
+3000 | engine/sim/src/ai/ai_budget.cpp | derived from: the planner's kUnlockMoney threshold for resuming construction
+8000 | engine/sim/src/ai/ai_budget.cpp | derived from: kColonyKontorMoney, the cash threshold for expanding a colony's storage
+2 | engine/sim/src/ai/ai_budget.cpp | derived from: half kGrowIncome for the intermediate tier
+4 | engine/sim/src/ai/ai_budget.cpp | derived from: one farm and its fields count as a block of four houses for frontier demand, and four frontier markets per kGrowLand tiles (overlapping circles)
+8 | engine/sim/src/ai/ai_budget.cpp | derived from: two four-house blocks in an intermediate growth batch
+12 | engine/sim/src/ai/ai_budget.cpp | derived from: three four-house blocks in a thriving growth batch
+20 | engine/sim/src/ai/ai_budget.cpp | derived from: one to three blocks of growth plus four to two blocks per market, five blocks of four houses in total
+7 | engine/sim/src/ai/ai_sites.cpp | derived from: seven tenths approximates the diagonal component 1/sqrt(2) of a unit step
+8 | engine/sim/src/ai/ai_sites.cpp | derived from: the eight compass directions and frontier_markets' minimum of eight house equivalents per market
+10 | engine/sim/src/ai/ai_sites.cpp | derived from: first probe at a quarter of kClaimPath and the denominator of the diagonal approximation 7/10
+16 | engine/sim/src/ai/ai_sites.cpp | derived from: second probe one kOpenLandRange beyond the first at 10 tiles
+22 | engine/sim/src/ai/ai_sites.cpp | derived from: third probe one kOpenLandRange beyond the second at 16 tiles

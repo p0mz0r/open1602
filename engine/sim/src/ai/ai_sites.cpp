@@ -2450,7 +2450,7 @@ bool Engine::search_shipyard(AiPlayer& p) {
 
 bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
                          const std::function<void(std::int32_t i, std::int32_t x, std::int32_t y)>& visit,
-                         bool through_free) {
+                         bool through_free, std::optional<TilePos> target) {
     // Open1602: from every road of the city, nearest first, over its open ground (ground, forest,
     // ruins) up to kClaimPath tiles; `visit` sees each tile reached, the roads first.
     if (p.island >= m_world.islands().size()) {
@@ -2459,19 +2459,25 @@ bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
     const IslandMap& map = m_world.islands()[p.island].map;
     const auto width = static_cast<std::int32_t>(map.width());
     const auto height = static_cast<std::int32_t>(map.height());
-    if (width <= 0 || height <= 0) {
+    if (width <= 0 || height <= 0 || (target && !map.contains(target->x, target->y))) {
         return false;
     }
-    walk.width = width;
-    walk.prev.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), -2);
+    const auto left = target ? std::max(0, target->x - kClaimPath) : 0;
+    const auto top = target ? std::max(0, target->y - kClaimPath) : 0;
+    const auto right = target ? std::min(width, target->x + kClaimPath + 1) : width;
+    const auto bottom = target ? std::min(height, target->y + kClaimPath + 1) : height;
+    walk.origin = {left, top};
+    walk.width = right - left;
+    walk.prev.assign(static_cast<std::size_t>(walk.width) * static_cast<std::size_t>(bottom - top), -2);
     walk.dist.assign(walk.prev.size(), 0);
     std::vector<std::int32_t> queue;
-    for (std::int32_t y = 0; y < height; ++y) {
-        for (std::int32_t x = 0; x < width; ++x) {
+    const auto index = [&](std::int32_t x, std::int32_t y) { return (y - top) * walk.width + x - left; };
+    for (std::int32_t y = top; y < bottom; ++y) {
+        for (std::int32_t x = left; x < right; ++x) {
             const Tile t = tile(p.island, x, y);
             if (t.city == p.city && (t.kind == kind::kRoad || t.kind == kind::kBridge)) {
-                walk.prev[static_cast<std::size_t>(y * width + x)] = -1;
-                queue.push_back(y * width + x);
+                walk.prev[static_cast<std::size_t>(index(x, y))] = -1;
+                queue.push_back(index(x, y));
             }
         }
     }
@@ -2490,8 +2496,8 @@ bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
                     continue;
                 }
                 settled[at] = true;
-                const std::int32_t x = i % width;
-                const std::int32_t y = i / width;
+                const std::int32_t x = left + i % walk.width;
+                const std::int32_t y = top + i / walk.width;
                 visit(i, x, y);
                 if (walk.limit > 0 && walk.dist[at] >= walk.limit) {
                     continue;
@@ -2499,10 +2505,10 @@ bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
                 for (const auto& step : kStep) {
                     const std::int32_t nx = x + step[0];
                     const std::int32_t ny = y + step[1];
-                    if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+                    if (nx < left || ny < top || nx >= right || ny >= bottom) {
                         continue;
                     }
-                    const auto n = static_cast<std::size_t>(ny * width + nx);
+                    const auto n = static_cast<std::size_t>(index(nx, ny));
                     const Tile t = tile(p.island, nx, ny);
                     if (settled[n] || !t.valid() ||
                         (t.city != p.city && (walk.own_only || t.city != MapCell::kNoCity)) ||
@@ -2518,7 +2524,7 @@ bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
                     if (buckets.size() <= static_cast<std::size_t>(cost)) {
                         buckets.resize(static_cast<std::size_t>(cost) + 1);
                     }
-                    buckets[static_cast<std::size_t>(cost)].push_back(ny * width + nx);
+                    buckets[static_cast<std::size_t>(cost)].push_back(index(nx, ny));
                 }
             }
         }
@@ -2526,8 +2532,8 @@ bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
     }
     for (std::size_t head = 0; head < queue.size(); ++head) {
         const std::int32_t i = queue[head];
-        const std::int32_t x = i % width;
-        const std::int32_t y = i / width;
+        const std::int32_t x = left + i % walk.width;
+        const std::int32_t y = top + i / walk.width;
         visit(i, x, y);
         if (walk.dist[static_cast<std::size_t>(i)] >= kClaimPath) {
             continue;
@@ -2535,10 +2541,10 @@ bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
         for (const auto& step : kStep) {
             const std::int32_t nx = x + step[0];
             const std::int32_t ny = y + step[1];
-            if (nx < 0 || ny < 0 || nx >= width || ny >= height) {
+            if (nx < left || ny < top || nx >= right || ny >= bottom) {
                 continue;
             }
-            const auto n = static_cast<std::size_t>(ny * width + nx);
+            const auto n = static_cast<std::size_t>(index(nx, ny));
             const Tile t = tile(p.island, nx, ny);
             if (walk.prev[n] != -2 || !t.valid() || t.city != p.city ||
                 !(t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin)) {
@@ -2546,7 +2552,7 @@ bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
             }
             walk.prev[n] = i;
             walk.dist[n] = walk.dist[static_cast<std::size_t>(i)] + 1;
-            queue.push_back(ny * width + nx);
+            queue.push_back(index(nx, ny));
         }
     }
     return true;
@@ -2555,8 +2561,8 @@ bool Engine::walk_ground(AiPlayer& p, GroundWalk& walk,
 bool Engine::GroundWalk::crosses(std::int32_t end, std::int32_t x0, std::int32_t y0, std::int32_t w,
                                  std::int32_t h) const {
     for (std::int32_t k = end; k >= 0; k = prev[static_cast<std::size_t>(k)]) {
-        const std::int32_t kx = k % width;
-        const std::int32_t ky = k / width;
+        const std::int32_t kx = origin.x + k % width;
+        const std::int32_t ky = origin.y + k / width;
         if (kx >= x0 && kx < x0 + w && ky >= y0 && ky < y0 + h) {
             return true;
         }
@@ -2567,13 +2573,121 @@ bool Engine::GroundWalk::crosses(std::int32_t end, std::int32_t x0, std::int32_t
 std::vector<BuildItem> Engine::GroundWalk::road_to(std::int32_t end) const {
     std::vector<BuildItem> road;
     for (std::int32_t k = end; prev[static_cast<std::size_t>(k)] != -1; k = prev[static_cast<std::size_t>(k)]) {
-        road.push_back(BuildItem{id::kRoadDirt, k % width, k / width, 0, 0});
+        road.push_back(BuildItem{id::kRoadDirt, origin.x + k % width, origin.y + k / width, 0, 0});
     }
     std::reverse(road.begin(), road.end());
     return road;
 }
 
-bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t target_y) {
+void Engine::expand_frontier(AiPlayer& p, const Search& built, const assets::BuildingType& b, std::uint8_t field) {
+    // A new farm, workshop or group of houses, or a town that has exhausted its sites.
+    // An unused market on its own cannot trigger another search.
+    if (!rivals() || p.pirates || p.strategy.character != character::kSettler) {
+        return;
+    }
+    const CityPlan* r = current_plan(p);
+    const City* c = current_city(p);
+    if (r == nullptr || c == nullptr || r->stage < stage::kSettlers || r->land < kGrowFrom) {
+        return;
+    }
+    const std::uint32_t houses = r->slots[kSlotHouses].count;
+    std::uint32_t farms = r->slots[kSlotWoodcutter].count;
+    for (const auto slot : kFieldSlots) {
+        farms += r->slots[slot].count;
+    }
+    const std::uint32_t markets = r->slots[kSlotMarket].count;
+    const bool blocked = built.best <= 0;
+    // Only on reaching the last failure level (slot_fail resets attempts on that step).
+    if (markets == 0 || markets >= (houses + 4 * farms) / 8 ||
+        (blocked ? r->slots[built.slot].attempts != 0 : built.slot == kSlotHouses && houses % 4 != 0)) {
+        return;
+    }
+    const auto* market = by_id(id::kMarket);
+    const auto* road = by_id(id::kRoadDirt);
+    if (market == nullptr || road == nullptr || food_short(*c) || (built.slot == kSlotHouses && !supplies_growth(*c))) {
+        return;
+    }
+    // Keep enough material for another building like the one that prompted this expansion.
+    const auto& m = m_buildings.materials();
+    const auto& a = market->build_cost;
+    const auto& next = b.build_cost;
+    // step 4: keep upgrade materials before a discretionary market.
+    if (c->stock(m.wood) < a.wood + next.wood || c->stock(m.tools) < a.tools + next.tools ||
+        c->stock(m.bricks) < a.bricks + next.bricks || c->stock(m.cannons) < a.cannons + next.cannons) {
+        return;
+    }
+    Budget budget = gold_budget(p);
+    budget.reserved = std::max(budget.reserved, colony_savings(p)) + yard_savings(p);
+    Commitment plan;
+    plan.cost = std::int64_t{a.money} + next.money + std::int64_t{kClaimPath} * road->build_cost.money;
+    plan.upkeep = std::int64_t{market->running_cost} + b.running_cost;
+    if (markets >= frontier_markets(budget, plan, r->land, houses, farms)) {
+        return;
+    }
+
+    // Probe all eight directions around the new building, near ground first. Favour broad
+    // usable patches. Rotate equal choices with the number of markets, without drawing RNG.
+    const auto* ripe = field != 0 ? producer(field, 0) : nullptr;
+    const bool crop = ripe != nullptr && withered_record(m_buildings, *ripe) != nullptr;
+    const auto usable = [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(p.island, x, y);
+        return t.valid() && t.city == MapCell::kNoCity && plantable(t) &&
+               (!crop || tile_fertile_at(m_world, m_buildings, p.island, field, x, y, 0));
+    };
+    constexpr std::array<TilePos, 8> directions{{{1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}};
+    std::array<TilePos, directions.size()> anchors{};
+    anchors.fill({(built.best_x0 + built.best_x1) / 2, (built.best_y0 + built.best_y1) / 2});
+    if (blocked) {
+        // A mature town with no building site left probes from its outermost houses.
+        bool found = false;
+        for (const House& h : m_world.houses()) {  // ai-view: eigen: only the current city's houses
+            if (h.island != p.island || h.city != p.city) {
+                continue;
+            }
+            for (std::size_t i = 0; i < directions.size(); ++i) {
+                const auto d = directions[i];
+                auto& anchor = anchors[i];
+                if (!found || (h.x - anchor.x) * d.x + (h.y - anchor.y) * d.y > 0) {
+                    anchor = {h.x, h.y};
+                }
+            }
+            found = true;
+        }
+        if (!found) {
+            return;
+        }
+    }
+    TilePos target{};
+    std::int32_t best = 0;
+    for (std::size_t i = 0; i < directions.size(); ++i) {
+        const auto direction = (i + markets * 3) % directions.size();
+        const auto d = directions[direction];
+        for (const auto distance : {10, 16, 22}) {
+            const auto step = d.x != 0 && d.y != 0 ? distance * 7 / 10 : distance;
+            const auto x = anchors[direction].x + step * d.x;
+            const auto y = anchors[direction].y + step * d.y;
+            if (!usable(x, y)) {
+                continue;
+            }
+            std::int32_t open = 0;
+            for (auto ty = y - kOpenLandRange; ty <= y + kOpenLandRange; ++ty) {
+                for (auto tx = x - kOpenLandRange; tx <= x + kOpenLandRange; ++tx) {
+                    open += usable(tx, ty) ? 1 : 0;
+                }
+            }
+            if (open >= kFieldLandTiles && open - distance > best) {
+                best = open - distance;
+                target = {x, y};
+            }
+        }
+    }
+    if (best > 0 && claim_by_path(p, target.x, target.y, true)) {
+        log(p, "frontier: city %u/%u expands towards %d,%d after slot %u", p.island, p.city, target.x, target.y,
+            unsigned{built.slot});
+    }
+}
+
+bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t target_y, bool local) {
     // Open1602: a market at the edge of the city's land towards (target_x, target_y), with a road
     // to it over the city's open ground from any of its roads (up to kClaimPath tiles). The search
     // along the road runs found no site for it in nine of ten tries: the runs end in the built-up
@@ -2582,37 +2696,56 @@ bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t targ
     if (b == nullptr) {
         return false;
     }
-    const std::int32_t start = market_distance(p, target_x, target_y);
-    std::int32_t best = start - kClaimStep;
+    // Discretionary expansion must bring the target well inside the new market immediately.
+    const std::int32_t start = local ? static_cast<std::int32_t>(b->radius) : market_distance(p, target_x, target_y);
+    std::int32_t best = local ? start / 2 + 1 : start - kClaimStep;
     std::int32_t best_end = -1;
     std::array<std::int32_t, 4> site{};
     const auto bw = static_cast<std::int32_t>(b->size_x);
     const auto bh = static_cast<std::int32_t>(b->size_y);
     GroundWalk walk;
-    const bool walked = walk_ground(p, walk, [&](std::int32_t i, std::int32_t x, std::int32_t y) {
-        // Market sites beside this tile, both ways round.
-        for (const auto& [w, h] : {std::pair{bw, bh}, std::pair{bh, bw}}) {
-            for (const auto& [x0, y0] : sites_beside(x, y, w, h)) {
-                const std::int32_t d = tile_distance(x0 + w / 2 - target_x, y0 + h / 2 - target_y);
-                if (d >= best || !can_place(p, *b, x0, y0, w, h) || walk.crosses(i, x0, y0, w, h)) {
-                    continue;
+    const bool walked = walk_ground(
+        p, walk,
+        [&](std::int32_t i, std::int32_t x, std::int32_t y) {
+            // Market sites beside this tile, both ways round.
+            for (const auto& [w, h] : {std::pair{bw, bh}, std::pair{bh, bw}}) {
+                for (const auto& [x0, y0] : sites_beside(x, y, w, h)) {
+                    const std::int32_t d = tile_distance(x0 + w / 2 - target_x, y0 + h / 2 - target_y);
+                    if (d >= best || !can_place(p, *b, x0, y0, w, h) || walk.crosses(i, x0, y0, w, h)) {
+                        continue;
+                    }
+                    best = d;
+                    best_end = i;
+                    site = {x0, y0, w, h};
                 }
-                best = d;
-                best_end = i;
-                site = {x0, y0, w, h};
             }
-        }
-    });
+        },
+        false, local ? std::optional{TilePos{target_x, target_y}} : std::nullopt);
     if (!walked || best_end < 0) {
         return false;
     }
     std::vector<BuildItem> road = walk.road_to(best_end);
     const std::size_t want = road.size();
+    const std::uint8_t rotation = site[2] == bw ? 0 : 1;
+    if (local) {
+        BuildOrder order;
+        order.player = p.player;
+        order.island = p.island;
+        order.orient_to_road = false;
+        order.items = std::move(road);
+        order.items.push_back(BuildItem{b->id, site[0], site[1], rotation, 0});
+        const auto plan = plan_build(m_world, m_buildings, order);
+        if (plan.city != p.city || plan.placed != want + 1 || build(p, std::move(order.items), false) != want + 1) {
+            return false;
+        }
+        slot_built(p, kSlotMarket);
+        push(p, kLayout, true);
+        return true;
+    }
     if (want != 0 && build(p, std::move(road), false) != want) {
         log(p, "fields: road to the market site at %d,%d not built", site[0], site[1]);
         return false;
     }
-    const std::uint8_t rotation = site[2] == bw ? 0 : 1;
     if (build(p, {BuildItem{b->id, site[0], site[1], rotation, 0}}, false) == 0) {
         log(p, "fields: market at %d,%d not built", site[0], site[1]);
         return false;

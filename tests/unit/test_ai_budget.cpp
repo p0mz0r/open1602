@@ -49,6 +49,41 @@ TEST_CASE("ai budget: a building is paid now and costs its running costs over th
     CHECK(!budget(3200, -50, 200).allows(church));
 }
 
+TEST_CASE("ai growth: investments follow disposable cash and positive recurring income") {
+    const Commitment house{100, 0};
+    Budget b = budget(10000, 100, 100);
+    CHECK(growth_batch(b, house) == 12);
+    b.reserved = 5000;
+    CHECK(growth_batch(b, house) == 8);
+    b.reserved = 8000;
+    CHECK(growth_batch(b, house) == 4);
+    b.reserved = 9000;
+    CHECK(growth_batch(b, house) == 0);
+    CHECK(growth_batch(budget(370000, -10, 300), house) == 0);
+    CHECK(growth_batch(budget(370000, 10, 300), Commitment{100, 10}) == 0);
+}
+
+TEST_CASE("ai frontier: expansion follows settled demand, usable land, disposable cash and income") {
+    const Commitment plan{500, 20};
+    Budget b = budget(10000, 100, 100);
+    CHECK(frontier_markets(b, plan, 50000, 160, 20) == 30);
+    CHECK(frontier_markets(b, plan, 50000, 80, 10) == 15);
+    CHECK(frontier_markets(b, plan, 50000, 0, 0) == 0);
+    CHECK(frontier_markets(b, plan, 5000, 160, 20) == 20);  // one market per 250 tiles
+    CHECK(frontier_markets(b, plan, 1500, 160, 20) == 0);
+    CHECK(frontier_markets(b, plan, 50000, 500, 50) == 87);  // no fixed cap since #946
+    b.net = 50;
+    CHECK(frontier_markets(b, plan, 50000, 160, 20) == 20);
+    b.net = 100;
+    b.reserved = 7000;
+    CHECK(frontier_markets(b, plan, 50000, 160, 20) == 15);
+    b.reserved = 8500;
+    CHECK(frontier_markets(b, plan, 50000, 160, 20) == 0);
+    b.reserved = 0;
+    b.net = plan.upkeep;
+    CHECK(frontier_markets(b, plan, 50000, 160, 20) == 0);
+}
+
 TEST_CASE("ai budget: what is set aside for a founding under way is not spent twice") {
     Commitment ship;
     ship.cost = 1500;

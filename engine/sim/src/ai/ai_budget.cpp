@@ -40,6 +40,32 @@ bool Budget::allows(const Commitment& c) const noexcept {
     return refusal(c) == Refusal::None;
 }
 
+std::uint32_t growth_batch(const Budget& budget, const Commitment& plan) noexcept {
+    const std::int64_t spare = budget.at(plan, 0) - budget.cushion();
+    const std::int64_t income = budget.net - plan.upkeep;
+    if (spare < 1000 || income <= 0 || !budget.allows(plan)) {
+        return 0;
+    }
+    if (spare >= 8000 && income >= kGrowIncome) {
+        return 12;
+    }
+    return spare >= 3000 && income >= kGrowIncome / 2 ? 8 : 4;
+}
+
+std::uint32_t frontier_markets(const Budget& budget, const Commitment& plan, std::uint32_t land, std::uint32_t houses,
+                               std::uint32_t farms) noexcept {
+    // Keep a working float after the road, market and next building. A field producer takes
+    // roughly four houses' room. Even a wealthy player must fill out the existing districts.
+    const std::uint32_t batch = growth_batch(budget, plan);
+    if (land < kGrowFrom || batch == 0) {
+        return 0;
+    }
+    // A one/two/three-block batch corresponds to four/three/two blocks per market.
+    const std::uint32_t density = 20 - batch;
+    // Overlapping market circles may cover the whole island; demand and cash gate the rest.
+    return std::min(land / (kGrowLand / 4), (houses + 4U * farms) / density);
+}
+
 Budget Engine::gold_budget(const AiPlayer& p) const {
     const Balance& bal = m_world.balance();
     Budget b;
