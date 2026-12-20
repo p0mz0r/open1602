@@ -2578,6 +2578,7 @@ bool Engine::need_houses(AiPlayer& p, std::uint32_t n) {
     if (b == nullptr || !unlocked(p, *b)) {
         return false;
     }
+    // step 4: keep upgrade materials before ordering another house.
     if (!affordable(p, *c, *b)) {
         // Open1602: a city whose houses wait for wood gets another woodcutter, one for every four
         // houses (a town's first roads and markets take the wood its one woodcutter makes).
@@ -3259,6 +3260,10 @@ bool Engine::service_gap(const City& c, const ComputerSlot& def) const {
     return doctor_gap(lacking, def.min_houses);
 }
 
+bool Engine::settling_district(const AiPlayer& p, const CityPlan& r) const {
+    return rivals() && !p.pirates && r.stage >= stage::kCitizens && r.slots[kSlotHouses].count >= kDistrictHouses;
+}
+
 bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov) {
     // A public building while fewer than n stand or houses lack it.
     City* c = current_city(p);
@@ -3286,12 +3291,14 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         r->flags |= def->flag;  // count only
     }
     SlotState& s = r->slots[which];
-    // P3.2: why a public building that lets houses rise into a class (gate_class) is not placed,
-    // each time the gate changes; "free" once it passes them all. Only the log.
-    const std::size_t gate = logging() ? gate_class(*def) : 0;
+    // A chapel in a new neighbourhood first serves settlers. Waiting for the
+    // citizens' goods here strands the entire pioneer batch without a chapel.
+    const bool settling =
+        which == kSlotKapelle && settling_district(p, *r) && !c->inhabitants.empty() && c->inhabitants[0] != 0;
+    const std::size_t gate = settling ? 1 : (rivals() || logging() ? gate_class(*def) : 0);
     const auto key = std::tuple{c->island, c->index, which};
     const auto held = [&](const char* why, unsigned ware) {
-        if (gate == 0) {
+        if (!logging() || gate == 0) {
             return false;
         }
         auto [it, fresh] = m_held_logged.try_emplace(key, why, ware);
@@ -3306,7 +3313,10 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     if (!(s.count < n || (r->flags & def->flag) == 0)) {
         return false;
     }
-    if (s.attempts >= 2) {
+    // Give a previously exhausted road search one chance to reach a pioneer
+    // from inside its block. A newly uncovered house reopens the search.
+    const bool relief = settling && m_buildings.first_house(1);
+    if (s.attempts >= (relief ? 3 : 2)) {
         held("attempts", 0);
         return false;
     }
@@ -3318,6 +3328,7 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
         held("locked", 0);
         return false;
     }
+    // step 4: preserve upgrade materials for higher services and already served pioneers.
     if (!affordable(p, *c, *b)) {
         if (held("cost", 0)) {
             log_rise_value(p, *c, *b, which, gate);
@@ -3334,17 +3345,19 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     // Open1602: nor one that lets houses rise into a class (a tavern, a theatre) before that
     // class's goods are made and in store (ascent_ready): until then it would only cost its gold
     // and running costs, and then lift houses whose people leave again.
-    if (rivals()) {
-        if (const std::size_t g = gate_class(*def); g != 0 && !ascent_ready(p, *c, g)) {
-            // A good of that class that none of its cities makes and no partner sells it gets from
-            // a colony: else the city waited at the settlers for the whole game, with the tobacco
-            // its citizens would want never made, and fifty thousand gold in hand.
-            // A good it can work from what it has in store gets its workshop first (workshop_for).
-            const std::uint8_t w = source_missing(p, *c, g);
-            held("ascent", w);
-            return w != 0 && (workshop_for(p, *c, w) ||
-                              want_colony(p, static_cast<std::uint8_t>(std::min<std::size_t>(g, 4)), true, false));
-        }
+    // In a mature district the settlers already consume these goods. If
+    // they are fully supplied, a local chapel can unblock a pioneer now.
+    const bool supplied = relief && c->inhabitants.size() > 1 && c->inhabitants[1] && c->satisfaction.size() > 1 &&
+                          ascent_open(c->food_ratio, c->satisfaction[1]) && !food_short(*c);
+    if (rivals() && gate != 0 && !supplied && !ascent_ready(p, *c, gate)) {
+        // A good of that class that none of its cities makes and no partner sells it gets from
+        // a colony: else the city waited at the settlers for the whole game, with the tobacco
+        // its citizens would want never made, and fifty thousand gold in hand.
+        // A good it can work from what it has in store gets its workshop first (workshop_for).
+        const std::uint8_t w = source_missing(p, *c, gate);
+        held("ascent", w);
+        return w != 0 && (workshop_for(p, *c, w) ||
+                          want_colony(p, static_cast<std::uint8_t>(std::min<std::size_t>(gate, 4)), true, false));
     }
     held("free", 0);
     if (plan_building(p, def->task, *b, which, false)) {
