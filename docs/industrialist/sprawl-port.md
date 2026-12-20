@@ -121,6 +121,8 @@ Phase 0 logged eight frontier markets for players 2, 7 and 9, four on giant isla
 
 [Search steps](../../measurements/industrialist-sprawl/steps/) isolates the additional cursor advances in mature Improved cities. Each twelve road segments earn another step up to the existing eight-step budget. The loop ends when the task changes.
 
+The extra steps raised mean ticks from 20.98 to 31.84 ms (+52%), average phase maximum from 203 to 229 ms, computer share from 84.0% to 90.4% and peak memory from 768 to 772 MB. Mean giant houses increased from 911 to 1,079, while residents rose from 20,113 to 20,575 on the giants and from 44,980 to 45,693 overall. Gold fell by 206k to 2.75 M. Phase 900 ended with one house lacking services (player 1, island 108, nine houses without market), against zero before. This is a material speed and cash cost for more building, and the extra housing has not filled proportionally.
+
 ### Construction ledger
 
 [Ledger comparison](../../measurements/industrialist-sprawl/ledger/) isolates booking temporary construction reservations. A successful build now accounts for the goods once. The changed arm is the new ledger baseline. The construction totals are stock units (32 per tonne) over the last 60 closed minutes per city, fewer for new cities. Ware 22 is tools, 23 wood and 24 bricks. Minutes are summed over the cities reporting each ware.
