@@ -1008,8 +1008,8 @@ int cmd_aggressor(const Args& args) {
         std::fprintf(stderr, "error: the running game's state in %s could not be read\n", in.string().c_str());
         return 1;
     }
-    static constexpr std::array<std::string_view, 5> kCharacters = {"none yet", "trader", "conqueror", "settler",
-                                                                    "aggressor"};
+    static constexpr std::array<std::string_view, 6> kCharacters = {"none yet", "trader",    "conqueror",
+                                                                    "settler",  "aggressor", "industrialist"};
     constexpr std::uint8_t kAggressor = 4;  // ai::character::kAggressor
     const auto character = [&](sim::PlayerId player) -> std::optional<std::uint8_t> {
         for (const sim::ComputerPlayers::View& v : simulation.computers().view()) {
