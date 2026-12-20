@@ -178,7 +178,8 @@ void Engine::arm_one(AiPlayer& p, City& c, Ship& s) {
     const std::uint32_t before = s.cannons;
     while (t != nullptr && s.cannons < t->ship.max_cannons && c.stock(cannons) > kTon + keep) {
         ++s.cannons;
-        remove_goods(c, cannons, kTon);
+        c.goods[cannons] -= kTon;
+        c.book(cannons, GoodsFlow::Construction, kTon);
         if (!rivals()) {
             break;
         }

@@ -1784,10 +1784,10 @@ void Engine::reserve(AiPlayer& p, const assets::BuildingType& b, std::int64_t ex
     player(p).money = money_plus(player(p).money, -std::int64_t{r.money});
     log(p, "city %u/%u: reserve %lld gold for building %u (money left %d)", r.island, r.city,
         static_cast<long long>(r.money), b.id, player(p).money);
-    r.wood = remove_goods(*c, m.wood, b.build_cost.wood);
-    r.bricks = remove_goods(*c, m.bricks, b.build_cost.bricks);
-    r.tools = remove_goods(*c, m.tools, b.build_cost.tools);
-    r.cannons = remove_goods(*c, m.cannons, b.build_cost.cannons);
+    r.wood = reserve_goods(p, *c, m.wood, b.build_cost.wood);
+    r.bricks = reserve_goods(p, *c, m.bricks, b.build_cost.bricks);
+    r.tools = reserve_goods(p, *c, m.tools, b.build_cost.tools);
+    r.cannons = reserve_goods(p, *c, m.cannons, b.build_cost.cannons);
 }
 
 void Engine::refund(AiPlayer& p) {
@@ -3197,7 +3197,7 @@ bool Engine::need_castle(AiPlayer& p, bool priority) {
             log(p, "plans its first castle: a near rival shows the stronger army (gold %d)", player(p).money);
         }
         reserve(p, *b);
-        p.reserved.bricks += remove_goods(*c, m.bricks, ring);
+        p.reserved.bricks += reserve_goods(p, *c, m.bricks, ring);
     }
     return true;
 }

@@ -1045,7 +1045,7 @@ private:
     [[nodiscard]] std::uint32_t island_region(std::uint16_t island, std::uint32_t nests) const;
     /// Goods into or out of a city without a trade (building costs, subsidies).
     void add_goods(City& c, std::uint8_t ware, std::uint32_t amount);
-    std::uint32_t remove_goods(City& c, std::uint8_t ware, std::uint32_t amount);
+    std::uint32_t reserve_goods(const AiPlayer& p, City& c, std::uint8_t ware, std::uint32_t amount);
     /// Behind the leading human, threatened.
     [[nodiscard]] bool behind(const AiPlayer& p) const;
     [[nodiscard]] bool outmatched(const AiPlayer& p);

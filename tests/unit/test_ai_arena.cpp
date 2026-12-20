@@ -354,6 +354,30 @@ std::vector<std::uint8_t> saved(const sim::ComputerPlayers& ai) {
 
 }  // namespace
 
+TEST_CASE("ai arena: only successful construction charges the city wood ledger") {
+    Arena a;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    std::uint64_t cost = 0;
+    for (int minute = 0; minute < 10; ++minute) {
+        run(s, 60'000);
+        for (const auto& event : s.take_construction_events()) {
+            // The founding ship pays for the Kontor.
+            if (event.kind == sim::ConstructionEvent::Kind::Placed && event.type && event.type->id != kKontor) {
+                cost += event.type->build_cost.wood;
+            }
+        }
+    }
+    const auto wood = a.buildings.materials().wood;
+    std::uint64_t booked = 0;
+    for (const auto& city : a.world.cities()) {
+        auto ledger = city.ledger;
+        ledger.close_minute(city.goods);
+        booked += ledger.totals(wood, 11).of(sim::GoodsFlow::Construction);
+    }
+    REQUIRE(cost > 0);
+    CHECK(booked == cost);
+}
+
 TEST_CASE("ai arena: two computers found their cities and build them up over half an hour") {
     Arena a;
     sim::Simulation s(a.world, a.buildings, a.figures);
@@ -691,11 +715,12 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // building task at a time: no second one takes over the search and reservation of the first (feedback 22).
             // With Rules::aggressors (its key in the rules) the aggressor dealt out among the characters; its
             // army against the strongest rival of either role, by level, and its staged raids.
+            // Construction is charged once, when a building goes up.
             // Market districts favour fire coverage or gaps between unprotected houses.
             // Improved computers build again the houses and markets they lost, and a market for houses left without
             // one.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0x2819c67e4fcf8b50ULL : 0x8b9bea71ede938a9ULL);
+                               s.state_hash(), aggressors ? 0xcb3f79be8d108e40ULL : 0x8f3c4f25d7a70598ULL);
         }
     }
 }
