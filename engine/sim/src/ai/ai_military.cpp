@@ -37,14 +37,20 @@ bool is_tower(const Tile& t) {
     return t.kind == kind::kTower || t.kind == kind::kTowerBeach || t.prod == prod::kTower;
 }
 
-/// Whether a ship lies within 16 tiles of the island's rectangle: farther out it reaches no beach
-/// tile of it (landing_beach's danger, and the ships off the island the landing log follows).
-bool near_island(const WorldIsland& isl, const Ship& o) {
+/// The tiles around an island's rectangle within which a ship lies off it (near_island).
+constexpr std::int32_t kNearIsland = 16;
+/// Open1602 (fleet_defense): a fleet already met counts as gone only half the ring farther out, so
+/// that a ship along the ring does not free and recall the defenders in turn.
+constexpr std::int32_t kFleetGoneRing = kNearIsland + kNearIsland / 2;
+
+/// Whether a ship lies within `ring` (16) tiles of the island's rectangle: farther out it reaches no
+/// beach tile of it (landing_beach's danger, and the ships off the island the landing log follows).
+bool near_island(const WorldIsland& isl, const Ship& o, std::int32_t ring = kNearIsland) {
     const auto ix0 = static_cast<std::int32_t>(isl.x);
     const auto iy0 = static_cast<std::int32_t>(isl.y);
     const auto ix1 = ix0 + static_cast<std::int32_t>(isl.map.width()) - 1;
     const auto iy1 = iy0 + static_cast<std::int32_t>(isl.map.height()) - 1;
-    return o.x >= ix0 - 16 && o.x <= ix1 + 16 && o.y >= iy0 - 16 && o.y <= iy1 + 16;
+    return o.x >= ix0 - ring && o.x <= ix1 + ring && o.y >= iy0 - ring && o.y <= iy1 + ring;
 }
 
 /// Counts one unit of `figure` in a list of figure and count (only the log).
@@ -2445,13 +2451,17 @@ void Engine::fleet_defense(AiPlayer& p) {
         }
         Threat t{c->island, c, 0, nullptr};
         const WorldIsland& isl = island_of(c->island);
+        // A fleet the island's defenders meet already is followed out to kFleetGoneRing.
+        const bool defended = std::ranges::any_of(
+            p.ships, [&](const ShipNote& n) { return n.mission == kMissionDefend && n.param == c->island; });
+        const std::int32_t ring = defended ? kFleetGoneRing : kNearIsland;
         std::int64_t best = -1;
         for (const Ship& o : m_world.ships()) {  // ai-view: gesehen: ships are drawn everywhere
             const assets::FigureType* type = armable(o);
             // Only a player at war (no peace and none offered), as peacetime_orders defends against:
             // end_war only offers peace, and a former enemy's ships, its armed traders too, are not
             // chased while the offer is pending (naval bench g11: 84 % of the passes).
-            if (type == nullptr || o.owner == p.player || o.sinking || o.held || !near_island(isl, o) ||
+            if (type == nullptr || o.owner == p.player || o.sinking || o.held || !near_island(isl, o, ring) ||
                 m_world.acts_as(o.owner, FactionBehaviour::Pirates) ||
                 !m_world.diplomacy().hostile(p.player, o.owner) ||
                 m_world.diplomacy().relation(p.player, o.owner).peace != Treaty::None) {

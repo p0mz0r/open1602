@@ -3284,3 +3284,23 @@ TEST_CASE("ai defense: fleet defense meets only a player at war, not a former en
     CHECK(!defends(sim::Treaty::Offered));   // its own offer after the war
     CHECK(!defends(sim::Treaty::Received));  // the former enemy's offer
 }
+
+TEST_CASE("ai defense: a defender stays while the enemy lingers just outside the ring, and is freed once it is far") {
+    // Naval bench g11: a hostile ship along the 16-tile ring around an island made its defender end
+    // "clear", go back to freight, and be sent again 110 to 650 s later (26 flips for one player).
+    FleetBoard b;
+    const std::uint32_t own = b.ship(kComputer, 41, 18);
+    const std::uint32_t enemy = b.ship(kHuman, 48, 34);  // within 16 tiles of island 0 (10..39)
+    b.start();
+    b.pass();
+    REQUIRE(b.note(own).mission == sim::ai::kMissionDefend);
+    b.move(enemy, 58, 45);  // 19 tiles east of the island: outside the ring, not clearly away
+    b.pass();
+    CHECK(b.note(own).mission == sim::ai::kMissionDefend);
+    b.move(enemy, 70, 45);  // 31 tiles away
+    b.pass();
+    CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+    b.move(enemy, 58, 45);  // back near, still outside the ring: no new defense
+    b.pass();
+    CHECK(b.note(own).mission != sim::ai::kMissionDefend);
+}

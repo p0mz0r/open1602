@@ -193,3 +193,5 @@ kDistrictHouses | engine/sim/src/ai/ai_tables.hpp | derived from: the largest de
 16 | engine/sim/src/ai/ai_sites.cpp | derived from: second probe one kOpenLandRange beyond the first at 10 tiles
 22 | engine/sim/src/ai/ai_sites.cpp | derived from: third probe one kOpenLandRange beyond the second at 16 tiles
 12 | engine/sim/src/ai/ai_core.cpp | derived from: one more search step per kZoneSpareHouses road segments, as in sprawl
+kNearIsland | engine/sim/src/ai/ai_military.cpp | derived from: near_island's 16 tiles around an island's rectangle, the ring within which a ship reaches a beach tile of it (landing_beach's danger), now named
+kFleetGoneRing | engine/sim/src/ai/ai_military.cpp | derived from: kNearIsland plus half of it, the hysteresis of fleet_defense: a fleet already met counts as gone only that far out
