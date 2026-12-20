@@ -1243,7 +1243,7 @@ std::optional<std::uint32_t> Fleet::freight_seconds(Ship ship, std::span<const R
         for (const auto code : course.path) {
             us += run_us(ship, code >> 4U, code & 0x0FU);
         }
-        ship.place(course.end_x, course.end_y);
+        ship.place(static_cast<std::uint32_t>(course.end_x), static_cast<std::uint32_t>(course.end_y));
         if (&stop == &stops.back()) {
             break;
         }

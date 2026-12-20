@@ -487,7 +487,6 @@ public:
     /// No estimate when a leg extends past the local course search.
     [[nodiscard]] std::optional<std::uint32_t> freight_seconds(Ship ship, std::span<const RouteStop> stops) const;
 
-
     [[nodiscard]] std::vector<ShipEvent> take_events() {
         std::vector<ShipEvent> e;
         e.swap(m_events);

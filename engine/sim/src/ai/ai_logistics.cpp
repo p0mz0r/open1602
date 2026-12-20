@@ -1355,8 +1355,7 @@ std::uint32_t Engine::partner_spare(AiPlayer& p, const City& c, std::uint8_t w, 
     return unbooked(p, c, w, spare, min_run);
 }
 
-std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare,
-                               std::uint32_t min_run) {
+std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare, std::uint32_t min_run) {
     // Every ship's route that loads there, the computer's own and other buyers': bought on its own
     // runs alone, every other purchase at a computer's Kontor still came back empty. Open1602 (C2):
     // a player sees only the Kontor's offer, not where others' ships are bound or what they carry,
@@ -1463,9 +1462,8 @@ std::uint64_t Engine::supply_need(AiPlayer& p, const City& c, std::uint8_t only)
         }
         std::uint32_t pickup = 0;
         const auto src = supply_source(p, c, w, &pickup);
-        if (src &&
-            static_cast<std::uint32_t>(std::ranges::count(routed, w)) <
-                supply_ships_for(p, c, w, *src, freight_forecast(p, c, m_world.cities()[*src]))) {
+        if (src && static_cast<std::uint32_t>(std::ranges::count(routed, w)) <
+                       supply_ships_for(p, c, w, *src, freight_forecast(p, c, m_world.cities()[*src]))) {
             return urgency;
         }
     }
@@ -1712,8 +1710,8 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                 auto from = std::pair<std::int32_t, std::int32_t>{s.x, s.y};
                 for (const RouteStop& stop : stops) {
                     // The log's estimate along the computer's own route.
-                    const auto at = city_point(
-                        *m_world.city(stop.target.island, stop.target.city));  // ai-view: Buchung: log
+                    const auto at =
+                        city_point(*m_world.city(stop.target.island, stop.target.city));  // ai-view: Buchung: log
                     seconds += sail_seconds(p, from, at, &s);
                     from = at;
                 }

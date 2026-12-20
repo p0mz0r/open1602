@@ -1460,9 +1460,8 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
         const auto def = need_def(slots(), slot, m_world.balance().computer_producers);
         const auto* mine = def ? by_id(def->fixed) : nullptr;
         const auto* market = by_id(id::kMarket);
-        return mine == nullptr || market == nullptr
-                   ? std::numeric_limits<std::int64_t>::max()
-                   : std::int64_t{mine->running_cost} + market->running_cost;
+        return mine == nullptr || market == nullptr ? std::numeric_limits<std::int64_t>::max()
+                                                    : std::int64_t{mine->running_cost} + market->running_cost;
     };
     if (rivals() && !p.pirates && r.stage >= stage::kCitizens && money >= stage_gold(8000) && !food_short(c) &&
         !island_of(c.island).header.deposits.empty()) {
@@ -2348,9 +2347,9 @@ bool Engine::more_food(AiPlayer& p, const City& c, const CityPlan& r, bool ahead
         return false;
     }
     const auto food = m_buildings.food_ware();
-    if (const auto inbound = food_inbound(p, c); inbound != 0 &&
-        std::min<std::uint64_t>(c.capacity, c.stock(food) + inbound) >=
-            std::uint64_t{demand(c, food)} * kFoodAheadMinutes) {
+    if (const auto inbound = food_inbound(p, c);
+        inbound != 0 && std::min<std::uint64_t>(c.capacity, c.stock(food) + inbound) >=
+                            std::uint64_t{demand(c, food)} * kFoodAheadMinutes) {
         return false;
     }
     const std::vector<ComputerProducer>& changes = m_world.balance().computer_producers;

@@ -3152,7 +3152,7 @@ TEST_CASE("ai: freight benchmark keeps urgent food direct and shares spare holds
             Engine engine(s, state);
             auto& p = g.p;
             auto& ship = g.world.ships().front();
-            for (int i = 0; i < occupied; ++i) {
+            for (std::size_t i = 0; i < static_cast<std::size_t>(occupied); ++i) {
                 ship.cargo[i] = {assets::ware::kWood, 50 * kTon};
             }
             auto& home = *g.world.city(g.west, 0);
@@ -3217,7 +3217,7 @@ TEST_CASE("ai: a city out of tools gets a small run from donors just over their 
     const auto tools = materials.tools;
     const auto bricks = materials.bricks;
     CHECK((run(tools, 23 * kTon, false) == std::pair{3U, 3U}));
-    CHECK((run(tools, 22 * kTon, false) == std::pair{0U, 0U}));  // 2 t spare: below kEmergencyRun
+    CHECK((run(tools, 22 * kTon, false) == std::pair{0U, 0U}));   // 2 t spare: below kEmergencyRun
     CHECK((run(bricks, 23 * kTon, false) == std::pair{0U, 0U}));  // other goods keep the full run
     CHECK((run(tools, 23 * kTon, true) == std::pair{0U, 0U}));    // a donor drawing its tools down
     CHECK((run(tools, 48 * kTon, true) == std::pair{20U, 20U}));  // still gives a full run
@@ -3393,8 +3393,8 @@ TEST_CASE("ai: freight benchmark with competing ports and recurring shortages") 
     using namespace sim::ai;
     constexpr auto food = assets::ware::kFood;
     for (const bool large : {false, true}) {
-        for (const auto& [ships, split, late] : {std::tuple{1, false, false}, {2, false, false}, {1, true, false},
-                                                 {2, true, false}, {2, true, true}}) {
+        for (const auto& [ships, split, late] :
+             {std::tuple{1, false, false}, {2, false, false}, {1, true, false}, {2, true, false}, {2, true, true}}) {
             FreightGame g(100, 100);
             auto& supplier = *g.world.city(1, 0);
             auto& home = *g.world.city(g.west, 0);
@@ -3493,13 +3493,16 @@ TEST_CASE("ai: food shortage with booked surplus or loaded ships due") {
         g.buildings = make_buildings(
             "  @Nummer: 13\n  Id: 21503\n  Kind: 14\n  Gfx: 100\n  Size: 1, 1\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 8\n    Rohstoff: 45\n    Rohmenge: 1\n"
-            "    Prodmenge: " + amount + "\n    Interval: 20\n  EndObj\n"
-            "  @Nummer: 14\n  Id: 20502\n  Kind: 14\n  Gfx: 101\n  Size: 1, 1\n"
-            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 9\n    Rohstoff: 8\n"
-            "    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n  EndObj\n"
-            "  @Nummer: 15\n  Id: 20503\n  Kind: 14\n  Gfx: 102\n  Size: 1, 1\n"
-            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 14\n    Rohstoff: 9\n"
-            "    Rohmenge: 2\n    Prodmenge: " + amount + "\n    Interval: 20\n  EndObj\n",
+            "    Prodmenge: " +
+                amount +
+                "\n    Interval: 20\n  EndObj\n"
+                "  @Nummer: 14\n  Id: 20502\n  Kind: 14\n  Gfx: 101\n  Size: 1, 1\n"
+                "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 9\n    Rohstoff: 8\n"
+                "    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n  EndObj\n"
+                "  @Nummer: 15\n  Id: 20503\n  Kind: 14\n  Gfx: 102\n  Size: 1, 1\n"
+                "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 14\n    Rohstoff: 9\n"
+                "    Rohmenge: 2\n    Prodmenge: " +
+                amount + "\n    Interval: 20\n  EndObj\n",
             "    Maxlager: 100\n", "Nahrung: 1.3\n");
         const auto source = g.add_coast_island(1, 30, 26, 26);
         const auto colony = g.add_coast_island(1, 60, 26, 26);
@@ -7455,13 +7458,15 @@ struct MineGame : Game {
     }
 
     const sim::MapCell& cell(int west, int south) const {
-        return world.islands()[p.island].map.top(road - west, row + south);
+        return world.islands()[p.island].map.top(static_cast<std::uint32_t>(road - west),
+                                                 static_cast<std::uint32_t>(row + south));
     }
 
     void put(std::uint32_t id, int west, int south, bool owned = true) {
         auto& map = world.island(p.island).map;
         REQUIRE(map.place(*buildings.by_id(id), road - west, row + south, 0, 0, owned ? kComputer : sim::kNoPlayer,
-                          owned ? p.city : sim::MapCell::kNoCity).ok());
+                          owned ? p.city : sim::MapCell::kNoCity)
+                    .ok());
     }
 
     void vein(int west, int south, bool owned = true, bool deep = false) {
