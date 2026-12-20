@@ -1512,6 +1512,17 @@ void Engine::missions(AiPlayer& p) {
                 }
                 break;
             }
+            case 3: {
+                // Open1602: a shelling of an outpost (raid_outpost) ends with the
+                // war or the outpost, so that the ship is free for freight again; the original's
+                // stayed on it for good.
+                const City* t = param_city(n.param);
+                if (rivals() && (t == nullptr || t->owner == p.player ||
+                                 m_world.diplomacy().relation(p.player, t->owner).peace == Treaty::Signed)) {
+                    mission_end(p, *s, n);
+                }
+                break;
+            }
             case 6:
                 plan_landing(p, *s, n);
                 break;

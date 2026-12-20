@@ -3018,3 +3018,41 @@ TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fi
     CHECK(left(false) == 3);
     CHECK(left(true) == 4);
 }
+
+TEST_CASE("ai defense: after peace a ship shelling an outpost is free for freight again") {
+    // raid_outpost sends a warship against a tiny outpost's Kontor (mission 3); a peace signed
+    // while it lay there left the mission on for good, so that no supply run or patrol took it.
+    const auto mission_after = [](bool peace) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 1, 14, kHuman, 1);
+        sim::Ship ship = sim::make_ship("Ship", 58, 24, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        ship.health = 50 * 32;
+        ship.order = sim::Target::building(1, 1, 14);
+        a.world.add_ship(ship);
+        if (!peace) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        }
+        REQUIRE(a.world.diplomacy().relation(kHuman, kComputer).peace ==
+                (peace ? sim::Treaty::Signed : sim::Treaty::None));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        sim::ai::ShipNote& n = p.ships.emplace_back();
+        n.id = a.world.ships().back().id;
+        n.mission = 3;
+        n.param = 1U << 8 | 1U;
+        n.counter = 10;
+        engine.logistics_for(p);
+        return p.ships.front().mission;
+    };
+    CHECK(mission_after(false) == 3);  // at war it shells on
+    CHECK(mission_after(true) == 0);
+}
