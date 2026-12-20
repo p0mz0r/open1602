@@ -83,7 +83,9 @@ inline constexpr std::uint32_t kStateWithRaidDeadline = kStateWithRaid + 1;
 /// Version 25: a city's guard post cursor of 32 bits (CityPlan::post_cursor), as an improved
 /// computer keeps a post for each of its markets; written only while a cursor is past 255.
 inline constexpr std::uint32_t kStateWithWidePostCursor = kStateWithRaidDeadline + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithWidePostCursor;
+/// Version 26: a ship on fleet defense (ShipNote::mission kMissionDefend); written only while one is.
+inline constexpr std::uint32_t kStateWithFleetDefense = kStateWithWidePostCursor + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithFleetDefense;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;

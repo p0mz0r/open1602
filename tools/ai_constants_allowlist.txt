@@ -160,6 +160,7 @@ kExpedition | engine/sim/src/ai/ai_engine.hpp | derived from: standing complemen
 16 | engine/sim/src/ai/ai_military.cpp | derived from: boarders considers the first sixteen soldiers in boarding range at the Kontor
 1000 | engine/sim/src/ai/ai_strategy.cpp | derived from: milliseconds per second to bound staging by kNearSeconds
 kStateWithWidePostCursor | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 24 (kStateWithRaidDeadline + 1), for the 32-bit guard post cursor
+kStateWithFleetDefense | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 25 (kStateWithWidePostCursor + 1), for a ship on fleet defense (kMissionDefend)
 kCartInside | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile inside the market's circle (the former per-market inside mask)
 kCartReached | engine/sim/src/ai/ai_engine.hpp | derived from: the bit of a cart area tile the market's carts reach on roads (the former per-market reach mask)
 kTried | engine/sim/src/ai/ai_sites.cpp | derived from: the largest std::uint8_t NeedDef::attempts, so a mine search that failed blocks the slot past any computer order's attempts (develop_mine)
