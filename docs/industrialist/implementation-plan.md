@@ -111,6 +111,8 @@ Run matched choices at fixed difficulty with all five characters. Include a prof
 
 ## 6. Defense, retaliation and peace
 
+Shared tactics results: [defense.md](defense.md).
+
 - In `ai_military.cpp`, test a surprise landing with and without local reserves. Compare affordable towers, nearby ships and existing guards. Protect civilian supply and avoid stripping another threatened island.
 - Use current war readiness in `ai_strategy.cpp`. For Industrialist, weigh observed attacks, trusted trading relationships and essential land. Defer elective war during recovery. Use existing relationship history where sufficient. Avoid permanent hostility from stale sightings.
 - Compare small and large enemy yards. Concentrate available ships, repair damaged vessels and coordinate landings with support. Test reinforcement failure and withdrawal. After peace, release excess troops where permitted and return ships to freight. Respect fixed armies and hidden cargo.
