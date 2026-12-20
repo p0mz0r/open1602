@@ -109,6 +109,13 @@ A game for a computer that joins or resyncs is written in two steps (`sim::encod
 gets the game with the frames the host ran meanwhile; after `SessionConfig::pack_wait_ms` (5 s in
 the game) the host waits for it.
 
+The computers' whole-island scans use the same block revisions. `free_land`, the land an island
+leaves a colony, which the colony plan asks for about seven islands at a time, counts a block again
+only after its revision changed; the road layout and the survey test a tile's city before decoding
+the tile. On the 9 Gigantes save (30 game minutes, llvm-mingw Clang, Windows, 2026-12) the
+computers took 2.5 ms a tick instead of 10.9 ms and the whole tick 4.6 ms instead of 13.1 ms, with
+the same state hash.
+
 ### Drawing
 
 The game with the dense world, SDL's software renderer (no GPU), vsync off, speed 1:
