@@ -3342,3 +3342,57 @@ TEST_CASE("ai defense: a fleet with no ship to send against it is logged once, a
     b.pass();
     CHECK(b.engine->fleet_lines_for() == 3);  // a new threat
 }
+
+TEST_CASE("ai defense: troops for a colony go on the nearest well armed free ship, not the strongest far away") {
+    // Step 6 (rest): best_armed_ship sent the strongest free ship, wherever it lay, while a ship
+    // at the home's Kontor could take the troops at once.
+    const auto sent = [](std::uint8_t near_cannons, bool enemy_ship) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 2, 14, kComputer, 1);
+        a.build(kMarket, 10, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        a.add(kHuman, 2 * (60 + 20), 2 * (10 + 25), 1);
+        a.add(kHuman, 2 * (60 + 21), 2 * (10 + 25), 1);
+        const auto add_ship = [&](std::uint32_t x, std::uint32_t y, std::uint8_t cannons) {
+            sim::Ship ship = sim::make_ship("Ship", x, y, kShipFigure, kComputer, 2);
+            ship.cargo.resize(4);
+            ship.cannons = cannons;
+            ship.health = 50 * 32;
+            a.world.add_ship(ship);
+            return a.world.ships().back().id;
+        };
+        const std::uint32_t far = add_ship(50, 46, 6);              // the strongest, 20 tiles out
+        const std::uint32_t near = add_ship(41, 25, near_cannons);  // at the home's Kontor
+        if (enemy_ship) {  // off the colony, at war: 16 against the near ship's 10 and the far one's 20
+            sim::Ship ship = sim::make_ship("Enemy", 75, 44, kShipFigure, kHuman, 2);
+            ship.cargo.resize(4);
+            ship.cannons = 4;
+            ship.health = 50 * 32;
+            a.world.add_ship(ship);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.recruit_cursor = 0;  // the next city is the colony
+        p.ships.emplace_back().id = far;
+        p.ships.emplace_back().id = near;
+        engine.recruit_for(p);
+        const auto mission = [&](std::uint32_t id) {
+            return std::ranges::find(p.ships, id, &sim::ai::ShipNote::id)->mission;
+        };
+        return mission(near) == 1 ? 'n' : mission(far) == 1 ? 'f' : '-';
+    };
+    CHECK(sent(4, false) == 'n');
+    CHECK(sent(1, false) == 'n');  // nothing on the way: any healthy armed ship will do
+    CHECK(sent(1, true) == 'f');   // too weak for the enemy off the colony: the strong one goes
+}
