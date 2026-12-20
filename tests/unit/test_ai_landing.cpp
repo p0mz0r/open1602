@@ -2994,3 +2994,27 @@ TEST_CASE("ai defense: a colony short of soldiers against a landing gets troops 
     CHECK(!sends({.supply = true}));  // civilian supply goes on
     CHECK(!sends({.home_threat = true}));
 }
+
+TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fixed army") {
+    const auto left = [](bool fixed) {
+        Coast a;
+        a.figures = make_figures(false, nullptr, false, "5");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        a.world.player(kComputer)->money = -2000;
+        if (fixed) {
+            a.world.player(kComputer)->scenario.flags = sim::scenario_flag::kFixedArmy;
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        engine.recruit_for(p);
+        return a.soldiers_on(kComputer, 0);
+    };
+    CHECK(left(false) == 3);
+    CHECK(left(true) == 4);
+}

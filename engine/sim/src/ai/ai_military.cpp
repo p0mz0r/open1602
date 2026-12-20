@@ -828,7 +828,8 @@ void Engine::recruit(AiPlayer& p) {
     // Open1602: an improved computer deep in debt with its gold still falling disbands a soldier
     // every few seconds, as a player cuts the army's upkeep, down to half its inhabitants' army;
     // not while a war or a threat is worth the debt. An army beyond its budget otherwise only
-    // stops growing: disbanding costs gold, and the budget moves with the goal.
+    // stops growing: disbanding costs gold, and the budget moves with the goal. A scenario's fixed
+    // army (army_target) stays whole; it only adds nothing while in debt.
     const std::int32_t upkeep = rivals() ? military_cost(p) : 0;
     const std::int32_t budget = upkeep != 0 ? army_budget(p) : 0;
     if (rivals() && net_income(p) < 0 && player(p).money < -1000 && !war_economy(p)) {
@@ -848,7 +849,7 @@ void Engine::recruit(AiPlayer& p) {
             const std::uint32_t keep_cost = f->unit_upkeep(type->kind);
             return keep_cost != 0 && keep_cost * kDisbandPaybackMinutes >= f->unit_cost(type->kind);
         };
-        if (units > keep) {
+        if (units > keep && !player(p).scenario.has(scenario_flag::kFixedArmy)) {
             for (const Soldier& s : m_world.soldiers()) {
                 if (s.owner == p.player && !s.away() && !s.dying() && pays_back(s)) {
                     SoldierCommand cmd;
