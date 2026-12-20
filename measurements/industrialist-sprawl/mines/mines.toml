@@ -1,0 +1,32 @@
+# Mine chains on the giant islands (implementation plan, step 3), against the step 0 baseline.
+# Like the baseline: three phases, no verdict.json, no significance claim.
+question = "What does the mine-chain port change on the 9 Gigantes islands in 120 minutes: mines, markets, inhabitants, gold, debt, tick cost?"
+
+[start]
+save = "giants.o1602"   # build/giant/giants.o1602, as in ../baseline/baseline.toml
+sha256 = "fddba221b8f15ea1074cd98b53923b1168f30fa8b11c74cbdd1d2665425d9b87"
+
+[[arm]]
+name = "mine"
+source = "p0mz0r/industrialist 0e81278b (mine-chain port merge 83dd5e97 + early-mine income gate, no ore log)"
+exe = "build/giant/mines/o1602-tool-0e81278b.exe (frozen copy of build/mingw)"
+toolchain = "llvm-mingw-20261202 clang, Release (build/mingw)"
+sha256 = "aa3c7c0654ebcefa2f9136b35d12478e9e80b3a3e2d7260abb725dc4b26cd2b6"
+
+[[arm]]
+name = "ind"
+source = "the baseline ind arm, rerun alongside for tick times (../baseline/baseline.toml)"
+exe = "build/giant/ind-bin/o1602-tool.exe"
+sha256 = "9450f2e5a24733f66c56b30ff71c69b3e4a5ae2e780347c5c0527644edf2e593"
+
+[runs]
+command = "o1602-tool bench giants.o1602 --minutes 120 --period 5 --per-player --ai-phase P --out ARM-pP.o1602"
+phases = [0, 300, 900]
+script = """powershell -Command "& measurements/industrialist-sprawl/baseline/run.ps1 -Arms @{mine='build\\giant\\mines\\o1602-tool-0e81278b.exe'; ind='build\\giant\\ind-bin\\o1602-tool.exe'} -Trace mine -Out build\\giant\\mines" """
+traced = "mine-trace: phase 0 with O1602_AI_LOG=1, alone after the untraced runs; end state hash 1eeaa0aa914a1b76 = mine-p0"
+wall = "untraced 22:43:34-23:40:19 (57 min, 6 at once); trace 23:40-00:58 (78 min); build/giant/mines/wall.txt"
+reproduced = "ind rerun: state hashes 03372d45, bdf85772, fcca61e7 and end saves byte-identical to ../baseline"
+launch = "detached via Win32_Process.Create; the 6 untraced runs at once, then mine-trace (phase 0, O1602_AI_LOG=1) alone"
+host = "Ryzen 7 2700X (8 cores, 16 threads), 64 GB; the desktop game (open1602.exe) was also running"
+cities = "o1602-tool-0e81278b.exe state ARM-pP.o1602 --city-metrics > ARM-pP.cities.txt (start-metrics.txt copied from build/giant)"
+summary = "python ../baseline/metrics.py build/giant/mines > summary.jsonl"

@@ -29,16 +29,38 @@ TRACE = {
 }
 
 
+MINE_KEYS = ("mine_sites", "mine_markets")
+
+
+def on_giant(line):
+    """A mine line carries no island, only island-local coordinates "at X,Y". Every island but the
+    nine giants is 100x90 (`o1602-tool islands giants.o1602`), so X >= 100 or Y >= 90 is a giant;
+    a site in a giant's top-left 100x90 corner counts as off it."""
+    x, y = map(int, re.search(r" at (\d+),(\d+)", line).groups())
+    return x >= 100 or y >= 90
+
+
 def trace_counts(path, until=None):
-    """Distinct keys per pattern, from lines up to game second `until`."""
+    """Distinct keys per pattern, from lines up to game second `until`; for the mine patterns
+    also per player and on the giant islands."""
     keys = {k: set() for k in TRACE}
+    giant = {k: set() for k in MINE_KEYS}
     for line in path.read_text(errors="replace").splitlines():
         if until is not None and (t := re.match(r"\[ai \d+ (\d+)s\]", line)) and int(t[1]) > until:
             break
         for k, v in TRACE.items():
             if m := re.match(v, line):
                 keys[k].add(m.groups())
-    return {k: len(v) for k, v in keys.items()}
+                if k in MINE_KEYS and on_giant(line):
+                    giant[k].add(m.groups())
+    out = {k: len(v) for k, v in keys.items()}
+    for k in MINE_KEYS:
+        per = {}
+        for g in keys[k]:
+            per[g[0]] = per.get(g[0], 0) + 1
+        out[k + "_by_player"] = per
+        out[k + "_giant"] = len(giant[k])
+    return out
 
 
 def bench(path):
@@ -115,6 +137,14 @@ def demo():
     assert BUILT.match("  use 22403 deep_ore_mine: 8 built, 93% mean")[1] == "deep_ore_mine"
     d = re.match(TRACE["district_batches"], "[ai 9 31508s] city 486/0: district batch 12 food 420/537 pioneers 9: food")
     assert d.groups() == ("9", "486/0", "12")
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp) / "t.trace"
+        t.write_text("[ai 2 1s] mine 7: market at 101,2 towards 3,4\n[ai 4 2s] mine 7 at 5,5 with 2 road tiles\n"
+                     "[ai 2 2s] mine 7: market at 101,2 towards 3,4\n[ai 2 2s] mine 7: market at 1,2 towards 3,95\n")
+        n = trace_counts(t)
+        assert n["mine_markets"] == 2 and n["mine_markets_giant"] == 1 and n["mine_markets_by_player"] == {"2": 2}
+        assert n["mine_sites"] == 1 and n["mine_sites_giant"] == 0
 
 
 if __name__ == "__main__":
