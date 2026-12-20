@@ -3525,3 +3525,46 @@ TEST_CASE("ai defense: under a fleet threat a ship bringing food home keeps on, 
     CHECK(run_home(false) != 0);
     CHECK(run_home(false) <= 30);  // drafted, it berthed only after the fight, at 50 s
 }
+
+TEST_CASE("ai ships: a ship sails goods home past an armed enemy at war only if it outguns it") {
+    // Naval bench (round 2): a warship on a supply run and an unarmed one taking soldiers home were
+    // sunk on the way. A ship with goods for home and an armed enemy at war off the home Kontor: an
+    // unarmed one waits, an armed one that outguns the enemy sails, and so does any once the war ends.
+    const auto sent = [](std::uint8_t cannons, sim::Treaty peace) {
+        FleetBoard b;
+        const std::uint32_t carrier = b.ship(kComputer, 41, 46);
+        sim::Ship& c = *b.a.world.ship(carrier);
+        c.cannons = cannons;
+        c.cargo[0].ware = b.a.buildings.food_ware();
+        c.cargo[0].amount = 10 * 32;
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        sim::Ship& e = *b.a.world.ship(b.ship(kHuman, 48, 34));
+        e.health = 50 * 16;  // half sunk
+        b.start(peace);
+        b.pass();
+        return b.a.world.ship(carrier)->order == sim::Target::city_of(0, 0);
+    };
+    CHECK(!sent(0, sim::Treaty::None));
+    CHECK(sent(6, sim::Treaty::None));
+    CHECK(sent(0, sim::Treaty::Offered));  // the war is over: its offer of peace is pending
+}
+
+TEST_CASE("ai ships: soldiers aboard an unarmed ship wait for home while an armed enemy at war lies off it") {
+    const auto sent = [](sim::Treaty peace) {
+        FleetBoard b;
+        const std::uint32_t ship = b.ship(kComputer, 41, 46);
+        sim::Ship& s = *b.a.world.ship(ship);
+        s.cannons = 0;
+        for (std::size_t k = 0; k < 2; ++k) {
+            s.cargo[k].ware = assets::unit_ware(kSword);
+            s.cargo[k].amount = sim::kHoldCapacity;
+        }
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        b.a.world.ship(b.ship(kHuman, 48, 34))->health = 50 * 16;
+        b.start(peace);
+        b.pass();
+        return b.a.world.ship(ship)->order == sim::Target::city_of(0, 0);
+    };
+    CHECK(!sent(sim::Treaty::None));
+    CHECK(sent(sim::Treaty::Offered));
+}

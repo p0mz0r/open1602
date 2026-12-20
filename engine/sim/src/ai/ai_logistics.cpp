@@ -703,6 +703,13 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
         }
         return s.cannons < best_cannons;
     };
+    // Open1602: an improved computer sends no ship past a danger near it or the home Kontor that it
+    // does not outgun (sails_safe); a stronger one goes, or the run waits.
+    const City* home = home_city(p);
+    const auto unsafe = [&](const Ship& s) {
+        // At the home Kontor it only unloads; a run out of it is weighed in supply_source.
+        return rivals() && home != nullptr && !ship_at_city(s, *home) && !sails_safe(p, s, city_point(*home));
+    };
     for (Ship* s : own_ships(p)) {
         ShipNote& n = note(p, s->id);
         if (!ship_idle(p, *s)) {
@@ -712,7 +719,7 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
             --n.cooldown;
             continue;
         }
-        if (healthy && health128(*s) <= kHealthy) {
+        if ((healthy && health128(*s) <= kHealthy) || unsafe(*s)) {
             continue;
         }
         if (fewer(*s)) {
@@ -728,7 +735,7 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
         const ShipNote& n = note(p, s->id);
         // Taking patrols while they sailed turned them into supply runs about twice as often as
         // in the original (62 against 33 new jobs in game10.gam over 31 minutes, 2026-10-27).
-        if (!n.patrol || ship_moving(*s) || !s->route.active || (healthy && health128(*s) <= kHealthy)) {
+        if (!n.patrol || ship_moving(*s) || !s->route.active || (healthy && health128(*s) <= kHealthy) || unsafe(*s)) {
             continue;
         }
         if (n.counter < best_counter) {
@@ -745,7 +752,7 @@ Ship* Engine::pick_logistics_ship(AiPlayer& p, bool healthy) {
     // 99 t of the tobacco its home city waited for.
     for (Ship* s : own_ships(p)) {
         const ShipNote& n = note(p, s->id);
-        if (!n.patrol || !s->route.active || (healthy && health128(*s) <= kHealthy)) {
+        if (!n.patrol || !s->route.active || (healthy && health128(*s) <= kHealthy) || unsafe(*s)) {
             continue;
         }
         if (fewer(*s)) {
@@ -917,7 +924,8 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
         std::uint64_t best_cost = 0;
         for (std::size_t i = 0; i < cities.size(); ++i) {
             const City& c = cities[i];
-            if (c.island == to.island) {
+            // Open1602: nor from a port with a danger the ship does not outgun (sails_safe).
+            if (c.island == to.island || (ship != nullptr && !sails_safe(p, *ship, city_point(c)))) {
                 continue;
             }
             if (c.owner == p.player) {
