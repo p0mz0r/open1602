@@ -1,0 +1,21 @@
+# District placement on the baseline save. Three phases of one mechanism case, no verdict.
+question = "Which market districts do Improved computers select during normal stage growth on 9 Gigantes?"
+
+[start]
+save = "giants.o1602"
+sha256 = "fddba221b8f15ea1074cd98b53923b1168f30fa8b11c74cbdd1d2665425d9b87"
+
+[[arm]]
+name = "district"
+source = "p0mz0r/districts f85211cd on 6e93dd60, tests through 5c6254f6"
+toolchain = "llvm-mingw-20261202 clang, Release -O3, static zlib (C:/tmp/open1602-release-deps)"
+sha256 = "72857733e1da30ca2ec812329d9e21bc46a69ccb75ac0852f779b78d92e49981"
+baseline = "../baseline/summary.jsonl, arm ind. Read ind-p*.o1602 again for service coverage."
+
+[runs]
+command = "o1602-tool bench giants.o1602 --minutes 120 --period 5 --per-player --ai-phase P --out district-pP.o1602"
+phases = [0, 300, 900]
+traced = "phase 0 again with O1602_AI_LOG=1. Count distinct (player, city, market centre) selected, including replanning after load."
+script = "run.ps1"
+cities = "o1602-tool state NAME.o1602 --towns --city-metrics > NAME.cities.txt"
+summary = "python -B metrics.py build/giant > summary.jsonl"

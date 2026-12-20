@@ -38,3 +38,17 @@ Over all cities, mines rose from 38 to 48 in `ind` phase 0, all of them off the 
 **Supplied-resident proxy.** This is bench's per-player class content value, not fulfilment. Residents in classes at full content (128) were 48%, 70% and 64% in `ind` and 68%, 66% and 71% in `spr`. It is a snapshot at minute 120 and swings between phases.
 
 **Reading.** On the giant islands `ind` adds about 3,500 inhabitants and 100 houses, builds no mine there and adds about 50 markets. `spr` adds about 7,600 inhabitants and 520 houses, 7 to 9 mines and about 80 markets. The mine chains, frontier markets and district batches appear only in `spr`. `spr` also ends with 9% more inhabitants overall, 0.1 to 0.2 M less gold and about 9% higher running costs. It costs about 40% more mean tick time (31 vs 22 ms), with the computers' share at 89% against 83%. Memory is equal within 2%. These are mechanism-level results from 3 phases of one save, not a significance claim. The `spr` binary is an older uncommitted state, so ports from `4047a1c0` or the aggressor worktree may differ. Sprawl's `reserve_goods` is not part of `ind`. Landing it changes the goods ledger and requires a new baseline.
+
+## Districts (step 3)
+
+[Runs and per-city results](../../measurements/industrialist-sprawl/districts/) from the same save and commands as above. Each pair is baseline `ind` to `f85211cd`, which also includes mine chains and small tool runs. Housing follows normal stage orders. Rolling growth and the material budget are still absent.
+
+| Phase | Inhabitants | Giant-island inhabitants | Giant-island houses | Gold |
+|---|---:|---:|---:|---:|
+| 0 | 45,677 → 44,013 | 19,871 → 19,843 | 908 → 905 | 3,089,793 → 2,965,335 |
+| 300 | 45,444 → 45,029 | 19,609 → 20,139 | 897 → 946 | 3,076,037 → 3,026,877 |
+| 900 | 45,056 → 44,748 | 19,495 → 20,462 | 888 → 936 | 3,062,606 → 2,931,338 |
+
+Phase 0 selected 37 distinct district centres in 20 cities, 10 centres on giant islands. This counts each player, city and market centre once, including plans on load. Selection does not imply a house was built. Tracing produced a byte-identical end save. All six untraced saves reported zero houses lacking services for their current class (`--towns`).
+
+Giant islands gained houses against baseline in two phases. Total inhabitants and gold were lower in all three. Mean ticks ran 15.0–17.2 ms and memory peaked at 767–772 MB with at most three district runs together and other work on the machine. The baseline ran eight together. These are mechanism observations from one save.
