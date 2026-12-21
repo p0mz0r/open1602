@@ -2443,21 +2443,35 @@ Engine::MaterialBudget Engine::upgrade_materials(const City& c, std::uint32_t ba
     // must be satisfied and served. Materials are precisely what we are planning for.
     std::array<std::uint32_t, assets::kMaxResidentClasses> ready{};
     const auto tiers = std::min(classes.size(), ready.size());
+    // Within an Improved tick houses change only through execute(), which drops the counts.
+    const bool reuse = m_in_tick && rivals();
+    const auto counted = std::ranges::find_if(
+        m_upgrade_ready, [&](const UpgradeReady& u) { return u.island == c.island && u.city == c.index; });
+    if (reuse && counted != m_upgrade_ready.end()) {
+        ready = counted->ready;
+    } else {
+        for (const House& h : m_world.houses()) {  // ai-view: eigen: only the current city's houses
+            if (h.island != c.island || h.city != c.index) {
+                continue;
+            }
+            const auto next = std::size_t{h.resident_class} + 1;
+            if (next >= tiers || !classes[next - 1].max_per_house ||
+                h.inhabitants() < classes[next - 1].max_per_house) {
+                continue;
+            }
+            const auto content = next < c.satisfaction.size() ? c.satisfaction[next] : kFullSupply;
+            if (ascent_open(c.food_ratio, content) && growth_rate(c, h) > 0 &&
+                has_services(h, m_buildings, static_cast<std::uint8_t>(next))) {
+                ++ready[next];
+            }
+        }
+        if (reuse) {
+            m_upgrade_ready.push_back({c.island, c.index, ready});
+        }
+    }
     const auto limit = std::max(1U, batch);
-    for (const House& h : m_world.houses()) {  // ai-view: eigen: only the current city's houses
-        if (h.island != c.island || h.city != c.index) {
-            continue;
-        }
-        const auto next = std::size_t{h.resident_class} + 1;
-        if (next >= tiers || ready[next] >= limit || !classes[next - 1].max_per_house ||
-            h.inhabitants() < classes[next - 1].max_per_house) {
-            continue;
-        }
-        const auto content = next < c.satisfaction.size() ? c.satisfaction[next] : kFullSupply;
-        if (ascent_open(c.food_ratio, content) && growth_rate(c, h) > 0 &&
-            has_services(h, m_buildings, static_cast<std::uint8_t>(next))) {
-            ++ready[next];
-        }
+    for (auto& n : ready) {
+        n = std::min(n, limit);
     }
     for (std::size_t k = 1; k < tiers; ++k) {
         const auto* target = ready[k] ? m_buildings.first_house(k) : nullptr;

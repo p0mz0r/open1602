@@ -31,6 +31,7 @@
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/figure_table.hpp"
+#include "o1602/assets/resident_classes.hpp"
 #include "o1602/sim/computer_orders.hpp"
 #include "o1602/sim/computer_slots.hpp"
 #include "o1602/sim/construction.hpp"
@@ -2210,6 +2211,14 @@ private:
     };
     [[nodiscard]] const Census* census() const;
     mutable Census m_census;
+    /// upgrade_materials' eligible ascents by class, counted once per city within an Improved tick
+    /// and dropped with the census.
+    struct UpgradeReady {
+        std::uint16_t island = 0;
+        std::uint8_t city = 0;
+        std::array<std::uint32_t, assets::kMaxResidentClasses> ready{};
+    };
+    mutable std::vector<UpgradeReady> m_upgrade_ready;
     /// overview() by player: built from the cities' closed minutes only, for the minutes closed
     /// before `minute` and the cities in `cities`, so a saved game rebuilds the same one.
     struct OverviewCache {
