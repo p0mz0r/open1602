@@ -1,0 +1,11 @@
+arm,city,start_people,end_people,start_houses,end_houses,batch_reports,housing_orders
+settler,486/0,1279,1705,83,94,1886,5
+settler,487/0,0,23,0,15,0,0
+settler,521/0,0,137,0,34,0,0
+settler,522/0,602,1267,50,66,3876,14
+settler,7/0,1308,2286,111,149,2735,42
+industrialist,486/0,1279,1797,83,83,0,0
+industrialist,487/0,0,41,0,14,0,0
+industrialist,521/0,0,137,0,36,0,0
+industrialist,522/0,602,1061,50,50,0,0
+industrialist,7/0,1308,1923,111,147,6666,41

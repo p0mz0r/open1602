@@ -13,6 +13,7 @@
 #include "ai_tables.hpp"
 #include "ai_view.hpp"
 
+#include "o1602/assets/resident_classes.hpp"
 #include "o1602/sim/consumption.hpp"
 #include "o1602/sim/disasters.hpp"
 #include "o1602/sim/goods_statistics.hpp"
@@ -138,16 +139,16 @@ void Engine::refresh_city(AiPlayer& p) {
     City* c = current_city(p);
     CityPlan* r = current_plan(p);
     if (c != nullptr && r != nullptr) {
-        assets::BuildingType::BuildCost materials{};
-        if (settling_district(p, *r) && m_buildings.first_house(1)) {
-            const TownZone idle{};
-            const auto batch = growth_batch(gold_budget(p), {});
-            materials = growth_materials(p, *c, *r, batch ? town_zone(p) : idle, batch);
-        }
+        MaterialBudget materials;
         const bool improved = rivals() && !p.pirates;
-        materials.tools = std::max(materials.tools, tool_stock(p, *c, *r));
+        if (improved) {
+            const auto batch =
+                settling_district(p, *r) && m_buildings.first_house(1) ? growth_batch(gold_budget(p), {}) : 0U;
+            materials = growth_materials(*c, *r, batch ? town_zone(p) : TownZone{}, batch);
+        }
+        materials.forecast.tools = std::max(materials.forecast.tools, tool_stock(p, *c, *r));
         buy_settings(p, *c, *r, materials);
-        sell_settings(p, *c, improved ? materials : assets::BuildingType::BuildCost{});
+        sell_settings(p, *c, improved ? materials.forecast : assets::BuildingType::BuildCost{});
         production_switches(p, *c);
         shed_producers(p, *c);
         shed_public(p, *c);
@@ -218,7 +219,8 @@ std::uint32_t Engine::tool_stock(const AiPlayer& p, const City& c, const CityPla
     return rivals() && !p.pirates ? tool_floor(tools, r.slots[kSlotHouses].count) : tools;
 }
 
-void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const assets::BuildingType::BuildCost& materials) {
+void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudget& budget) {
+    const auto& materials = budget.forecast;
     const std::uint32_t level = kontor_level(c);
     if (level == 0 || !c.warehouse_x || !c.warehouse_y) {
         return;
@@ -262,17 +264,23 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const assets::Build
     }
     const auto wood = r.slots[kSlotSmelter].count < 2 ? 20U * kTon : 0U;
     const auto bricks = r.slots[kSlotStonemason].count < 2 ? (civ + 1) * 10 * kTon : 0U;
-    want(m.tools, materials.tools);
-    // Open1602: an improved computer whose free tools no longer pay for a house and a settler's
-    // upgrade offers the full price, which draws the free trader first (trader_sell_amount).
+    // Retain the early tools bid for a new lot. A waiting ascent at any tier can
+    // also bid full price for the specific materials it lacks.
     const auto* house = by_id(id::kHouse);
     const auto* settler = m_buildings.first_house(1);
-    if (rivals() && !p.pirates && !wanted.empty() && wanted.back().ware == m.tools && house && settler &&
-        c.available(m.tools) < std::uint64_t{house->build_cost.tools} + settler->build_cost.tools) {
-        wanted.back().urgent = true;
+    const auto material = [&](std::uint8_t w, std::uint32_t target, std::uint64_t urgent) {
+        want(w, target);
+        if (rivals() && !p.pirates && !wanted.empty() && wanted.back().ware == w && c.available(w) < urgent) {
+            wanted.back().urgent = true;
+        }
+    };
+    const auto tools = house && settler ? std::uint64_t{house->build_cost.tools} + settler->build_cost.tools : 0;
+    material(m.tools, materials.tools, std::max<std::uint64_t>(tools, budget.keep.tools));
+    material(m.wood, std::max(wood, materials.wood), budget.keep.wood);
+    material(m.bricks, std::max(bricks, materials.bricks), budget.keep.bricks);
+    if (materials.cannons) {
+        want(m.cannons, materials.cannons);
     }
-    want(m.wood, std::max(wood, materials.wood));
-    want(m.bricks, std::max(bricks, materials.bricks));
     if (population(c) >= 25) {
         want(ware::kCloth, std::max(8 * demand(c, ware::kCloth), std::uint32_t{10 * kTon}));
     }
@@ -342,8 +350,8 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const assets::Build
         // The full price of an urgent purchase goes back to the default once it is no longer
         // urgent: buying switched off and on again takes the default price.
         const std::uint16_t full = trade_price_range(m_world, w).max;
-        const bool lower = rivals() && !p.pirates && w == m.tools && !it->urgent && t != nullptr && t->buy &&
-                           full != 0 && t->buy_price == full;
+        const bool lower = rivals() && !p.pirates && (w == m.tools || w == m.wood || w == m.bricks) && !it->urgent &&
+                           t != nullptr && t->buy && full != 0 && t->buy_price == full;
         if (lower) {
             s.mode = TradeSetting::Mode::None;
             execute(s);
@@ -518,6 +526,13 @@ std::uint8_t Engine::chosen_tax(const City& c, std::size_t k, bool broke, std::i
 
 void Engine::material_lock(AiPlayer& p, City& c) {
     if (!rivals()) {
+        return;
+    }
+    // Ascents stop until the stock pays for the mine (rearm_mines).
+    if (const CityPlan* r = current_plan(p); r != nullptr && saving_for_mine(p, c, *r)) {
+        if (!c.material_lock) {
+            set_material_lock(p, c, true);
+        }
         return;
     }
     // Houses that rise without the goods of their class only lose their people again, and with
@@ -1218,7 +1233,8 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
                 if (home_city_here && lacking_ware(c, true) != 0) {
                     break;
                 }
-                found = need_houses(p, (grow && supplied) || home ? houses_wanted(c, r, n.n, home) : n.n);
+                const bool scale = ((grow && supplied) || home) && district_growth_allowed(p, Growth::ScaledOrder);
+                found = need_houses(p, scale ? houses_wanted(c, r, n.n, home) : n.n);
             } break;
             case StageNeed::Kind::Public:
                 found = need_public(p, n.slot, count(n.n), holds(n.flag));
@@ -1957,8 +1973,12 @@ bool Engine::need(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov) {
         return d->type == NeedType::C;
     }
     const std::int64_t field_money = fields_money(*d);
-    if (!slot_affordable(p, *c, *d, *b) || (s.count && settling_district(p, *r) && !keeps_upgrades(*c, b->build_cost) &&
-                                            (which != kSlotToolsmith || additional_smith(p, *c, *r) != b))) {
+    // Never hold the means of feeding the town or replenishing the materials themselves.
+    const auto& m = m_buildings.materials();
+    const bool essential =
+        b->ware == m_buildings.food_ware() || b->ware == m.wood || b->ware == m.tools || b->ware == m.bricks;
+    if (!slot_affordable(p, *c, *d, *b) ||
+        (s.count && !essential && settling_district(p, *r) && !keeps_upgrades(*c, b->build_cost))) {
         return d->type == NeedType::B || d->type == NeedType::C;
     }
     const bool pushed = plan_building(p, d->task, *b, which, false, d->from_start);
@@ -2379,8 +2399,7 @@ std::int64_t Engine::stock_change(const City& c, std::uint8_t ware, std::uint32_
     return std::int64_t{samples[last % samples.size()].stock} - samples[(last - minutes) % samples.size()].stock;
 }
 
-std::uint64_t Engine::district_materials(const TownZone& zone, std::uint8_t ware, std::uint32_t pending,
-                                         std::uint32_t minimum_sites) const {
+std::uint64_t Engine::district_materials(const TownZone& zone, std::uint8_t ware, std::uint32_t minimum_sites) const {
     const auto cost = [&](const assets::BuildingType* b) {
         if (b) {
             for (const auto& item : m_buildings.ware_costs(*b)) {
@@ -2392,7 +2411,7 @@ std::uint64_t Engine::district_materials(const TownZone& zone, std::uint8_t ware
         return 0U;
     };
     const auto upgrade = cost(m_buildings.first_house(1));
-    std::uint64_t total = std::uint64_t{pending} * upgrade;
+    std::uint64_t total = 0;
     // A nearly filled zone still takes the next batch: what does not fit opens the next district.
     const auto sites = std::max(zone.house_sites, minimum_sites);
     if (!sites) {
@@ -2417,30 +2436,85 @@ std::uint32_t tool_floor(std::uint32_t base, std::uint32_t houses) noexcept {
     return base * (1U + houses / kDistrictHouses);
 }
 
-std::uint32_t upgrade_rises(std::uint32_t full, std::uint8_t satisfaction, bool open, std::uint32_t batch) noexcept {
-    return open && satisfaction >= kContentForGrowth ? std::min(full, batch) : 0U;
+std::uint8_t tool_link(std::uint32_t iron, std::uint32_t ore) noexcept {
+    constexpr std::uint32_t waiting = kGrowStock * kTon;
+    return iron >= waiting ? kSlotToolsmith : ore >= waiting ? kSlotSmelter : kSlotIronMine;
 }
 
 std::uint64_t producer_share(std::uint64_t built, std::uint32_t batch, std::uint32_t houses) noexcept {
     return houses != 0 ? built * batch / houses : 0U;
 }
 
-assets::BuildingType::BuildCost Engine::growth_materials(const AiPlayer& p, const City& c, const CityPlan& r,
-                                                         const TownZone& zone, std::uint32_t batch) const {
-    // One pass over the houses: every pioneer waits for its settler upgrade, a full house of a
-    // higher class is the next to rise.
-    std::vector<std::uint32_t> full(m_buildings.resident_classes().size());
-    std::uint32_t pending = 0;
-    for (const House& h : m_world.houses()) {  // ai-view: eigen: only the current city's houses
-        if (h.island != c.island || h.city != c.index) {
+Engine::MaterialBudget Engine::upgrade_materials(const City& c, std::uint32_t batch) const {
+    MaterialBudget budget;
+    const auto& classes = m_buildings.resident_classes();
+    if (c.material_lock || classes.size() < 2 || c.food_ratio < kFullSupply) {
+        return budget;
+    }
+    // As in houses.cpp, the existing house must grow and the destination class
+    // must be satisfied and served. Materials are precisely what we are planning for.
+    std::array<std::uint32_t, assets::kMaxResidentClasses> ready{};
+    const auto tiers = std::min(classes.size(), ready.size());
+    // Within an Improved tick houses change only through execute(), which drops the counts.
+    const bool reuse = m_in_tick && rivals();
+    const auto counted = std::ranges::find_if(
+        m_upgrade_ready, [&](const UpgradeReady& u) { return u.island == c.island && u.city == c.index; });
+    if (reuse && counted != m_upgrade_ready.end()) {
+        ready = counted->ready;
+    } else {
+        for (const House& h : m_world.houses()) {  // ai-view: eigen: only the current city's houses
+            if (h.island != c.island || h.city != c.index) {
+                continue;
+            }
+            const auto next = std::size_t{h.resident_class} + 1;
+            if (next >= tiers || !classes[next - 1].max_per_house ||
+                h.inhabitants() < classes[next - 1].max_per_house) {
+                continue;
+            }
+            const auto content = next < c.satisfaction.size() ? c.satisfaction[next] : kFullSupply;
+            if (ascent_open(c.food_ratio, content) && growth_rate(c, h) > 0 &&
+                has_services(h, m_buildings, static_cast<std::uint8_t>(next))) {
+                ++ready[next];
+            }
+        }
+        if (reuse) {
+            m_upgrade_ready.push_back({c.island, c.index, ready});
+        }
+    }
+    const auto limit = std::max(1U, batch);
+    for (auto& n : ready) {
+        n = std::min(n, limit);
+    }
+    for (std::size_t k = 1; k < tiers; ++k) {
+        const auto* target = ready[k] ? m_buildings.first_house(k) : nullptr;
+        if (!target || std::ranges::any_of(m_buildings.ware_costs(*target),
+                                           [&](const auto& cost) { return cost.amount > c.capacity; })) {
             continue;
         }
-        const std::uint32_t room = m_sheet.max_per_house(h.resident_class);
-        if (h.resident_class == 0) {
-            ++pending;
-        } else if (h.resident_class < full.size() && room != 0 && h.inhabitants() >= room) {
-            ++full[h.resident_class];
-        }
+        // Recompute on demand. No stock is booked, and simultaneous queues share
+        // the same working stock instead of accumulating one floor per tier.
+        using Cost = assets::BuildingType::BuildCost;
+        const auto add = [&](std::uint32_t Cost::*member) {
+            const auto amount = target->build_cost.*member;
+            auto& keep = budget.keep.*member;
+            auto& forecast = budget.forecast.*member;
+            keep = std::max(keep, amount);
+            forecast = static_cast<std::uint32_t>(
+                std::min<std::uint64_t>(c.capacity, forecast + std::uint64_t{ready[k]} * amount));
+        };
+        add(&Cost::wood);
+        add(&Cost::tools);
+        add(&Cost::bricks);
+        add(&Cost::cannons);
+    }
+    return budget;
+}
+
+Engine::MaterialBudget Engine::growth_materials(const City& c, const CityPlan& r, const TownZone& zone,
+                                                std::uint32_t batch) const {
+    auto budget = upgrade_materials(c, batch);
+    if (!batch) {
+        return budget;
     }
     const auto& m = m_buildings.materials();
     struct Need {
@@ -2453,15 +2527,6 @@ assets::BuildingType::BuildCost Engine::growth_materials(const AiPlayer& p, cons
             bricks += n * b.build_cost.bricks;
         }
     };
-    Need need{district_materials(zone, m.wood, pending, batch), district_materials(zone, m.tools, pending, batch),
-              district_materials(zone, m.bricks, pending, batch)};
-    // A locked city lets no house rise (material_lock).
-    for (std::size_t k = 1; k + 1 < full.size() && !c.material_lock; ++k) {
-        if (const auto* next = m_buildings.first_house(k + 1); next != nullptr) {
-            const std::uint8_t content = k < c.satisfaction.size() ? c.satisfaction[k] : std::uint8_t{0};
-            need.add(*next, upgrade_rises(full[k], content, unlocked(p, *next), batch));
-        }
-    }
     // The producers the plan counts, built again in the share the new houses take.
     Need built;
     for (const ComputerSlot& k : slots()) {
@@ -2477,24 +2542,21 @@ assets::BuildingType::BuildCost Engine::growth_materials(const AiPlayer& p, cons
         return static_cast<std::uint32_t>(
             std::min<std::uint64_t>(c.capacity, own + producer_share(producers, batch, houses)));
     };
-    assets::BuildingType::BuildCost out{};
-    out.wood = room(need.wood, built.wood);
-    out.tools = room(need.tools, built.tools);
-    out.bricks = room(need.bricks, built.bricks);
-    return out;
+    auto& out = budget.forecast;
+    out.wood = room(out.wood + district_materials(zone, m.wood, batch), built.wood);
+    out.tools = room(out.tools + district_materials(zone, m.tools, batch), built.tools);
+    out.bricks = room(out.bricks + district_materials(zone, m.bricks, batch), built.bricks);
+    return budget;
 }
 
 bool Engine::keeps_upgrades(const City& c, const assets::BuildingType::BuildCost& cost) const {
-    const auto* settler = m_buildings.first_house(1);
-    if (!settler || c.inhabitants.empty() || !c.inhabitants[0]) {
-        return true;
-    }
-    // Only one pioneer at a time can hold the city's settler queue.
-    // Replenish the whole batch through trade and production, not by
-    // freezing all construction until the last family can pay.
+    const auto keep = upgrade_materials(c).keep;
     const auto& m = m_buildings.materials();
-    return c.available(m.wood) >= std::uint64_t{cost.wood} + settler->build_cost.wood &&
-           c.available(m.tools) >= std::uint64_t{cost.tools} + settler->build_cost.tools;
+    const auto leaves = [&](std::uint8_t w, std::uint32_t spent, std::uint32_t held) {
+        return !spent || !held || c.available(w) >= std::uint64_t{spent} + held;
+    };
+    return leaves(m.wood, cost.wood, keep.wood) && leaves(m.tools, cost.tools, keep.tools) &&
+           leaves(m.bricks, cost.bricks, keep.bricks) && leaves(m.cannons, cost.cannons, keep.cannons);
 }
 
 const assets::BuildingType* Engine::additional_smith(const AiPlayer& p, const City& c, const CityPlan& r) const {
@@ -2545,28 +2607,100 @@ bool Engine::saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& 
     return smith && c.available(m_buildings.materials().tools) <= smith->build_cost.tools;
 }
 
-bool Engine::district_growth_allowed(AiPlayer& p) {
-    if (!rivals() || p.pirates || p.strategy.character != character::kSettler) {
+bool Engine::saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r) const {
+    // Attempts past any order's count hold the id of the building the slot waits for (kTried).
+    const auto& mine = r.slots[kSlotIronMine];
+    return rivals() && !p.pirates && p.strategy.character == character::kIndustrialist && mine.count == 0 &&
+           mine.attempts > std::numeric_limits<std::uint8_t>::max() && mine.fail_level < kNoSiteLevel &&
+           tool_link(c.available(ware::kIron), c.available(ware::kOre)) == kSlotIronMine && &c == growth_capital(p);
+}
+
+const City* Engine::growth_capital(const AiPlayer& p) const {
+    // Surveyed land includes built lots. Give established housing its footprint again
+    // as a preference for growing an existing town over starting another.
+    constexpr std::uint64_t kHouseTiles = 4;
+    constexpr auto kDistrictTiles = kDistrictHouses * kHouseTiles;
+    const auto room = [](const CityPlan& plan) { return plan.land + kHouseTiles * plan.slots[kSlotHouses].count; };
+    const auto candidate = [&](const CityPlan& plan) -> const City* {
+        const auto* c = city(plan.island, plan.city);
+        return c && c->owner == p.player && population(*c) ? c : nullptr;
+    };
+    std::uint64_t best = 0;
+    for (const auto& plan : p.plans) {
+        if (candidate(plan)) {
+            best = std::max(best, room(plan));
+        }
+    }
+    // Within one district of the maximum, use stable map IDs regardless of visit order.
+    const City* capital = nullptr;
+    for (const auto& plan : p.plans) {
+        if (room(plan) + kDistrictTiles < best) {
+            continue;
+        }
+        const auto* c = candidate(plan);
+        if (c && (!capital || std::pair{c->island, c->index} < std::pair{capital->island, capital->index})) {
+            capital = c;
+        }
+    }
+    return capital;
+}
+
+bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
+    const bool industrialist = rivals() && !p.pirates && p.strategy.character == character::kIndustrialist;
+    if (growth == Growth::ScaledOrder && !industrialist) {
+        return true;
+    }
+    if (!industrialist && (!rivals() || p.pirates || p.strategy.character != character::kSettler)) {
         return false;
     }
-    const City* home = home_city(p);
-    if (!home || !population(*home) || home->food_ratio < 128 || food_short(*home) || net_income(p) < 0) {
+    if (growth == Growth::Frontier && !industrialist) {
+        return true;
+    }
+    const City* capital = industrialist ? growth_capital(p) : home_city(p);
+    if (!capital || !population(*capital) || capital->food_ratio < 128 || food_short(*capital) || net_income(p) < 0) {
         return false;
+    }
+    const City* here = current_city(p);
+    if (industrialist && here != capital) {
+        // House searches exhaust their sites only after repeated failures. Unaffordable
+        // houses never reach the search, and a successful build clears the failure.
+        const CityPlan* second = nullptr;
+        bool stalled = false;
+        for (const auto& plan : p.plans) {
+            const auto& houses = plan.slots[kSlotHouses];
+            if (plan.island == capital->island && plan.city == capital->index) {
+                stalled = settling_district(p, plan) && houses.fail_level >= kNoSiteLevel;
+            } else if (plan.land >= kGrowFrom && plan.stage >= stage::kSettlers &&
+                       (!second || houses.count > second->slots[kSlotHouses].count)) {
+                second = &plan;
+            }
+        }
+        // Keep the largest existing satellite (plan order breaks ties) on its own
+        // supplies. Never requisition a ship already serving the capital.
+        const auto* house = by_id(id::kHouse);
+        if (!stalled || !here || !second || second->island != here->island || second->city != here->index || !house ||
+            !affordable(p, *here, *house) || !here->stock(m_buildings.food_ware()) || !supplies_growth(*here) ||
+            std::ranges::none_of(m_world.ships(), [&](const Ship& ship) {  // ai-view: eigen: spare transport
+                return ship.owner == p.player && !ship.sinking && healthy(ship) && free_holds(ship) &&
+                       ship_idle(p, ship);
+            })) {
+            return false;
+        }
     }
     const auto& classes = m_buildings.resident_classes();
-    for (std::size_t k = 0; k < classes.size() && k < home->inhabitants.size(); ++k) {
-        if (home->inhabitants[k] == 0) {
+    for (std::size_t k = 0; k < classes.size() && k < capital->inhabitants.size(); ++k) {
+        if (capital->inhabitants[k] == 0) {
             continue;
         }
         for (const auto& need : classes[k].needs) {
             if (need.ware != m_buildings.food_ware() &&
-                (need.ware >= home->supply.size() || home->supply[need.ware].ratio < 128)) {
+                (need.ware >= capital->supply.size() || capital->supply[need.ware].ratio < 128)) {
                 return false;
             }
         }
     }
     return std::ranges::none_of(m_world.houses(), [&](const House& h) {  // ai-view: eigen: capital houses
-        return h.island == home->island && h.city == home->index && h.inhabitants() &&
+        return h.island == capital->island && h.city == capital->index && h.inhabitants() &&
                !has_services(h, m_buildings, h.resident_class);
     });
 }
@@ -2652,23 +2786,23 @@ bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
     const auto wood = m_buildings.materials().wood;
     const auto pioneers = pioneer_houses(c);
     const auto* settler = m_buildings.first_house(1);
-    const auto forecast_material = [&](std::uint8_t w) { return district_materials(town_zone(p), w, pioneers, batch); };
-    const auto shortfall = [&](std::uint8_t w) {
-        const auto target = forecast_material(w);
+    const auto materials = growth_materials(c, r, town_zone(p), batch).forecast;
+    const auto shortfall = [&](std::uint8_t w, std::uint32_t target) {
         return c.available(w) < target &&
                stock_change(c, w, GoodsLedger::kQuarterMinutes) < static_cast<std::int64_t>(target - c.available(w));
     };
     const auto limit = kMostWoodcutters + (settler ? houses / kDistrictHouses : 0U);
     const auto cutters = r.slots[kSlotWoodcutter].count;
     if (spent == 1 && cutters < limit &&
-        (cutters < kMostWoodcutters ? c.available(wood) < forecast_material(wood) : shortfall(wood))) {
+        (cutters < kMostWoodcutters ? c.available(wood) < materials.wood : shortfall(wood, materials.wood))) {
         (void)need(p, kSlotWoodcutter, cutters + 1U);
         if (queued()) {
             return true;
         }
     }
     const auto tools = m_buildings.materials().tools;
-    if (spent == 1 && settler && !smiths && c.available(ware::kIron) >= kGrowStock * kTon && shortfall(tools)) {
+    if (spent == 1 && settler && !smiths && c.available(ware::kIron) >= kGrowStock * kTon &&
+        shortfall(tools, materials.tools)) {
         const auto* smith = producer(tools, ware::kIron);
         const auto* rates = smith ? m_sheet.producer(*smith) : nullptr;
         const auto iron = c.ledger.totals(ware::kIron, GoodsLedger::kQuarterMinutes);
@@ -2681,6 +2815,20 @@ bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
                 return true;
             }
         }
+    }
+    // The Industrialist's capital makes its own tools for the coming ascents: the first link
+    // back from the toolsmith whose input runs short. need() keeps its own limits.
+    if (spent == 1 && settler && p.strategy.character == character::kIndustrialist && &c == growth_capital(p) &&
+        shortfall(tools, materials.tools)) {
+        const auto chain = tool_link(c.available(ware::kIron), c.available(ware::kOre));
+        (void)need(p, chain, r.slots[chain].count + 1U);
+        if (queued()) {
+            return true;
+        }
+    }
+    // Wood and tools rarely stand in stock together while houses take both.
+    if (saving_for_mine(p, c, r)) {
+        return false;
     }
     if (district_services(p, c, r)) {
         return true;

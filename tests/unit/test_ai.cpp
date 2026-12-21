@@ -962,6 +962,130 @@ TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road se
     }
 }
 
+TEST_CASE("ai: Industrialist growth follows land and coverage independently of the saved home") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t large = 1;
+    const auto small = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(large, 45, 200);
+    g.food_port(small, 45, 100);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.strategy.character = character::kIndustrialist;
+    p.has_city = p.home_valid = true;
+    p.home_island = small;
+    for (const auto island : {small, large}) {
+        auto& plan = p.plans.emplace_back();
+        plan.island = island;
+        plan.land = engine.free_land_for(island, 0, nullptr);
+        plan.stage = stage::kCitizens;
+        plan.slots[kSlotHouses].count = kDistrictHouses;
+        g.world.city(island, 0)->goods[g.buildings.food_ware()] = 60 * 32;
+    }
+    const auto allowed = [&](std::uint16_t island) {
+        p.island = island;
+        return engine.district_growth_allowed(p);
+    };
+    CHECK(!allowed(small));
+    CHECK(allowed(large));
+    g.world.city(small, 0)->food_ratio = 127;
+    CHECK(allowed(large));
+    g.world.city(small, 0)->food_ratio = 128;
+    g.world.city(large, 0)->food_ratio = 127;
+    CHECK(!allowed(large));
+    CHECK(!allowed(small));
+    g.world.city(large, 0)->food_ratio = 128;
+
+    // A few disputed tiles either way and a different visit order must not move growth.
+    p.plans[0].land = p.plans[1].land + 1;
+    CHECK(allowed(large));
+    CHECK(!allowed(small));
+    std::swap(p.plans[0], p.plans[1]);
+    p.plans[1].land -= 2;
+    CHECK(!allowed(small));
+    CHECK(allowed(large));
+    p.plans[1].slots[kSlotHouses].count += 2 * kDistrictHouses;
+    CHECK(allowed(small));
+    CHECK(!allowed(large));
+    CHECK(p.home_island == small);
+    CHECK(p.home_city == 0);
+}
+
+TEST_CASE("ai: Industrialist concentrates districts until the capital runs out of sites") {
+    using namespace sim::ai;
+    LongCity g;
+    auto p = g.player();
+    p.home_valid = true;
+    p.home_island = p.island;
+    p.home_city = p.city;
+    const auto food = g.buildings.food_ware();
+    auto& home = *g.world.city(0, 0);
+    home.inhabitants = {2};
+    home.ensure_ware(food);
+    home.goods[food] = 60 * 32;
+    auto colony = home;
+    for (std::uint8_t i = 0; i < 3; ++i) {
+        if (i) {
+            colony.index = i;
+            g.world.add_city(colony);
+        }
+        auto& plan = p.plans.emplace_back();
+        plan.city = i;
+        plan.land = kGrowFrom;
+        plan.stage = stage::kCitizens;
+        plan.slots[kSlotHouses].count = kDistrictHouses;
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    const auto allowed = [&](std::uint8_t city) {
+        p.city = city;
+        return engine.district_growth_allowed(p);
+    };
+    p.strategy.character = character::kSettler;
+    CHECK(allowed(0));
+    CHECK(allowed(1));
+    CHECK(allowed(2));
+    p.strategy.character = character::kIndustrialist;
+    CHECK(allowed(0));
+    CHECK(engine.district_growth_allowed(p, Engine::Growth::Frontier));
+    CHECK(!allowed(1));
+    CHECK(!engine.district_growth_allowed(p, Engine::Growth::Frontier));
+    CHECK(!engine.district_growth_allowed(p, Engine::Growth::ScaledOrder));
+    p.plans.front().slots[kSlotHouses].fail_level = kNoSiteLevel;
+    CHECK(!allowed(1));
+    auto ship = sim::make_ship("Spare", 40, 45, kShipFigure, kComputer, 2);
+    ship.cargo.resize(4);
+    g.world.add_ship(ship);
+    CHECK(allowed(1));
+    CHECK(engine.district_growth_allowed(p, Engine::Growth::Frontier));
+    CHECK(!allowed(2));
+    g.world.ships().back().route.active = true;
+    CHECK(!allowed(1));
+    g.world.ships().back().route.active = false;
+    const auto wood = g.buildings.materials().wood;
+    g.world.city(0, 1)->goods[wood] = 0;
+    CHECK(!allowed(1));
+    g.world.city(0, 1)->goods[wood] = 20 * 32;
+    CHECK(allowed(1));
+    g.world.city(0, 1)->goods[food] = 0;
+    CHECK(!allowed(1));
+    g.world.city(0, 1)->goods[food] = 60 * 32;
+    g.world.city(0, 0)->food_ratio = 127;
+    CHECK(!allowed(1));
+    g.world.city(0, 0)->food_ratio = 128;
+    sim::Production workshop;
+    workshop.x = 30;
+    workshop.y = 94;
+    workshop.enabled = true;
+    g.world.set_production(workshop);
+    g.buildings.by_id(20990)->running_cost = 100;
+    CHECK(!allowed(1));
+}
+
 TEST_CASE("ai: district growth pauses for lost capital coverage and excludes other characters") {
     LongCity g;
     sim::Simulation s(g.world, g.buildings, g.figures);
@@ -1007,16 +1131,146 @@ TEST_CASE("ai: district growth pauses for lost capital coverage and excludes oth
     CHECK(engine.district_growth_allowed(p));
 }
 
+namespace {
+
+void upgrade_classes(assets::BuildingTable& buildings, std::size_t count) {
+    std::vector<assets::ResidentClass> classes(count);
+    for (auto& tier : classes) {
+        tier.max_per_house = 4;
+        tier.public_needs = std::vector<assets::ServiceBits>{sim::house_service::kKapelle};
+    }
+    buildings.set_resident_classes(std::move(classes));
+}
+
+sim::House ready_house(std::uint8_t tier, std::uint16_t x = 4) {
+    sim::House h;
+    h.x = x;
+    h.y = 20;
+    h.city = 0;
+    h.resident_class = tier;
+    h.market = h.services_complete = true;
+    h.market_distance = 1;
+    h.services = sim::house_service::kKapelle;
+    h.inhabitants64 = 4 * 64;
+    return h;
+}
+
+}  // namespace
+
+TEST_CASE("ai: upgrade budget uses each destination's costs and protects one rise per ware") {
+    using namespace sim::ai;
+    LongCity g;
+    // Include a package's sixth class, and a seventh without a house type.
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20621\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 1\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 5\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 20641\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 2\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: 1\n  EndObj\n"
+        "  @Nummer: 15\n  Id: 20661\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 3\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 3\n    Werkzeug: 4\n    Ziegel: 2\n  EndObj\n"
+        "  @Nummer: 16\n  Id: 20681\n  Kind: 14\n  Gfx: 60\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 4\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Ziegel: 6\n  EndObj\n"
+        "  @Nummer: 17\n  Id: 20990\n  Kind: 14\n  Gfx: 70\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 5\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Kanon: 1\n  EndObj\n");
+    upgrade_classes(g.buildings, 7);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto& c = *g.world.city(0, 0);
+    c.capacity = 100 * kTon;
+    c.satisfaction.assign(7, 128);
+    for (std::uint8_t k = 0; k < 7; ++k) {
+        g.world.add_house(ready_house(k, 2 * k));
+    }
+    g.world.add_house(ready_house(2, 16));
+    g.world.add_house(ready_house(2, 18));
+    const auto budget = engine.upgrade_materials(c, 2);
+    CHECK(budget.forecast.wood == (5 + 2 * 3) * kTon);
+    CHECK(budget.forecast.tools == (1 + 2 * 4) * kTon);
+    CHECK(budget.forecast.bricks == (6 + 2 * 2) * kTon);
+    CHECK(budget.forecast.cannons == kTon);
+    CHECK(engine.upgrade_materials(c, 0).forecast.tools == (1 + 4) * kTon);
+    CHECK(budget.keep.wood == 5 * kTon);
+    CHECK(budget.keep.tools == 4 * kTon);
+    CHECK(budget.keep.bricks == 6 * kTon);
+    CHECK(budget.keep.cannons == kTon);
+    const auto& m = g.buildings.materials();
+    const auto check = [&](std::uint8_t w, auto field, std::uint32_t tons) {
+        assets::BuildingType::BuildCost spend{};
+        spend.*field = kTon;
+        c.ensure_ware(w);
+        c.goods[w] = (tons + 1) * kTon - 1;
+        CHECK(!engine.keeps_upgrades(c, spend));
+        ++c.goods[w];
+        CHECK(engine.keeps_upgrades(c, spend));
+        c.goods[w] = 0;
+    };
+    using Cost = assets::BuildingType::BuildCost;
+    check(m.wood, &Cost::wood, 5);
+    check(m.tools, &Cost::tools, 4);
+    check(m.bricks, &Cost::bricks, 6);
+    check(m.cannons, &Cost::cannons, 1);
+    c.capacity = 7 * kTon;
+    CHECK(engine.upgrade_materials(c, 2).forecast.wood == c.capacity);
+}
+
+TEST_CASE("ai: upgrade budget releases stock as soon as the house cannot rise") {
+    LongCity g;
+    upgrade_classes(g.buildings, 2);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    auto& c = *g.world.city(0, 0);
+    c.capacity = 100 * 32;
+    c.satisfaction = {128, 128};
+    g.world.add_house(ready_house(0));
+    auto& h = g.world.houses().back();
+    const auto held = [&] { return engine.upgrade_materials(c).keep.wood; };
+    REQUIRE(held() == 3 * 32);
+    h.services = 0;
+    CHECK(held() == 0);
+    h.services = sim::house_service::kKapelle;
+    --h.inhabitants64;
+    CHECK(held() == 0);
+    ++h.inhabitants64;
+    c.satisfaction[1] = 127;
+    CHECK(held() == 0);
+    c.satisfaction[1] = 128;
+    c.food_ratio = 127;
+    CHECK(held() == 0);
+    c.food_ratio = 128;
+    c.material_lock = true;
+    CHECK(held() == 0);
+    c.material_lock = false;
+    h.services_complete = false;
+    CHECK(held() == 0);
+    h.services_complete = true;
+    CHECK(held() == 3 * 32);
+    c.capacity = 2 * 32;
+    CHECK(held() == 0);
+    c.capacity = 100 * 32;
+    h.resident_class = 1;
+    CHECK(held() == 0);
+}
+
 TEST_CASE("ai: a district keeps one upgrade in stock and reopens chapel placement for a new pioneer") {
     for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
         for (const auto [wood, tools] : {std::pair{4U, 1U}, std::pair{5U, 0U}, std::pair{5U, 1U}}) {
             LongCity g;
+            upgrade_classes(g.buildings, 2);
             auto& city = *g.world.city(0, 0);
             city.inhabitants = {20, 6};
             const auto& m = g.buildings.materials();
             city.goods[m.wood] = wood * 32;
             city.goods[m.tools] = tools * 32;
             sim::Simulation s(g.world, g.buildings, g.figures);
+            city.capacity = 80 * 32;
+            g.world.add_house(ready_house(0));
             sim::ai::State state;
             state.initialised = true;
             auto& p = state.players.emplace_back(g.player());
@@ -1036,7 +1290,7 @@ TEST_CASE("ai: a district keeps one upgrade in stock and reopens chapel placemen
             p.search.best_y0 = 88;
             sim::ai::Engine engine(s, state);
             engine.tick(50);
-            const bool built = wood == 5 && tools == 1;
+            const bool built = wood == 5;
             CHECK((g.world.house(0, 26, 88) != nullptr) == built);
             CHECK(chapel.fail_level == (built ? 0 : 2));
             CHECK(chapel.attempts == (built ? 0 : 2));
@@ -1050,6 +1304,7 @@ TEST_CASE("ai: a busy district saves for a second toolsmith and spends the last 
     enum class Case { Save, Early, Exports, Idle, Iron, NoSite, Poor, Timeout, Classic, Flat };
     const auto check_smith = [](auto character, Case scenario) {
         LongCity g;
+        upgrade_classes(g.buildings, 2);
         auto& city = *g.world.city(0, 0);
         const auto& m = g.buildings.materials();
         auto& smith = *g.buildings.by_id(20990);
@@ -1096,6 +1351,7 @@ TEST_CASE("ai: a busy district saves for a second toolsmith and spends the last 
         sim::Simulation s(g.world, g.buildings, g.figures, rules);
         // Simulation recounts storage from production records, which this map fixture omits.
         city.capacity = 80 * 32;
+        g.world.add_house(ready_house(0));
         sim::ai::State state;
         state.initialised = true;
         auto& p = state.players.emplace_back(g.player());
@@ -3466,6 +3722,72 @@ TEST_CASE("ai: a city out of tools gets a small run from donors just over their 
     CHECK((run(bricks, 23 * kTon, false) == std::pair{0U, 0U}));  // other goods keep the full run
     CHECK((run(tools, 23 * kTon, true) == std::pair{0U, 0U}));    // a donor drawing its tools down
     CHECK((run(tools, 48 * kTon, true) == std::pair{20U, 20U}));  // still gives a full run
+}
+
+TEST_CASE("ai: Industrialist prioritises scarce tools for a capital ascent after urgent food") {
+    using namespace sim::ai;
+    FreightGame g(100, 100);
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20621\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 1\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: 2\n  EndObj\n",
+        "    Maxlager: 100\n", "Nahrung: 1.3\n");
+    upgrade_classes(g.buildings, 2);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    State state;
+    Engine engine(s, state);
+    auto& home = *g.world.city(g.west, 0);
+    auto& capital = *g.world.city(g.south, 0);
+    auto& donor = *g.world.city(1, 0);
+    const auto tools = g.buildings.materials().tools;
+    const auto food = g.buildings.food_ware();
+    auto& plan = g.p.plans.emplace_back();
+    plan.island = capital.island;
+    auto h = ready_house(0);
+    h.island = capital.island;
+    g.world.add_house(h);
+    for (auto* c : {&home, &capital, &donor}) {
+        c->capacity = 100 * kTon;
+        c->ensure_ware(tools);
+        c->goods[food] = 80 * kTon;
+    }
+    donor.goods[tools] = 26 * kTon;
+    g.p.strategy.character = character::kSettler;
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    g.p.strategy.character = character::kIndustrialist;
+    CHECK(engine.supply_destination(g.p, home) == &capital);
+    capital.goods[tools] = 2 * kTon;
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    capital.goods[tools] = 0;
+    home.goods[food] = 0;
+    CHECK(engine.supply_destination(g.p, home) == &home);
+}
+
+TEST_CASE("ai: normal and emergency exports respect a donor's upgrade even before its survey") {
+    using namespace sim::ai;
+    FreightGame g(100, 0);
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 20621\n  Kind: 14\n  Gfx: 30\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 1\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: 39\n  EndObj\n",
+        "    Maxlager: 100\n", "Nahrung: 1.3\n");
+    upgrade_classes(g.buildings, 2);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    State state;
+    Engine engine(s, state);
+    auto& home = *g.world.city(g.west, 0);
+    auto& donor = *g.world.city(1, 0);
+    home.capacity = donor.capacity = 100 * kTon;
+    const auto tools = g.buildings.materials().tools;
+    donor.ensure_ware(tools);
+    donor.goods[tools] = 40 * kTon;
+    donor.inhabitants = {4};
+    auto h = ready_house(0);
+    h.island = donor.island;
+    g.world.add_house(h);
+    CHECK(engine.supply_need(g.p, home, tools) != 0);
+    donor.material_lock = true;
+    CHECK(engine.supply_need(g.p, home, tools) == 0);
 }
 
 TEST_CASE("ai: a small tool run leaves a mature donor its own tool floor") {

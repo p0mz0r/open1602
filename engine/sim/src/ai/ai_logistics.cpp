@@ -959,17 +959,25 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
                     continue;
                 }
                 auto spare = own_spare(c, w, reserve, is_home(p, c), min_run);
-                if (spare && w == m.tools && min_run == kEmergencyRun && !p.pirates) {
-                    // A flat stock history says nothing about the next batch or waiting upgrades.
-                    const auto plan = std::ranges::find_if(
-                        p.plans, [&](const CityPlan& r) { return r.island == c.island && r.city == c.index; });
-                    if (plan != p.plans.end()) {
-                        const auto batch = settling_district(p, *plan) ? growth_batch(gold_budget(p), {}) : 0U;
-                        const auto pending = growth_materials(p, c, *plan, {}, batch).tools;
-                        const auto keep = std::max(tool_stock(p, c, *plan), pending);
-                        const auto free = c.available(w);
-                        spare = free > keep ? std::min(spare, free - keep) : 0U;
-                    }
+                if (spare && rivals() && !p.pirates && (w == m.wood || w == m.tools || w == m.bricks)) {
+                    // A normal run already leaves a large stock. Count only free goods and
+                    // respect even an unplanned town's more expensive package ascents.
+                    const auto keep = [&] {
+                        if (w == m.tools && min_run == kEmergencyRun) {
+                            // Small runs also leave the donor its planned district and tool floor.
+                            const auto plan = std::ranges::find_if(
+                                p.plans, [&](const CityPlan& r) { return r.island == c.island && r.city == c.index; });
+                            if (plan != p.plans.end()) {
+                                const auto batch = settling_district(p, *plan) ? growth_batch(gold_budget(p), {}) : 0U;
+                                const auto pending = growth_materials(c, *plan, {}, batch).forecast.tools;
+                                return std::max(tool_stock(p, c, *plan), pending);
+                            }
+                        }
+                        const auto held = upgrade_materials(c).keep;
+                        return w == m.wood ? held.wood : w == m.tools ? held.tools : held.bricks;
+                    }();
+                    const auto free = c.available(w);
+                    spare = free > keep ? std::min(spare, free - keep) : 0U;
                 }
                 if (spare == 0) {
                     continue;
@@ -1614,6 +1622,24 @@ City* Engine::supply_destination(AiPlayer& p, City& home) {
         }
         if (hungry != nullptr) {
             return hungry;
+        }
+    } else {
+        return &home;
+    }
+    // Food still comes first. Only move a material run ahead of the saved
+    // home if an ascent in the growth capital actually lacks that material
+    // and the usual supplier, ship count and urgency checks allow the run.
+    if (!p.pirates && p.strategy.character == character::kIndustrialist) {
+        const auto* capital = growth_capital(p);
+        if (capital && capital->island != home.island && capital->warehouse_x) {
+            const auto keep = upgrade_materials(*capital).keep;
+            const auto& m = m_buildings.materials();
+            const auto waiting = [&](std::uint8_t w, std::uint32_t need) {
+                return capital->available(w) < need && supply_need(p, *capital, w) == 0;
+            };
+            if (waiting(m.tools, keep.tools) || waiting(m.wood, keep.wood) || waiting(m.bricks, keep.bricks)) {
+                return city(capital->island, capital->index);
+            }
         }
     }
     std::uint64_t best_need = supply_need(p, home);

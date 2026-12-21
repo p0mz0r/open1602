@@ -67,7 +67,8 @@ CommandResult Engine::execute(const Command& command) {
         }
     }
     m_census.valid = false;  // a command may add, move or remove units
-    m_city_costs.clear();    // A command may change a building or its owner.
+    m_upgrade_ready.clear();
+    m_city_costs.clear();  // A command may change a building or its owner.
     return m_sim.execute(command);
 }
 
@@ -662,6 +663,7 @@ void Engine::tick(std::uint32_t dt_ms) {
     }
     const auto dt = static_cast<std::int32_t>(dt_ms);
     m_census.valid = false;
+    m_upgrade_ready.clear();
     m_city_costs.clear();
     m_budgets.clear();  // gold_budget's flows are worked out anew in each step
     m_in_tick = true;
@@ -670,6 +672,7 @@ void Engine::tick(std::uint32_t dt_ms) {
         ~Leave() {
             e.m_in_tick = false;
             e.m_census.valid = false;
+            e.m_upgrade_ready.clear();
         }
     } leave{*this};
     island_controller();
