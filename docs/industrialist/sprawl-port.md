@@ -101,7 +101,7 @@ The phase-0 trace logged no house swaps. At the logged prices of 100 per chapel 
 
 ## Paired follow-ups on 9 Gigantes
 
-Each comparison uses two frozen llvm-mingw Release tools and the baseline save. For each phase (0, 300, 900), both arms play 120 minutes, sampling every five minutes with `--per-player`. All six untraced runs start together. The changed arm then repeats phase 0 alone with logging enabled. Compare tick times only within each pair. The district review overlapped builds and tests in a separate worktree. All results are mechanism evidence from one save.
+Each comparison uses two frozen llvm-mingw Release tools and the baseline save. For each phase (0, 300, 900), both arms play 120 minutes, sampling every five minutes with `--per-player`. All six untraced runs start together. For completed comparisons the changed arm then repeats phase 0 alone with logging enabled. Compare tick times only within each pair. The district review overlapped builds and tests in a separate worktree. All results are mechanism evidence from one save.
 
 Each linked run record names the revisions and SHA-256 digests of the binaries. To repeat a pair, use the names and executables from the record as `-Arms` in [run.ps1](../../measurements/industrialist-sprawl/baseline/run.ps1), the changed arm as `-Trace` and an empty directory as `-Out`. Put the baseline `start-metrics.txt` there and run `python measurements/industrialist-sprawl/baseline/metrics.py OUT`. For the expanded summary, run `python measurements/industrialist-sprawl/baseline/paired.py OUT BEFORE AFTER REPORT_TOOL` with the two arm names and a tool supporting construction totals in `state --city-metrics`. It checks that the traced and untraced end saves match. The reports include per-player cash, taxes, costs and class content. A house lacking services means its current class lacks coverage. This does not measure goods fulfilment or fire safety.
 
@@ -133,6 +133,16 @@ The controls reproduced all three search-step end saves byte for byte. Mean repo
 
 [Material budget](../../measurements/industrialist-sprawl/materials/) compares against the new ledger. The forecast covers pending promotions, the next housing batch, shared services, market and producers. A smith can delay another house but cannot lock promotions. A small tool run checks its donor's floor and forecast before subtracting ship bookings. The trace reports the shortest time from giving to subsequently receiving a small run by player and city. A receipt is a warning sign, not proof the first shipment caused the shortage.
 
+All three ledger controls reproduced the preceding end saves. Mean inhabitants rose from 45,693 to 46,850 overall and 20,575 to 21,235 on the giants. Giant population changed by +894, -31 and +1,116 by phase despite fewer giant houses in all three (mean 1,079 to 1,046). Mean taxes rose by 2,545 per minute and upkeep by 1,657. Gold fell by 174,692 to 2.57 M. No sampled computer went into debt, but one reached 3 gold in phase 300. No current-class gaps remained at the end. Mean tick time went from 33.82 to 34.94 ms, computer share from 90.6% to 90.9% and peak memory from 772 to 769 MB. Mean last-hour construction tool use rose from 4,333 to 4,758 tonnes.
+
+The six untraced rows are complete. The launcher continued into phase-0 tracing despite an attempted stop. Its save matched the untraced save byte for byte, but log redirection failed. Donor outcomes remain unknown.
+
 ### Rolling district growth
 
 [Rolling growth](../../measurements/industrialist-sprawl/rolling/) adds Settler batches after the material budget. Optional growth pauses if the capital lacks food, required goods or current-class services, or taxes fall below city and military upkeep. Stage orders and recovery continue. A logged housing order is a queued search, not a completed house. Other characters retain their stage growth. There is no Industrialist character assignment or save change in this port.
+
+### Next session (21 December)
+
+1. Repeat only the materials trace with the frozen materials tool, phase 0, alone. Preserve the six logs and saves in Industrialist's local `build/giant/materials`. Regenerate the seven-row report with `paired.py` and compare donor receipts with the ledger trace. Ignore the incomplete local `summary.tmp`.
+2. The rolling queue was cancelled before launch. Run the linked materials vs rolling pair and its separate trace. Verify orders, completed housing, capital coverage and operating income. The description above is intended behaviour, with no rolling results yet.
+3. Review the search-step tick cost (+52%) and cash trough before integration. The ledger, materials and rolling commits and paired reports remain on `p0mz0r/industrialist-rolling` in the industrialist-frontier worktree. The frozen comparisons predate intervening fleet and ship safety changes. After review, integrate with current Industrialist, rebuild both targets and rerun the AI suite and both AI checks.
