@@ -1304,7 +1304,7 @@ void Engine::ships_midroute(AiPlayer& p) {
     // beside it too, or no safe port, it sails on. One or two danger_near walks of the ships per
     // ship at sea.
     for (ShipNote& n : p.ships) {
-        Ship* s = m_world.ship(n.id);
+        Ship* s = m_world.ship(n.id);  // ai-view: eigen: the computer's own ship, from its ship notes
         if (s == nullptr || s->held || s->sinking) {
             continue;
         }
