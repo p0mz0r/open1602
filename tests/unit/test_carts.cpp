@@ -29,6 +29,7 @@ constexpr std::uint32_t kKontor = 20103;
 constexpr std::uint32_t kMarket = 20104;
 constexpr std::uint32_t kHouse = 20105;
 constexpr std::uint32_t kGate = 20106;
+constexpr std::uint32_t kTower = 20107;  // WACHTURM, its KANONTURM figure 38
 
 assets::BuildingTable make_buildings() {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}};
@@ -42,6 +43,8 @@ assets::BuildingTable make_buildings() {
         "  Objekt: HAUS_PRODTYP\n    Kind: 7\n  EndObj\n"
         "  @Nummer: 4\n  Id: 20105\n  Kind: 14\n  Gfx: 10\n  Size: 1, 1\n"
         "  @Nummer: 5\n  Id: 20106\n  Kind: 3\n  Gfx: 11\n  Size: 1, 1\n"
+        "  @Nummer: 6\n  Id: 20107\n  Kind: 6\n  Gfx: 12\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 16\n    Figurnr: 38\n  EndObj\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -56,6 +59,8 @@ assets::FigureTable make_figures() {
         "  Nummer: 21\n  Gfx: 0\n  Blocknr: 2\n  Rotate: 1\n  Maxware: 4\n  Speed: 500\n  Maxenergy: 50\n"
         "  Nummer: 37\n  Gfx: 0\n  Blocknr: 3\n  Rotate: 1\n  Maxware: 3\n  Speed: 300\n  Speedtyp: 2\n"
         "  Maxenergy: 14\n"
+        "  Nummer: 38\n  Gfx: 0\n  Blocknr: 1\n  Shotradius: 7.5\n  Worktime: 3.0\n  Shottime: 0.6\n"
+        "  Maxenergy: 24\n  Hitpoint: 4.0\n"
         "EndObj\n",
         types);
     auto table = assets::FigureTable::from_cod(doc);
@@ -66,22 +71,26 @@ assets::FigureTable make_figures() {
 /// An island of ground, 30 x 12 tiles at world (10, 10): player 0's city 0 in its west half with
 /// the Kontor at island (0, 4) and a market at (12, 4), player 1's city 1 in the east half with the
 /// Kontor at (27, 4). A road runs along island row 10. A second island of 4 x 4 lies at (50, 10).
+/// `height` makes the island taller (rows of ground below), `count` gives more players (humans).
 struct Land {
     assets::BuildingTable buildings = make_buildings();
     assets::FigureTable figures = make_figures();
-    sim::World world{70, 40};
+    sim::World world;
     sim::Rules rules = sim::Rules::open1602();
 
-    Land() {
-        std::vector<sim::Player> players(3);
+    explicit Land(std::int32_t height = 12, std::size_t count = 3)
+        : world(70, static_cast<std::uint32_t>(std::max<std::int32_t>(40, height + 20))) {
+        std::vector<sim::Player> players(count);
         players[0].role = sim::PlayerRole::Human;
         players[0].money = 10000;
         players[1].role = sim::PlayerRole::Computer;
         players[1].money = 10000;
-        players[2].role = sim::PlayerRole::Human;
+        for (std::size_t i = 2; i < count; ++i) {
+            players[i].role = sim::PlayerRole::Human;
+        }
         world.set_players(players);
-        sim::IslandMap map(30, 12);
-        for (std::int32_t y = 0; y < 12; ++y) {
+        sim::IslandMap map(30, static_cast<std::uint32_t>(height));
+        for (std::int32_t y = 0; y < height; ++y) {
             for (std::int32_t x = 0; x < 30; ++x) {
                 REQUIRE(map.place(*buildings.by_id(y == 10 ? kRoad : kGround), x, y, 0, 0).ok());
                 const auto half = static_cast<std::uint8_t>(x < 20 ? 0 : 1);
@@ -115,6 +124,56 @@ struct Land {
         city.ensure_ware(24);
         city.trade.resize(25);
         world.add_city(city);
+    }
+
+    /// A trade treaty and peace between `a` and `b`.
+    void partners(sim::PlayerId a, sim::PlayerId b) {
+        for (const auto& [x, y] : {std::pair{a, b}, std::pair{b, a}}) {
+            sim::Relation& r = world.diplomacy().relation(x, y);
+            r.trade = sim::Treaty::Signed;
+            r.peace = sim::Treaty::Signed;
+        }
+    }
+
+    /// No peace between `a` and `b`: their soldiers and towers attack each other's carts.
+    void war(sim::PlayerId a, sim::PlayerId b) {
+        world.diplomacy().relation(a, b).peace = sim::Treaty::None;
+        world.diplomacy().relation(b, a).peace = sim::Treaty::None;
+    }
+
+    /// `seller` sells 50 t of wood at `price`; the computer's East has none. The island is a large
+    /// one, where the computer does not mind its neighbours.
+    void wood_for_sale(sim::City& seller, std::uint16_t price) {
+        seller.goods[kWood] = 50 * kTon;
+        seller.trade[kWood].sell = true;
+        seller.trade[kWood].sell_price = price;
+        world.city(0, 1)->goods[kWood] = 0;
+        world.island(0).header.template_number = 1;
+        world.island(0).header.template_size = 4;
+    }
+
+    /// A soldier of `owner` on island tile (x, y).
+    void soldier(sim::PlayerId owner, std::int32_t x, std::int32_t y) {
+        sim::Soldier s;
+        s.place_cell(2 * (10 + x), 2 * (10 + y));
+        s.owner = owner;
+        s.island = 0;
+        world.add_soldier(s);
+    }
+
+    /// City `index` of `owner` on the island's tiles from row `y0` down and column `x0` right, its
+    /// Kontor at (x0 + 7, y0 + 4).
+    void corner_city(std::uint8_t index, sim::PlayerId owner, std::uint32_t x0, std::uint32_t y0) {
+        sim::IslandMap& map = world.island(0).map;
+        for (std::uint32_t y = y0; y < map.height(); ++y) {
+            for (std::uint32_t x = x0; x < map.width(); ++x) {
+                map.set_city(x, y, index, owner);
+            }
+        }
+        REQUIRE(map.place(*buildings.by_id(kKontor), static_cast<std::int32_t>(x0 + 7),
+                          static_cast<std::int32_t>(y0 + 4), 0, 0, index, owner)
+                    .ok());
+        add_city(index, owner, x0 + 7, y0 + 4, "Corner");
     }
 
     /// A wall of houses across the island at island column 19, with a gate of player 1 in row 6.
@@ -601,36 +660,86 @@ TEST_CASE("carts: an improved computer sends no cart to a partner it cannot driv
     CHECK(west.goods[kWood] == 50 * kTon);
 }
 
-TEST_CASE("carts: an improved computer sends no cart while enemy soldiers stand on its island") {
-    // As in the first case, but a soldier of the human player 2, with whom the computer has no
-    // peace, stands on the island: soldiers and towers attack a cart of a player they are hostile to,
-    // and a new cart would go out again after each one they destroyed.
-    Land land;
-    sim::City& west = *land.world.city(0, 0);
-    west.goods[kWood] = 50 * kTon;
-    west.trade[kWood].sell = true;
-    west.trade[kWood].sell_price = 10;
-    land.world.city(0, 1)->goods[kWood] = 0;
-    land.world.island(0).header.template_number = 1;
-    land.world.island(0).header.template_size = 4;
-    for (const auto& [a, b] : {std::pair{0, 1}, std::pair{1, 0}}) {
-        sim::Relation& r =
-            land.world.diplomacy().relation(static_cast<sim::PlayerId>(a), static_cast<sim::PlayerId>(b));
-        r.trade = sim::Treaty::Signed;
-        r.peace = sim::Treaty::Signed;
-    }
-    sim::Soldier enemy;
-    enemy.place_cell(2 * 34, 2 * 12);  // island tile (24, 2), off the road
-    enemy.owner = 2;
-    enemy.island = 0;
-    land.world.add_soldier(enemy);
+namespace {
+
+/// Runs the game for `ms` and gives the first trade route the computer's cart on the island had.
+std::optional<sim::TradeRoute> cart_route(Land& land, std::uint32_t ms) {
     land.rules.bugs.classic_ai = false;
     sim::Simulation s(land.world, land.buildings, land.figures, land.rules);
-    for (std::uint32_t t = 0; t < 120'000; t += sim::Simulation::kTickMs) {
+    for (std::uint32_t t = 0; t < ms; t += sim::Simulation::kTickMs) {
         s.tick();
+        if (const sim::Ship* cart = sim::trade_cart_of(land.world, 1, 0); cart != nullptr && cart->route.active) {
+            return cart->route;
+        }
     }
+    return std::nullopt;
+}
+
+}  // namespace
+
+TEST_CASE("carts: an improved computer's cart goes past an enemy soldier far from its road") {
+    // A tall island: a soldier of the human player 2, with whom the computer has no peace, stands at
+    // its southern end, 30 rows from the way between the Kontors. Soldiers and towers attack a cart
+    // of a player without peace with them, but this one does not reach the road.
+    Land land(40);
+    land.partners(0, 1);
+    land.wood_for_sale(*land.world.city(0, 0), 10);
+    land.war(1, 2);
+    land.soldier(2, 24, 38);
+    const auto route = cart_route(land, 120'000);
+    REQUIRE(route.has_value());
+    CHECK(route->stops[0].target == sim::Target::city_of(0, 0));
+}
+
+TEST_CASE("carts: an improved computer's cart waits while an enemy soldier stands beside its road") {
+    // As before, but the soldier stands beside the road between the Kontors: no cart goes.
+    Land land(40);
+    land.partners(0, 1);
+    sim::City& west = *land.world.city(0, 0);
+    land.wood_for_sale(west, 10);
+    land.war(1, 2);
+    land.soldier(2, 14, 7);
+    CHECK(!cart_route(land, 120'000).has_value());
     CHECK(sim::trade_cart_of(land.world, 1, 0) == nullptr);
     CHECK(west.goods[kWood] == 50 * kTon);
+}
+
+TEST_CASE("carts: an improved computer's cart waits while an enemy tower covers its road") {
+    // Player 2, without peace with the computer, has a city in the island's south from row 12 on
+    // and a tower (KANONTURM, 7.5 tiles) in row 12, two rows below the road between the Kontors.
+    Land land(40);
+    land.partners(0, 1);
+    land.wood_for_sale(*land.world.city(0, 0), 10);
+    land.war(1, 2);
+    land.corner_city(2, 2, 0, 12);
+    REQUIRE(land.world.island(0).map.place(*land.buildings.by_id(kTower), 14, 12, 0, 0, 2, 2).ok());
+    sim::Tower tw;
+    tw.island = 0;
+    tw.x = 14;
+    tw.y = 12;
+    tw.owner = 2;
+    tw.figure = 38;
+    land.world.towers().push_back(tw);
+    CHECK(!cart_route(land, 120'000).has_value());
+}
+
+TEST_CASE("carts: an improved computer's cart goes to another partner when an enemy stands by the cheaper one's road") {
+    // Two partners sell wood: the West (player 0) for 10, player 2's city in the south-east for 20.
+    // A soldier of player 3, without peace with the computer, stands by the road to the West only.
+    Land land(40, 4);
+    land.partners(0, 1);
+    land.partners(2, 1);
+    land.corner_city(2, 2, 20, 25);
+    land.wood_for_sale(*land.world.city(0, 0), 10);
+    sim::City& south = *land.world.city(0, 2);
+    south.goods[kWood] = 50 * kTon;
+    south.trade[kWood].sell = true;
+    south.trade[kWood].sell_price = 20;
+    land.war(1, 3);
+    land.soldier(3, 2, 7);
+    const auto route = cart_route(land, 120'000);
+    REQUIRE(route.has_value());
+    CHECK(route->stops[0].target == sim::Target::city_of(0, 2));
 }
 
 TEST_CASE("carts: an improved computer's gift the natives do not take comes back into its city") {
