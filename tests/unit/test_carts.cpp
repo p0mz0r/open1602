@@ -742,6 +742,49 @@ TEST_CASE("carts: an improved computer's cart goes to another partner when an en
     CHECK(route->stops[0].target == sim::Target::city_of(0, 2));
 }
 
+TEST_CASE("carts: an improved computer's cart turns home when an enemy comes near its road, and waits there") {
+    // The cart sets off for the West; on its way a soldier of player 2 (no peace) appears beside the
+    // rest of its road. It turns home. The soldier is gone again at once, but the cart does not go
+    // out again before its hold (kCartHold passes of 10 s) has passed at home.
+    Land land(40);
+    land.partners(0, 1);
+    land.wood_for_sale(*land.world.city(0, 0), 10);
+    land.war(1, 2);
+    land.rules.bugs.classic_ai = false;
+    sim::Simulation s(land.world, land.buildings, land.figures, land.rules);
+    const sim::Target home = sim::Target::city_of(0, 1);
+    bool placed = false;
+    std::optional<std::uint64_t> turned;
+    std::optional<std::uint64_t> arrived;
+    std::optional<std::uint64_t> again;
+    for (std::uint32_t t = 0; t < 600'000 && !again; t += sim::Simulation::kTickMs) {
+        s.tick();
+        const sim::Ship* cart = sim::trade_cart_of(land.world, 1, 0);
+        if (cart == nullptr) {
+            continue;
+        }
+        if (!placed && cart->route.active) {
+            land.soldier(2, 8, 7);  // ahead of it, by the West's market, where it trades
+            placed = true;
+        }
+        if (placed && !turned && !cart->route.active && cart->target == home) {
+            turned = land.world.time_ms();
+            land.world.erase_soldiers([](const sim::Soldier&) { return true; });
+        }
+        if (turned && !arrived && cart->x >= 10 + 25) {
+            arrived = land.world.time_ms();
+        }
+        if (arrived && cart->route.active) {
+            again = land.world.time_ms();
+        }
+    }
+    REQUIRE(placed);
+    REQUIRE(turned.has_value());
+    REQUIRE(arrived.has_value());
+    REQUIRE(again.has_value());
+    CHECK(*again - *arrived >= 14 * 10'000);  // kCartHold (15) passes; the first may be cut short
+}
+
 TEST_CASE("carts: an improved computer's gift the natives do not take comes back into its city") {
     // The natives sell wood and take a single ton of cloth; the computer's city has plenty of cloth
     // and no wood, and it has no goodwill with the natives.
