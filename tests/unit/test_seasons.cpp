@@ -754,3 +754,76 @@ TEST_CASE("seasons: the southern islands in winter keep summer's greens, their w
     REQUIRE(south.pixels(1, rgba));
     CHECK(same({rgba[0], rgba[1], rgba[2], rgba[3]}, kRoof));  // no snow on the roof either
 }
+
+TEST_CASE("seasons: a gable's wall of planks under its steep edges stays bare, a roof under a flat edge takes snow") {
+    // 81 x 90: on the left a gable of planks (its edges rise 1 in 1 to its tip at row 5), on the right a
+    // roof of shingles in a darker brown that meets the sky along a flat ridge at row 5; the plate at the foot.
+    constexpr std::uint32_t kW = 81;
+    constexpr std::uint32_t kH = 90;
+    constexpr assets::Rgba kPlanks{140, 95, 50, 255};
+    constexpr assets::Rgba kShingles{60, 40, 20, 255};
+    std::vector<std::uint8_t> rgba(std::size_t{kW} * kH * 4, 0);
+    const auto at = [&](std::uint32_t x, std::uint32_t y) { return (std::size_t{y} * kW + x) * 4; };
+    for (std::uint32_t y = 5; y < kH; ++y) {
+        for (std::uint32_t x = 0; x < kW; ++x) {
+            const std::uint32_t off = x < 20 ? 20 - x : x - 20;
+            if (x <= 40 && y < 5 + off) {
+                continue;  // the sky beside the gable's tip
+            }
+            const assets::Rgba c = x <= 40 ? kPlanks : kShingles;
+            rgba[at(x, y)] = c.r;
+            rgba[at(x, y) + 1] = c.g;
+            rgba[at(x, y) + 2] = c.b;
+            rgba[at(x, y) + 3] = 255;
+        }
+    }
+    const std::vector<std::uint8_t> summer = rgba;
+    render::snow_on_roofs(rgba, kW, kH, 0);
+    CHECK(rgba[at(20, 15)] == summer[at(20, 15)]);  // the gable's wall below its tip as it was
+    CHECK(rgba[at(10, 25)] == summer[at(10, 25)]);
+    CHECK(rgba[at(65, 12)] > 150);  // the roof under the ridge under snow
+}
+
+TEST_CASE("seasons: a building of two tiles takes its snow as a whole, not cut at its sprites' edges") {
+    // A slate roof over two tiles side by side (sprites of 64 x 80): flat under the sky at row 10 of the
+    // first sprite; the second lies half a tile lower, so the roof runs over its top edge and in it
+    // alone shows no sky.
+    class TwoTiles final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 2; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 80;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            constexpr assets::Rgba kSlate{60, 64, 72, 255};
+            rgba.assign(64U * 80U * 4U, 0);
+            const std::uint32_t lower = i == 0 ? 0 : 16;  // the second tile's sprite starts 16 rows lower
+            for (std::uint32_t y = 0; y < 80; ++y) {
+                for (std::uint32_t x = 0; y + lower >= 10 && x < 64; ++x) {
+                    const std::size_t p = (std::size_t{y} * 64 + x) * 4;
+                    rgba[p] = kSlate.r;
+                    rgba[p + 1] = kSlate.g;
+                    rgba[p + 2] = kSlate.b;
+                    rgba[p + 3] = 255;
+                }
+            }
+            return true;
+        }
+    };
+    const TwoTiles source;
+    const std::vector<bool> none(2, false);
+    const auto at = [](std::uint32_t x, std::uint32_t y) { return (std::size_t{y} * 64 + x) * 4; };
+    std::vector<std::uint8_t> apart;
+    REQUIRE(render::SeasonSource(source, render::Season::Winter, none, none).pixels(1, apart));
+    CHECK(apart[at(40, 5)] == 60);  // alone: no sky over the second sprite, no snow
+    const std::vector<std::vector<render::TileSprite>> pictures{{{0, 0, 0}, {1, 1, 0}}};
+    const render::SeasonSource together(source, render::Season::Winter, none, none, {}, 0, {}, {}, {}, pictures);
+    std::vector<std::uint8_t> first;
+    std::vector<std::uint8_t> second;
+    REQUIRE(together.pixels(1, second));
+    REQUIRE(together.pixels(0, first));
+    CHECK(first[at(10, 20)] > 150);   // under the ridge in the first sprite
+    CHECK(second[at(40, 5)] > 150);   // and on in the second
+    CHECK(second[at(40, 70)] == 60);  // far below the sky bare
+}

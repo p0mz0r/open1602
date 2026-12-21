@@ -2583,8 +2583,8 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
         CHECK((p.ships.front().param >> 24) == kHuman);
         CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace == sim::Treaty::Offered);
 
-        // The first landing is still on the shared island. With its market gone, the rival's
-        // Kontor stays off limits even after the review and rest, until a conquest takes up the war.
+        // The first landing is still on the shared island. With its market gone, the party left
+        // after the raid goes for the rival's Kontor (issue 979), and so does a conquest.
         REQUIRE(a.world.diplomacy().hostile(kComputer, kHuman));
         REQUIRE(p.strategy.war_target == sim::kNoPlayer);
         for (auto& pr : a.world.productions()) {
@@ -2598,7 +2598,7 @@ TEST_CASE("ai landing: surprise expedition against an active rival") {
                 return u.owner == kComputer && u.island == 1 && u.target.kind == sim::Target::Kind::Building;
             });
         };
-        CHECK(!targets_kontor());
+        CHECK(targets_kontor());
         p.strategy.war_target = kHuman;
         REQUIRE(!p.strategy.raid);
         CHECK(targets_kontor());
@@ -2861,9 +2861,9 @@ TEST_CASE("ai landing: an aggressor's war gold and conquest leave the gold kept 
     }
 }
 
-TEST_CASE("ai landing: an aggressor raids only markets on a shared island but can still defend it") {
-    // The rival declared war: its outpost (a Kontor alone) on the aggressor's own island is fought
-    // as a conquest would; on another island the party left after a raid goes for markets only.
+TEST_CASE("ai landing: an aggressor's raid takes the markets first and the Kontor only once none stands") {
+    // A raid (or the party left after one) goes for a city's markets, not its Kontor; with no market
+    // standing it razes the Kontor too instead of sailing off (issue 979).
     const auto ordered = [](sim::PlayerRole role, bool home, sim::PlayerId raid = sim::kNoPlayer, bool market = false) {
         Coast a;
         a.world.player(kHuman)->role = role;
@@ -2893,19 +2893,18 @@ TEST_CASE("ai landing: an aggressor raids only markets on a shared island but ca
             if (u.owner != kComputer || u.target.kind != sim::Target::Kind::Building) {
                 return false;
             }
-            if (market) {
-                const auto& cell = a.world.island(island).map.top(u.target.x, u.target.y);
-                REQUIRE(a.buildings.by_sprite(cell.sprite) != nullptr);
-                CHECK(a.buildings.by_sprite(cell.sprite)->id == kMarket);
-            }
+            const auto& cell = a.world.island(island).map.top(u.target.x, u.target.y);
+            REQUIRE(a.buildings.by_sprite(cell.sprite) != nullptr);
+            CHECK(a.buildings.by_sprite(cell.sprite)->id == (market ? kMarket : kKontor));
             return true;
         });
     };
     for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
         CHECK(ordered(role, true) > 0);
-        CHECK(ordered(role, false) == 0);
+        CHECK(ordered(role, false) > 0);  // the party left after a raid
+        CHECK(ordered(role, false, sim::kNoPlayer, true) > 0);
         CHECK(ordered(role, true, sim::PlayerId{2}) > 0);  // raiding someone else
-        CHECK(ordered(role, true, kHuman) == 0);
+        CHECK(ordered(role, true, kHuman) > 0);
         CHECK(ordered(role, true, kHuman, true) > 0);
     }
 }
@@ -3587,4 +3586,50 @@ TEST_CASE("ai ships: a damaged ship whose job ends beside an enemy at war turns 
     };
     CHECK(order_after(true) == sim::Target::city_of(0, 0));  // no yard: the home Kontor
     CHECK(order_after(false).empty());                       // nothing near: it waits for the yard, as before
+}
+
+TEST_CASE("ai defense: troops for a colony leave home's own defence behind when they board") {
+    // Six soldiers at home's Kontor and a ship with four free holds on its way to a colony
+    // (mission 1). Without enemies at home four go aboard; with two enemy soldiers on home's island
+    // home keeps three of them (a quarter more, plus one), so only three go.
+    const auto boarding = [](bool home_threat) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 2, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        if (home_threat) {
+            a.add(kHuman, 2 * (10 + 5), 2 * (10 + 25), 0);
+            a.add(kHuman, 2 * (10 + 6), 2 * (10 + 25), 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        ship.order = sim::Target::position(41, 15);
+        a.world.add_ship(ship);
+        const std::uint32_t id = a.world.ships().back().id;
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        sim::ai::ShipNote n;
+        n.id = id;
+        n.mission = 1;
+        n.counter = 10;
+        n.param = (1U << 8) | 1U;  // the colony, city 1 on island 1
+        p.ships.push_back(n);
+        engine.run_missions(p);
+        return std::ranges::count_if(a.world.soldiers(), [&](const sim::Soldier& o) {
+            return o.owner == kComputer && o.target.kind == sim::Target::Kind::Ship && o.target.ship == id;
+        });
+    };
+    CHECK(boarding(false) == 4);
+    CHECK(boarding(true) == 3);
 }
