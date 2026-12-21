@@ -601,6 +601,38 @@ TEST_CASE("carts: an improved computer sends no cart to a partner it cannot driv
     CHECK(west.goods[kWood] == 50 * kTon);
 }
 
+TEST_CASE("carts: an improved computer sends no cart while enemy soldiers stand on its island") {
+    // As in the first case, but a soldier of the human player 2, with whom the computer has no
+    // peace, stands on the island: soldiers and towers attack a cart of a player they are hostile to,
+    // and a new cart would go out again after each one they destroyed.
+    Land land;
+    sim::City& west = *land.world.city(0, 0);
+    west.goods[kWood] = 50 * kTon;
+    west.trade[kWood].sell = true;
+    west.trade[kWood].sell_price = 10;
+    land.world.city(0, 1)->goods[kWood] = 0;
+    land.world.island(0).header.template_number = 1;
+    land.world.island(0).header.template_size = 4;
+    for (const auto& [a, b] : {std::pair{0, 1}, std::pair{1, 0}}) {
+        sim::Relation& r =
+            land.world.diplomacy().relation(static_cast<sim::PlayerId>(a), static_cast<sim::PlayerId>(b));
+        r.trade = sim::Treaty::Signed;
+        r.peace = sim::Treaty::Signed;
+    }
+    sim::Soldier enemy;
+    enemy.place_cell(2 * 34, 2 * 12);  // island tile (24, 2), off the road
+    enemy.owner = 2;
+    enemy.island = 0;
+    land.world.add_soldier(enemy);
+    land.rules.bugs.classic_ai = false;
+    sim::Simulation s(land.world, land.buildings, land.figures, land.rules);
+    for (std::uint32_t t = 0; t < 120'000; t += sim::Simulation::kTickMs) {
+        s.tick();
+    }
+    CHECK(sim::trade_cart_of(land.world, 1, 0) == nullptr);
+    CHECK(west.goods[kWood] == 50 * kTon);
+}
+
 TEST_CASE("carts: an improved computer's gift the natives do not take comes back into its city") {
     // The natives sell wood and take a single ton of cloth; the computer's city has plenty of cloth
     // and no wood, and it has no goodwill with the natives.
