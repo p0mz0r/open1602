@@ -85,7 +85,10 @@ inline constexpr std::uint32_t kStateWithRaidDeadline = kStateWithRaid + 1;
 inline constexpr std::uint32_t kStateWithWidePostCursor = kStateWithRaidDeadline + 1;
 /// Version 26: a ship on fleet defense (ShipNote::mission kMissionDefend); written only while one is.
 inline constexpr std::uint32_t kStateWithFleetDefense = kStateWithWidePostCursor + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithFleetDefense;
+/// Version 27: the industrialist (character::kIndustrialist), as version 21 the aggressor: written
+/// only while a computer has it; an older version that holds it loads nothing.
+inline constexpr std::uint32_t kStateWithIndustrialist = kStateWithFleetDefense + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithIndustrialist;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -496,7 +499,16 @@ inline constexpr std::uint8_t kTrader = 1;     ///< economy and diplomacy
 inline constexpr std::uint8_t kConqueror = 2;  ///< military might
 inline constexpr std::uint8_t kSettler = 3;    ///< land and colonies
 inline constexpr std::uint8_t kAggressor = 4;  ///< many colonies and surprise wars (ai_tables.hpp)
-inline constexpr std::uint8_t kCount = kAggressor;
+/// A capital of many residents (docs/industrialist); not dealt yet, only given
+/// (ComputerPlayers::set_character). The highest character a save or a seat may hold.
+inline constexpr std::uint8_t kIndustrialist = 5;
+
+/// The character whose decisions `c` takes: the industrialist the settler's until it has its own,
+/// as the settler too may grow every city (implementation-plan.md, Growth scope). Never the
+/// aggressor's: its state and decisions stay with kAggressor (Engine::aggressor).
+constexpr std::uint8_t decides_as(std::uint8_t c) noexcept {
+    return c == kIndustrialist ? kSettler : c;
+}
 }  // namespace character
 
 namespace goal {

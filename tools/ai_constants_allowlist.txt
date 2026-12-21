@@ -196,3 +196,6 @@ kDistrictHouses | engine/sim/src/ai/ai_tables.hpp | derived from: the largest de
 kNearIsland | engine/sim/src/ai/ai_military.cpp | derived from: near_island's 16 tiles around an island's rectangle, the ring within which a ship reaches a beach tile of it (landing_beach's danger), now named
 kFleetGoneRing | engine/sim/src/ai/ai_military.cpp | derived from: kNearIsland plus half of it, the hysteresis of fleet_defense: a fleet already met counts as gone only that far out
 kFleetHold | engine/sim/src/ai/ai_military.cpp | derived from: naval bench (fleet fixes, s5/g11) return delays after a clear, 10 to 250 s, median 110 s: 24 logistics passes of 10 s hold 18 of the 20 returns
+kIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: the next character number after kAggressor = 4, appended for the Industrialist (docs/industrialist/implementation-plan.md, step 5)
+5 | engine/sim/src/ai/ai_state.hpp | derived from: kIndustrialist, the next character number after kAggressor = 4
+kStateWithIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 26 (kStateWithFleetDefense + 1), written while a computer is an industrialist

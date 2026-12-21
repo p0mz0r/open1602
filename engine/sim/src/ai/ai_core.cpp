@@ -561,7 +561,7 @@ bool Engine::set_character(PlayerId player, std::uint8_t character) {
     const Player* pl = m_world.player(player);  // ai-view: Regel: a player's role is public
     // A seat the computer plays: not a person's, whose computer state waits for a later takeover.
     if (!rivals() || pl == nullptr || pl->role != PlayerRole::Computer || !built_in(*pl) ||
-        character == character::kNone || character > character::kCount) {
+        character == character::kNone || character > character::kIndustrialist) {
         return false;
     }
     if (!m_state.initialised) {
@@ -573,6 +573,7 @@ bool Engine::set_character(PlayerId player, std::uint8_t character) {
             p.strategy.character = character;
             if (character != character::kAggressor) {
                 p.strategy.raid = false;
+                p.strategy.raid_until_ms = 0;
                 p.strategy.appeased.clear();  // only the aggressor is appeased (war_plan)
             }
             return true;
@@ -636,7 +637,7 @@ bool Engine::accepts(const State& state) const {
             }
         }
         const Strategy& st = p.strategy;
-        if (st.character > character::kCount || st.goal > goal::kLand || st.stances.size() > seen.size() ||
+        if (st.character > character::kIndustrialist || st.goal > goal::kLand || st.stances.size() > seen.size() ||
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
             (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
             st.appeased.size() > seen.size() ||
@@ -1520,6 +1521,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // Without public buildings of a kind of their own past the 19th bit the state fits version 5, and
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
+    // The newest first: an industrialist's game needs its version whatever else it holds (raids).
+    if (std::ranges::any_of(m_state->players,
+                            [](const auto& p) { return p.strategy.character == ai::character::kIndustrialist; })) {
+        return static_cast<std::uint16_t>(ai::kStateWithIndustrialist);
+    }
     for (const ai::AiPlayer& p : m_state->players) {
         if (std::ranges::any_of(p.ships, [](const ai::ShipNote& n) { return n.mission == ai::kMissionDefend; })) {
             return static_cast<std::uint16_t>(ai::kStateWithFleetDefense);
@@ -1650,6 +1656,13 @@ annokit::core::Status ComputerPlayers::load(annokit::core::ByteReader& in, std::
     loader(state);
     if (!reader.ok()) {
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat, "AIST: cut off");
+    }
+    // A character that its version does not know: damage, not a game to play on.
+    if (version < ai::kStateWithIndustrialist &&
+        std::ranges::any_of(
+            state.players, [](const auto& p) { return p.strategy.character == ai::character::kIndustrialist; })) {
+        return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
+                                         "AIST: an industrialist in version " + std::to_string(version));
     }
     if (!m_engine->accepts(state)) {
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
