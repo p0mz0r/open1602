@@ -17,6 +17,10 @@ FINAL_SHA=c6cf584b
 SAFE_BASE=874c39c1
 SAFE1=f4879e80
 SAFE_SHA=7881ad75
+# Trade carts (p0mz0r/cart-safety): CART_BASE = p0mz0r/industrialist HEAD, CART_SHA = the cart hold.
+# Run with ARMS="$CART_BASE $CART_SHA" and cases s11:210 g11:245 only; carts.py makes carts.jsonl.
+CART_BASE=beed8263
+CART_SHA=714cf31c
 ARMS=${ARMS:-"$BEFORE_SHA ctl $AFTER_SHA $FIX_SHA $WARLOG_SHA $HOLD_SHA ${HOLD_SHA}noeq $FINAL_SHA $SAFE_BASE $SAFE1 e5980c58 $SAFE_SHA"}
 # Base saves, made with the after exe (all three are 6-player own worlds, 612x429, level 3):
 #   s11/s5: o1602-tool bench --players 6 --level 3 --seed 11|5 --minutes 5 --out sN.o1602

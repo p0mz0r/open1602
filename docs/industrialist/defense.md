@@ -353,4 +353,42 @@ What the numbers show (base `874c39c1` → final `7881ad75`):
 Open:
 - The rule checks the trip's ends when it picks a ship, not the water in between. A danger that crosses the route later still sinks unarmed ships (s5).
 - New, unarmed warships sent to a city by `send_to_city` are not covered (s11).
-- `cart_supply` drives carts past enemy towers (g11, 250 carts).
+- ~~`cart_supply` drives carts past enemy towers (g11, 250 carts).~~ Enemy soldiers, not towers: see Trade carts.
+
+### Trade carts (branch `p0mz0r/cart-safety` from `beed8263`)
+
+**What happened.** The 250 carts were not destroyed by a tower. A debug print on every hit taken by a cart (shooter kind, id, owner) settled it. In the `7881ad75` game, rebuilt from the recorded saves (247 carts at (126..128, 248..249)), every hit came from 4 soldiers of player 0 (ids 145–148) on player 2's island. In the `beed8263` game the same thing happens elsewhere: player 1's island 22, 84 carts at (112..119, 220..236), from 18986 s to 21758 s, by player 8's soldiers. Player 8 had raided player 1 (15319–17465 s), and the soldiers stayed on the island after the raid. Player 1 has no peace with player 8, so `Combat`'s `hostile` (no peace treaty) lets the soldiers attack its carts. No tower shot at a cart in either game.
+
+**Why the computer kept sending.** `cart_supply` looks at each city's cart once per logistics pass. If there is none (`trade_cart_of` skips sinking carts), it asks for a new one with `CartRequest`, which costs nothing, and sends it to the partner. The partner (player 2's 22/1) is at peace with player 1, and `cart_supply` checks only the partner, not who stands on the way. A cart died about 5 s after it left. The next pass, 10 s later, bought the next one. The AI has no notion of a lost cart: no counter, no cost, and the route is not counted as delivered or failed. While a cart's route is active, `routed_wares` leaves its ware to the cart, so supply ships do not bring it during those seconds either.
+
+| Commit | Change | Fixture (fails before) |
+|---|---|---|
+| `714cf31c` | **No trade cart while enemy soldiers stand on the island.** `cart_supply` (the only place an Improved computer sends or buys a cart) holds the run while `island_threat(p, home.island)` is non-zero. `island_threat` counts the soldiers of `island_enemies` that the computer sees there, with the same no-peace test as `Combat`. It writes `trade cart waits on island N: K enemy soldiers there`. Supply ships carry the ware meanwhile. | `carts: an improved computer sends no cart while enemy soldiers stand on its island`: the first cart test plus one soldier of a player without peace. Before: a cart went and fetched the wood. After: no cart, wood untouched |
+
+No new constant and no new check. Classic computers are unchanged (`cart_supply` returns for `classic()`). So are scripted seats and the pirates, who send no carts through `cart_supply`. The rule is island-wide on purpose. Islands are small, soldiers walk, and a hold costs one pass: the next pass looks again.
+
+**Re-measurement.** Frozen exes: `beed8263` and `714cf31c`. Same saves, regenerated with `9151f797` (hashes equal to `hashes.sha256`; frozen exes and saves in `carts-hashes.sha256`). Cases `s11:210` and `g11:245`, 150 minutes in 10-minute segments (`run.sh`). Metrics come from `carts.py` (`carts.jsonl`):
+- **Carts lost:** figure 37 sink lines.
+- **Cart runs done:** "fetches" lines whose cart did not sink before its next run. That is the delivery count; the log has no amount per run.
+- **Stock-outs:** track samples with 0 t of a ware the carts fetched, at the fetching city's island, using the union of both arms.
+
+Gold and inhabitants are the sum over all computers. Tick cost is `--wall --repeat 3` on the first 20 minutes, one exe at a time. **Evidence: mechanism, n=1.**
+
+| Case | Arm | Carts lost | Cart runs | Runs done | Waits | Stock-outs | Gold | Inhabitants | Tick (µs) |
+|---|---|---|---|---|---|---|---|---|---|
+| s11 | beed8263 | 0 | 48 | 48 | 0 | 11 | 89770 | 3819 | 550 |
+| s11 | 714cf31c | 0 | 48 | 48 | 0 | 11 | 89770 | 3819 | 565 |
+| g11 | beed8263 | 86 | 223 | 137 | 0 | 4 | -5765 | 2938 | 644 / 673 |
+| g11 | 714cf31c | 1 | 177 | 176 | 111 | 14 | -8560 | 3359 | 557 / 677 |
+
+- **s11** plays the identical game: no enemy soldiers on a cart island, no wait, same totals. The tick difference is timing noise.
+- **g11:** carts lost 86 → 1, runs done 137 → 176. Player 1 waited 98 passes (18581–20041 s, 4 enemy soldiers) and sent no cart to 22/1 after that. Its city 22/0 kept 10 t of wood and bricks in both arms, so there was no stock-out and the hold opened no delivery gap. The one lost cart was already on its way when soldiers came.
+- **Stock-outs 4 → 14** are all at player 7's 21/1, after the games diverged. Player 7 held its cart for 5 passes at 17208 s. Its stock-outs come from about 21600 s on, when 21/1 used wares 18/19 about 20× faster than in the base (more inhabitants there). That is consumption, not the hold.
+- Gold −5765 → −8560 and inhabitants 2938 → 3359 (+14 %) are within the `ctl`-vs-`61deed9d` control swing (+8 % to +56 % inhabitants). Player 1 itself ends the same in both arms (84 inhabitants, in debt).
+- **Tick cost:** the two g11 timings per arm (two separate runs) differ by more than the arms do. No cost is measurable.
+
+**Upstream:** `714cf31c` cherry-picks cleanly onto `origin/main`, which has `island_threat` since #977. It uses nothing Industrialist-only. Not built on main here.
+
+Open:
+- Towers: an enemy tower over a cart's way would still destroy carts. No measured game showed it, so no rule was added.
+- A cart already on its way when soldiers arrive is not called back (1 cart in g11).
