@@ -94,15 +94,6 @@ TEST_CASE("ai growth forecast: the tool floor grows with each district and never
     CHECK(tool_floor(base, 4 * kDistrictHouses + 7) == 5 * base);
 }
 
-TEST_CASE("ai growth forecast: only content classes with the next house unlocked budget rises, a batch at most") {
-    CHECK(upgrade_rises(30, kContentForGrowth, true, 12) == 12);
-    CHECK(upgrade_rises(5, 128, true, 12) == 5);
-    CHECK(upgrade_rises(30, kContentForGrowth - 1, true, 12) == 0);
-    CHECK(upgrade_rises(30, 128, false, 12) == 0);
-    // No growth, no rises bought for.
-    CHECK(upgrade_rises(30, 128, true, 0) == 0);
-}
-
 TEST_CASE("ai growth forecast: new houses take their share of the producers the city has") {
     // Producers worth 400 for 48 houses: a batch of 12 needs a quarter of them again.
     CHECK(producer_share(400, 12, 48) == 100);

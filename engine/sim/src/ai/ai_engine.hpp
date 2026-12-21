@@ -332,10 +332,6 @@ struct TownZone {
 /// kDistrictHouses houses it has begun. What its building sites hold comes on top (buy_settings
 /// counts the unreserved stock), never the ledger's construction totals, which older saves booked twice.
 [[nodiscard]] std::uint32_t tool_floor(std::uint32_t base, std::uint32_t houses) noexcept;
-/// Open1602: the full houses of a class whose rise a district budgets for: none while the class is
-/// not content (kContentForGrowth) or the next class's house is not `open` to it, at most `batch`.
-[[nodiscard]] std::uint32_t upgrade_rises(std::uint32_t full, std::uint8_t satisfaction, bool open,
-                                          std::uint32_t batch) noexcept;
 /// Open1602: the part of what a city's producers cost (`built`) that `batch` more houses need at
 /// its present mix of `houses` houses.
 [[nodiscard]] std::uint64_t producer_share(std::uint64_t built, std::uint32_t batch, std::uint32_t houses) noexcept;
@@ -578,18 +574,18 @@ public:
     /// Scope of housing beyond basic stage orders in the current city.
     enum class Growth { District, Frontier, ScaledOrder };
     [[nodiscard]] bool district_growth_allowed(AiPlayer& p, Growth growth = Growth::District);
-    /// Building materials for the selected neighbourhood and outstanding pioneer promotions. A
-    /// nearly filled zone counts at least `minimum_sites` sites (the next growth batch): what does
-    /// not fit there opens the next district.
-    [[nodiscard]] std::uint64_t district_materials(const TownZone& zone, std::uint8_t ware, std::uint32_t pending,
+    /// New lots, including their first ascent and shared services.
+    [[nodiscard]] std::uint64_t district_materials(const TownZone& zone, std::uint8_t ware,
                                                    std::uint32_t minimum_sites = 0) const;
-    /// The wood, tools and bricks a settling district (settling_district) is about to use: the
-    /// zone's sites, at least `batch` of them, the pioneers' settler upgrades, the next rises of
-    /// full houses of content classes into unlocked ones (at most `batch` a class) and the
-    /// producers `batch` more houses need at the city's present mix; each at most the city's room.
-    /// One pass over the houses; the plan's counts stand for the producers.
-    [[nodiscard]] assets::BuildingType::BuildCost growth_materials(const AiPlayer& p, const City& c, const CityPlan& r,
-                                                                   const TownZone& zone, std::uint32_t batch) const;
+    struct MaterialBudget {
+        assets::BuildingType::BuildCost forecast{};  ///< Purchases and production, up to a batch per class.
+        assets::BuildingType::BuildCost keep{};      ///< Only one imminent ascent per ware holds construction.
+    };
+    [[nodiscard]] MaterialBudget upgrade_materials(const City& c, std::uint32_t batch = 1) const;
+    [[nodiscard]] bool keeps_upgrades(const City& c, const assets::BuildingType::BuildCost& cost) const;
+    /// Add new lots and the present mix of producers to the existing houses' forecast.
+    [[nodiscard]] MaterialBudget growth_materials(const City& c, const CityPlan& r, const TownZone& zone,
+                                                  std::uint32_t batch) const;
     /// P2.8: a building of a raw-material colony's planned build-out, at the minute it enters.
     struct ColonyBuild {
         std::uint32_t minute = 0;
@@ -738,6 +734,9 @@ public:
     /// Before dispatch, mean sailing time across the available fleet.
     [[nodiscard]] std::uint32_t freight_forecast(const AiPlayer& p, const City& from, const City& to);
     bool home_supply_route(AiPlayer& p, Ship& s, City& home);
+    /// Improved computers: the own city the next supply run goes to: the one that runs out of a
+    /// ware soonest, the home city when none does.
+    City* supply_destination(AiPlayer& p, City& home);
     /// Improved computers: the urgency of the most urgent ware `c` lacks that no supply ship brings
     /// it yet and that it can get (kNoUrgency for none); of `only` alone when given.
     [[nodiscard]] std::uint64_t supply_need(AiPlayer& p, const City& c, std::uint8_t only = 0);
@@ -1264,7 +1263,7 @@ private:
     /// Open1602 (p48): opens the doctor again while a house the plague can break out in lacks one.
     void doctor_gaps(AiPlayer& p, const City& c, CityPlan& r);
     std::uint32_t tool_stock(const AiPlayer& p, const City& c, const CityPlan& r) const;
-    void buy_settings(AiPlayer& p, City& c, CityPlan& r, const assets::BuildingType::BuildCost& materials);
+    void buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudget& materials);
     void sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials);
     void production_switches(AiPlayer& p, City& c);
     /// Deep in debt: tears down the city's producers of wares none of the computer's cities needs.
@@ -1435,7 +1434,6 @@ private:
     static std::int64_t stock_change(const City& c, std::uint8_t ware, std::uint32_t minutes);
     const assets::BuildingType* additional_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
     bool saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
-    bool keeps_upgrades(const City& c, const assets::BuildingType::BuildCost& cost) const;
     bool residents_ready(const City& c) const;
     bool district_services(AiPlayer& p, const City& c, const CityPlan& r);
     bool develop_district(AiPlayer& p, const City& c, const CityPlan& r);
@@ -1704,9 +1702,6 @@ private:
     /// sooner (stock_lasts); building materials under half the kept stock count as out.
     /// kNoUrgency for a ware it makes enough of or does not use.
     [[nodiscard]] std::uint64_t supply_urgency(const City& c, std::uint8_t ware, std::uint32_t target) const;
-    /// Improved computers: the own city the next supply run goes to: the one that runs out of a
-    /// ware soonest, the home city when none does.
-    City* supply_destination(AiPlayer& p, City& home);
     /// Improved computers: whether one of the computer's cities runs out of food within
     /// kHomeFirstMinutes and a ship could bring it some (supply_need).
     [[nodiscard]] bool food_runs_out(AiPlayer& p);
