@@ -146,3 +146,24 @@ All three controls reproduced the materials end saves. Logging reproduced the ro
 Mean gold rose from 2.57 M to 2.67 M. Taxes fell by 1,191 per minute and running costs by 2,268. No sampled computer went into debt (minimum 36 gold). For the three players with batches in the trace (2, 7 and 9), the lowest sampled taxes less reported running costs were +717, +143 and +171 per minute by phase. No house lacked current-class services at the end. Five-minute samples and end saves cannot establish continuous capital supply or the exact income at each order. The district growth test separately exercises service loss, low food and negative income.
 
 Mean ticks changed from 41.01 to 38.73 ms, the average phase maximum from 276 to 286 ms, computer share from 90.6% to 89.9% and peak memory from 769 to 771 MB. This pair does not resolve the earlier 52% tick increase from extra search steps. The frozen arms predate the separate character identity and ship safety changes. These results cover Settler growth on one save.
+
+### Keeping the extra search steps
+
+[Two timing comparisons](../../measurements/industrialist-sprawl/search-time/) on the integrated branch kept the extra growth and beat the one-step control on mean tick time in every phase. The original 52% increase was measured before #967. In a separate diagnostic replay of two minutes from the search-step phase-0 end save, sampling the game thread every 2 ms and matching instruction addresses to llvm-nm symbols put 48% of executable samples in free_land for the old market build and 55% for the old extra-step build. Those samples include loading and saving. More search advances let cities finish tasks sooner and return to other planning work. The old result includes that work and the changing cities. It cannot be attributed entirely to site scoring.
+
+By 49c47c91, #967 already counted free land by changed block. Repeated city upkeep scans and rebuilding road layouts after unrelated tile changes still took time. The first change shares upkeep totals within an Improved tick until a command. The second keeps the road piece at each tile, refreshes changed blocks and rebuilds the ordered runs only when a piece changes. Both keep the same search budget, scoring and cursor order.
+
+| Batch | Build | Mean tick (ms) | Mean of phase maxima (ms) | AI wall time per tick (ms) | Peak MB |
+|---|---|---:|---:|---:|---:|
+| runs | Single step | 11.90 | 214 | 7.36 | 771 |
+| runs | Full search before changes | 14.60 | 302 | 10.59 | 775 |
+| runs | Cached upkeep | 12.25 | 297 | 7.75 | 776 |
+| layouts | Single step | 11.81 | 214 | 7.72 | 772 |
+| layouts | Cached upkeep | 12.12 | 292 | 8.04 | 775 |
+| layouts | Cached upkeep and road pieces | 10.89 | 276 | 6.63 | 784 |
+
+Compare within each batch. The current extra steps initially cost 22.6% over one step. Caching upkeep cut mean ticks by 16.1% against full search. In the second batch road reuse cut another 10.1% against cached upkeep. Full growth then averaged 7.8% faster than one step. The tradeoffs were 9 MB more peak memory than cached upkeep, higher worst ticks than one step and a mean still above the 6.25 ms budget for speed 8.
+
+All full-search builds produced byte-identical end saves per phase, with the same five-minute population and house counts. The two phase-0 traces matched their end saves and each other across 74,348 log lines after stripping microsecond timings. Mean inhabitants were 47,779 overall and 22,085 on the giants, versus 45,361 and 20,203 with one step. Mean giant houses were 1,137 versus 967. All end saves had zero current-class service gaps.
+
+For each batch in run.json, use the three named frozen Release tools in baseline/run.ps1 with the last arm as -Trace and a separate empty -Out. The nine untraced runs start together, then the trace runs alone. For each of the first two arms run baseline/paired.py against the last arm. Keep the three single-step rows once, then the full second comparison including its trace. Verify matching full-search save SHA-256 values by phase across both files. Other work ran on the machine, and the later-finishing arms ran partly under lighter load. These are observations on one save.

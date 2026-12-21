@@ -1,0 +1,43 @@
+{
+  "save": "giants.o1602",
+  "sha256": "fddba221b8f15ea1074cd98b53923b1168f30fa8b11c74cbdd1d2665425d9b87",
+  "minutes": 120,
+  "period": 5,
+  "phases": [
+    0,
+    300,
+    900
+  ],
+  "batches": {
+    "runs": [
+      "single",
+      "before",
+      "cached"
+    ],
+    "layouts": [
+      "single",
+      "cached",
+      "roads"
+    ]
+  },
+  "trace": "last arm per batch, phase 0 alone",
+  "arms": {
+    "single": {
+      "revision": "49c47c91",
+      "sha256": "9b95f44da4b7aa6593e794a7458f1e1a486325e602ad0e01dcf2f9e9b54202d8",
+      "change": "In Engine::run_task add i == 0 to the building step loop condition."
+    },
+    "before": {
+      "revision": "49c47c91",
+      "sha256": "40ca787c25ba967bb62a12c1e3597dcda30f624ccd990d597f419a6420f3d0a3"
+    },
+    "cached": {
+      "revision": "8e36f2b0",
+      "sha256": "0671705e035d6d2209b47db2ffb2a20c996da96cef4de126be9b016577e5370c"
+    },
+    "roads": {
+      "revision": "dc92e34e",
+      "sha256": "c1be4a65b2d595e0fe55ad63d9a5410cf0cdf957df3c1c4e6f6b009f7a4a11b2"
+    }
+  }
+}
