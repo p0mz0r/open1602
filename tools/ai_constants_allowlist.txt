@@ -203,3 +203,5 @@ kFleetHold | engine/sim/src/ai/ai_military.cpp | derived from: naval bench (flee
 kIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: the next character number after kAggressor = 4, appended for the Industrialist (docs/industrialist/implementation-plan.md, step 5)
 5 | engine/sim/src/ai/ai_state.hpp | derived from: kIndustrialist, the next character number after kAggressor = 4
 kStateWithIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 26 (kStateWithFleetDefense + 1), written while a computer is an industrialist
+4 | engine/sim/src/ai/ai_planner.cpp | derived from: three quarters of rated output in the last ledger quarter before adding a toolsmith
+8 | engine/sim/src/ai/ai_planner.cpp | derived from: the existing one-in-eight pioneer limit in houses_wanted, also used for rolling district housing

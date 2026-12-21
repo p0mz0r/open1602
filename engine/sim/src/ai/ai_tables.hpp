@@ -203,6 +203,12 @@ inline constexpr std::uint32_t kFoodMinutes = 15;
 /// Open1602: an improved rival's home grows beyond its order with three quarters of its food its
 /// own while the stock feeds its inhabitants for kFoodAheadMinutes minutes (supplies_growth).
 inline constexpr std::uint32_t kFoodAheadMinutes = 30;
+/// Keep an emergency reserve and cover thirty minutes of the projected deficit.
+/// Thirty minutes of gross consumption can exceed the entire warehouse.
+inline constexpr bool feeds_batch(std::uint64_t made, std::uint64_t used, std::uint64_t stock) noexcept {
+    return made >= used ||
+           (made * 4 >= used * 3 && stock >= kFoodStock * kStockUnitsPerTon + (used - made) * kFoodAheadMinutes);
+}
 /// Open1602: how far about a road's end an improved computer counts the open land its new roads
 /// lead to (Engine::task_roads).
 inline constexpr std::int32_t kOpenLandRange = 6;

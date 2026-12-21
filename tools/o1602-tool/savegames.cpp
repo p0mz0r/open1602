@@ -505,6 +505,14 @@ void city_metrics(const sim::World& world, const assets::BuildingTable& building
             houses.size(), people, on_road, no_market,
             with_market != 0 ? static_cast<double>(distance) / static_cast<double>(with_market) : 0.0,
             people != 0 ? static_cast<double>(town_tiles) / static_cast<double>(people) : 0.0);
+        // A reservation is not a build. Report the last hour from closed minutes, without quarter rounding.
+        const auto& materials = buildings.materials();
+        for (const auto ware : {materials.wood, materials.tools, materials.bricks}) {
+            const auto used = c.ledger.totals(ware, sim::GoodsLedger::kMinutes);
+            std::printf("  construction ware %u: %llu units in %u closed minutes, %u free\n", unsigned{ware},
+                        static_cast<unsigned long long>(used.of(sim::GoodsFlow::Construction)), used.minutes,
+                        c.available(ware));
+        }
         // 2. Buildings that reach houses (a radius and no production cycle): reach and houses each.
         std::map<std::uint32_t, std::vector<const Instance*>> reach_types;
         for (const Instance& in : instances) {

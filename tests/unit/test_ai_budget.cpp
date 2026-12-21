@@ -3,7 +3,9 @@
 // only while the gold, less what is set aside, stays at the cushion now, when the plan begins to
 // pay and at the horizon.
 
+#include "../../engine/sim/src/ai/ai_engine.hpp"
 #include "../../engine/sim/src/ai/ai_overview.hpp"
+#include "../../engine/sim/src/ai/ai_tables.hpp"
 #include "../test_framework.hpp"
 
 namespace o1602::sim::ai {
@@ -82,6 +84,31 @@ TEST_CASE("ai frontier: expansion follows settled demand, usable land, disposabl
     b.reserved = 0;
     b.net = plan.upkeep;
     CHECK(frontier_markets(b, plan, 50000, 160, 20) == 0);
+}
+
+TEST_CASE("ai growth forecast: the tool floor grows with each district and never shrinks below the base") {
+    constexpr std::uint32_t base = 10 * 32;
+    CHECK(tool_floor(base, 0) == base);
+    CHECK(tool_floor(base, kDistrictHouses - 1) == base);
+    CHECK(tool_floor(base, kDistrictHouses) == 2 * base);
+    CHECK(tool_floor(base, 4 * kDistrictHouses + 7) == 5 * base);
+}
+
+TEST_CASE("ai growth forecast: only content classes with the next house unlocked budget rises, a batch at most") {
+    CHECK(upgrade_rises(30, kContentForGrowth, true, 12) == 12);
+    CHECK(upgrade_rises(5, 128, true, 12) == 5);
+    CHECK(upgrade_rises(30, kContentForGrowth - 1, true, 12) == 0);
+    CHECK(upgrade_rises(30, 128, false, 12) == 0);
+    // No growth, no rises bought for.
+    CHECK(upgrade_rises(30, 128, true, 0) == 0);
+}
+
+TEST_CASE("ai growth forecast: new houses take their share of the producers the city has") {
+    // Producers worth 400 for 48 houses: a batch of 12 needs a quarter of them again.
+    CHECK(producer_share(400, 12, 48) == 100);
+    CHECK(producer_share(400, 0, 48) == 0);
+    // A plan without houses forecasts nothing instead of dividing by zero.
+    CHECK(producer_share(400, 12, 0) == 0);
 }
 
 TEST_CASE("ai budget: what is set aside for a founding under way is not spent twice") {
