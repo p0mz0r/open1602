@@ -785,6 +785,36 @@ TEST_CASE("carts: an improved computer's cart turns home when an enemy comes nea
     CHECK(*again - *arrived >= 14 * 10'000);  // kCartHold (15) passes; the first may be cut short
 }
 
+TEST_CASE("carts: an improved computer's cart drives on when the enemy near its road stands by its home too") {
+    // As before, but the soldier appears by the computer's own Kontor, near the rest of the cart's
+    // road and its road home alike: turning home would bring it to the soldier, so it drives on.
+    Land land(40);
+    land.partners(0, 1);
+    land.wood_for_sale(*land.world.city(0, 0), 10);
+    land.war(1, 2);
+    land.rules.bugs.classic_ai = false;
+    sim::Simulation s(land.world, land.buildings, land.figures, land.rules);
+    bool placed = false;
+    bool turned = false;
+    bool traded = false;
+    for (std::uint32_t t = 0; t < 120'000 && !traded; t += sim::Simulation::kTickMs) {
+        s.tick();
+        const sim::Ship* cart = sim::trade_cart_of(land.world, 1, 0);
+        if (cart == nullptr) {
+            continue;
+        }
+        if (!placed && cart->route.active) {
+            land.soldier(2, 29, 4);  // behind it, by its own Kontor
+            placed = true;
+        }
+        turned = turned || (placed && !traded && !cart->route.active);  // an order home ends the route
+        traded = traded || (cart->route.active && cart->route.current == 1);
+    }
+    REQUIRE(placed);
+    CHECK(!turned);
+    CHECK(traded);  // on to the West, and home with the load
+}
+
 TEST_CASE("carts: an improved computer's gift the natives do not take comes back into its city") {
     // The natives sell wood and take a single ton of cloth; the computer's city has plenty of cloth
     // and no wood, and it has no goodwill with the natives.
