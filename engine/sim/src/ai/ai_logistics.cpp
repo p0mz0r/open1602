@@ -1075,11 +1075,16 @@ void Engine::cart_supply(AiPlayer& p) {
             return *foes;
         };
         if (cart != nullptr && (cart->route.active || ship_moving(*cart))) {
-            // On its way out: home again when an enemy comes near the rest of its road, held there
-            // for kCartHold passes so that it does not go and turn by turns.
+            // On its way out: home again when an enemy comes near the rest of its road and none
+            // near its road home, held there for kCartHold passes so that it does not go and turn
+            // by turns. With an enemy near both it drives on: home would bring it to the enemy.
             const TradeRoute& r = cart->route;
+            std::vector<TilePos> back_road;
             if (r.active && r.current < r.stops.size() && !(r.stops[r.current].target == home_stop) &&
-                !enemies().empty() && view(p).danger_over_road(enemies(), home.island, cart_road(*cart))) {
+                !enemies().empty() && view(p).danger_over_road(enemies(), home.island, cart_road(*cart)) &&
+                m_sim.m_fleet.cart_way(p.player, static_cast<std::uint32_t>(cart->x),
+                                       static_cast<std::uint32_t>(cart->y), home_stop, &back_road) &&
+                !view(p).danger_over_road(enemies(), home.island, back_road)) {
                 ShipOrder back;
                 back.player = p.player;
                 back.ship = cart->id;
