@@ -1726,6 +1726,8 @@ private:
     /// Improved computers: each city's trade cart fetches a ware the city lacks from a partner's
     /// city on its island.
     void cart_supply(AiPlayer& p);
+    /// cart_supply's wait for an enemy near the roads, logged when it starts and ends (only the log).
+    void cart_wait_logged(const AiPlayer& p, const City& home, bool waits);
     void update_fleet_target(AiPlayer& p);
     /// Improved computers: where a city lies on the map, its Kontor (else its island's middle).
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> city_point(const City& c) const;
@@ -2223,6 +2225,14 @@ private:
         Afford
     };
     mutable std::vector<YardWait> m_yard_logged;
+    /// cart_supply's cities whose cart waits for an enemy near the roads, as last logged (only the log).
+    struct CartLogged {
+        PlayerId player = 0;
+        std::uint16_t island = 0;
+        std::uint8_t city = 0;
+        std::uint32_t passes = 0;
+    };
+    std::vector<CartLogged> m_cart_logged;
     /// Player and city whose sealed beaches were logged (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_sealed_logged;
     /// open_sea_joined's last island.

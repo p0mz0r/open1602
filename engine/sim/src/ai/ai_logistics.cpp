@@ -1060,6 +1060,16 @@ void Engine::cart_supply(AiPlayer& p) {
             continue;
         }
         const Ship* cart = trade_cart_of(m_world, p.player, home.island);
+        const Target home_stop = Target::city_of(home.island, home.index);
+        // Who could attack a cart on the island: soldiers and towers of players without peace
+        // (island_enemies, as Combat's hostile); asked once, and only where a road is weighed.
+        std::optional<std::vector<PlayerId>> foes;
+        const auto enemies = [&]() -> const std::vector<PlayerId>& {
+            if (!foes) {
+                foes = island_enemies(p, home.island);
+            }
+            return *foes;
+        };
         if (cart != nullptr && (cart->route.active || ship_moving(*cart))) {
             continue;  // on its way
         }
@@ -1079,12 +1089,27 @@ void Engine::cart_supply(AiPlayer& p) {
         const auto goodwill = [&](const City& c) { return p.player < c.goodwill.size() ? c.goodwill[p.player] : 0U; };
         // A partner the cart cannot drive to and back from stays with the supply ships: forests or
         // walls can part two cities of an island.
+        // Open1602: nor one whose road (the cart's from where it stands) passes an enemy soldier or
+        // tower (View::danger_over_road); the next partner with a clear road is taken instead. Where
+        // the road is longer than one plan, the cart waits while any enemy soldier is on the island.
         const WorldIsland& home_isl = island_of(home.island);
+        bool blocked = false;  // a partner was passed over for an enemy near its road
+        std::vector<TilePos> road;
         const auto cart_gets_there = [&](const City& c) {
             const Target to = Target::city_of(c.island, c.index);
             Fleet& fleet = m_sim.m_fleet;
-            return fleet.cart_way(p.player, home_isl.x + *home.warehouse_x, home_isl.y + *home.warehouse_y, to) &&
-                   (cart == nullptr || fleet.cart_way(p.player, cart->x, cart->y, to));
+            if (!fleet.cart_way(p.player, home_isl.x + *home.warehouse_x, home_isl.y + *home.warehouse_y, to,
+                                cart == nullptr ? &road : nullptr) ||
+                (cart != nullptr && !fleet.cart_way(p.player, cart->x, cart->y, to, &road))) {
+                return false;
+            }
+            if (enemies().empty()) {
+                return true;
+            }
+            const bool danger = road.size() >= kMaxCartRuns ? island_threat(p, home.island) != 0
+                                                            : view(p).danger_over_road(enemies(), home.island, road);
+            blocked = blocked || danger;
+            return !danger;
         };
         std::optional<std::size_t> source;
         std::uint8_t ware = 0;
@@ -1124,13 +1149,8 @@ void Engine::cart_supply(AiPlayer& p) {
                 break;
             }
         }
+        cart_wait_logged(p, home, !source && blocked);
         if (!source) {
-            continue;
-        }
-        // Not while enemy soldiers stand on the island: they attack a cart of a player without peace
-        // with them, and a new cart would go out after each one they destroy.
-        if (const std::uint32_t enemies = island_threat(p, home.island); enemies != 0) {
-            log(p, "trade cart waits on island %u: %u enemy soldiers there", home.island, enemies);
             continue;
         }
         const City& from = m_world.cities()[*source];
@@ -1178,7 +1198,6 @@ void Engine::cart_supply(AiPlayer& p) {
             std::vector<RouteEntry> entries;
         };
         std::vector<Stop> stops;
-        const Target home_stop = Target::city_of(island, home_index);
         if (gift != 0) {
             stops.push_back(Stop{home_stop, {RouteEntry{gift, false, kCartHoldCapacity}}});
             stops.push_back(Stop{load, {RouteEntry{gift, true, kCartHoldCapacity}, RouteEntry{ware, false, amount}}});
@@ -1218,6 +1237,23 @@ void Engine::cart_supply(AiPlayer& p) {
         start.op = RouteEdit::Op::Start;
         edit(start);
         log(p, "trade cart %u fetches ware %u from city %u/%u, gift %u", id, ware, load.island, load.city, gift);
+    }
+}
+
+void Engine::cart_wait_logged(const AiPlayer& p, const City& home, bool waits) {
+    // Only the log: a line when a city's cart starts to wait for an enemy near every partner's road,
+    // and one with the passes when a road is clear again.
+    const auto it = std::ranges::find_if(m_cart_logged, [&](const CartLogged& c) {
+        return c.player == p.player && c.island == home.island && c.city == home.index;
+    });
+    if (waits && it == m_cart_logged.end()) {
+        log(p, "trade cart of city %u/%u waits: an enemy near the road to every partner", home.island, home.index);
+        m_cart_logged.push_back(CartLogged{p.player, home.island, home.index, 1});
+    } else if (waits) {
+        ++it->passes;
+    } else if (it != m_cart_logged.end()) {
+        log(p, "trade cart of city %u/%u: a road is clear again after %u passes", home.island, home.index, it->passes);
+        m_cart_logged.erase(it);
     }
 }
 

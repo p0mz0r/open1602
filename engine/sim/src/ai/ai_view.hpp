@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "ai_engine.hpp"
@@ -70,6 +71,12 @@ public:
     /// The soldiers of `owner` ashore on an island: all for the viewer's own, or at
     /// omniscient_level(); otherwise only on an island the viewer knows (knows_island), else 0.
     [[nodiscard]] std::uint32_t seen_soldiers_on(PlayerId owner, std::uint16_t island) const;
+    /// Open1602 (trade carts): whether a soldier or tower of `enemies` on `island`, seen as
+    /// seen_soldiers_on sees them, reaches a world tile of `road`: a soldier within Combat::kSight
+    /// tiles, where it sees a cart and goes for it, a tower within its Shotradius (towers_over_way).
+    /// The pirates' towers spare carts (Military::tower_think).
+    [[nodiscard]] bool danger_over_road(std::span<const PlayerId> enemies, std::uint16_t island,
+                                        std::span<const TilePos> road) const;
     /// What a partner's Kontor shows of `ware` while the viewer knows it; none for a Kontor it does
     /// not know, one of its own, or a ware the Kontor does not sell.
     [[nodiscard]] std::optional<KontorOffer> kontor_offer(const City& partner, std::uint8_t ware) const;
