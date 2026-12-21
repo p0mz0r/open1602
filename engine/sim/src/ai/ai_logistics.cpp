@@ -26,6 +26,10 @@ constexpr std::int32_t kFirstShipPriceLimit = 100000;  // offers from this price
 /// stays there before cart_supply sends it again. Cart bench (g11 and c3 without a hold): an enemy
 /// came back near a city's roads 50 to 530 s after they cleared, 8 of 12 times within 150 s.
 constexpr std::uint8_t kCartHold = 15;
+/// Open1602: logistics passes (10 s) a ship that turned for a safe port mid-route (ships_midroute)
+/// lies there before its next job. kCartHold's measure of how soon an enemy comes back; not measured
+/// for ships.
+constexpr std::uint8_t kShipHold = kCartHold;
 
 bool carries_goods(const Ship& s) {
     for (const CargoSlot& c : s.cargo) {
@@ -136,6 +140,22 @@ void Engine::send_to_city(AiPlayer& p, Ship& s, const City& c) {
     order.player = p.player;
     order.ship = s.id;
     order.target = Target::city_of(c.island, c.index);
+    // Open1602: an improved computer sends no ship into a danger off the city that it does not
+    // outgun (port_safe), as pick_logistics_ship sends none past it: a new unarmed ship from the yard
+    // or a worn patrol makes for the nearest own port it outguns the danger at (safe_port), or stops
+    // where it is. With a danger beside it too it goes on: stopping there sinks it.
+    if (rivals() && !ship_at_city(s, c) && !port_safe(p, s, city_point(c))) {
+        const City* port = safe_port(p, s);
+        if (port != nullptr) {
+            order.target = Target::city_of(port->island, port->index);
+        } else if (port_safe(p, s, {static_cast<std::int32_t>(s.x), static_cast<std::int32_t>(s.y)})) {
+            order.target = Target{};
+        }
+        if (!(order.target == Target::city_of(c.island, c.index))) {
+            log(p, "ship %u: not to city %u/%u past a danger it does not outgun, %s", s.id, c.island, c.index,
+                port != nullptr ? "to a safe port" : "stops");
+        }
+    }
     execute(order);
     ShipNote& n = note(p, s.id);
     n.patrol = false;
@@ -367,6 +387,9 @@ void Engine::logistics(AiPlayer& p) {
             healthy = yard_service(p);
         }
         cart_supply(p);
+        if (rivals()) {
+            ships_midroute(p);
+        }
         if (Ship* s = pick_logistics_ship(p, healthy)) {
             // As in the original, a ship the computer offered for sale is withdrawn when it gets
             // this job (a patrol keeps the offer).
@@ -1268,6 +1291,45 @@ void Engine::cart_supply(AiPlayer& p) {
         edit(start);
         log(p, "trade cart %u fetches ware %u from city %u/%u, gift %u, %u t", id, ware, load.island, load.city, gift,
             amount / kTon);
+    }
+}
+
+void Engine::ships_midroute(AiPlayer& p) {
+    // Open1602 (freight sinkings, naval bench): the danger is weighed when a run starts (sails_safe in
+    // pick_logistics_ship, supply_source, troops_home), and a pirate or a war that came up after
+    // departure sank the ship on the way. A supply ship under way, or one taking soldiers home
+    // (mission 2), weighs it again each pass: one that no longer outguns the danger off the port it
+    // sails to turns for the nearest own port it outguns it at (safe_port) and lies there for
+    // kShipHold passes (its cooldown), so that it does not go and turn by turns. With the danger
+    // beside it too, or no safe port, it sails on. One or two danger_near walks of the ships per
+    // ship at sea.
+    for (ShipNote& n : p.ships) {
+        Ship* s = m_world.ship(n.id);  // ai-view: eigen: the computer's own ship, from its ship notes
+        if (s == nullptr || s->held || s->sinking) {
+            continue;
+        }
+        Target to;
+        if (n.mission == 2 && soldiers_aboard(*s) != 0) {
+            to = s->order;
+        } else if (n.supply && n.mission == 0 && s->route.active && s->route.current < s->route.stops.size()) {
+            to = s->route.stops[s->route.current].target;
+        }
+        const City* dest = to.kind == Target::Kind::City ? city(to.island, to.city) : nullptr;
+        // Only a danger off the port ahead turns it, none beside it (port_safe where it is): bench
+        // s11, eight ships that turned with the enemy beside them sank on the way to the safe port.
+        if (dest == nullptr || ship_at_city(*s, *dest) || port_safe(p, *s, city_point(*dest)) ||
+            !port_safe(p, *s, {static_cast<std::int32_t>(s->x), static_cast<std::int32_t>(s->y)})) {
+            continue;
+        }
+        const City* port = safe_port(p, *s);
+        if (port == nullptr || port == dest) {
+            continue;
+        }
+        log(p, "ship %u turns for city %u/%u: a danger it does not outgun on its way to city %u/%u", s->id,
+            port->island, port->index, dest->island, dest->index);
+        send_to_city(p, *s, *port);  // finds the note: the list does not move under the loop
+        n.supply = false;
+        n.cooldown = kShipHold;
     }
 }
 

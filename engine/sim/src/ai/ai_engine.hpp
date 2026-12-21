@@ -653,6 +653,8 @@ public:
     void logistics_for(AiPlayer& p) { logistics(p); }
     /// stop_ship for tests.
     void stop_ship_for(AiPlayer& p, Ship& s) { stop_ship(p, s); }
+    /// send_to_city for tests.
+    void send_to_city_for(AiPlayer& p, Ship& s, const City& c) { send_to_city(p, s, c); }
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
     /// free_land, cached per block of the map; for tests.
@@ -1100,6 +1102,11 @@ private:
     [[nodiscard]] std::uint32_t danger_near(const AiPlayer& p, std::pair<std::int32_t, std::int32_t> at) const;
     /// Whether `s` outguns the danger_near its own place and `at` (none there: always).
     [[nodiscard]] bool sails_safe(const AiPlayer& p, const Ship& s, std::pair<std::int32_t, std::int32_t> at) const;
+    /// Whether `s` outguns the danger_near `at` alone (none there: always).
+    [[nodiscard]] bool port_safe(const AiPlayer& p, const Ship& s, std::pair<std::int32_t, std::int32_t> at) const;
+    /// Open1602: the own city nearest to `s` by sea whose Kontor it outguns the danger at
+    /// (port_safe), nullptr if none.
+    [[nodiscard]] const City* safe_port(const AiPlayer& p, const Ship& s) const;
     [[nodiscard]] bool island_allowed(const AiPlayer& p, std::uint16_t island) const;
     /// Improved computers: an island of a small, weaker rival that has what the colony looks for.
     [[nodiscard]] bool island_contested(const AiPlayer& p, std::uint16_t island) const;
@@ -1621,6 +1628,9 @@ private:
     [[nodiscard]] bool healthy(const Ship& s) const;
     [[nodiscard]] bool ship_at_city(const Ship& s, const City& c) const;
     bool ship_idle(AiPlayer& p, const Ship& s);
+    /// Sends the ship to the city's Kontor, its route and job ended. Open1602: an improved
+    /// computer's ship that does not outgun a danger off it (port_safe) makes for safe_port instead,
+    /// or stops where it is safe.
     void send_to_city(AiPlayer& p, Ship& s, const City& c);
     /// Stops the ship where it is, its route and job ended.
     void stop_ship(AiPlayer& p, Ship& s);
@@ -1728,6 +1738,9 @@ private:
     void cart_supply(AiPlayer& p);
     /// cart_supply's wait for an enemy near the roads, logged when it starts and ends (only the log).
     void cart_wait_logged(const AiPlayer& p, const City& home, bool waits);
+    /// Improved computers: a supply ship at sea, or one taking soldiers home, that no longer outguns
+    /// the danger off its port, with none beside it (port_safe), turns for safe_port and is held there.
+    void ships_midroute(AiPlayer& p);
     void update_fleet_target(AiPlayer& p);
     /// Improved computers: where a city lies on the map, its Kontor (else its island's middle).
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> city_point(const City& c) const;
