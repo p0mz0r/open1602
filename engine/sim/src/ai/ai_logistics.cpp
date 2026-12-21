@@ -1127,6 +1127,12 @@ void Engine::cart_supply(AiPlayer& p) {
         if (!source) {
             continue;
         }
+        // Not while enemy soldiers stand on the island: they attack a cart of a player without peace
+        // with them, and a new cart would go out after each one they destroy.
+        if (const std::uint32_t enemies = island_threat(p, home.island); enemies != 0) {
+            log(p, "trade cart waits on island %u: %u enemy soldiers there", home.island, enemies);
+            continue;
+        }
         const City& from = m_world.cities()[*source];
         const std::uint8_t home_index = home.index;
         const std::uint16_t island = home.island;
