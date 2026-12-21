@@ -2447,6 +2447,9 @@ private:
         std::uint64_t survey_revision = 0;  ///< 0: none yet; revisions start at 1
         std::vector<std::pair<std::uint16_t, std::uint16_t>> survey_tiles;
         std::uint64_t layout_revision = 0;
+        std::uint32_t road_width = 0;
+        std::vector<std::uint64_t> road_revisions;
+        std::vector<std::int8_t> road_pieces;  ///< one per tile, in row order
         std::vector<Segment> segments;
         std::uint64_t zone_revision = 0;
         TownZone zone;
