@@ -1218,7 +1218,8 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
                 if (home_city_here && lacking_ware(c, true) != 0) {
                     break;
                 }
-                found = need_houses(p, (grow && supplied) || home ? houses_wanted(c, r, n.n, home) : n.n);
+                const bool scale = ((grow && supplied) || home) && district_growth_allowed(p, Growth::ScaledOrder);
+                found = need_houses(p, scale ? houses_wanted(c, r, n.n, home) : n.n);
             } break;
             case StageNeed::Kind::Public:
                 found = need_public(p, n.slot, count(n.n), holds(n.flag));
@@ -2545,13 +2546,47 @@ bool Engine::saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& 
     return smith && c.available(m_buildings.materials().tools) <= smith->build_cost.tools;
 }
 
-bool Engine::district_growth_allowed(AiPlayer& p) {
-    if (!rivals() || p.pirates || p.strategy.character != character::kSettler) {
+bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
+    const bool industrialist = rivals() && !p.pirates && p.strategy.character == character::kIndustrialist;
+    if (growth == Growth::ScaledOrder && !industrialist) {
+        return true;
+    }
+    if (!industrialist && (!rivals() || p.pirates || p.strategy.character != character::kSettler)) {
         return false;
+    }
+    if (growth == Growth::Frontier && !industrialist) {
+        return true;
     }
     const City* home = home_city(p);
     if (!home || !population(*home) || home->food_ratio < 128 || food_short(*home) || net_income(p) < 0) {
         return false;
+    }
+    const City* here = current_city(p);
+    if (industrialist && here != home) {
+        // House searches exhaust their sites only after repeated failures. Unaffordable
+        // houses never reach the search, and a successful build clears the failure.
+        const CityPlan* second = nullptr;
+        bool stalled = false;
+        for (const auto& plan : p.plans) {
+            const auto& houses = plan.slots[kSlotHouses];
+            if (plan.island == home->island && plan.city == home->index) {
+                stalled = settling_district(p, plan) && houses.fail_level >= kNoSiteLevel;
+            } else if (plan.land >= kGrowFrom && plan.stage >= stage::kSettlers &&
+                       (!second || houses.count > second->slots[kSlotHouses].count)) {
+                second = &plan;
+            }
+        }
+        // Keep the largest existing satellite (plan order breaks ties) on its own
+        // supplies. Never requisition a ship already serving the capital.
+        const auto* house = by_id(id::kHouse);
+        if (!stalled || !here || !second || second->island != here->island || second->city != here->index || !house ||
+            !affordable(p, *here, *house) || !here->stock(m_buildings.food_ware()) || !supplies_growth(*here) ||
+            std::ranges::none_of(m_world.ships(), [&](const Ship& ship) {  // ai-view: eigen: spare transport
+                return ship.owner == p.player && !ship.sinking && healthy(ship) && free_holds(ship) &&
+                       ship_idle(p, ship);
+            })) {
+            return false;
+        }
     }
     const auto& classes = m_buildings.resident_classes();
     for (std::size_t k = 0; k < classes.size() && k < home->inhabitants.size(); ++k) {

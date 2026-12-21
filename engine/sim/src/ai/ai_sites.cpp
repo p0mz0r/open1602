@@ -2587,7 +2587,7 @@ std::vector<BuildItem> Engine::GroundWalk::road_to(std::int32_t end) const {
 void Engine::expand_frontier(AiPlayer& p, const Search& built, const assets::BuildingType& b, std::uint8_t field) {
     // A new farm, workshop or group of houses, or a town that has exhausted its sites.
     // An unused market on its own cannot trigger another search.
-    if (!rivals() || p.pirates || p.strategy.character != character::kSettler) {
+    if (!district_growth_allowed(p, Growth::Frontier)) {
         return;
     }
     const CityPlan* r = current_plan(p);

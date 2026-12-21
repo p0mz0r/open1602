@@ -575,8 +575,9 @@ public:
     /// town style; nothing of `p` is written. The reference stays valid until the island's tiles
     /// change and land_use() is asked again for the city (the scans themselves stay in place).
     [[nodiscard]] const LandUse& land_use(const AiPlayer& p);
-    /// A Settler may grow another district only while the capital is served and the empire pays its bills.
-    [[nodiscard]] bool district_growth_allowed(AiPlayer& p);
+    /// Scope of housing beyond basic stage orders in the current city.
+    enum class Growth { District, Frontier, ScaledOrder };
+    [[nodiscard]] bool district_growth_allowed(AiPlayer& p, Growth growth = Growth::District);
     /// Building materials for the selected neighbourhood and outstanding pioneer promotions. A
     /// nearly filled zone counts at least `minimum_sites` sites (the next growth batch): what does
     /// not fit there opens the next district.

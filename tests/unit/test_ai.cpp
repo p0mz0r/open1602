@@ -932,6 +932,78 @@ TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road se
     }
 }
 
+TEST_CASE("ai: Industrialist concentrates districts until the capital runs out of sites") {
+    using namespace sim::ai;
+    LongCity g;
+    auto p = g.player();
+    p.home_valid = true;
+    p.home_island = p.island;
+    p.home_city = p.city;
+    const auto food = g.buildings.food_ware();
+    auto& home = *g.world.city(0, 0);
+    home.inhabitants = {2};
+    home.ensure_ware(food);
+    home.goods[food] = 60 * 32;
+    auto colony = home;
+    for (std::uint8_t i = 0; i < 3; ++i) {
+        if (i) {
+            colony.index = i;
+            g.world.add_city(colony);
+        }
+        auto& plan = p.plans.emplace_back();
+        plan.city = i;
+        plan.land = kGrowFrom;
+        plan.stage = stage::kCitizens;
+        plan.slots[kSlotHouses].count = kDistrictHouses;
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    const auto allowed = [&](std::uint8_t city) {
+        p.city = city;
+        return engine.district_growth_allowed(p);
+    };
+    p.strategy.character = character::kSettler;
+    CHECK(allowed(0));
+    CHECK(allowed(1));
+    CHECK(allowed(2));
+    p.strategy.character = character::kIndustrialist;
+    CHECK(allowed(0));
+    CHECK(engine.district_growth_allowed(p, Engine::Growth::Frontier));
+    CHECK(!allowed(1));
+    CHECK(!engine.district_growth_allowed(p, Engine::Growth::Frontier));
+    CHECK(!engine.district_growth_allowed(p, Engine::Growth::ScaledOrder));
+    p.plans.front().slots[kSlotHouses].fail_level = kNoSiteLevel;
+    CHECK(!allowed(1));
+    auto ship = sim::make_ship("Spare", 40, 45, kShipFigure, kComputer, 2);
+    ship.cargo.resize(4);
+    g.world.add_ship(ship);
+    CHECK(allowed(1));
+    CHECK(engine.district_growth_allowed(p, Engine::Growth::Frontier));
+    CHECK(!allowed(2));
+    g.world.ships().back().route.active = true;
+    CHECK(!allowed(1));
+    g.world.ships().back().route.active = false;
+    const auto wood = g.buildings.materials().wood;
+    g.world.city(0, 1)->goods[wood] = 0;
+    CHECK(!allowed(1));
+    g.world.city(0, 1)->goods[wood] = 20 * 32;
+    CHECK(allowed(1));
+    g.world.city(0, 1)->goods[food] = 0;
+    CHECK(!allowed(1));
+    g.world.city(0, 1)->goods[food] = 60 * 32;
+    g.world.city(0, 0)->food_ratio = 127;
+    CHECK(!allowed(1));
+    g.world.city(0, 0)->food_ratio = 128;
+    sim::Production workshop;
+    workshop.x = 30;
+    workshop.y = 94;
+    workshop.enabled = true;
+    g.world.set_production(workshop);
+    g.buildings.by_id(20990)->running_cost = 100;
+    CHECK(!allowed(1));
+}
+
 TEST_CASE("ai: district growth pauses for lost capital coverage and excludes other characters") {
     LongCity g;
     sim::Simulation s(g.world, g.buildings, g.figures);
