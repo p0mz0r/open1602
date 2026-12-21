@@ -389,6 +389,52 @@ Gold and inhabitants are the sum over all computers. Tick cost is `--wall --repe
 
 **Upstream:** `714cf31c` cherry-picks cleanly onto `origin/main`, which has `island_threat` since #977. It uses nothing Industrialist-only. Not built on main here.
 
-Open:
+Open (round 1; both taken up in round 2 below):
 - Towers: an enemy tower over a cart's way would still destroy carts. No measured game showed it, so no rule was added.
 - A cart already on its way when soldiers arrive is not called back (1 cart in g11).
+
+#### Round 2: the road, not the island
+
+`714cf31c` held every cart on an island while one enemy soldier stood anywhere on it. Round 2 weighs the cart's own road instead and keeps the island-wide wait only where the road is not known.
+
+| Commit | Change | Fixture (fails before) |
+|---|---|---|
+| `a7d772c3` | **Wait only for an enemy near the road; else another partner.** `Fleet::cart_way` hands back the road it planned (`cart_road`: the probe's `motion.path` as world tiles; no second search). `View::danger_over_road` checks it against the enemies of `island_enemies` (no peace, the same test as `Combat`'s `hostile`). A soldier counts within `Combat::kSight` (12) tiles of a road tile, where it sees a cart and goes for it. A tower counts within its Shotradius (`Fighter::cells` against `range8 / 4`, as `towers_over_way` checks), except the pirates', which spare carts (`Military::tower_think`). The check runs only when `island_enemies` is non-empty. In the partner loop a dangerous road counts as no way (`cart_gets_there` false), so the next partner with a clear road is taken. A road longer than one plan (`kMaxCartRuns`, now public in `ships.hpp`) keeps `714cf31c`'s `island_threat` wait. The wait is logged when it starts and when it ends, with its passes (`m_cart_logged`, log only), not every pass | far soldier: the cart goes (failed: `714cf31c` waited); tower over the road: it waits (failed: the cart went); two partners, a soldier by the cheaper one's road: it goes to the other (failed: it waited). The soldier-beside-the-road fixture passed before too (regression guard) |
+| `7ca23668` | **Turn home while driving, then hold.** A cart on its way out (route stop not home) whose rest of road (`cart_road(*cart)`) an enemy reaches gets an order home. The replan goes through `Fleet`'s `m_plans_left` as any order's does. It then stays home for `kCartHold` passes in its `ShipNote::cooldown`, which is already saved, so no state version changes. The fetch line now gives the tons ordered (log only) | danger appears beside the road while the cart drives: it turns home and does not start again before the hold (failed: it drove on) |
+| `116a9e11` | **Turn only on a clear road home.** Cart bench c3 (7ca23668): a cart turned for soldiers ahead and drove into the same soldiers by its home Kontor. It now turns only when its road home (`cart_way` from where it stands, asked only once a danger ahead is found) is clear. With an enemy near both, it drives on | the enemy appears by the cart's own Kontor, near both roads: it drives on and trades (failed: it turned) |
+
+**`kCartHold` = 15 passes (150 s)**, allowlisted, from the cart bench without a hold (`hold0` exe, g11 and c3, 150 minutes each). After a city's roads cleared, an enemy came back near them 50 to 530 s later: 50, 50, 80, 80, 80, 100, 100, 150, 150, 430, 430, 530 s. That is 8 of 12 within 150 s, and the rest only after 430 s or more, where a hold would only cost runs. The hold counts passes once the cart stands at home (the cooldown is counted down only when the cart is idle).
+
+**Fixtures.** The `Land` fixture now takes an island height and a player count. The new fixtures set the war explicitly. A `Relation` starts at a signed peace, so `714cf31c`'s fixture soldier was not hostile at first; the computer only fell out with its owner about 50 s in. That fixture is replaced by the beside-the-road one.
+
+**Third case `c3`:** the `beed8263` g11 game saved at 18900 s (70 minutes into g11 with `beed8263`; `start/c3.o1602`, hash in `carts-hashes.sha256`). Player 8's soldiers stand on player 1's island 22 there after their raid. In that game they destroyed player 1's carts for 46 minutes. A first try, the `7881ad75` game at 18000 or 19560 s, did not keep soldiers on a cart island with these exes and was dropped.
+
+**Re-measurement.** Arms: `714log` (`714cf31c` with only the tons added to the fetch line; it gives exactly the stored `714cf31c` numbers on g11 and s11) and `116a9e11`. Cases s11:210, g11:245, c3, 150 minutes in 10-minute segments (`run.sh`), metrics from `carts.py` (`carts-round2.jsonl`):
+- **Goods** are the tons ordered by the completed runs. No log line records the tons unloaded, because a cart's unload books as `ShippedIn` like a ship's.
+- **Wait passes:** `714cf31c`'s per-pass lines, or the passes of round 2's episodes.
+
+Gold and inhabitants are all computers at the end. **Evidence: mechanism, n=1.**
+
+| Case | Arm | Carts lost | Runs done | Goods (t) | Wait passes | Wait episodes | Turn backs | Restarts | Stock-outs | Gold | Inhabitants |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| s11 | 714log | 0 | 48 | 915 | 0 | – | 0 | 0 | 11 | 89770 | 3819 |
+| s11 | 116a9e11 | 0 | 48 | 915 | 0 | 0 | 0 | 0 | 11 | 89770 | 3819 |
+| g11 | 714log | 1 | 176 | 3244 | 111 | – | 0 | 0 | 14 | -8560 | 3359 |
+| g11 | 116a9e11 | 4 | 164 | 2711 | 107 | 7 | 0 | 0 | 4 | -3732 | 3452 |
+| c3 | 714log | 2 | 145 | 2362 | 158 | – | 0 | 0 | 7 | -9828 | 3586 |
+| c3 | 116a9e11 | 3 | 149 | 2589 | 95 | 6 | 0 | 0 | 7 | 2826 | 4020 |
+
+- **s11:** the identical game.
+- **c3 (the long stand):** wait passes 158 → 95, runs done 145 → 149, goods 2362 → 2589 t. Carts lost 2 → 3. Player 0's cart lost at (216,176) at 19354 s is in both arms. Player 1's cart 79 left on a clear road at 21761 s, and player 8's soldiers reached it near its Kontor at (112,220) 136 s later. With `7ca23668` it had turned home into them; with `116a9e11` it drove on and still died. Player 0's second cart, at (214,176), went at another time in each arm (25566 s vs 24466 s). Both are order-2 (city order) carts at the spot where player 3 or player 2 shot it, after the games diverged.
+- **g11:** carts lost 1 → 4. Player 7's cart 12 (17056 s) is in both arms. Player 7's cart 44 left at 17208 s: `714cf31c` waited there for 6 soldiers on the island, while the road check found them more than 12 tiles from the road. Player 2's soldiers reached it 56 s later. Player 0's two carts at (214..216,176) were lost after the divergence. Runs done 176 → 164 and goods 3244 → 2711 t follow the diverged game. Wait passes 111 → 107.
+- **Turn backs** were 0 in the final arms. The `7ca23668` run (replaced by `116a9e11`) had 1 in g11 and 1 in c3, with no restart within the runs.
+- Gold and inhabitants: g11 −8560 → −3732, 3359 → 3452; c3 −9828 → 2826, 3586 → 4020 (+12 %). All within the control swing (+8 % to +56 % inhabitants). The lost-cart differences (+1 to +3) are single carts, not a trend.
+
+**Tick cost.** Back to back, one exe at a time, the first 20 minutes, `--wall --repeat 3`, two rounds: g11 758/816 µs (`714cf31c`) vs 740/790 µs (`116a9e11`); c3 2413/2565 vs 2518/2532 µs. The rounds differ by up to 6 %, the arms by less. **Profile:** a timer around `cart_supply`, in throwaway builds of both, over the same 20 minutes: 724 calls; g11 103.0 vs 103.8 ms in total, c3 136.8 vs 140.7 ms. That is about 0.4 % (g11) and 0.2 % (c3) of the tick time, and round 2 adds about 3 % to it in c3. `decide_cart` is not timed apart: it is in "ships" (131/133 µs per tick in g11), and only a turn back adds a replan there.
+
+**Upstream:** `714cf31c`, `a7d772c3`, `7ca23668` and `116a9e11` cherry-pick cleanly onto `origin/main` (the allowlist lines sit among lines main has). Built there with `-Werror`, the cart tests (28) and all `ai` tests (497) pass. Nothing is Industrialist-only: the hold uses `ShipNote::cooldown`, which main has, and no state version.
+
+Open:
+- Walking soldiers: the road check sees where soldiers stand, not where they go. Two carts (g11 player 7, c3 player 1) left on a clear road and were reached by soldiers within about 2 minutes. Wider reach (soldiers chase up to `range8 + 64`) or a look at the soldiers' targets are the next steps if more cases show.
+- Carts parked at home are destroyed by raiders (player 0's carts at (214..216,176), in both arms). No rule moves a parked cart away.
+- Two cities of one player on one island share the cart. Each counts the hold down, so the hold is shorter there.

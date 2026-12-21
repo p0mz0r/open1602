@@ -21,6 +21,12 @@ SAFE_SHA=7881ad75
 # Run with ARMS="$CART_BASE $CART_SHA" and cases s11:210 g11:245 only; carts.py makes carts.jsonl.
 CART_BASE=beed8263
 CART_SHA=714cf31c
+# Round 2 (road check): CART2_BASE = 714cf31c with the tons in the fetch line (log only, same games),
+# CART2_SHA = the final commit; CART_HOLD0 = 7ca23668 built with kCartHold = 0 (calibration only).
+# Case c3: the beed8263 g11 game at 18900 s (o1602-tool-beed8263 bench start/g11.o1602 --minutes 70
+# --out start/c3.o1602), start minute 0. Run with ONLY="s11:210 g11:245 c3:0".
+CART2_BASE=714log
+CART2_SHA=116a9e11
 ARMS=${ARMS:-"$BEFORE_SHA ctl $AFTER_SHA $FIX_SHA $WARLOG_SHA $HOLD_SHA ${HOLD_SHA}noeq $FINAL_SHA $SAFE_BASE $SAFE1 e5980c58 $SAFE_SHA"}
 # Base saves, made with the after exe (all three are 6-player own worlds, 612x429, level 3):
 #   s11/s5: o1602-tool bench --players 6 --level 3 --seed 11|5 --minutes 5 --out sN.o1602
