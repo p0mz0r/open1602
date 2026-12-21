@@ -2464,12 +2464,27 @@ std::uint32_t Engine::danger_near(const AiPlayer& p, std::pair<std::int32_t, std
 
 bool Engine::sails_safe(const AiPlayer& p, const Ship& s, std::pair<std::int32_t, std::int32_t> at) const {
     // An unarmed or weak ship waits; one that outguns the danger sails.
-    const std::uint32_t own = ship_strength(health128(s), s.cannons);
-    const auto safe = [&](std::pair<std::int32_t, std::int32_t> where) {
-        const std::uint32_t danger = danger_near(p, where);
-        return danger == 0 || own > danger;
-    };
-    return safe({static_cast<std::int32_t>(s.x), static_cast<std::int32_t>(s.y)}) && safe(at);
+    return port_safe(p, s, {static_cast<std::int32_t>(s.x), static_cast<std::int32_t>(s.y)}) && port_safe(p, s, at);
+}
+
+bool Engine::port_safe(const AiPlayer& p, const Ship& s, std::pair<std::int32_t, std::int32_t> at) const {
+    const std::uint32_t danger = danger_near(p, at);
+    return danger == 0 || ship_strength(health128(s), s.cannons) > danger;
+}
+
+const City* Engine::safe_port(const AiPlayer& p, const Ship& s) const {
+    const City* best = nullptr;
+    std::int32_t best_d = 0;
+    for (const City* c : view(p).own_cities()) {
+        const auto at = city_point(*c);
+        const std::int32_t d =
+            sea_distance(at.first - static_cast<std::int32_t>(s.x), at.second - static_cast<std::int32_t>(s.y));
+        if ((best == nullptr || d < best_d) && port_safe(p, s, at)) {
+            best = c;
+            best_d = d;
+        }
+    }
+    return best;
 }
 
 Ship* Engine::free_warship(AiPlayer& p) {

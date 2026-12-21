@@ -136,6 +136,22 @@ void Engine::send_to_city(AiPlayer& p, Ship& s, const City& c) {
     order.player = p.player;
     order.ship = s.id;
     order.target = Target::city_of(c.island, c.index);
+    // Open1602: an improved computer sends no ship into a danger off the city that it does not
+    // outgun (port_safe), as pick_logistics_ship sends none past it: a new unarmed ship from the yard
+    // or a worn patrol makes for the nearest own port it outguns the danger at (safe_port), or stops
+    // where it is. With a danger beside it too it goes on: stopping there sinks it.
+    if (rivals() && !ship_at_city(s, c) && !port_safe(p, s, city_point(c))) {
+        const City* port = safe_port(p, s);
+        if (port != nullptr) {
+            order.target = Target::city_of(port->island, port->index);
+        } else if (port_safe(p, s, {static_cast<std::int32_t>(s.x), static_cast<std::int32_t>(s.y)})) {
+            order.target = Target{};
+        }
+        if (!(order.target == Target::city_of(c.island, c.index))) {
+            log(p, "ship %u: not to city %u/%u past a danger it does not outgun, %s", s.id, c.island, c.index,
+                port != nullptr ? "to a safe port" : "stops");
+        }
+    }
     execute(order);
     ShipNote& n = note(p, s.id);
     n.patrol = false;
