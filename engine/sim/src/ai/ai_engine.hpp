@@ -2215,6 +2215,8 @@ private:
     };
     [[nodiscard]] const Census* census() const;
     mutable Census m_census;
+    [[nodiscard]] const std::vector<std::int32_t>& city_costs() const;
+    mutable std::vector<std::int32_t> m_city_costs;
     /// overview() by player: built from the cities' closed minutes only, for the minutes closed
     /// before `minute` and the cities in `cities`, so a saved game rebuilds the same one.
     struct OverviewCache {
