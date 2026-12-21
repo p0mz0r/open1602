@@ -105,7 +105,7 @@ Use existing goals and stances in `ai_strategy.cpp`. Apply these priorities when
 | Crowded capital | Compare redevelopment, safe shared settlement, independent second region and acquisition of essential land | Rejects permanently loss-making growth and preserves existing supply |
 | Attack or blocked essential resource | Defend immediately, counterattack when solvent and supplied, seek peace once objective ends | Resumes trade and civilian transport after conflict |
 
-**Growth scope.** Mine chains, districts, land claims and the material budget stay shared. The scope of rolling district growth and frontier markets is strategy. Industrialist grows the capital and adds a second housing region only under step 4 item 4. Settler may keep sprawl's growth in every city past the threshold. Trader, Conqueror and Aggressor keep their current growth until measured otherwise. Test that an Industrialist with a large colony still grows only the capital.
+**Growth scope.** Done for rolling districts, frontier markets and land-scaled housing orders. The Industrialist concentrates housing in its capital. After repeated house-site failures, one independently supplied satellite with spare transport can grow while capital coverage and operating income hold. Settler keeps rolling growth in every eligible city. Other characters keep their previous behavior. See [the gate, fixtures and paired results](growth-scope.md).
 
 Keep opening construction flexible. Test early food, cloth, tools and services against time to domestic tools, first positive operating income and failed starts. Use rule-derived costs and demand. Avoid fixed tax rates, exact fleet counts and layout quotas from the [interview](playbook.md).
 
