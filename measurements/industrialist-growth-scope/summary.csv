@@ -1,3 +1,3 @@
-arm,home,capital_people,other_people,gold,net_per_min,cities_with_batches,cities_ordering_houses,cities_adding_houses,mean_tick_us,end_save_sha256
-settler,522/0,1267,4151,271700,4942,3,3,5,21758.9,0027d72416a526b2a632b9713a538d64cdf96b950fb7c0cfed88f1d82c56f958
-industrialist,522/0,1381,3147,241959,2668,1,1,3,21654.6,ce6221904b701815812b1cebc6288451c19aa59e22b66850bb3f0452f1d6678b
+arm,saved_home,zwackau_people,utarsum_people,other_people,gold,net_per_min,cities_with_batches,cities_ordering_houses,cities_adding_houses,mean_tick_us,end_save_sha256
+settler,522/0,2286,1267,3132,271700,4942,3,3,5,24017.5,0027d72416a526b2a632b9713a538d64cdf96b950fb7c0cfed88f1d82c56f958
+industrialist,522/0,1923,1061,3036,242782,2950,1,1,3,24347.4,93d8d02b28b57fb91d4f1a689b6637851597676286185bb9ff71e98b6c44e00d
