@@ -25,7 +25,6 @@ constexpr std::uint8_t kCartMaxFailures = 2;  // the order is given up after the
 constexpr std::uint64_t kCartStraightUs = 6'250'000;
 constexpr std::uint64_t kCartDiagonalUs = 8'838'835;
 constexpr std::uint8_t kFootprintCost = 40;  // a building it stands in
-constexpr std::size_t kMaxCartRuns = 255;    // one tile per run; a longer way is planned on
 
 /// The island whose rectangle holds the world tile, if any.
 std::optional<std::uint16_t> island_of(const World& world, std::int32_t wx, std::int32_t wy) {
@@ -352,10 +351,40 @@ bool Fleet::plan_cart(Ship& ship) {
     return true;
 }
 
-bool Fleet::cart_way(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target) {
+std::vector<TilePos> cart_road(const Ship& cart) {
+    std::vector<TilePos> road;
+    TilePos at{cart.x, cart.y};
+    for (std::size_t i = cart.motion.path_index; i < cart.motion.path.size(); ++i) {
+        const std::uint8_t code = cart.motion.path[i];
+        const auto dir = static_cast<std::uint8_t>((code >> 4U) & 7U);
+        for (std::uint32_t n = code & 0x0FU; n > 0; --n) {
+            at = {at.x + step_x(dir), at.y + step_y(dir)};
+            road.push_back(at);
+        }
+    }
+    return road;
+}
+
+bool Fleet::cart_way(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target,
+                     std::vector<TilePos>* road) {
     Ship probe = make_ship({}, x, y, figure::kTradeCart, owner);
     probe.target = target;
-    return cart_target_allowed(probe, target) && (cart_at(probe, target) || plan_cart(probe));
+    if (!cart_target_allowed(probe, target)) {
+        return false;
+    }
+    if (road != nullptr) {
+        road->clear();
+    }
+    if (cart_at(probe, target)) {
+        return true;
+    }
+    if (!plan_cart(probe)) {
+        return false;
+    }
+    if (road != nullptr) {
+        *road = cart_road(probe);
+    }
+    return true;
 }
 
 void Fleet::decide_cart(Ship& ship) {

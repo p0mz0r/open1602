@@ -895,6 +895,36 @@ struct LongCity {
 
 }  // namespace
 
+TEST_CASE("ai: a road edit across a block boundary changes the next layout") {
+    LongCity g;
+    for (int x = 12; x <= 20; ++x) {
+        g.place(20401, x, 80);
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    state.initialised = true;
+    auto& p = state.players.emplace_back(g.player());
+    p.cities = p.surveyed = 1;
+    sim::ai::Engine engine(s, state);
+    const auto layout = [&] {
+        p.stack = {sim::ai::kLayout};
+        engine.tick(50);
+    };
+    layout();
+    REQUIRE(p.segments.size() == 1);
+    CHECK(p.segments.front().length == 8);
+    p.segments.front().open = false;
+    g.place(20605, 14, 82);
+    layout();
+    REQUIRE(p.segments.size() == 1);
+    CHECK(p.segments.front().open);
+    g.world.island(0).map.restore_ground(16, 80);
+    layout();
+    REQUIRE(p.segments.size() == 2);
+    CHECK(p.segments[0].length == 3);
+    CHECK(p.segments[1].length == 3);
+}
+
 TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road search fails") {
     for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
         for (const bool classic : {false, true}) {

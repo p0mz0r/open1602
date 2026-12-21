@@ -869,6 +869,9 @@ public:
     /// computers: not a tower, nor an iron mine or a doctor whose search failed through (a doctor
     /// fails through after a house pulled down for it could not take it, service_swap).
     [[nodiscard]] static bool road_resets(bool improved, std::size_t slot, std::uint16_t fail_level) noexcept;
+    /// Whether the ore in store (stock, 1/32 t) holds the iron mine back: only the original's
+    /// computers wait while it reaches limit.
+    [[nodiscard]] static bool ore_in_store_waits(bool improved, std::uint32_t stock, std::uint32_t limit) noexcept;
     /// Improved computers: whether its cities lack a crop's good for a war: used beyond what they
     /// make (`short_of`), none of its islands grows a crop for it (`grown`, crop_available), and a
     /// city that uses it has none (`dry`).
@@ -1790,6 +1793,8 @@ private:
     /// Improved computers: each city's trade cart fetches a ware the city lacks from a partner's
     /// city on its island.
     void cart_supply(AiPlayer& p);
+    /// cart_supply's wait for an enemy near the roads, logged when it starts and ends (only the log).
+    void cart_wait_logged(const AiPlayer& p, const City& home, bool waits);
     void update_fleet_target(AiPlayer& p);
     /// Improved computers: where a city lies on the map, its Kontor (else its island's middle).
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> city_point(const City& c) const;
@@ -2226,6 +2231,11 @@ private:
         std::array<std::uint32_t, assets::kMaxResidentClasses> ready{};
     };
     mutable std::vector<UpgradeReady> m_upgrade_ready;
+    [[nodiscard]] const std::vector<std::int32_t>& city_costs() const;
+    /// Cleared at tick entry and before every command forwarded to the simulation, even if
+    /// rejected. Within an Improved tick only those commands can change building upkeep
+    /// (placement, removal, ownership or production state). Outside it city_costs() rescans.
+    mutable std::vector<std::int32_t> m_city_costs;
     /// overview() by player: built from the cities' closed minutes only, for the minutes closed
     /// before `minute` and the cities in `cities`, so a saved game rebuilds the same one.
     struct OverviewCache {
@@ -2300,6 +2310,14 @@ private:
         Afford
     };
     mutable std::vector<YardWait> m_yard_logged;
+    /// cart_supply's cities whose cart waits for an enemy near the roads, as last logged (only the log).
+    struct CartLogged {
+        PlayerId player = 0;
+        std::uint16_t island = 0;
+        std::uint8_t city = 0;
+        std::uint32_t passes = 0;
+    };
+    std::vector<CartLogged> m_cart_logged;
     /// Player and city whose sealed beaches were logged (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_sealed_logged;
     /// fleet_defense's threats as last logged, per player and island (only the log): a line when the
@@ -2448,6 +2466,12 @@ private:
         std::uint64_t survey_revision = 0;  ///< 0: none yet; revisions start at 1
         std::vector<std::pair<std::uint16_t, std::uint16_t>> survey_tiles;
         std::uint64_t layout_revision = 0;
+        /// At the next layout, refresh each block touched on either map layer, including
+        /// sprite, rotation, animation, territory and ground changes. Only a change to the
+        /// city's road or bridge pieces or the map dimensions requires rebuilding the runs.
+        std::uint32_t road_width = 0;
+        std::vector<std::uint64_t> road_revisions;
+        std::vector<std::int8_t> road_pieces;  ///< one per tile, in row order
         std::vector<Segment> segments;
         std::uint64_t zone_revision = 0;
         TownZone zone;

@@ -293,7 +293,7 @@ void Engine::build_segments(AiPlayer& p) {
     const auto w = static_cast<std::int32_t>(map.width());
     const auto h = static_cast<std::int32_t>(map.height());
     // Road piece of the current city: 0 straight, 1 curve, 2 T, 3 cross; -1 no road.
-    const auto piece = [&](std::int32_t x, std::int32_t y) -> std::int32_t {
+    const auto read_piece = [&](std::int32_t x, std::int32_t y) -> std::int32_t {
         // Most of the island is not the city's: its tiles are passed over without decoding them.
         if (!map.contains(x, y) ||
             map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city != p.city) {
@@ -308,6 +308,51 @@ void Engine::build_segments(AiPlayer& p) {
         }
         const auto v = static_cast<std::int32_t>(t.type->record) - t.type->kreuz_base;
         return v >= 0 && v <= 3 ? v : 0;
+    };
+    // Growing crops also change the island revision. Only a change to the city's road
+    // pieces can affect a run, including a junction looking two tiles into another block.
+    const bool reuse = rivals() && !p.pirates;
+    auto& pieces = known.road_pieces;
+    const auto offset = [&](std::int32_t x, std::int32_t y) {
+        return static_cast<std::size_t>(y) * map.width() + static_cast<std::size_t>(x);
+    };
+    if (reuse) {
+        const auto size = std::size_t{map.width()} * map.height();
+        bool changed = known.road_width != map.width() || pieces.size() != size;
+        known.road_width = map.width();
+        pieces.resize(size, -1);
+        auto& revisions = known.road_revisions;
+        revisions.resize(std::size_t{map.blocks_x()} * map.blocks_y());
+        for (std::size_t block = 0; block < revisions.size(); ++block) {
+            if (revisions[block] == map.block_revision(block)) {
+                continue;
+            }
+            revisions[block] = map.block_revision(block);
+            constexpr auto side = static_cast<std::int32_t>(IslandMap::kBlockSide);
+            const auto x0 = static_cast<std::int32_t>(block % map.blocks_x()) * side;
+            const auto y0 = static_cast<std::int32_t>(block / map.blocks_x()) * side;
+            for (auto y = y0; y < std::min(h, y0 + side); ++y) {
+                for (auto x = x0; x < std::min(w, x0 + side); ++x) {
+                    auto& old = pieces[offset(x, y)];
+                    const auto value = static_cast<std::int8_t>(read_piece(x, y));
+                    changed |= old != value;
+                    old = value;
+                }
+            }
+        }
+        if (!changed) {
+            p.segments = known.segments;
+            return;
+        }
+    } else {
+        known.road_width = 0;
+        known.road_revisions.clear();
+    }
+    const auto piece = [&](std::int32_t x, std::int32_t y) -> std::int32_t {
+        if (!reuse) {
+            return read_piece(x, y);
+        }
+        return map.contains(x, y) ? pieces[offset(x, y)] : -1;
     };
     const auto add = [&](Segment s) {
         if (s.length <= 1) {

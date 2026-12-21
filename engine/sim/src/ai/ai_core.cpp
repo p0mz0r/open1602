@@ -68,6 +68,7 @@ CommandResult Engine::execute(const Command& command) {
     }
     m_census.valid = false;  // a command may add, move or remove units
     m_upgrade_ready.clear();
+    m_city_costs.clear();  // A command may change a building or its owner.
     return m_sim.execute(command);
 }
 
@@ -203,7 +204,7 @@ void Engine::track(const AiPlayer& p) const {
         military_cost(p), static_cast<long long>(kontors), static_cast<long long>(trade_balance(player(p)) - kontors),
         static_cast<long long>(young_colonies_gap(p)), static_cast<unsigned long long>(sold),
         static_cast<unsigned long long>(bought));
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings);
+    const auto& costs = city_costs();
     for (std::size_t index = 0; index < m_world.cities().size(); ++index) {
         const City& c = m_world.cities()[index];
         if (c.owner != p.player) {
@@ -663,6 +664,7 @@ void Engine::tick(std::uint32_t dt_ms) {
     const auto dt = static_cast<std::int32_t>(dt_ms);
     m_census.valid = false;
     m_upgrade_ready.clear();
+    m_city_costs.clear();
     m_budgets.clear();  // gold_budget's flows are worked out anew in each step
     m_in_tick = true;
     struct Leave {
@@ -1408,7 +1410,7 @@ void Engine::report(AiPlayer& p) {
     log(p, "report: gold %d, civil %d, net %d, earned %d, stage %u, last need kind %d slot %d", player(p).money,
         civil_income(p), net_income(p), earned_income(p), unsigned{p.max_stage}, need < 0 ? -1 : need >> 8,
         need < 0 ? -1 : need & 0xFF);
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings);
+    const auto& costs = city_costs();
     for (const CityPlan& r : p.plans) {
         const City* c = city(r.island, r.city);
         if (c == nullptr || c->owner != p.player) {

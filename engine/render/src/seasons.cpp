@@ -121,11 +121,12 @@ Hsv cold_water(const Hsv& c, float cold) noexcept {
 }
 
 /// The leaf tone of each kind of the northern forest, Wald (1) .. (11) in the order of their ids:
-/// three of its pure broadleaf kinds turn (a round crown red, a slim one golden, a group of crowns
-/// brown); the conifers, the mixed kinds (whose conifers would turn with them) and the bare tree stay.
+/// four of its pure broadleaf kinds turn (a broad crown yellow, a round one red, a slim one golden, a
+/// group of crowns brown); the conifers, the mixed kinds (whose conifers would turn with them) and the
+/// bare tree stay.
 constexpr std::array<LeafTone, assets::id::kNorthForestKinds> kAutumnTones{
-    LeafTone::Green,  LeafTone::Green, LeafTone::Green, LeafTone::Green, LeafTone::Red,  LeafTone::Green,
-    LeafTone::Golden, LeafTone::Brown, LeafTone::Green, LeafTone::Green, LeafTone::Green};
+    LeafTone::Green,  LeafTone::Green, LeafTone::Green, LeafTone::Yellow, LeafTone::Red,  LeafTone::Green,
+    LeafTone::Golden, LeafTone::Brown, LeafTone::Green, LeafTone::Green,  LeafTone::Green};
 
 /// Grass in autumn: the greens a little muted and darker, still green.
 assets::Rgba autumn_grass(assets::Rgba colour) noexcept {
@@ -154,6 +155,9 @@ assets::Rgba autumn_leaf(assets::Rgba colour, LeafTone tone, float crown) noexce
             break;
         case LeafTone::Brown:
             to = Hsv{24.0F + 8.0F * c.v, c.s * 0.75F, c.v * 0.8F};
+            break;
+        case LeafTone::Yellow:
+            to = Hsv{48.0F + 8.0F * c.v, c.s * 1.1F, std::min(1.0F, c.v * 1.12F)};
             break;
         case LeafTone::Green:
             break;
@@ -612,7 +616,8 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
             }
         }
     };
-    // Red tiles: a patch reaching the sky or a large one is a roof, wholly under snow.
+    // Red tiles: a patch reaching the sky or a large one is a roof, wholly under snow. On walls only a
+    // large one: their reddish stakes and boards reach the sky too.
     for (std::size_t p = 0; p < n; ++p) {
         if (seen[p] != 0 || tiles[p] == 0) {
             continue;
@@ -620,7 +625,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
         flood(p, [&](std::size_t, std::size_t q) { return tiles[q] != 0; });
         const bool open =
             std::any_of(patch.begin(), patch.end(), [&](std::size_t q) { return static_cast<float>(depth[q]) <= sky; });
-        if (open || patch.size() >= big) {
+        if ((open && !tops_only) || patch.size() >= big) {
             for (const std::size_t q : patch) {
                 roof[q] = 1.0F;
             }
@@ -669,8 +674,8 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
                     ++ridge;
                 }
             }
-            if (ridge == 0 ||
-                static_cast<float>(*right % width - *left % width + 1) < (colour == kShingles ? wood_wide : wide)) {
+            if (ridge == 0 || static_cast<float>(*right % width - *left % width + 1) <
+                                  (colour == kShingles || tops_only ? wood_wide : wide)) {
                 continue;
             }
             for (float& c : sum) {
@@ -1059,9 +1064,10 @@ void SeasonSource::colour_grass(std::uint32_t i, std::vector<std::uint8_t>& rgba
         const auto x = static_cast<float>(p % width) + 0.5F;
         const auto y = static_cast<float>(p / width) + 0.5F;
         const float half = static_cast<float>(width) / 2.0F;  // the tile's diamond at the sprite's foot
+        // A pixel of slack: the sprite's outermost pixels lie a little outside the exact diamond.
         const bool on_ground =
             std::fabs(x - half) / half + std::fabs(y - static_cast<float>(height) + half / 2.0F) / (half / 2.0F) <=
-            1.0F;
+            1.0F + 2.0F / half;
         if (plain && m_season == Season::Winter) {
             // The plain ground lies evenly under snow, its sand too (else the same patches of
             // it showed on every tile); what stands on it (a cactus, a rock) as a tree does.
@@ -1097,11 +1103,39 @@ void SeasonSource::colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgb
         ground = around(grass, rgba, width, height, 3U);
     }
     const auto tone = static_cast<LeafTone>(i < m_tones.size() ? m_tones[i] : 0U);
+    // The crown: all above the diamond and what joins it down to the diamond's middle, but the open
+    // meadow, so a big crown turns also where it hangs down over the diamond.
+    std::vector<std::uint8_t> tree;
+    if (!ground.empty() && tone != LeafTone::Green) {
+        tree.assign(n, 0);
+        const float half = static_cast<float>(width) / 2.0F;
+        const float centre = static_cast<float>(height) - half / 2.0F;
+        const auto row = [&](std::size_t q) { return static_cast<float>(q / width) + 0.5F; };
+        std::vector<std::size_t> stack;
+        for (std::size_t p = 0; p < n && row(p) < centre - half / 2.0F; ++p) {
+            if (rgba[p * 4 + 3] != 0) {
+                tree[p] = 1;
+                stack.push_back(p);
+            }
+        }
+        while (!stack.empty()) {
+            const std::size_t p = stack.back();
+            stack.pop_back();
+            const std::size_t x = p % width;
+            for (const std::size_t q : {x > 0 ? p - 1 : n, x + 1 < width ? p + 1 : n, p + width < n ? p + width : n}) {
+                if (q < n && tree[q] == 0 && rgba[q * 4 + 3] != 0 && row(q) < centre &&
+                    !(grass[q] > 0.0F && ground[q] >= 0.6F)) {
+                    tree[q] = 1;
+                    stack.push_back(q);
+                }
+            }
+        }
+    }
     for (std::size_t p = 0; p * 4 + 3 < rgba.size(); ++p) {
         const assets::Rgba c{rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], rgba[p * 4 + 3]};
-        const bool floor = !ground.empty() && grass[p] > 0.0F && ground[p] >= 0.8F;
+        bool floor = !ground.empty() && grass[p] > 0.0F && ground[p] >= 0.8F;
         // The undergrowth on the tile's diamond stays green, only the crowns above it turn: below
-        // the diamond's top quarter, fading in over a few pixels.
+        // the diamond's middle, fading in over a few pixels. Above the diamond is no floor.
         float crown = 1.0F;
         if (n * 4 == rgba.size() && tone != LeafTone::Green) {
             const auto x = static_cast<float>(p % width) + 0.5F;
@@ -1110,7 +1144,10 @@ void SeasonSource::colour_forest(std::uint32_t i, std::vector<std::uint8_t>& rgb
             const float centre = static_cast<float>(height) - half / 2.0F;
             const bool on_ground = std::fabs(x - half) / half + std::fabs(y - centre) / (half / 2.0F) <=
                                    1.0F + 3.0F / half;  // twigs over its edge too
-            crown = on_ground ? std::clamp((centre - half / 4.0F - y) / 3.0F, 0.0F, 1.0F) : 1.0F;
+            // The meadow's grass colours from the diamond's top quarter, the crown's own down to its middle.
+            const float cut = !grass.empty() && grass[p] > 0.0F ? centre - half / 4.0F : centre;
+            crown = on_ground && (tree.empty() || tree[p] == 0) ? std::clamp((cut - y) / 3.0F, 0.0F, 1.0F) : 1.0F;
+            floor = floor && on_ground;
         }
         const assets::Rgba out = floor ? autumn_grass(c) : autumn_leaf(c, tone, crown);
         rgba[p * 4] = out.r;

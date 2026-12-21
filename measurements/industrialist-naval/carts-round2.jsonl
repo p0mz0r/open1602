@@ -1,0 +1,18 @@
+{"case": "c3", "arm": "116a9e11", "carts_lost": 3, "cart_runs": 152, "runs_lost": 3, "runs_turned": 0, "runs_done": 149, "goods_t": 2589, "turn_backs": 0, "restarts": 0, "wait_passes": 95, "wait_episodes": 6, "stockouts": 7, "gold": 2826.0, "inhabitants": 4020.0, "tick_mean_us": 3338.0}
+{"case": "c3", "arm": "714log", "carts_lost": 2, "cart_runs": 147, "runs_lost": 2, "runs_turned": 0, "runs_done": 145, "goods_t": 2362, "turn_backs": 0, "restarts": 0, "wait_passes": 158, "wait_episodes": 0, "stockouts": 7, "gold": -9828.0, "inhabitants": 3586.0, "tick_mean_us": 2534.6}
+{"case": "g11", "arm": "116a9e11", "carts_lost": 4, "cart_runs": 168, "runs_lost": 4, "runs_turned": 0, "runs_done": 164, "goods_t": 2711, "turn_backs": 0, "restarts": 0, "wait_passes": 107, "wait_episodes": 7, "stockouts": 4, "gold": -3732.0, "inhabitants": 3452.0, "tick_mean_us": 2983.0}
+{"case": "g11", "arm": "714log", "carts_lost": 1, "cart_runs": 177, "runs_lost": 1, "runs_turned": 0, "runs_done": 176, "goods_t": 3244, "turn_backs": 0, "restarts": 0, "wait_passes": 111, "wait_episodes": 0, "stockouts": 14, "gold": -8560.0, "inhabitants": 3359.0, "tick_mean_us": 2544.3}
+{"case": "s11", "arm": "116a9e11", "carts_lost": 0, "cart_runs": 48, "runs_lost": 0, "runs_turned": 0, "runs_done": 48, "goods_t": 915, "turn_backs": 0, "restarts": 0, "wait_passes": 0, "wait_episodes": 0, "stockouts": 11, "gold": 89770.0, "inhabitants": 3819.0, "tick_mean_us": 1460.1}
+{"case": "s11", "arm": "714log", "carts_lost": 0, "cart_runs": 48, "runs_lost": 0, "runs_turned": 0, "runs_done": 48, "goods_t": 915, "turn_backs": 0, "restarts": 0, "wait_passes": 0, "wait_episodes": 0, "stockouts": 11, "gold": 89770.0, "inhabitants": 3819.0, "tick_mean_us": 1365.4}
+{"timing": "g11", "arm": "714cf31c", "run": 1, "wall_tick_mean_us": 757.7}
+{"timing": "g11", "arm": "714cf31c", "run": 2, "wall_tick_mean_us": 816.4}
+{"timing": "g11", "arm": "116a9e11", "run": 1, "wall_tick_mean_us": 740.0}
+{"timing": "g11", "arm": "116a9e11", "run": 2, "wall_tick_mean_us": 790.5}
+{"timing": "c3", "arm": "714cf31c", "run": 1, "wall_tick_mean_us": 2413.2}
+{"timing": "c3", "arm": "714cf31c", "run": 2, "wall_tick_mean_us": 2564.9}
+{"timing": "c3", "arm": "116a9e11", "run": 1, "wall_tick_mean_us": 2518.1}
+{"timing": "c3", "arm": "116a9e11", "run": 2, "wall_tick_mean_us": 2532.3}
+{"profile": "g11", "arm": "714", "cart_supply_calls": 724, "cart_supply_us": 103023, "wall_tick_mean_us": 1010.2}
+{"profile": "g11", "arm": "final", "cart_supply_calls": 724, "cart_supply_us": 103763, "wall_tick_mean_us": 999.5}
+{"profile": "c3", "arm": "714", "cart_supply_calls": 722, "cart_supply_us": 136819, "wall_tick_mean_us": 3005.9}
+{"profile": "c3", "arm": "final", "cart_supply_calls": 722, "cart_supply_us": 140659, "wall_tick_mean_us": 3001.7}

@@ -988,7 +988,7 @@ void Engine::nothing_to_do(AiPlayer& p) {
 
 std::int32_t Engine::civil_income(const AiPlayer& p) const {
     // Taxes less the running costs of all own cities, per minute.
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings);
+    const auto& costs = city_costs();
     std::int32_t sum = 0;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         const City& c = m_world.cities()[i];
@@ -1044,7 +1044,7 @@ std::int32_t Engine::earned_income(const AiPlayer& p) const {
 
 bool Engine::incomes_ok(const AiPlayer& p, std::int32_t minimum) const {
     // Every inhabited city of the computer earns at least `minimum` per minute.
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings);
+    const auto& costs = city_costs();
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         const City& c = m_world.cities()[i];
         if (c.owner == p.player && population(c) > 0 && tax_income(c, m_buildings) - costs[i] < minimum) {
@@ -3015,9 +3015,7 @@ bool Engine::need_iron_mine(AiPlayer& p, std::uint32_t n) {
     if (s.count >= wanted || s.attempts >= def.attempts) {
         return false;
     }
-    // Bought ore holds up no first mine of an improved computer: its chain of markets towards
-    // the vein would stand half built.
-    if (c->stock(ware::kOre) >= 8 * kTon && !(rivals() && s.count == 0)) {
+    if (ore_in_store_waits(!classic(), c->stock(ware::kOre), 8 * kTon)) {
         s.attempts = blocked;  // enough ore
         return false;
     }
@@ -3040,6 +3038,12 @@ bool Engine::need_iron_mine(AiPlayer& p, std::uint32_t n) {
         reserve(p, *b);
     }
     return true;
+}
+
+bool Engine::ore_in_store_waits(bool improved, std::uint32_t stock, std::uint32_t limit) noexcept {
+    // Open1602 (issue 983): an improved computer keeps 10 to 15 t of ore in store and buys it in;
+    // with the store as the gate its own vein was never mined while its money lasted.
+    return !improved && stock >= limit;
 }
 
 bool Engine::need_gold_mine(AiPlayer& p) {
@@ -4223,7 +4227,7 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
     const std::uint32_t cap = home->capacity / 2;
     // 1. Iron
     if (p.score >= 2 && view(p).fertility(c->island, ware::kOre).value_or(0) >= 64 &&
-        home->stock(ware::kOre) < 10 * kTon) {
+        !ore_in_store_waits(!classic(), home->stock(ware::kOre), 10 * kTon)) {
         static constexpr std::array<std::uint32_t, 4> kMines{1, 2, 2, 3};
         if (need_iron_mine(p, kMines[std::min<std::uint32_t>(difficulty(), 3)])) {
             return true;

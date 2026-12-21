@@ -90,6 +90,8 @@ inline constexpr std::int32_t kCartReach = 2;
 inline constexpr std::int32_t kCartHandReach = 1;
 /// Stops of a trade cart's route (SHIP4 +0x052 holds four for a cart).
 inline constexpr std::uint8_t kCartStops = 4;
+/// A trade cart plans one tile per run and at most this many runs; a longer way is planned on.
+inline constexpr std::size_t kMaxCartRuns = 255;
 
 /// The cities whose market or Kontor a trade cart on the world tile (wx, wy) reaches within
 /// `reach` tiles, as indices into World::cities(), in the order of that list.
@@ -105,7 +107,11 @@ inline constexpr std::uint8_t kCartStops = 4;
 /// The first trade cart of `player` on `island` (one per player and island as in the original; more
 /// with Rules::more_carts), nullptr if it has none.
 [[nodiscard]] const Ship* trade_cart_of(const World& world, PlayerId player, std::uint16_t island);
+/// The world tiles a trade cart has still to drive on its planned way (Ship::motion), in order.
+[[nodiscard]] std::vector<TilePos> cart_road(const Ship& cart);
 /// All trade carts of `player` on `island`, in the order of the world's ships.
+/// The world tiles a trade cart has still to drive on its planned way (Ship::motion), in order.
+[[nodiscard]] std::vector<TilePos> cart_road(const Ship& cart);
 [[nodiscard]] std::vector<const Ship*> trade_carts_of(const World& world, PlayerId player, std::uint16_t island);
 /// Open1602 (Rules::more_carts): how many trade carts `player` may have on `island`, one for each of
 /// its Kontors and markets there.
@@ -454,7 +460,9 @@ public:
     [[nodiscard]] const Ship* cart_of(PlayerId player, std::uint16_t island) const;
     /// Whether a trade cart of `owner` standing on world tile (x, y) finds a way on land to
     /// `target`, a city or a tile of that island. Forests or walls can part two cities of an island.
-    [[nodiscard]] bool cart_way(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target);
+    /// `road`, if given, gets the world tiles of the way found (cart_road; none when it stands there).
+    [[nodiscard]] bool cart_way(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target,
+                                std::vector<TilePos>* road = nullptr);
     /// Cannons, cargo overboard, name, sale (ship_orders.cpp).
     bool command(const ShipCommand& command);
     /// What buying the ship costs (Preis * sale factor / 128).

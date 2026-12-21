@@ -1,0 +1,4 @@
+{"case": "g11", "arm": "714cf31c", "carts_lost": 1, "cart_runs": 177, "runs_lost": 1, "runs_done": 176, "waits": 111, "stockouts": 14, "gold": -8560.0, "inhabitants": 3359.0, "tick_mean_us": 2288.1}
+{"case": "g11", "arm": "beed8263", "carts_lost": 86, "cart_runs": 223, "runs_lost": 86, "runs_done": 137, "waits": 0, "stockouts": 4, "gold": -5765.0, "inhabitants": 2938.0, "tick_mean_us": 1447.3}
+{"case": "s11", "arm": "714cf31c", "carts_lost": 0, "cart_runs": 48, "runs_lost": 0, "runs_done": 48, "waits": 0, "stockouts": 11, "gold": 89770.0, "inhabitants": 3819.0, "tick_mean_us": 1353.7}
+{"case": "s11", "arm": "beed8263", "carts_lost": 0, "cart_runs": 48, "runs_lost": 0, "runs_done": 48, "waits": 0, "stockouts": 11, "gold": 89770.0, "inhabitants": 3819.0, "tick_mean_us": 805.9}
