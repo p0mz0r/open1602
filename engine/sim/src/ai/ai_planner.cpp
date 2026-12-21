@@ -2546,6 +2546,36 @@ bool Engine::saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& 
     return smith && c.available(m_buildings.materials().tools) <= smith->build_cost.tools;
 }
 
+const City* Engine::growth_capital(const AiPlayer& p) const {
+    // Surveyed land includes built lots. Give established housing its footprint again
+    // as a preference for growing an existing town over starting another.
+    constexpr std::uint64_t kHouseTiles = 4;
+    constexpr auto kDistrictTiles = kDistrictHouses * kHouseTiles;
+    const auto room = [](const CityPlan& plan) { return plan.land + kHouseTiles * plan.slots[kSlotHouses].count; };
+    const auto candidate = [&](const CityPlan& plan) -> const City* {
+        const auto* c = city(plan.island, plan.city);
+        return c && c->owner == p.player && population(*c) ? c : nullptr;
+    };
+    std::uint64_t best = 0;
+    for (const auto& plan : p.plans) {
+        if (candidate(plan)) {
+            best = std::max(best, room(plan));
+        }
+    }
+    // Within one district of the maximum, use stable map IDs regardless of visit order.
+    const City* capital = nullptr;
+    for (const auto& plan : p.plans) {
+        if (room(plan) + kDistrictTiles < best) {
+            continue;
+        }
+        const auto* c = candidate(plan);
+        if (c && (!capital || std::pair{c->island, c->index} < std::pair{capital->island, capital->index})) {
+            capital = c;
+        }
+    }
+    return capital;
+}
+
 bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
     const bool industrialist = rivals() && !p.pirates && p.strategy.character == character::kIndustrialist;
     if (growth == Growth::ScaledOrder && !industrialist) {
@@ -2557,19 +2587,19 @@ bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
     if (growth == Growth::Frontier && !industrialist) {
         return true;
     }
-    const City* home = home_city(p);
-    if (!home || !population(*home) || home->food_ratio < 128 || food_short(*home) || net_income(p) < 0) {
+    const City* capital = industrialist ? growth_capital(p) : home_city(p);
+    if (!capital || !population(*capital) || capital->food_ratio < 128 || food_short(*capital) || net_income(p) < 0) {
         return false;
     }
     const City* here = current_city(p);
-    if (industrialist && here != home) {
+    if (industrialist && here != capital) {
         // House searches exhaust their sites only after repeated failures. Unaffordable
         // houses never reach the search, and a successful build clears the failure.
         const CityPlan* second = nullptr;
         bool stalled = false;
         for (const auto& plan : p.plans) {
             const auto& houses = plan.slots[kSlotHouses];
-            if (plan.island == home->island && plan.city == home->index) {
+            if (plan.island == capital->island && plan.city == capital->index) {
                 stalled = settling_district(p, plan) && houses.fail_level >= kNoSiteLevel;
             } else if (plan.land >= kGrowFrom && plan.stage >= stage::kSettlers &&
                        (!second || houses.count > second->slots[kSlotHouses].count)) {
@@ -2589,19 +2619,19 @@ bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
         }
     }
     const auto& classes = m_buildings.resident_classes();
-    for (std::size_t k = 0; k < classes.size() && k < home->inhabitants.size(); ++k) {
-        if (home->inhabitants[k] == 0) {
+    for (std::size_t k = 0; k < classes.size() && k < capital->inhabitants.size(); ++k) {
+        if (capital->inhabitants[k] == 0) {
             continue;
         }
         for (const auto& need : classes[k].needs) {
             if (need.ware != m_buildings.food_ware() &&
-                (need.ware >= home->supply.size() || home->supply[need.ware].ratio < 128)) {
+                (need.ware >= capital->supply.size() || capital->supply[need.ware].ratio < 128)) {
                 return false;
             }
         }
     }
     return std::ranges::none_of(m_world.houses(), [&](const House& h) {  // ai-view: eigen: capital houses
-        return h.island == home->island && h.city == home->index && h.inhabitants() &&
+        return h.island == capital->island && h.city == capital->index && h.inhabitants() &&
                !has_services(h, m_buildings, h.resident_class);
     });
 }

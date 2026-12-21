@@ -932,6 +932,58 @@ TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road se
     }
 }
 
+TEST_CASE("ai: Industrialist growth follows land and coverage independently of the saved home") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t large = 1;
+    const auto small = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(large, 45, 200);
+    g.food_port(small, 45, 100);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.strategy.character = character::kIndustrialist;
+    p.has_city = p.home_valid = true;
+    p.home_island = small;
+    for (const auto island : {small, large}) {
+        auto& plan = p.plans.emplace_back();
+        plan.island = island;
+        plan.land = engine.free_land_for(island, 0, nullptr);
+        plan.stage = stage::kCitizens;
+        plan.slots[kSlotHouses].count = kDistrictHouses;
+        g.world.city(island, 0)->goods[g.buildings.food_ware()] = 60 * 32;
+    }
+    const auto allowed = [&](std::uint16_t island) {
+        p.island = island;
+        return engine.district_growth_allowed(p);
+    };
+    CHECK(!allowed(small));
+    CHECK(allowed(large));
+    g.world.city(small, 0)->food_ratio = 127;
+    CHECK(allowed(large));
+    g.world.city(small, 0)->food_ratio = 128;
+    g.world.city(large, 0)->food_ratio = 127;
+    CHECK(!allowed(large));
+    CHECK(!allowed(small));
+    g.world.city(large, 0)->food_ratio = 128;
+
+    // A few disputed tiles either way and a different visit order must not move growth.
+    p.plans[0].land = p.plans[1].land + 1;
+    CHECK(allowed(large));
+    CHECK(!allowed(small));
+    std::swap(p.plans[0], p.plans[1]);
+    p.plans[1].land -= 2;
+    CHECK(!allowed(small));
+    CHECK(allowed(large));
+    p.plans[1].slots[kSlotHouses].count += 2 * kDistrictHouses;
+    CHECK(allowed(small));
+    CHECK(!allowed(large));
+    CHECK(p.home_island == small);
+    CHECK(p.home_city == 0);
+}
+
 TEST_CASE("ai: Industrialist concentrates districts until the capital runs out of sites") {
     using namespace sim::ai;
     LongCity g;

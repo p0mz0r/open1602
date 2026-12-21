@@ -201,3 +201,5 @@ kIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: the next charact
 kStateWithIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 26 (kStateWithFleetDefense + 1), written while a computer is an industrialist
 4 | engine/sim/src/ai/ai_planner.cpp | derived from: three quarters of rated output in the last ledger quarter before adding a toolsmith
 8 | engine/sim/src/ai/ai_planner.cpp | derived from: the existing one-in-eight pioneer limit in houses_wanted, also used for rolling district housing
+kHouseTiles | engine/sim/src/ai/ai_planner.cpp | derived from: a 2 by 2 residential lot contributes four tiles of established housing to the growth capital ranking
+kDistrictTiles | engine/sim/src/ai/ai_planner.cpp | derived from: kDistrictHouses lots of kHouseTiles tiles, one district core of difference before changing the stable map ID preference
