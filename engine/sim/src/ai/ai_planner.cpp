@@ -528,6 +528,13 @@ void Engine::material_lock(AiPlayer& p, City& c) {
     if (!rivals()) {
         return;
     }
+    // Ascents stop until the stock pays for the mine (rearm_mines).
+    if (const CityPlan* r = current_plan(p); r != nullptr && saving_for_mine(p, c, *r)) {
+        if (!c.material_lock) {
+            set_material_lock(p, c, true);
+        }
+        return;
+    }
     // Houses that rise without the goods of their class only lose their people again, and with
     // them the taxes that pay for the city. So the material stays locked while the city has no
     // food left, or none of a good that its classes from the citizens on want and that it does
@@ -2429,6 +2436,11 @@ std::uint32_t tool_floor(std::uint32_t base, std::uint32_t houses) noexcept {
     return base * (1U + houses / kDistrictHouses);
 }
 
+std::uint8_t tool_link(std::uint32_t iron, std::uint32_t ore) noexcept {
+    constexpr std::uint32_t waiting = kGrowStock * kTon;
+    return iron >= waiting ? kSlotToolsmith : ore >= waiting ? kSlotSmelter : kSlotIronMine;
+}
+
 std::uint64_t producer_share(std::uint64_t built, std::uint32_t batch, std::uint32_t houses) noexcept {
     return houses != 0 ? built * batch / houses : 0U;
 }
@@ -2593,6 +2605,14 @@ bool Engine::saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& 
     }
     const auto* smith = additional_smith(p, c, r);
     return smith && c.available(m_buildings.materials().tools) <= smith->build_cost.tools;
+}
+
+bool Engine::saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r) const {
+    // Attempts past any order's count hold the id of the building the slot waits for (kTried).
+    const auto& mine = r.slots[kSlotIronMine];
+    return rivals() && !p.pirates && p.strategy.character == character::kIndustrialist && mine.count == 0 &&
+           mine.attempts > std::numeric_limits<std::uint8_t>::max() && mine.fail_level < kNoSiteLevel &&
+           tool_link(c.available(ware::kIron), c.available(ware::kOre)) == kSlotIronMine && &c == growth_capital(p);
 }
 
 const City* Engine::growth_capital(const AiPlayer& p) const {
@@ -2795,6 +2815,20 @@ bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
                 return true;
             }
         }
+    }
+    // The Industrialist's capital makes its own tools for the coming ascents: the first link
+    // back from the toolsmith whose input runs short. need() keeps its own limits.
+    if (spent == 1 && settler && p.strategy.character == character::kIndustrialist && &c == growth_capital(p) &&
+        shortfall(tools, materials.tools)) {
+        const auto chain = tool_link(c.available(ware::kIron), c.available(ware::kOre));
+        (void)need(p, chain, r.slots[chain].count + 1U);
+        if (queued()) {
+            return true;
+        }
+    }
+    // Wood and tools rarely stand in stock together while houses take both.
+    if (saving_for_mine(p, c, r)) {
+        return false;
     }
     if (district_services(p, c, r)) {
         return true;

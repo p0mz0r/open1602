@@ -94,6 +94,17 @@ TEST_CASE("ai growth forecast: the tool floor grows with each district and never
     CHECK(tool_floor(base, 4 * kDistrictHouses + 7) == 5 * base);
 }
 
+TEST_CASE("ai growth forecast: the Industrialist's capital adds the first tool-chain link that starves") {
+    constexpr std::uint32_t waiting = kGrowStock * kTon;
+    // Neither iron nor ore waits: the smelter and toolsmith idle without a mine.
+    CHECK(tool_link(0, 0) == kSlotIronMine);
+    CHECK(tool_link(waiting - 1, waiting - 1) == kSlotIronMine);
+    // Ore waits for a smelter, iron for a toolsmith; the later link comes first.
+    CHECK(tool_link(0, waiting) == kSlotSmelter);
+    CHECK(tool_link(waiting, 0) == kSlotToolsmith);
+    CHECK(tool_link(waiting, waiting) == kSlotToolsmith);
+}
+
 TEST_CASE("ai growth forecast: new houses take their share of the producers the city has") {
     // Producers worth 400 for 48 houses: a batch of 12 needs a quarter of them again.
     CHECK(producer_share(400, 12, 48) == 100);

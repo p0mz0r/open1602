@@ -333,6 +333,10 @@ struct TownZone {
 /// kDistrictHouses houses it has begun. What its building sites hold comes on top (buy_settings
 /// counts the unreserved stock), never the ledger's construction totals, which older saves booked twice.
 [[nodiscard]] std::uint32_t tool_floor(std::uint32_t base, std::uint32_t houses) noexcept;
+/// Open1602: the link of the tool chain the Industrialist's growth capital adds while its tools
+/// fall short of the coming ascents, from its free `iron` and `ore`: a toolsmith while iron waits,
+/// a smelter while ore waits, else the ore mine.
+[[nodiscard]] std::uint8_t tool_link(std::uint32_t iron, std::uint32_t ore) noexcept;
 /// Open1602: the part of what a city's producers cost (`built`) that `batch` more houses need at
 /// its present mix of `houses` houses.
 [[nodiscard]] std::uint64_t producer_share(std::uint64_t built, std::uint32_t batch, std::uint32_t houses) noexcept;
@@ -1435,6 +1439,9 @@ private:
     static std::int64_t stock_change(const City& c, std::uint8_t ware, std::uint32_t minutes);
     const assets::BuildingType* additional_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
     bool saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
+    /// Industrialist: the growth capital keeps its materials for its first ore mine while the mine
+    /// waits for supplies and neither iron nor ore waits (tool_link).
+    [[nodiscard]] bool saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r) const;
     bool residents_ready(const City& c) const;
     bool district_services(AiPlayer& p, const City& c, const CityPlan& r);
     bool develop_district(AiPlayer& p, const City& c, const CityPlan& r);
