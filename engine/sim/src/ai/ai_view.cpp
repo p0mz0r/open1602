@@ -6,6 +6,7 @@
 #include "ai_view.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 
 #include "o1602/sim/growth.hpp"
 
@@ -138,6 +139,42 @@ std::uint32_t View::seen_soldiers_on(PlayerId owner, std::uint16_t island) const
         return 0;
     }
     return m_engine.soldiers_on_island(owner, island);
+}
+
+bool View::danger_over_road(std::span<const PlayerId> enemies, std::uint16_t island,
+                            std::span<const TilePos> road) const {
+    const World& world = m_engine.m_world;
+    if (road.empty() || (!omniscient_level() && (island >= world.islands().size() || !knows_island(island)))) {
+        return false;
+    }
+    const auto enemy = [&](PlayerId owner) { return std::ranges::find(enemies, owner) != enemies.end(); };
+    for (const Soldier& s : world.soldiers()) {
+        if (s.island != island || s.away() || !enemy(s.owner)) {
+            continue;
+        }
+        const std::int32_t sx = s.cell_x() / 2;
+        const std::int32_t sy = s.cell_y() / 2;
+        if (std::ranges::any_of(road, [&](const TilePos& t) {
+                return std::max(std::abs(t.x - sx), std::abs(t.y - sy)) <= Combat::kSight;
+            })) {
+            return true;
+        }
+    }
+    const Combat& combat = m_engine.m_sim.combat();
+    for (const Tower& tw : world.towers()) {
+        const Player* owner = world.player(tw.owner);
+        if (tw.island != island || !enemy(tw.owner) || owner == nullptr ||
+            world.behaviour(*owner) == FactionBehaviour::Pirates) {
+            continue;
+        }
+        const auto f = combat.fighter(Target::building(tw.island, tw.x, tw.y));
+        if (f && std::ranges::any_of(road, [&](const TilePos& t) {
+                return f->cells.distance(2 * t.x + 1, 2 * t.y + 1) <= f->range8 / 4;
+            })) {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::optional<KontorOffer> View::kontor_offer(const City& partner, std::uint8_t ware) const {
