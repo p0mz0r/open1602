@@ -1658,9 +1658,9 @@ annokit::core::Status ComputerPlayers::load(annokit::core::ByteReader& in, std::
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat, "AIST: cut off");
     }
     // A character that its version does not know: damage, not a game to play on.
-    if (version < ai::kStateWithIndustrialist &&
-        std::ranges::any_of(
-            state.players, [](const auto& p) { return p.strategy.character == ai::character::kIndustrialist; })) {
+    if (version < ai::kStateWithIndustrialist && std::ranges::any_of(state.players, [](const auto& p) {
+            return p.strategy.character == ai::character::kIndustrialist;
+        })) {
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
                                          "AIST: an industrialist in version " + std::to_string(version));
     }
