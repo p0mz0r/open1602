@@ -3362,3 +3362,30 @@ TEST_CASE("ai ships: a ship at sea turns for a safe own port when an enemy it do
         CHECK((after(6, troops) == std::tuple{sim::Target::city_of(0, 0), !troops, false}));
     }
 }
+
+TEST_CASE("ai ships: a supply ship with the enemy already beside it sails on, it does not turn for a port") {
+    // Bench s11: eight ships that turned for a safe port with the enemy beside them sank on the way
+    // there. An unarmed supply ship on its way home beside an armed enemy at war that also lies off
+    // home (21 tiles), the colony on island 1 out of its reach: the ship sails on.
+    SeaBoard b;
+    b.a.build(kKontor, 2, 14, kComputer, 1);
+    const std::uint32_t own = b.ship(kComputer, 22, 45);
+    sim::Ship& s = *b.a.world.ship(own);
+    s.cannons = 0;
+    s.cargo[0].ware = b.a.buildings.food_ware();
+    s.cargo[0].amount = 10 * 32;
+    s.route.stops[0].target = sim::Target::city_of(1, 1);
+    s.route.stops[1].target = sim::Target::city_of(0, 0);
+    s.route.current = 1;
+    s.route.active = true;
+    s.route.one_way = true;
+    s.order = sim::Target::city_of(0, 0);
+    s.target = s.order;
+    b.p.ships.back().supply = true;
+    b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+    b.a.world.ship(b.ship(kHuman, 20, 45))->health = 50 * 16;
+    b.war();
+    b.pass();
+    CHECK(b.a.world.ship(own)->order == sim::Target::city_of(0, 0));
+    CHECK(b.a.world.ship(own)->route.active);
+}

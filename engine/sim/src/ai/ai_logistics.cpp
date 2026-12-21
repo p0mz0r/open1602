@@ -1298,10 +1298,11 @@ void Engine::ships_midroute(AiPlayer& p) {
     // Open1602 (freight sinkings, naval bench): the danger is weighed when a run starts (sails_safe in
     // pick_logistics_ship, supply_source, troops_home), and a pirate or a war that came up after
     // departure sank the ship on the way. A supply ship under way, or one taking soldiers home
-    // (mission 2), weighs it again each pass: one that no longer outguns the danger by it or off the
-    // port it sails to turns for the nearest own port it outguns it at (safe_port) and lies there for
-    // kShipHold passes (its cooldown), so that it does not go and turn by turns. With no safe port,
-    // or that port its own, it sails on. Two danger_near walks of the ships per ship at sea.
+    // (mission 2), weighs it again each pass: one that no longer outguns the danger off the port it
+    // sails to turns for the nearest own port it outguns it at (safe_port) and lies there for
+    // kShipHold passes (its cooldown), so that it does not go and turn by turns. With the danger
+    // beside it too, or no safe port, it sails on. One or two danger_near walks of the ships per
+    // ship at sea.
     for (ShipNote& n : p.ships) {
         Ship* s = m_world.ship(n.id);
         if (s == nullptr || s->held || s->sinking) {
@@ -1314,7 +1315,10 @@ void Engine::ships_midroute(AiPlayer& p) {
             to = s->route.stops[s->route.current].target;
         }
         const City* dest = to.kind == Target::Kind::City ? city(to.island, to.city) : nullptr;
-        if (dest == nullptr || ship_at_city(*s, *dest) || sails_safe(p, *s, city_point(*dest))) {
+        // Only a danger off the port ahead turns it, none beside it (port_safe where it is): bench
+        // s11, eight ships that turned with the enemy beside them sank on the way to the safe port.
+        if (dest == nullptr || ship_at_city(*s, *dest) || port_safe(p, *s, city_point(*dest)) ||
+            !port_safe(p, *s, {static_cast<std::int32_t>(s->x), static_cast<std::int32_t>(s->y)})) {
             continue;
         }
         const City* port = safe_port(p, *s);
