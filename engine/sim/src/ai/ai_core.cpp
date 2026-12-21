@@ -1024,7 +1024,7 @@ void Engine::root(AiPlayer& p) {
     if (selected) {
         CityPlan& r = plan_of(p, p.island, p.city);
         p.has_plan = true;
-        p.budget = p.cities < 3 ? kBudgetFew : kBudgetMany;
+        p.budget = visit_budget(p);
         if ((r.flags & city_flag::kAbandon) != 0) {
             push(p, kAbandon, false);
             return;

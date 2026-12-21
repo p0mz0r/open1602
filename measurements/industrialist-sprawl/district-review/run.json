@@ -1,0 +1,27 @@
+{
+  "question": "Does fire-aware district placement preserve the previous housing supply?",
+  "save": "giants.o1602",
+  "sha256": "fddba221b8f15ea1074cd98b53923b1168f30fa8b11c74cbdd1d2665425d9b87",
+  "minutes": 120,
+  "period": 5,
+  "phases": [
+    0,
+    300,
+    900
+  ],
+  "trace": "fire",
+  "arms": [
+    {
+      "name": "previous",
+      "revision": "6e93dd60",
+      "exe": "build/giant/district-review/previous.exe",
+      "sha256": "795bbd5e651a8407bc57596c7ca0ad9779f90043b1824f003b42c2adf2cd4172"
+    },
+    {
+      "name": "fire",
+      "revision": "16b69114",
+      "exe": "build/giant/district-review/fire.exe",
+      "sha256": "2c9675bd75c48ccfda96c73257db7c5205b29eaedb565dc54a7cb23bb96865b2"
+    }
+  ]
+}

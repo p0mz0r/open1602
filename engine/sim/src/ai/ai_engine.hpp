@@ -150,6 +150,9 @@ inline constexpr std::int32_t kWoodcutterReach = 16;
 /// Pushes a city visit allows: with fewer than three cities, and with more.
 inline constexpr std::int32_t kBudgetFew = 16;
 inline constexpr std::int32_t kBudgetMany = 8;
+inline constexpr std::int32_t visit_budget(const AiPlayer& p) noexcept {
+    return p.cities < 3 ? kBudgetFew : kBudgetMany;
+}
 inline constexpr std::size_t kMaxStack = 256;
 inline constexpr auto kTon = static_cast<std::int32_t>(kStockUnitsPerTon);
 
@@ -325,6 +328,17 @@ struct TownZone {
     std::vector<ServiceGrant> services{};  ///< service centres for prospective house sites
     std::vector<Catchment> fields{};       ///< productive ground to keep clear
 };
+/// Open1602: the tools an improved computer's city keeps free: `base` for every district of
+/// kDistrictHouses houses it has begun. What its building sites hold comes on top (buy_settings
+/// counts the unreserved stock), never the ledger's construction totals, which older saves booked twice.
+[[nodiscard]] std::uint32_t tool_floor(std::uint32_t base, std::uint32_t houses) noexcept;
+/// Open1602: the full houses of a class whose rise a district budgets for: none while the class is
+/// not content (kContentForGrowth) or the next class's house is not `open` to it, at most `batch`.
+[[nodiscard]] std::uint32_t upgrade_rises(std::uint32_t full, std::uint8_t satisfaction, bool open,
+                                          std::uint32_t batch) noexcept;
+/// Open1602: the part of what a city's producers cost (`built`) that `batch` more houses need at
+/// its present mix of `houses` houses.
+[[nodiscard]] std::uint64_t producer_share(std::uint64_t built, std::uint32_t batch, std::uint32_t houses) noexcept;
 /// Whether tile (x, y) lies in circle `a`, as the circle's workers find their goals.
 [[nodiscard]] bool in_circle(const Catchment& a, std::int32_t x, std::int32_t y);
 /// Open1602 (PB.3): what the tiles of a computer's city are used for, derived from the state of
@@ -561,6 +575,20 @@ public:
     /// town style; nothing of `p` is written. The reference stays valid until the island's tiles
     /// change and land_use() is asked again for the city (the scans themselves stay in place).
     [[nodiscard]] const LandUse& land_use(const AiPlayer& p);
+    /// A Settler may grow another district only while the capital is served and the empire pays its bills.
+    [[nodiscard]] bool district_growth_allowed(AiPlayer& p);
+    /// Building materials for the selected neighbourhood and outstanding pioneer promotions. A
+    /// nearly filled zone counts at least `minimum_sites` sites (the next growth batch): what does
+    /// not fit there opens the next district.
+    [[nodiscard]] std::uint64_t district_materials(const TownZone& zone, std::uint8_t ware, std::uint32_t pending,
+                                                   std::uint32_t minimum_sites = 0) const;
+    /// The wood, tools and bricks a settling district (settling_district) is about to use: the
+    /// zone's sites, at least `batch` of them, the pioneers' settler upgrades, the next rises of
+    /// full houses of content classes into unlocked ones (at most `batch` a class) and the
+    /// producers `batch` more houses need at the city's present mix; each at most the city's room.
+    /// One pass over the houses; the plan's counts stand for the producers.
+    [[nodiscard]] assets::BuildingType::BuildCost growth_materials(const AiPlayer& p, const City& c, const CityPlan& r,
+                                                                   const TownZone& zone, std::uint32_t batch) const;
     /// P2.8: a building of a raw-material colony's planned build-out, at the minute it enters.
     struct ColonyBuild {
         std::uint32_t minute = 0;
@@ -1052,7 +1080,7 @@ private:
     [[nodiscard]] std::uint32_t island_region(std::uint16_t island, std::uint32_t nests) const;
     /// Goods into or out of a city without a trade (building costs, subsidies).
     void add_goods(City& c, std::uint8_t ware, std::uint32_t amount);
-    std::uint32_t remove_goods(City& c, std::uint8_t ware, std::uint32_t amount);
+    std::uint32_t reserve_goods(const AiPlayer& p, City& c, std::uint8_t ware, std::uint32_t amount);
     /// Behind the leading human, threatened.
     [[nodiscard]] bool behind(const AiPlayer& p) const;
     [[nodiscard]] bool outmatched(const AiPlayer& p);
@@ -1234,8 +1262,9 @@ private:
     void log_disasters(const AiPlayer& p, const City& c);
     /// Open1602 (p48): opens the doctor again while a house the plague can break out in lacks one.
     void doctor_gaps(AiPlayer& p, const City& c, CityPlan& r);
-    void buy_settings(AiPlayer& p, City& c, CityPlan& r);
-    void sell_settings(AiPlayer& p, City& c, CityPlan& r);
+    std::uint32_t tool_stock(const AiPlayer& p, const City& c, const CityPlan& r) const;
+    void buy_settings(AiPlayer& p, City& c, CityPlan& r, const assets::BuildingType::BuildCost& materials);
+    void sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials);
     void production_switches(AiPlayer& p, City& c);
     /// Deep in debt: tears down the city's producers of wares none of the computer's cities needs.
     void shed_producers(AiPlayer& p, City& c);
@@ -1401,6 +1430,14 @@ private:
     /// Open1602 (PB.7c): whether at least the slot's min_houses of the city's houses lack its
     /// service while their class or the next one needs it.
     [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
+    std::uint32_t pioneer_houses(const City& c) const;
+    static std::int64_t stock_change(const City& c, std::uint8_t ware, std::uint32_t minutes);
+    const assets::BuildingType* additional_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
+    bool saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
+    bool keeps_upgrades(const City& c, const assets::BuildingType::BuildCost& cost) const;
+    bool residents_ready(const City& c) const;
+    bool district_services(AiPlayer& p, const City& c, const CityPlan& r);
+    bool develop_district(AiPlayer& p, const City& c, const CityPlan& r);
     bool settling_district(const AiPlayer& p, const CityPlan& r) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);
     bool processing(AiPlayer& p);

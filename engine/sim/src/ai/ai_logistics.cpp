@@ -189,7 +189,8 @@ void Engine::arm_one(AiPlayer& p, City& c, Ship& s) {
     const std::uint32_t before = s.cannons;
     while (t != nullptr && s.cannons < t->ship.max_cannons && c.stock(cannons) > kTon + keep) {
         ++s.cannons;
-        remove_goods(c, cannons, kTon);
+        c.goods[cannons] -= kTon;
+        c.book(cannons, GoodsFlow::Construction, kTon);
         if (!rivals()) {
             break;
         }
@@ -953,7 +954,19 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
                 if (takes || std::ranges::count(routed_wares(p, 0, c), w) != 0) {
                     continue;
                 }
-                const auto spare = own_spare(c, w, reserve, is_home(p, c), min_run);
+                auto spare = own_spare(c, w, reserve, is_home(p, c), min_run);
+                if (spare && w == m.tools && min_run == kEmergencyRun && !p.pirates) {
+                    // A flat stock history says nothing about the next batch or waiting upgrades.
+                    const auto plan = std::ranges::find_if(
+                        p.plans, [&](const CityPlan& r) { return r.island == c.island && r.city == c.index; });
+                    if (plan != p.plans.end()) {
+                        const auto batch = settling_district(p, *plan) ? growth_batch(gold_budget(p), {}) : 0U;
+                        const auto pending = growth_materials(p, c, *plan, {}, batch).tools;
+                        const auto keep = std::max(tool_stock(p, c, *plan), pending);
+                        const auto free = c.available(w);
+                        spare = free > keep ? std::min(spare, free - keep) : 0U;
+                    }
+                }
                 if (spare == 0) {
                     continue;
                 }

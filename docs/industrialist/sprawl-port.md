@@ -98,3 +98,51 @@ For the original district runs above, differences from the [mine-chain runs](../
 | 900 | -446 | -104,374 | +12 | -79 | -18 | +20 | +1,146 |
 
 The phase-0 trace logged no house swaps. At the logged prices of 100 per chapel and 200 per market, the extra buildings standing in phase 0 represent 5,400 gold and 270 upkeep per minute. In the other phases fewer markets offset the extra chapels. These snapshots cannot reconstruct cumulative costs, demolition or lost production. The consistent shortfall is in houses off the giants during normal stage growth. There is no consistent rise in upkeep or fall in gold against the mine arm. The three deferred checks in `need_houses`, `task_houses` and `need_public` still allow construction to spend upgrade materials. Whether that diverted growth needs a separate budget comparison.
+
+## Paired follow-ups on 9 Gigantes
+
+Each comparison uses two frozen llvm-mingw Release tools and the baseline save. For each phase (0, 300, 900), both arms play 120 minutes, sampling every five minutes with `--per-player`. All six untraced runs start together. For completed comparisons the changed arm then repeats phase 0 alone with logging enabled. Compare tick times only within each pair. The district review overlapped builds and tests in a separate worktree. All results are mechanism evidence from one save.
+
+Each linked run record names the revisions and SHA-256 digests of the binaries. To repeat a pair, use the names and executables from the record as `-Arms` in [run.ps1](../../measurements/industrialist-sprawl/baseline/run.ps1), the changed arm as `-Trace` and an empty directory as `-Out`. Put the baseline `start-metrics.txt` there and run `python measurements/industrialist-sprawl/baseline/metrics.py OUT`. For the expanded summary, run `python measurements/industrialist-sprawl/baseline/paired.py OUT BEFORE AFTER REPORT_TOOL` with the two arm names and a tool supporting construction totals in `state --city-metrics`. It checks that the traced and untraced end saves match. The reports include per-player cash, taxes, costs and class content. A house lacking services means its current class lacks coverage. This does not measure goods fulfilment or fire safety.
+
+### District placement and fire coverage
+
+[District review](../../measurements/industrialist-sprawl/district-review/) holds small tool runs constant. Both builds predate upstream #958. The next comparison starts from the merge of #958 at `419b839d`. That change reopens exhausted housing and market searches after losses. With the new layout and rebuilding together the arena reached 167 / 165 houses at the hour, meeting upstream's stronger minimum of 165 each.
+
+At 120 minutes, mean inhabitants went from 45,402 to 44,335 overall and 20,157 to 20,272 on the giants. Off the giants the loss was 1,182 residents and 85 houses. The trace selected 42 centres and logged no house swaps. Markets changed by -21/-14/-1 and chapels by +7/+17/+34 across phases. Mean taxes fell by 2,886 per minute and upkeep by 1,029, leaving a smaller operating surplus. Gold fell by 39,541. Fewer houses outside the giants and lost tax income explain more of the shortfall than direct placement costs. Mean ticks were 24.45 to 24.62 ms. Peak memory stayed below 781 MB. Both arms had zero houses lacking current-class services, though only 81% of houses in the changed phase 0 were in fire-station range (85% before).
+
+### Frontier markets
+
+[Frontier markets](../../measurements/industrialist-sprawl/markets/) compares Settler expansion with the merged districts and fire recovery. A local search must place the road and market together and put the target within half a market radius. The income and cash test also budgets the next building. The weighted search for mine routes stays separate. The trace counts distinct city and target pairs.
+
+Phase 0 logged eight frontier markets for players 2, 7 and 9, four on giant islands 3 and 7. Mean giant markets went from 344 to 353, houses from 926 to 911 and inhabitants from 20,271 to 20,113. Overall inhabitants went from 44,339 to 44,980 and gold from 2.98 M to 2.95 M. No current-class service gaps were reported at the end. Mean tick time rose from 19.96 to 20.20 ms, average phase maximum stayed at 187.5 ms, computer share went from 83.4% to 83.9% and peak memory stayed at or below 780 MB. The land claims worked without a corresponding increase in giant housing.
+
+### Search steps per visit
+
+[Search steps](../../measurements/industrialist-sprawl/steps/) isolates the additional cursor advances in mature Improved cities. Each twelve road segments earn another step up to the existing eight-step budget. The loop ends when the task changes.
+
+The extra steps raised mean ticks from 20.98 to 31.84 ms (+52%), average phase maximum from 203 to 229 ms, computer share from 84.0% to 90.4% and peak memory from 768 to 772 MB. Mean giant houses increased from 911 to 1,079, while residents rose from 20,113 to 20,575 on the giants and from 44,980 to 45,693 overall. Gold fell by 206k to 2.75 M. Phase 900 ended with one house lacking services (player 1, island 108, nine houses without market), against zero before. This is a material speed and cash cost for more building, and the extra housing has not filled proportionally.
+
+### Construction ledger
+
+[Ledger comparison](../../measurements/industrialist-sprawl/ledger/) isolates booking temporary construction reservations. A successful build now accounts for the goods once. The changed arm is the new ledger baseline. The construction totals are stock units (32 per tonne) over the last 60 closed minutes per city, fewer for new cities. Ware 22 is tools, 23 wood and 24 bricks. Minutes are summed over the cities reporting each ware.
+
+The controls reproduced all three search-step end saves byte for byte. Mean reported last-hour construction fell from 10,270 to 4,333 tonnes of tools, 18,110 to 7,720 of wood and 22,959 to 14,952 of bricks. This corrects the accounts. Population (45,693 overall and 20,575 on giants), houses, gold, taxes and upkeep matched in every phase. The same single current-class gap remained in phase 900. Mean ticks were 37.57 and 37.46 ms, peak memory 772 MB in both arms. The phase-0 trace logged 72 small runs carrying 316 tonnes. Five of 16 donors later received a run, the earliest after 60 seconds.
+
+### Material budget
+
+[Material budget](../../measurements/industrialist-sprawl/materials/) compares against the new ledger. The forecast covers pending promotions, the next housing batch, shared services, market and producers. A smith can delay another house but cannot lock promotions. A small tool run checks its donor's floor and forecast before subtracting ship bookings. The trace reports the shortest time from giving to subsequently receiving a small run by player and city. A receipt is a warning sign, not proof the first shipment caused the shortage.
+
+All three ledger controls reproduced the preceding end saves. Mean inhabitants rose from 45,693 to 46,850 overall and 20,575 to 21,235 on the giants. Giant population changed by +894, -31 and +1,116 by phase despite fewer giant houses in all three (mean 1,079 to 1,046). Mean taxes rose by 2,545 per minute and upkeep by 1,657. Gold fell by 174,692 to 2.57 M. No sampled computer went into debt, but one reached 3 gold in phase 300. No current-class gaps remained at the end. Mean tick time went from 33.82 to 34.94 ms, computer share from 90.6% to 90.9% and peak memory from 772 to 769 MB. Mean last-hour construction tool use rose from 4,333 to 4,758 tonnes.
+
+The six untraced rows are complete. The launcher continued into phase-0 tracing despite an attempted stop. Its save matched the untraced save byte for byte, but log redirection failed. Donor outcomes remain unknown.
+
+### Rolling district growth
+
+[Rolling growth](../../measurements/industrialist-sprawl/rolling/) adds Settler batches after the material budget. Optional growth pauses if the capital lacks food, required goods or current-class services, or taxes fall below city and military upkeep. Stage orders and recovery continue. A logged housing order is a queued search, not a completed house. Other characters retain their stage growth. There is no Industrialist character assignment or save change in this port.
+
+### Next session (21 December)
+
+1. Repeat only the materials trace with the frozen materials tool, phase 0, alone. Preserve the six logs and saves in Industrialist's local `build/giant/materials`. Regenerate the seven-row report with `paired.py` and compare donor receipts with the ledger trace. Ignore the incomplete local `summary.tmp`.
+2. The rolling queue was cancelled before launch. Run the linked materials vs rolling pair and its separate trace. Verify orders, completed housing, capital coverage and operating income. The description above is intended behaviour, with no rolling results yet.
+3. Review the search-step tick cost (+52%) and cash trough before integration. The ledger, materials and rolling commits and paired reports remain on `p0mz0r/industrialist-rolling` in the industrialist-frontier worktree. The frozen comparisons predate intervening fleet and ship safety changes. After review, integrate with current Industrialist, rebuild both targets and rerun the AI suite and both AI checks.

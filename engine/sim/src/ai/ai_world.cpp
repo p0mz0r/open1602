@@ -373,11 +373,14 @@ void Engine::add_goods(City& c, std::uint8_t w, std::uint32_t amount) {
     c.goods[w] += std::min(amount, room);
 }
 
-std::uint32_t Engine::remove_goods(City& c, std::uint8_t w, std::uint32_t amount) {
+std::uint32_t Engine::reserve_goods(const AiPlayer& p, City& c, std::uint8_t w, std::uint32_t amount) {
     c.ensure_ware(w);
     const std::uint32_t taken = std::min(amount, c.goods[w]);
     c.goods[w] -= taken;
-    c.book(w, GoodsFlow::Construction, taken);
+    // Successful builds book their own cost. Preserve the old reservation charge for classic and pirates.
+    if (!rivals() || p.pirates) {
+        c.book(w, GoodsFlow::Construction, taken);
+    }
     return taken;
 }
 
