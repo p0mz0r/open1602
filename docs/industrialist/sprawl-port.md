@@ -135,14 +135,8 @@ The controls reproduced all three search-step end saves byte for byte. Mean repo
 
 All three ledger controls reproduced the preceding end saves. Mean inhabitants rose from 45,693 to 46,850 overall and 20,575 to 21,235 on the giants. Giant population changed by +894, -31 and +1,116 by phase despite fewer giant houses in all three (mean 1,079 to 1,046). Mean taxes rose by 2,545 per minute and upkeep by 1,657. Gold fell by 174,692 to 2.57 M. No sampled computer went into debt, but one reached 3 gold in phase 300. No current-class gaps remained at the end. Mean tick time went from 33.82 to 34.94 ms, computer share from 90.6% to 90.9% and peak memory from 772 to 769 MB. Mean last-hour construction tool use rose from 4,333 to 4,758 tonnes.
 
-The six untraced rows are complete. The launcher continued into phase-0 tracing despite an attempted stop. Its save matched the untraced save byte for byte, but log redirection failed. Donor outcomes remain unknown.
+The repeated phase-0 trace reproduced the untraced save byte for byte. It logged 33 small runs carrying 184 tonnes, down from 72 runs and 316 tonnes. Two of 11 donors later received a run (after 250 and 330 seconds), compared with five of 16 and a minimum delay of 60 seconds. This is consistent with better donor protection, though the smaller number of shipments also reduces opportunities for a reversal. The trace cannot establish whether a donor missed a planned build.
 
 ### Rolling district growth
 
 [Rolling growth](../../measurements/industrialist-sprawl/rolling/) adds Settler batches after the material budget. Optional growth pauses if the capital lacks food, required goods or current-class services, or taxes fall below city and military upkeep. Stage orders and recovery continue. A logged housing order is a queued search, not a completed house. Other characters retain their stage growth. There is no Industrialist character assignment or save change in this port.
-
-### Next session (21 December)
-
-1. Repeat only the materials trace with the frozen materials tool, phase 0, alone. Preserve the six logs and saves in Industrialist's local `build/giant/materials`. Regenerate the seven-row report with `paired.py` and compare donor receipts with the ledger trace. Ignore the incomplete local `summary.tmp`.
-2. The rolling queue was cancelled before launch. Run the linked materials vs rolling pair and its separate trace. Verify orders, completed housing, capital coverage and operating income. The description above is intended behaviour, with no rolling results yet.
-3. Review the search-step tick cost (+52%) and cash trough before integration. The ledger, materials and rolling commits and paired reports remain on `p0mz0r/industrialist-rolling` in the industrialist-frontier worktree. The frozen comparisons predate intervening fleet and ship safety changes. After review, integrate with current Industrialist, rebuild both targets and rerun the AI suite and both AI checks.
