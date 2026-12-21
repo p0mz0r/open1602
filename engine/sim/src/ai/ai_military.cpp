@@ -1312,6 +1312,10 @@ void Engine::troops_home(AiPlayer& p, ShipNote& n) {
         return;
     }
     if (!ship_at_city(*s, *home)) {
+        if (n.cooldown > 0) {
+            --n.cooldown;  // turned for a safe port on its way (ships_midroute): held there
+            return;
+        }
         // Open1602: not into a danger off home it does not outgun; it waits for it to leave. Only the
         // danger off home counts: one beside the ship sinks it if it waits there.
         const std::uint32_t danger = rivals() ? danger_near(p, city_point(*home)) : 0;

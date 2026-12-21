@@ -1738,6 +1738,9 @@ private:
     void cart_supply(AiPlayer& p);
     /// cart_supply's wait for an enemy near the roads, logged when it starts and ends (only the log).
     void cart_wait_logged(const AiPlayer& p, const City& home, bool waits);
+    /// Improved computers: a supply ship at sea, or one taking soldiers home, that no longer outguns
+    /// the danger by it or off its port (sails_safe) turns for safe_port and is held there.
+    void ships_midroute(AiPlayer& p);
     void update_fleet_target(AiPlayer& p);
     /// Improved computers: where a city lies on the map, its Kontor (else its island's middle).
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> city_point(const City& c) const;
