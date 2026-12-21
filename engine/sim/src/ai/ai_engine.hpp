@@ -2216,6 +2216,9 @@ private:
     [[nodiscard]] const Census* census() const;
     mutable Census m_census;
     [[nodiscard]] const std::vector<std::int32_t>& city_costs() const;
+    /// Cleared at tick entry and before every command forwarded to the simulation, even if
+    /// rejected. Within an Improved tick only those commands can change building upkeep
+    /// (placement, removal, ownership or production state). Outside it city_costs() rescans.
     mutable std::vector<std::int32_t> m_city_costs;
     /// overview() by player: built from the cities' closed minutes only, for the minutes closed
     /// before `minute` and the cities in `cities`, so a saved game rebuilds the same one.
@@ -2447,6 +2450,9 @@ private:
         std::uint64_t survey_revision = 0;  ///< 0: none yet; revisions start at 1
         std::vector<std::pair<std::uint16_t, std::uint16_t>> survey_tiles;
         std::uint64_t layout_revision = 0;
+        /// At the next layout, refresh each block touched on either map layer, including
+        /// sprite, rotation, animation, territory and ground changes. Only a change to the
+        /// city's road or bridge pieces or the map dimensions requires rebuilding the runs.
         std::uint32_t road_width = 0;
         std::vector<std::uint64_t> road_revisions;
         std::vector<std::int8_t> road_pieces;  ///< one per tile, in row order
