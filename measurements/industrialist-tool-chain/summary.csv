@@ -1,0 +1,9 @@
+arm,character,zwackau_people,zwackau_houses,zwackau_merchant_houses,total_people,gold,net_per_min,mean_taxes_less_costs_per_min,tools_made_t,tools_bought_t,tools_shipped_in_t,tools_construction_t,ore_mined_t,first_ore_minute,merchant_wood_only,merchant_tools_only,merchant_both,merchant_ascents,mean_tick_us,end_save_sha256
+round 3,settler,2283,151,48,5245,240399,5490,3973,203,163,45,410,16,109,19,76,6,35,26540.3,82ec2764316e60365f78dccdffde861e8b54a5866c4981746d95e8583c31139e
+round 3,industrialist,2147,171,28,4939,236397,3324,3508,170,126,45,310,16,109,36,50,3,15,27296.4,31fb56a094a299fa5dc47475b095d748481fe701680db21dfe23a82922f8c25d
+round 4 before merge,industrialist,2104,166,35,4762,213615,2464,3349,205,108,29,342,131,25,30,28,10,22,18958.6,3c5d7fad66bcf3a6b085071e8e7a7dc27ce1682c77a1490ed1cae90278f49fcf
+round 4,settler,2247,135,51,5084,239389,4261,3828,212,149,0,353,0,,9,77,1,38,4752.3,75bdf0685d4c8ecc8d444b2056c371b6f8c3fe70d386cf893bc874a15964dd8d
+round 4,industrialist,2227,158,43,4753,243037,3912,3549,199,184,0,382,131,25,32,18,5,30,4943.9,ce63a2d3623179d9af2e04b9530dd2d6d99379f40d883d9097243a467b5661b3
+round 4 trigger only,industrialist,2248,154,37,5141,264397,4308,3752,187,165,23,327,0,,,,,,6699.3,51658f9d63c69952dba8e896c1157e6178f04ff4a4b5ad1770df0507b8368491
+round 4 lock only,industrialist,2078,160,34,4612,280582,2630,3584,,,,,,,,,,,5804.1,76d8f90b535c2c53780ca04e100e1bac0ccfc124b7a3ea3ac4a6b35d5590a829
+round 4 neither,industrialist,2220,155,33,5109,258773,4420,3717,185,155,23,322,0,,,,,,6671.8,d8dd40d56bf284a5de0dfa0651b21dbedad45dea06e6381b530efd5aaf84fc4e
