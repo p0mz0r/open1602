@@ -1,6 +1,6 @@
 # The Industrialist
 
-A human playstyle reference for Open1602's improved computer players. The name describes the interview subject's approach. It is a proposed personality, with no change to the running game.
+A human playstyle reference for Open1602's improved computer players. The Industrialist is character 5 in fresh Improved games. Existing saves keep their own character pool.
 
 **The goal is to fill the largest suitable island with fully supplied residents, their services and the infrastructure they need, while keeping the empire profitable.** A second capital is an optional challenge. A war can be fun even when land is abundant. Neither colony count nor the destruction of every rival defines success.
 
@@ -11,6 +11,7 @@ A human playstyle reference for Open1602's improved computer players. The name d
 | [AI audit and experiments](audit.md) | Existing code, gaps, test cases and a suggested first experiment |
 | [Implementation plan](implementation-plan.md) | Shared AI upgrades, Industrialist decisions, save compatibility and release checks, with the status of each step |
 | [Decisions plan](decisions.md) | Where the Industrialist still decides as Settler, and the next strategy changes in order |
+| [Fresh games](step7.md) | Eligibility, save compatibility and the matched character draws. Final qualification remains open. |
 | [Residential atlas](residential-atlas/index.html) · [Centre comparison](residential-atlas/cores.png) | Six districts, 1,182 houses and 71 complete eight-house blocks |
 | [Farm atlas](farm-atlas/index.html) · [Field comparison](farm-atlas/fields.png) | 26 settlements and 1,773 crop farms, with selectable field areas |
 
@@ -24,4 +25,4 @@ The strongest recurring pattern is to remove a constraint before expanding. Prep
 
 ## Continuation
 
-Branch `p0mz0r/industrialist` starts at `22736d55`. The audit describes that committed baseline only. Recheck overlapping Aggressor work before integration. The [first food and freight results](food-and-freight.md) cover shared Improved AI changes. The [sprawl port results](sprawl-port.md) start with the giant-island baseline. Industrialist remains a proposed character.
+Branch `p0mz0r/industrialist` starts at `22736d55`. The audit describes that committed baseline only. The [first food and freight results](food-and-freight.md) cover shared Improved AI changes. The [sprawl port results](sprawl-port.md) start with the giant-island baseline.

@@ -72,6 +72,7 @@ enum RuleKey : std::uint16_t {
     kMapVisibility = 62,         // Rules::map_visibility other than MapVisibility::All
     kMoreKontors = 63,           // 1: a city may have further Kontors (Rules::more_kontors)
     kAggressors = 64,            // 1: improved computers can be dealt the aggressor (Rules::aggressors)
+    kIndustrialists = 65,        // 1: improved computers can be dealt the industrialist
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -271,6 +272,9 @@ void write_rules(Writer& out, const Rules& r) {
     if (r.aggressors && !r.bugs.classic_ai) {
         values.emplace_back(kAggressors, 1U);
     }
+    if (r.industrialists && !r.bugs.classic_ai) {
+        values.emplace_back(kIndustrialists, 1U);
+    }
     // Rarer eruptions and outbreaks only when not the original's: the original's way keeps the
     // bytes.
     if (r.volcanoes == Volcanoes::Rare) {
@@ -458,6 +462,9 @@ Rules read_rules(Reader& in) {
                 break;
             case kAggressors:
                 r.aggressors = v != 0;
+                break;
+            case kIndustrialists:
+                r.industrialists = v != 0;
                 break;
             case kRareEruptions:
                 rare_eruptions = v != 0;
