@@ -364,7 +364,8 @@ void Engine::plan_strategy(AiPlayer& p) {
 
     // The goal: the economy first in debt; arms against a stronger enemy nearby or, as a conqueror,
     // against a weaker one; gold once the aristocrats are near without a gold mine; land as a
-    // settler, or with gold to spare and few cities; else the economy.
+    // settler, or with gold to spare and few cities; else the economy. Open1602: the industrialist
+    // has no standing goal of land; its colonies come from its needs (docs/industrialist/decisions.md).
     std::uint8_t g = goal::kEconomy;
     const std::int32_t money = player(p).money;
     bool aristocrats_near = false;
@@ -384,8 +385,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     } else if (aristocrats_near && !p.present[kSlotGoldMine]) {
         g = goal::kGold;
     } else if (p.cities < city_room(p) &&
-               (character::decides_as(st.character) == character::kSettler || aggressor(p) ||
-                (money >= 8000 && p.cities < 3)) &&
+               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && p.cities < 3)) &&
                p.max_stage >= stage::kMain2) {
         g = goal::kLand;
     }

@@ -2066,6 +2066,34 @@ TEST_CASE("ai war plan: an aggressor in debt gets no look of grace for a war tha
     CHECK(p.strategy.war_target == sim::kNoPlayer);
 }
 
+TEST_CASE("ai strategy: an industrialist seeks land only with gold to spare and few cities, as every computer") {
+    // docs/industrialist/decisions.md, slice A1: the settler takes the goal of land whenever it
+    // has room for another city; the industrialist founds its colonies for its needs.
+    namespace ai = sim::ai;
+    const auto goal_of = [](std::uint8_t character, std::int32_t money, std::uint32_t cities) {
+        Coast a;
+        a.world.player(kComputer)->money = money;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = cities;
+        p.max_stage = ai::stage::kMain2;
+        p.strategy.character = character;
+        engine.plan_strategy_for(p);
+        return p.strategy.goal;
+    };
+    CHECK(goal_of(ai::character::kSettler, 5000, 1) == ai::goal::kLand);
+    CHECK(goal_of(ai::character::kIndustrialist, 5000, 1) == ai::goal::kEconomy);
+    CHECK(goal_of(ai::character::kSettler, 8000, 2) == ai::goal::kLand);
+    CHECK(goal_of(ai::character::kIndustrialist, 8000, 2) == ai::goal::kLand);
+}
+
 TEST_CASE("ai war plan: an aggressor whose home was taken ends its war at the next look") {
     // Review round 4: without a home the food check was skipped and the war went on.
     const auto war_left = [](std::uint8_t character) {

@@ -668,6 +668,8 @@ public:
     /// Whether `p` would attack city `t` now (attack_ok); for tests.
     /// The strength `p` arms to (army_target); for tests.
     [[nodiscard]] std::uint32_t army_target_for(const AiPlayer& p) const { return army_target(p); }
+    /// The strategy review for tests (plan_strategy).
+    void plan_strategy_for(AiPlayer& p) { plan_strategy(p); }
     /// The war plan's step for tests (war_plan).
     void war_plan_for(AiPlayer& p) { war_plan(p, false); }
     /// One recruitment step for tests.
