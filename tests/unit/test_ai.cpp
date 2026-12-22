@@ -1076,9 +1076,17 @@ TEST_CASE("ai: an Industrialist capital without a vein gets its iron mine from a
     g.world.island(capital).header.deposits.push_back(vein);
     CHECK(engine.ore_supplier(p) == nullptr);
     g.world.island(capital).header.deposits.clear();
-    // No own city on a vein: nothing new (no colony for ore here).
+    // Before Citizens the Industrialist asks for a colony only once no own city can supply ore.
+    p.max_stage = stage::kMain;
+    CHECK(engine.goal_crop(p) != assets::ware::kOre);
     g.world.island(colony).header.deposits.clear();
     CHECK(engine.ore_supplier(p) == nullptr);
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    p.strategy.character = character::kSettler;
+    CHECK(engine.goal_crop(p) != assets::ware::kOre);
+    p.strategy.character = character::kIndustrialist;
+    g.world.player(kComputer)->money = 0;
+    CHECK(engine.goal_crop(p) == 0);
 }
 TEST_CASE("ai: a road edit across a block boundary changes the next layout") {
     LongCity g;

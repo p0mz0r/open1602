@@ -2173,7 +2173,7 @@ TEST_CASE("ai colony plan: an industrialist at a negative net plans only a colon
     // the colony's but the operating income negative, the settler plans its colony as before; the
     // industrialist only one whose crop covers a good its home city lacks now.
     namespace ai = sim::ai;
-    const auto plans = [](std::uint8_t character, bool short_of_alcohol) {
+    const auto plans = [](std::uint8_t character, bool short_of_alcohol, bool buys_tools = false) {
         Coast a(0, -1, "1.3");
         a.build(kKontor, 28, 14, kComputer, 0);
         a.build(kMarket, 18, 14, kComputer, 0);
@@ -2216,12 +2216,26 @@ TEST_CASE("ai colony plan: an industrialist at a negative net plans only a colon
         p.cities = 1;
         p.max_stage = ai::stage::kCitizens;
         p.strategy.character = character;
+        if (!short_of_alcohol) {
+            home.inhabitants.assign(1, 100);
+            home.trade.resize(m.tools + 1U);
+            home.trade[m.tools].buy = buys_tools;
+            p.max_stage = ai::stage::kMain;
+            p.plans.emplace_back().island = 0;
+            assets::IslandHeader::Deposit vein;
+            vein.ware = assets::ware::kOre;
+            vein.kind = 1;
+            vein.amount = 80 * 32;
+            a.world.island(1).header.deposits.push_back(vein);
+        }
         const ai::Budget b = engine.gold_budget_for(p);
         REQUIRE(b.net < 0);
         REQUIRE(b.cash > 3000);  // above colony_money without the land goal
         engine.want_colony_for(p, 0, true);
         return p.settle.plan_crop;
     };
+    CHECK(plans(ai::character::kSettler, false, true) != assets::ware::kOre);
+    CHECK(plans(ai::character::kIndustrialist, false, true) == assets::ware::kOre);
     CHECK(plans(ai::character::kSettler, false) != 0);
     CHECK(plans(ai::character::kIndustrialist, false) == 0);
     const std::uint8_t settler = plans(ai::character::kSettler, true);
