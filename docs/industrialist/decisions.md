@@ -39,7 +39,7 @@ Evidence: unit fixtures above, then a mechanism run (two or three games, Industr
 
 1. **Slice A1–A3** in one worker round: three small changes in `ai_strategy.cpp`, one fixture each, then a mechanism run. These give the Industrialist behaviour you can see in a game: no land rush, no elective wars, trading partners respected.
 2. **Slice B checks** (unstable income, motive war end): code reading plus a test each; change code only where the test fails.
-3. **Ship-only start tie-break** as its own round, with a mechanism run on a ship-start map. The run also checks that a capital without ore or stone founds the colony for it once needed.
+3. **Ship-only start tie-break** as its own round, with a mechanism run on a ship-start map. The run also checks that a capital without ore or stone founds the colony for it once needed. Implemented; results and open points in [ship-only start](ship-start.md).
 4. **Deferred** until there is evidence or a design: redevelopment, sales ledger, first-colony order, timber satellite.
 
 After slice A the eligible pool (step 7) can follow: the Industrialist then decides differently from the Settler in strategy, not only in growth.

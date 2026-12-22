@@ -1,0 +1,17 @@
+map,seat,settler_island,industrialist_island,note
+seed1-default,0,13,13,explored one island per pass and took the first that passed
+seed1-default,1,10,10,explored one island per pass and took the first that passed
+seed1-default,2,8,8,island 8 the only candidate at need 1700
+seed1-default,3,11,11,explored one island per pass and took the first that passed
+seed1-revealed,0,10,10,
+seed1-revealed,1,16,16,
+seed1-revealed,2,8,11,candidates 11 (1995 free) and 8 (1799); both ore and quarry; land decides
+seed1-revealed,3,11,11,Industrialist founded 41 s earlier
+seed2-revealed,0,15,15,
+seed2-revealed,1,13,13,
+seed2-revealed,2,16,16,
+seed2-revealed,3,14,14,
+seed3-revealed,0,16,16,Industrialist founded 56 s later
+seed3-revealed,1,9,9,island 9 slopes all on ore or gold mountains
+seed3-revealed,2,17,17,
+seed3-revealed,3,14,14,
