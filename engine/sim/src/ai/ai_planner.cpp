@@ -1484,8 +1484,10 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     if (settling_district(p, r) && r.land >= kGrowFrom && develop_district(p, c, r)) {
         return;
     }
-    // Open1602: the Industrialist's ore for a capital without a vein (ore_supplier).
-    if (r.stage != stage::kFounded && r.stage != stage::kPioneers && &c == ore_supplier(p) && need_iron_mine(p, 1)) {
+    // Open1602: the Industrialist's ore for a capital without a vein (ore_supplier), the city's
+    // materials kept for the mine while it waits for them (saving_for_mine).
+    if (r.stage != stage::kFounded && r.stage != stage::kPioneers && &c == ore_supplier(p) &&
+        (need_iron_mine(p, 1) || saving_for_mine(p, c, r))) {
         return;
     }
     // Open1602: a colony makes the food and cloth its home city has no room left to make.
@@ -2611,12 +2613,17 @@ bool Engine::saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& 
     return smith && c.available(m_buildings.materials().tools) <= smith->build_cost.tools;
 }
 
-bool Engine::saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r) const {
+bool Engine::saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r) {
     // Attempts past any order's count hold the id of the building the slot waits for (kTried).
     const auto& mine = r.slots[kSlotIronMine];
-    return rivals() && !p.pirates && p.strategy.character == character::kIndustrialist && mine.count == 0 &&
-           mine.attempts > std::numeric_limits<std::uint8_t>::max() && mine.fail_level < kNoSiteLevel &&
-           tool_link(c.available(ware::kIron), c.available(ware::kOre)) == kSlotIronMine && &c == growth_capital(p);
+    if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist || mine.count != 0 ||
+        mine.attempts <= std::numeric_limits<std::uint8_t>::max() || mine.fail_level >= kNoSiteLevel) {
+        return false;
+    }
+    // The capital for its own mine. A capital without a vein has none to wait for; ore_supplier's
+    // mine waited for tools and wood together as the capital's had (ore-supply runs).
+    return (tool_link(c.available(ware::kIron), c.available(ware::kOre)) == kSlotIronMine && &c == growth_capital(p)) ||
+           &c == ore_supplier(p);
 }
 
 const City* Engine::ore_supplier(const AiPlayer& p) {

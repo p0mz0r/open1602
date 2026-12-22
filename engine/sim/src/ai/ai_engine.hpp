@@ -1469,8 +1469,8 @@ private:
     const assets::BuildingType* additional_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
     bool saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
     /// Industrialist: the growth capital keeps its materials for its first ore mine while the mine
-    /// waits for supplies and neither iron nor ore waits (tool_link).
-    [[nodiscard]] bool saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r) const;
+    /// waits for supplies and neither iron nor ore waits (tool_link); so does ore_supplier's city.
+    [[nodiscard]] bool saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r);
     bool residents_ready(const City& c) const;
     bool district_services(AiPlayer& p, const City& c, const CityPlan& r);
     bool develop_district(AiPlayer& p, const City& c, const CityPlan& r);

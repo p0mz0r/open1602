@@ -978,6 +978,9 @@ struct SupplyTest {
         engine.tick(50);
         CHECK(engine.m_supply.empty());
     }
+    static bool saving_for_mine(Engine& engine, const AiPlayer& p, const City& c, const CityPlan& r) {
+        return engine.saving_for_mine(p, c, r);
+    }
 };
 
 }  // namespace o1602::sim::ai
@@ -1042,6 +1045,19 @@ TEST_CASE("ai: an Industrialist capital without a vein gets its iron mine from a
     home.goods[assets::ware::kOre] = 20 * kTon;
     CHECK(engine.ore_supplier(p) == nullptr);
     home.goods[assets::ware::kOre] = 0;
+    // While the colony's mine waits for supplies (develop_mine), the colony keeps its materials for
+    // it; the capital, without a mine to wait for, does not. The Settler saves for none.
+    const auto saving = [&](std::size_t plan) {
+        return SupplyTest::saving_for_mine(engine, p, *g.world.city(p.plans[plan].island, 0), p.plans[plan]);
+    };
+    CHECK(!saving(1));
+    p.plans[1].slots[kSlotIronMine].attempts = 22401;
+    CHECK(saving(1));
+    CHECK(!saving(0));
+    p.strategy.character = character::kSettler;
+    CHECK(!saving(1));
+    p.strategy.character = character::kIndustrialist;
+    p.plans[1].slots[kSlotIronMine].attempts = 0;
     // One mine is enough; the supply runs bring its ore.
     p.plans[1].slots[kSlotIronMine].count = 1;
     CHECK(engine.ore_supplier(p) == nullptr);
