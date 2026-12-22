@@ -699,6 +699,8 @@ public:
     void stop_ship_for(AiPlayer& p, Ship& s) { stop_ship(p, s); }
     /// send_to_city for tests.
     void send_to_city_for(AiPlayer& p, Ship& s, const City& c) { send_to_city(p, s, c); }
+    /// The budget's view of `p`'s gold (gold_budget); for tests.
+    [[nodiscard]] Budget gold_budget_for(const AiPlayer& p) const { return gold_budget(p); }
     /// The gold the budget keeps back (reserved); for tests.
     [[nodiscard]] std::int64_t reserved_for(const AiPlayer& p) const { return reserved(p); }
     /// free_land, cached per block of the map; for tests.
@@ -1017,6 +1019,8 @@ private:
     /// P2.7: what a colony of `crop` brings the home city: the home's demand of the crop's good it
     /// does not get (Demand less Residents over the budget's horizon), from the colony's delivery on.
     [[nodiscard]] Inflow colony_inflow(const City& home, std::uint8_t crop, const Commitment& c) const;
+    /// Whether `crop`'s good is used in `p`'s home city beyond what it makes now (slice B1).
+    [[nodiscard]] bool home_short_of_crop(const AiPlayer& p, std::uint8_t crop) const;
     /// P2.8: colony_inflow as the action list a colony is (colony_bundle), for the home city.
     [[nodiscard]] ColonyBundle colony_bundle(const City& home, std::uint8_t crop, Commitment& c) const;
     /// The computer log only: a report of each city every half hour of game time.

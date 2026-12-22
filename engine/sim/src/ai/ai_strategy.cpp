@@ -685,6 +685,22 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
                 end_war(p, "no progress");
                 return;
             }
+            // Open1602 (docs/industrialist/playbook.md, slice B2): below the hardest level the
+            // industrialist wars only for a crop (war_plan's motive_only); once the target holds no
+            // island growing a crop it lacks, the war's objective is gone. A war it joined for an
+            // ally that still fights the target goes on.
+            const Diplomacy& d = m_world.diplomacy();
+            bool ally_fights = false;
+            for (std::size_t ai = 0; ai < st.stances.size(); ++ai) {
+                const auto a = static_cast<PlayerId>(ai);
+                ally_fights = ally_fights || (a != p.player && a != st.war_target && d.allied(p.player, a) &&
+                                              d.relation(a, st.war_target).peace == Treaty::None);
+            }
+            if (st.character == character::kIndustrialist && level < 3 && !ally_fights &&
+                !holds_wanted_crop(p, st.war_target)) {
+                end_war(p, "its objective is gone");
+                return;
+            }
             // Open1602: the aggressor's home food, made up from its stock, has to last to the next
             // look; without a home there is none.
             if (const City* home = home_city(p);

@@ -2168,6 +2168,113 @@ TEST_CASE("ai strategy: an industrialist counts a trade treaty as partnership, a
     CHECK(stance(ai::character::kSettler) == ai::stance::kNeutral);
 }
 
+TEST_CASE("ai colony plan: an industrialist at a negative net plans only a colony for a shortage it has") {
+    // Slice B1 (docs/industrialist/playbook.md, "delay discretionary expeditions"): with gold above
+    // the colony's but the operating income negative, the settler plans its colony as before; the
+    // industrialist only one whose crop covers a good its home city lacks now.
+    namespace ai = sim::ai;
+    const auto plans = [](std::uint8_t character, bool short_of_alcohol) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.figures = make_figures(false, nullptr, false, "25");  // soldiers' upkeep: the net below 0
+        for (std::int32_t k = 0; k < 8; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        if (short_of_alcohol) {
+            assets::ResidentClass settlers;
+            settlers.max_per_house = 8;
+            settlers.needs.push_back({assets::ware::kAlcohol, 100});
+            a.buildings.set_resident_classes({settlers});
+            a.world.city(0, 0)->inhabitants.assign(1, 400);
+        }
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;  // a free island grows every crop fully
+        a.world.island(1).explore(kComputer);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+            if (home.goods.size() <= w) {
+                home.goods.resize(std::size_t{w} + 1, 0);
+            }
+            home.goods[w] = 40 * 32;
+        }
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = ai::stage::kCitizens;
+        p.strategy.character = character;
+        const ai::Budget b = engine.gold_budget_for(p);
+        REQUIRE(b.net < 0);
+        REQUIRE(b.cash > 3000);  // above colony_money without the land goal
+        engine.want_colony_for(p, 0, true);
+        return p.settle.plan_crop;
+    };
+    CHECK(plans(ai::character::kSettler, false) != 0);
+    CHECK(plans(ai::character::kIndustrialist, false) == 0);
+    const std::uint8_t settler = plans(ai::character::kSettler, true);
+    const std::uint8_t industrialist = plans(ai::character::kIndustrialist, true);
+    CHECK(settler != 0);
+    CHECK((industrialist == sim::ware::kSugarField || industrialist == sim::ware::kWineField));
+}
+
+TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the rival holds no crop it lacks") {
+    // Slice B2: below the hardest level the industrialist wars only for a crop (A2); once the
+    // rival's island no longer grows a crop it lacks, it offers peace at the next look. The settler's
+    // war goes on, and so does the industrialist's while the motive holds.
+    namespace ai = sim::ai;
+    const auto war_left = [](std::uint8_t character, bool wants_spices) {
+        Coast a;
+        sim::World::GameSettings settings = a.world.game_settings();
+        settings.difficulty = 2;
+        a.world.set_game_settings(settings);
+        if (wants_spices) {
+            assets::ResidentClass settlers;
+            settlers.max_per_house = 8;
+            settlers.needs.push_back({assets::ware::kSpices, 100});
+            a.buildings.set_resident_classes({settlers});
+        }
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;
+        a.world.island(1).explore(kComputer);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 4, 14, kHuman, 1);
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain;
+        p.strategy.character = character;
+        p.strategy.war_target = kHuman;
+        p.strategy.war_check_ms = 0;        // a look is due
+        p.strategy.war_measure = 1U << 30;  // the target lost much: progress
+        engine.war_plan_for(p);
+        return p.strategy.war_target == kHuman;
+    };
+    CHECK(war_left(ai::character::kIndustrialist, true));  // the motive holds
+    CHECK(!war_left(ai::character::kIndustrialist, false));
+    CHECK(war_left(ai::character::kSettler, false));
+    CHECK(war_left(ai::character::kSettler, true));
+}
+
 TEST_CASE("ai war plan: an aggressor whose home was taken ends its war at the next look") {
     // Review round 4: without a home the food check was skipped and the war went on.
     const auto war_left = [](std::uint8_t character) {
