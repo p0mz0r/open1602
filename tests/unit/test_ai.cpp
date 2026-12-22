@@ -550,6 +550,69 @@ TEST_CASE("ai: a first island chosen that cannot take a city, or drawn at random
     }
 }
 
+namespace {
+
+/// The island the computer of `character` founds its first city on from its ship, in a world of
+/// 200 x 120 tiles of sea with two coast islands 100 rows high at (10, 10) and (100, 10), `widths`
+/// wide. Each has two mountains (3 x 3 rock, three slopes south of it) a quarry takes; `ore` puts
+/// an ore vein into the first mountain of the island with that index.
+std::uint16_t first_city_island(std::uint8_t character, std::array<std::int32_t, 2> widths, std::uint16_t ore) {
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22201\n  Kind: 15\n  Gfx: 40\n  Size: 3, 3\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 50\n  Size: 1, 1\n");
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{200, 120};
+    g.world.set_players(players);
+    g.add_ship(kComputer, 195, 60);
+    for (const std::uint32_t x : {10U, 100U}) {
+        const std::uint16_t i = g.add_coast_island(x, 10, widths[x == 10 ? 0 : 1], 100);
+        sim::IslandMap& map = g.world.island(i).map;
+        for (const std::int32_t my : {10, 30}) {
+            REQUIRE(map.place(*g.buildings.by_id(22201), 0, my, 0, 0).ok());
+            for (std::int32_t sx = 0; sx <= 2; ++sx) {
+                REQUIRE(map.place(*g.buildings.by_id(22302), sx, my + 3, 0, 0).ok());
+            }
+        }
+        if (i == ore) {
+            assets::IslandHeader::Deposit vein;
+            vein.ware = assets::ware::kOre;
+            vein.x = 0;
+            vein.y = 10;
+            vein.amount = 100;
+            g.world.island(i).header.deposits.push_back(vein);
+        }
+    }
+    sim::Rules rules;
+    rules.bugs.classic_ai = false;
+    rules.reveal_resources = true;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    REQUIRE(s.computers().set_character(kComputer, character));
+    REQUIRE(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
+    for (const sim::City& c : g.world.cities()) {
+        if (c.owner == kComputer) {
+            return c.island;
+        }
+    }
+    return sim::World::kSea;
+}
+
+}  // namespace
+
+TEST_CASE(
+    "ai: the industrialist's first city from a ship takes the ore island among equal land, the settler as before") {
+    // Equal land; the search's order reaches island 0 first, the vein lies on island 1.
+    CHECK(first_city_island(sim::ai::character::kSettler, {30, 30}, 1) == 0);
+    CHECK(first_city_island(sim::ai::character::kIndustrialist, {30, 30}, 1) == 1);
+}
+
+TEST_CASE("ai: the industrialist's first city from a ship leaves a much smaller ore island for more land") {
+    // The ore island (26 columns of land) has about 76 % of the other's (34 columns), below the band;
+    // the search's order reaches it first.
+    CHECK(first_city_island(sim::ai::character::kSettler, {30, 38}, 0) == 0);
+    CHECK(first_city_island(sim::ai::character::kIndustrialist, {30, 38}, 0) == 1);
+}
+
 TEST_CASE("ai: an improved computer sails out to explore before it founds, the original's knows every island") {
     // Nothing is discovered at the start. The improved computer's ship sails into the rectangle of
     // an island, discovers it and explores its crops (the first city wants one); the original's

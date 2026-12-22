@@ -1055,6 +1055,10 @@ void Engine::root(AiPlayer& p) {
             // Colonise: the island cursor starts at a random island of the first sixteen (the
             // original takes the clock, GetTickCount() & 15, S-095).
             p.settle.cursor = static_cast<std::uint16_t>(rng().below(16));
+            if (ranks_first_site(p)) {
+                // Open1602: the Industrialist's ranked search starts at its best island.
+                p.settle.cursor = std::numeric_limits<std::uint16_t>::max();
+            }
             p.settle.need = p.pirates ? 150 : kColonyNeed;
             p.settle.floor = kColonyFloor;
             p.settle.crop = p.pirates ? 0 : first_crop(m_world.balance().computer_orders, p.player);

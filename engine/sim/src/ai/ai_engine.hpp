@@ -1110,6 +1110,14 @@ private:
 
     // ---- ai_settle.cpp ----
     void pick_island(AiPlayer& p);
+    /// Open1602: an improved Industrialist without a city founds from its ship by first_site_order.
+    [[nodiscard]] bool ranks_first_site(AiPlayer& p);
+    /// The islands in the order the Industrialist's first search tries them: land first, ore and a
+    /// quarry slope as tie-break among those within kFirstSiteBand of the most free land.
+    [[nodiscard]] std::vector<std::uint16_t> first_site_order(AiPlayer& p, bool for_goal);
+    /// A free slope beside a mountain without ore or gold, with a second slope beside it, on an
+    /// island whose resources `p` knows: room for a quarry.
+    [[nodiscard]] bool quarry_slope(const AiPlayer& p, std::uint16_t island) const;
     /// Whether pick_island takes `island` for a colony growing `crop` (0: any) with `need` tiles of
     /// free land.
     [[nodiscard]] bool colony_island(AiPlayer& p, std::uint16_t island, std::uint8_t crop, std::int32_t need,

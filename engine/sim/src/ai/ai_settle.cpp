@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <limits>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -33,6 +34,10 @@ constexpr std::uint8_t kLandRetries = 4;
 constexpr std::uint32_t kOreLowTons = 80;  // improved computers look for new ore below this much in their veins
 constexpr std::uint32_t kReach = 5;        // a ship within 5 tiles of a Kontor lies at it
 constexpr std::uint32_t kLandRange = 12;   // founding: the ship within 12 tiles of the site
+
+// The Industrialist's first site: the band of the most free land within which ore and a quarry
+// slope decide (first_site_order), in percent.
+constexpr std::uint32_t kFirstSiteBand = 80;
 
 bool in_circle(std::int32_t dx, std::int32_t dy, std::uint32_t r) {
     static const std::vector<std::uint8_t> kNear = circle_half_widths(kReach);
@@ -226,8 +231,11 @@ void Engine::pick_island(AiPlayer& p) {
     }
     // Open1602: an improved computer with a home city looks at the islands nearest to it first, so
     // that its colonies lie within reach of its ships; the original goes by the islands' numbers.
+    const bool for_goal = s.crop != 0 && s.crop == goal_crop(p);
     std::vector<std::uint16_t> order;
-    if (rivals()) {
+    if (ranks_first_site(p)) {
+        order = first_site_order(p, for_goal);
+    } else if (rivals()) {
         if (const City* home = home_city(p)) {
             const auto at = city_point(*home);
             std::vector<std::pair<std::int64_t, std::uint16_t>> by_way;
@@ -244,7 +252,6 @@ void Engine::pick_island(AiPlayer& p) {
             }
         }
     }
-    const bool for_goal = s.crop != 0 && s.crop == goal_crop(p);
     for (std::uint32_t k = 0; k <= n; ++k) {
         s.cursor = static_cast<std::uint16_t>(s.cursor + 1);
         if (s.cursor >= n) {
@@ -282,6 +289,82 @@ void Engine::pick_island(AiPlayer& p) {
         push(p, kSettleArea, true);
         return;
     }
+}
+
+bool Engine::ranks_first_site(AiPlayer& p) {
+    return rivals() && !p.pirates && p.strategy.character == character::kIndustrialist && home_city(p) == nullptr;
+}
+
+std::vector<std::uint16_t> Engine::first_site_order(AiPlayer& p, bool for_goal) {
+    // Open1602 (Industrialist, ship-only start; user decision 2026-12-22): land first, ore as
+    // tie-break. Among the islands the search takes at its present need, those within
+    // kFirstSiteBand percent of the most free land come first with an ore vein and a quarry slope,
+    // then with a quarry slope; the rest by free land. A much smaller ore island never wins: the
+    // capital needs room, a later colony brings what ore or stone it lacks. The search still tries
+    // them one after another, so an island refused at the landing passes to the next.
+    const Settlement& s = p.settle;
+    const auto n = static_cast<std::uint16_t>(m_world.islands().size());  // ai-view: Regel: the islands on the map
+    std::vector<std::uint32_t> land(n, 0);
+    std::uint32_t most = 0;
+    for (std::uint16_t i = 0; i < n; ++i) {
+        if (colony_island(p, i, s.crop, s.need, for_goal) && area_scan(i).total >= s.need) {
+            land[i] = free_land(i, MapCell::kNoCity, nullptr);
+            most = std::max(most, land[i]);
+        }
+    }
+    std::vector<std::tuple<int, std::int64_t, std::uint16_t>> ranked;
+    ranked.reserve(n);
+    for (std::uint16_t i = 0; i < n; ++i) {
+        int tier = 2;
+        if (land[i] != 0 && std::uint64_t{land[i]} * 100 >= std::uint64_t{most} * kFirstSiteBand &&
+            quarry_slope(p, i)) {
+            tier = view(p).free_deposit(i, ware::kOre) ? 0 : 1;
+        }
+        ranked.emplace_back(tier, -std::int64_t{land[i]}, i);
+    }
+    std::sort(ranked.begin(), ranked.end());
+    std::vector<std::uint16_t> order;
+    order.reserve(n);
+    for (const auto& r : ranked) {
+        order.push_back(std::get<2>(r));
+    }
+    return order;
+}
+
+bool Engine::quarry_slope(const AiPlayer& p, std::uint16_t island) const {
+    // As mountain_walk takes a slope for a quarry: rock behind it and a second slope beside it; a
+    // mountain with ore or gold is left to its mine (issue 950, feedback 22).
+    if (!knows_crops(p, island)) {
+        return false;
+    }
+    const WorldIsland& isl = island_of(island);
+    const auto mined = [&](const Tile& rock) {
+        return std::ranges::any_of(isl.header.deposits, [&](const assets::IslandHeader::Deposit& d) {
+            return (d.ware == ware::kOre || d.ware == ware::kGold) && d.amount > 0 && d.x == rock.ox && d.y == rock.oy;
+        });
+    };
+    constexpr std::array<std::array<std::int32_t, 2>, 4> kSteps{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
+    const auto w = static_cast<std::int32_t>(isl.map.width());
+    const auto h = static_cast<std::int32_t>(isl.map.height());
+    for (std::int32_t y = 0; y < h; ++y) {
+        for (std::int32_t x = 0; x < w; ++x) {
+            const Tile t = tile(island, x, y);
+            if (!t.valid() || t.kind != kind::kSlope || t.city != MapCell::kNoCity) {
+                continue;
+            }
+            bool rock = false;
+            bool next = false;
+            for (const auto& [dx, dy] : kSteps) {
+                const Tile o = tile(island, x + dx, y + dy);
+                next = next || (o.valid() && o.kind == kind::kSlope);
+                rock = rock || (o.valid() && o.kind == kind::kRock && !mined(o));
+            }
+            if (rock && next) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool Engine::colony_island(AiPlayer& p, std::uint16_t i, std::uint8_t crop, std::int32_t need, bool for_goal) {

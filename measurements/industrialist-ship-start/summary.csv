@@ -1,0 +1,5 @@
+game,arm,seat,first_island,founded_s,island_free_land,island_scan_land,ore_vein,quarry_slope_helper,capital_first_quarry_min,second_colony_min,second_colony_island,second_colony_crop,end_cities,end_inhabitants,end_gold,endpoint_sha256
+seed1-revealed,settler,2,8,146,1799,1997,1,1,22,46,6,spices,2,145,1062,349c1de1f71d396fba48d44d69cfb275ffedf7f726a13bb2ba66a824190e9a28
+seed1-revealed,industrialist,2,11,133,1995,2092,1,1,54,,,,1,357,821,35b05607f42a72d8ce1cfb1055f3f7e1aed458eebfb21b7ee27d4edfc0f07c4b
+seed3-revealed,settler,1,9,134,1075,1161,1,0,23,40,5,tobacco,2,270,814,89ada65b89d1b914fa95b89cbdbdd060d17215cf9a356c42619e281af998b69c
+seed3-revealed,industrialist,1,9,134,1075,1161,1,0,23,39,15,sugar,2,255,801,0fa36af05eb3ab5db9852a0c704af8d7fa55aca955ad25c8978e8460937fcb86
