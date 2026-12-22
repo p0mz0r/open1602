@@ -1115,6 +1115,19 @@ std::vector<std::uint8_t> Engine::supply_wares(const AiPlayer& p, const City& ho
         wares.insert(wares.end(), {ware::kGold, ware::kJewellery});
         *target = 40 * kTon;
     }
+    // Open1602: the Industrialist's capital without a vein, ore from its own mine elsewhere
+    // (ore_supplier), also before the stage above lists it (seed 3 of the ore-supply runs).
+    const auto mine_elsewhere = [&](const CityPlan& r) {
+        const City* c = city(r.island, r.city);
+        return r.island != home.island && r.slots[kSlotIronMine].count != 0 && c != nullptr && c->owner == p.player;
+    };
+    if (rivals() && !p.pirates && p.strategy.character == character::kIndustrialist &&
+        std::ranges::find(wares, ware::kOre) == wares.end() && &home == growth_capital(p) &&
+        std::ranges::none_of(island_of(home.island).header.deposits,
+                             [&](const auto& d) { return mineable(p, d, ware::kOre); }) &&
+        std::ranges::any_of(p.plans, mine_elsewhere)) {
+        wares.push_back(ware::kOre);
+    }
     // Open1602: an improved computer brings first what runs out soonest (supply_urgency), so that
     // cloth or alcohol at the end of the list waits no longer behind building materials in store.
     // Food that runs out within kHomeFirstMinutes comes before all: a run for 10 t of tobacco goods

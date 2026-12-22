@@ -981,6 +981,10 @@ struct SupplyTest {
     static bool saving_for_mine(Engine& engine, const AiPlayer& p, const City& c, const CityPlan& r) {
         return engine.saving_for_mine(p, c, r);
     }
+    static bool ships_ore(const Engine& engine, const AiPlayer& p, const City& to) {
+        std::uint32_t target = 0;
+        return std::ranges::count(engine.supply_wares(p, to, &target), assets::ware::kOre) != 0;
+    }
 };
 
 }  // namespace o1602::sim::ai
@@ -1058,9 +1062,15 @@ TEST_CASE("ai: an Industrialist capital without a vein gets its iron mine from a
     CHECK(!saving(1));
     p.strategy.character = character::kIndustrialist;
     p.plans[1].slots[kSlotIronMine].attempts = 0;
-    // One mine is enough; the supply runs bring its ore.
+    // One mine is enough; the supply runs bring its ore, before the capital's stage lists ore too.
+    CHECK(!SupplyTest::ships_ore(engine, p, home));
     p.plans[1].slots[kSlotIronMine].count = 1;
     CHECK(engine.ore_supplier(p) == nullptr);
+    CHECK(SupplyTest::ships_ore(engine, p, home));
+    CHECK(!SupplyTest::ships_ore(engine, p, *ore_city));
+    p.strategy.character = character::kSettler;
+    CHECK(!SupplyTest::ships_ore(engine, p, home));
+    p.strategy.character = character::kIndustrialist;
     p.plans[1].slots[kSlotIronMine].count = 0;
     // A vein of its own: the capital's tool chain opens its own mine, as before.
     g.world.island(capital).header.deposits.push_back(vein);
