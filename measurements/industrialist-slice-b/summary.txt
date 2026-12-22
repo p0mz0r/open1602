@@ -1,0 +1,12 @@
+== industrialist-p0
+32467s plan  earned 2028: colony plan: crop 48 rank 1415 (first 48 rank 1415)
+36062s plan  earned 1367: colony plan: crop 48 rank 2548 (first 48 rank 2548)
+36924s found earned 1870: found a city on island 521 at 33,29: built
+38508s plan  earned 1870: colony plan: crop 255 rank 528 (first 255 rank 528)
+plans 3 (earned < 0: 0), founded 1 (earned < 0: 0)
+== industrialist-p300
+32417s plan  earned 2028: colony plan: crop 48 rank 1480 (first 48 rank 1480)
+36025s plan  earned 1697: colony plan: crop 48 rank 2742 (first 48 rank 2742)
+36201s found earned 1697: found a city on island 521 at 33,29: built
+38583s plan  earned 2305: colony plan: crop 255 rank 92 (first 255 rank 92)
+plans 3 (earned < 0: 0), founded 1 (earned < 0: 0)
