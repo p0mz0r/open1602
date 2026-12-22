@@ -1268,6 +1268,8 @@ private:
     /// computer's cities lack now, with no free island for it, while it could settle the island
     /// its war frees (below its city limit, budget accepts the colony): a reason to conquer.
     [[nodiscard]] bool holds_wanted_crop(const AiPlayer& p, PlayerId b) const;
+    /// Whether `x` declared war on `a` at `since` or later (up to now) and the war goes on.
+    [[nodiscard]] bool war_declared_on(PlayerId a, PlayerId x, std::uint64_t since) const;
     /// The taxes a minute of `people` of class k in `city`, at its tax rate (consumption.hpp, tax_income).
     [[nodiscard]] std::int64_t class_taxes(const City& city, std::size_t k, std::uint64_t people) const;
     bool prepare_colony_ship(AiPlayer& p, std::uint8_t crop, bool food);

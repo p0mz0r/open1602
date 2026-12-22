@@ -2233,9 +2233,10 @@ TEST_CASE("ai colony plan: an industrialist at a negative net plans only a colon
 TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the rival holds no crop it lacks") {
     // Slice B2: below the hardest level the industrialist wars only for a crop (A2); once the
     // rival's island no longer grows a crop it lacks, it offers peace at the next look. The settler's
-    // war goes on, and so does the industrialist's while the motive holds.
+    // war goes on, and so does the industrialist's while the motive holds, or when the rival declared
+    // the war on it and it took the war up (it fights when attacked).
     namespace ai = sim::ai;
-    const auto war_left = [](std::uint8_t character, bool wants_spices) {
+    const auto war_left = [](std::uint8_t character, bool wants_spices, bool rival_declared = false) {
         Coast a;
         sim::World::GameSettings settings = a.world.game_settings();
         settings.difficulty = 2;
@@ -2251,7 +2252,10 @@ TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the ri
         a.build(kKontor, 28, 14, kComputer, 0);
         a.build(kKontor, 4, 14, kHuman, 1);
         a.world.city(0, 0)->inhabitants.assign(1, 400);
-        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        // set_peace(a, b, None): a declares war on b.
+        const sim::PlayerId by = rival_declared ? kHuman : kComputer;
+        const sim::PlayerId on = rival_declared ? kComputer : kHuman;
+        REQUIRE(a.world.diplomacy().set_peace(a.world, by, on, sim::Treaty::None, a.world.time_ms()));
         sim::Simulation s(a.world, a.buildings, a.figures);
         ai::State state;
         ai::Engine engine(s, state);
@@ -2273,6 +2277,7 @@ TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the ri
     CHECK(!war_left(ai::character::kIndustrialist, false));
     CHECK(war_left(ai::character::kSettler, false));
     CHECK(war_left(ai::character::kSettler, true));
+    CHECK(war_left(ai::character::kIndustrialist, false, true));  // declared on it, taken up: goes on
 }
 
 TEST_CASE("ai war plan: an aggressor whose home was taken ends its war at the next look") {
