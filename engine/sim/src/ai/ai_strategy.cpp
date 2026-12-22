@@ -299,7 +299,9 @@ void Engine::plan_strategy(AiPlayer& p) {
         }
         StanceInput in;
         in.allied = d.allied(p.player, b);
-        in.trade_partner = rel.trade == Treaty::Signed && st.character == character::kTrader;
+        // Open1602: the industrialist too respects its trading partners (docs/industrialist/playbook.md).
+        in.trade_partner = rel.trade == Treaty::Signed &&
+                           (st.character == character::kTrader || st.character == character::kIndustrialist);
         in.mood = mood;
         in.near = near;
         in.own = own;

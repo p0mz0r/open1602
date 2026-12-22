@@ -2139,6 +2139,35 @@ TEST_CASE("ai war plan: below the hardest level an industrialist arms against a 
     CHECK(arms(ai::character::kIndustrialist, false, 3));  // the hardest level: as every computer
 }
 
+TEST_CASE("ai strategy: an industrialist counts a trade treaty as partnership, as the trader does") {
+    // Slice A3: with a signed trade treaty and the mood at 0 the trader and the industrialist take
+    // the other as a partner; the settler stays neutral.
+    namespace ai = sim::ai;
+    const auto stance = [](std::uint8_t character) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 4, 14, kHuman, 1);
+        REQUIRE(a.world.diplomacy().set_trade(a.world, kComputer, kHuman, sim::Treaty::Signed, a.world.time_ms()));
+        REQUIRE(a.world.diplomacy().mood(a.world, kComputer, kHuman, 0, a.world.time_ms()) == 0);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain;
+        p.strategy.character = character;
+        engine.plan_strategy_for(p);
+        return p.strategy.stances[kHuman];
+    };
+    CHECK(stance(ai::character::kTrader) == ai::stance::kPartner);
+    CHECK(stance(ai::character::kIndustrialist) == ai::stance::kPartner);
+    CHECK(stance(ai::character::kSettler) == ai::stance::kNeutral);
+}
+
 TEST_CASE("ai war plan: an aggressor whose home was taken ends its war at the next look") {
     // Review round 4: without a home the food check was skipped and the war went on.
     const auto war_left = [](std::uint8_t character) {
