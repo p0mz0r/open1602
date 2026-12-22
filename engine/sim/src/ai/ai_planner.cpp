@@ -2626,37 +2626,44 @@ bool Engine::saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r
            &c == ore_supplier(p);
 }
 
-const City* Engine::ore_supplier(const AiPlayer& p) {
-    // need_iron_mine refuses the capital's mine without a vein, and the ore colony goal waits for
-    // citizens: the capital bought its tools for hours (ore-gap runs). So an own city with a vein
-    // opens the mine at the capital's call, the supply runs bring the ore (supply_wares, from the
-    // capital's stage 0x1f), the capital smelts it (tool_link).
-    // ponytail: no own city on a vein, no mine; an early ore colony follows after slice B.
+bool Engine::has_ore_vein(const AiPlayer& p, const City& c) const {
+    return std::ranges::any_of(island_of(c.island).header.deposits,
+                               [&](const auto& d) { return mineable(p, d, ware::kOre); });
+}
+
+const City* Engine::capital_needing_ore(const AiPlayer& p) const {
     if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist) {
         return nullptr;
     }
-    const auto vein = [&](const City& c) {
-        return std::ranges::any_of(island_of(c.island).header.deposits,
-                                   [&](const auto& d) { return mineable(p, d, ware::kOre); });
-    };
-    const auto owned = [&](const CityPlan& r) -> const City* {
-        const City* c = city(r.island, r.city);
-        return c != nullptr && c->owner == p.player ? c : nullptr;
-    };
     // Its tool chain waits on ore (develop_district's tool_link) while it buys tools (buy_settings).
     const City* capital = growth_capital(p);
     const City::Trade* tools = capital ? capital->trade_of(m_buildings.materials().tools) : nullptr;
-    if (tools == nullptr || !tools->buy || vein(*capital) ||
+    if (tools == nullptr || !tools->buy || has_ore_vein(p, *capital) ||
         tool_link(capital->available(ware::kIron), capital->available(ware::kOre)) != kSlotIronMine ||
-        std::ranges::any_of(p.plans,
-                            [&](const CityPlan& r) { return r.slots[kSlotIronMine].count != 0 && owned(r); })) {
+        std::ranges::any_of(p.plans, [&](const CityPlan& r) {
+            const City* c = city(r.island, r.city);
+            return r.slots[kSlotIronMine].count != 0 && c && c->owner == p.player;
+        })) {
+        return nullptr;
+    }
+    return capital;
+}
+
+bool Engine::needs_ore_colony(const AiPlayer& p) const {
+    return capital_needing_ore(p) &&
+           std::ranges::none_of(view(p).own_cities(), [&](const City* c) { return has_ore_vein(p, *c); });
+}
+
+const City* Engine::ore_supplier(const AiPlayer& p) {
+    const City* capital = capital_needing_ore(p);
+    if (!capital) {
         return nullptr;
     }
     const City* best = nullptr;
     std::uint32_t best_s = 0;
     for (const CityPlan& r : p.plans) {
-        const City* c = owned(r);
-        if (c == nullptr || c->island == capital->island || !vein(*c)) {
+        const City* c = city(r.island, r.city);
+        if (c == nullptr || c->owner != p.player || c->island == capital->island || !has_ore_vein(p, *c)) {
             continue;
         }
         const auto seconds = freight_forecast(p, *c, *capital);
@@ -3072,8 +3079,7 @@ bool Engine::need_iron_mine(AiPlayer& p, std::uint32_t n) {
         s.attempts = blocked;  // enough ore
         return false;
     }
-    if (std::ranges::none_of(island_of(c->island).header.deposits,
-                             [&](const auto& d) { return mineable(p, d, ware::kOre); })) {
+    if (!has_ore_vein(p, *c)) {
         s.attempts = blocked;
         return false;
     }

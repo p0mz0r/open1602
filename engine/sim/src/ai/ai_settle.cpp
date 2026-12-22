@@ -2031,10 +2031,9 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
         c.crop = crop;
         c.passes = b.refusal(colony_commitment(p, crop == kAnyCrop ? std::uint8_t{0} : crop)) == Refusal::None;
         // Open1602 (docs/industrialist/playbook.md, slice B1): while its operating income is
-        // negative the industrialist delays a discretionary colony; one whose crop covers a good its
-        // home city already lacks it still founds.
+        // negative the industrialist still covers current crop shortages and missing ore for tools.
         if (c.passes && p.strategy.character == character::kIndustrialist && b.net < 0 &&
-            !home_short_of_crop(p, crop)) {
+            !home_short_of_crop(p, crop) && !(crop == ware::kOre && needs_ore_colony(p))) {
             c.passes = false;
         }
         if (c.passes && !any_island && (crop == kAnyCrop || !colony_reachable(p, crop))) {
@@ -2159,7 +2158,8 @@ std::uint8_t Engine::goal_crop(const AiPlayer& p) const {
     if (p.strategy.goal == goal::kGold && !crop_available(p, ware::kGold)) {
         return ware::kGold;
     }
-    if ((p.strategy.goal == goal::kMilitary && !crop_available(p, ware::kOre)) || ore_running_out(p)) {
+    if ((p.strategy.goal == goal::kMilitary && !crop_available(p, ware::kOre)) || ore_running_out(p) ||
+        needs_ore_colony(p)) {
         return ware::kOre;
     }
     return 0;
