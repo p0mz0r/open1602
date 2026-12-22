@@ -333,14 +333,15 @@ std::vector<std::uint16_t> Engine::first_site_order(AiPlayer& p, bool for_goal) 
 
 bool Engine::quarry_slope(const AiPlayer& p, std::uint16_t island) const {
     // As mountain_walk takes a slope for a quarry: rock behind it and a second slope beside it; a
-    // mountain with ore or gold is left to its mine (issue 950, feedback 22).
+    // mountain with gold is left to its mine (feedback 22), one with ore only while an iron mine
+    // still fits beside it once the quarry stands (issue 950).
     if (!knows_crops(p, island)) {
         return false;
     }
     const WorldIsland& isl = island_of(island);
-    const auto mined = [&](const Tile& rock) {
+    const auto gold = [&](const Tile& rock) {
         return std::ranges::any_of(isl.header.deposits, [&](const assets::IslandHeader::Deposit& d) {
-            return (d.ware == ware::kOre || d.ware == ware::kGold) && d.amount > 0 && d.x == rock.ox && d.y == rock.oy;
+            return d.ware == ware::kGold && d.amount > 0 && d.x == rock.ox && d.y == rock.oy;
         });
     };
     constexpr std::array<std::array<std::int32_t, 2>, 4> kSteps{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
@@ -357,7 +358,9 @@ bool Engine::quarry_slope(const AiPlayer& p, std::uint16_t island) const {
             for (const auto& [dx, dy] : kSteps) {
                 const Tile o = tile(island, x + dx, y + dy);
                 next = next || (o.valid() && o.kind == kind::kSlope);
-                rock = rock || (o.valid() && o.kind == kind::kRock && !mined(o));
+                rock =
+                    rock || (o.valid() && o.kind == kind::kRock && !gold(o) &&
+                             (!ore_mountain(island, x + dx, y + dy) || ore_face_left(p, island, x, y, x + dx, y + dy)));
             }
             if (rock && next) {
                 return true;

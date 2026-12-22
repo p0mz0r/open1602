@@ -6000,31 +6000,37 @@ TEST_CASE("ai: an improved computer's quarry leaves an ore mountain a place for 
     sim::ai::AiPlayer p;
     p.player = kComputer;
     p.island = 1;
-    CHECK(!engine.ore_mountain(p, 11, 12));  // no deposit yet
+    CHECK(!engine.ore_mountain(p.island, 11, 12));  // no deposit yet
     assets::IslandHeader::Deposit vein;
     vein.ware = assets::ware::kOre;
     vein.x = 10;
     vein.y = 10;
     vein.amount = 100;
     g.world.island(1).header.deposits.push_back(vein);
-    CHECK(engine.ore_mountain(p, 11, 12));
-    CHECK(!engine.ore_mountain(p, 11, 13));  // a slope, not the rock
-    CHECK(!engine.ore_face_left(p, 11, 13, 11, 12));
-    CHECK(!engine.ore_face_left(p, 10, 13, 10, 12));
+    CHECK(engine.ore_mountain(p.island, 11, 12));
+    CHECK(!engine.ore_mountain(p.island, 11, 13));  // a slope, not the rock
+    CHECK(!engine.ore_face_left(p, p.island, 11, 13, 11, 12));
+    CHECK(!engine.ore_face_left(p, p.island, 10, 13, 10, 12));
+    // The first site (ship-only start) takes the same rule: no quarry slope while the quarry would
+    // take the mine's last face.
+    g.world.island(1).explore(kComputer);
+    CHECK(!engine.quarry_slope(p, 1));
     // Slopes along the east side too (column 13): two of them out of the quarry's reach.
     for (std::int32_t y = 10; y <= 12; ++y) {
         REQUIRE(map.place(*g.buildings.by_id(22302), 13, y, 0, 0).ok());
     }
-    CHECK(engine.ore_face_left(p, 11, 13, 11, 12));
+    CHECK(engine.ore_face_left(p, p.island, 11, 13, 11, 12));
+    CHECK(engine.quarry_slope(p, 1));  // room for a quarry and a mine face
     // Built over (13,10..11), only 13,12 is left there: no place for the mine.
     REQUIRE(map.place(*g.buildings.by_id(kTree), 13, 10, 0, 0).ok());
     REQUIRE(map.place(*g.buildings.by_id(kTree), 13, 11, 0, 0).ok());
-    CHECK(!engine.ore_face_left(p, 11, 13, 11, 12));
+    CHECK(!engine.ore_face_left(p, p.island, 11, 13, 11, 12));
+    CHECK(!engine.quarry_slope(p, 1));
     // An iron mine there instead: the deposit has its mine, quarries may take the rest.
     REQUIRE(map.place(*g.buildings.by_id(22401), 13, 10, 0, 0).ok());
-    CHECK(engine.ore_face_left(p, 11, 13, 11, 12));
+    CHECK(engine.ore_face_left(p, p.island, 11, 13, 11, 12));
     g.world.island(1).header.deposits.back().amount = 0;
-    CHECK(!engine.ore_mountain(p, 11, 12));  // a spent vein needs no mine
+    CHECK(!engine.ore_mountain(p.island, 11, 12));  // a spent vein needs no mine
 }
 
 TEST_CASE("ai: an improved computer's guard leaves soldiers on their way aboard a ship") {
