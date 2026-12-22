@@ -949,6 +949,7 @@ public:
     [[nodiscard]] bool way_out(const AiPlayer& p, std::uint16_t island, const CastleEntry& e) const;
 
     friend class View;
+    friend struct SupplyTest;
 
 private:
     // ---- ai_core.cpp ----
@@ -2251,6 +2252,16 @@ private:
     /// rejected. Within an Improved tick only those commands can change building upkeep
     /// (placement, removal, ownership or production state). Outside it city_costs() rescans.
     mutable std::vector<std::int32_t> m_city_costs;
+    struct Supply {
+        std::uint16_t island;
+        std::uint8_t city;
+        std::uint8_t ware;
+        std::uint32_t rate;
+    };
+    /// Cleared at tick entry and before every forwarded command, even if rejected. Production
+    /// statistics advance outside the AI step. Only commands can change a producer or its
+    /// city during an Improved tick. Classic and out-of-tick queries always rescan.
+    mutable std::vector<Supply> m_supply;
     /// overview() by player: built from the cities' closed minutes only, for the minutes closed
     /// before `minute` and the cities in `cities`, so a saved game rebuilds the same one.
     struct OverviewCache {

@@ -1,0 +1,65 @@
+--- a/engine/sim/include/o1602/sim/profile2.hpp
++++ b/engine/sim/include/o1602/sim/profile2.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ #include <chrono>
++#include <unordered_set>
+ #include <cstdio>
+ #include <cstdint>
+ #include <algorithm>
+@@ -18,6 +19,8 @@
+ constexpr int count=sizeof(labels)/sizeof(*labels);
+ inline Row all[count], cur[count];
+ inline bool active=false;
++inline std::unordered_set<unsigned> seen;
++inline unsigned queries=0, repeats=0;
+ inline unsigned reviews=0;
+ inline int depth=0;
+ inline N children[128];
+@@ -69,11 +72,15 @@
+     active=false;
+     if(depth)std::abort();
+     const auto wall=cur[0].incl;
+-    bool slow=wall>100000000 || cpu>100000;
++    bool slow=wall>=20000000 && wall<100000000;
+     std::fprintf(stderr,"T\t%zu\t%lld\t%.1f\t%u\t%lld\t%lld\t%lld\t%lld\t%lld\n",tick,wall,cpu,reviews,cur[1].incl,cur[2].incl,cur[3].incl,cur[4].incl,cur[5].incl);
+     for(int i=0;i<count;++i)if(cur[i].calls){
+         all[i].add(cur[i]);
+         if(slow)emit("S",i,cur[i]);
++    }
++    if(tick%36000==0){
++        std::fprintf(stderr,"R\t%zu\t%u\t%u\n",tick,queries,repeats);
++        queries=repeats=0;
+     }
+     if(tick==144000){
+         for(int i=0;i<count;++i)emit("A",i,all[i]);
+--- a/engine/sim/src/ai/ai_core.cpp
++++ b/engine/sim/src/ai/ai_core.cpp
+@@ -70,6 +70,7 @@
+     }
+     m_census.valid = false;  // a command may add, move or remove units
+     m_upgrade_ready.clear();
++    profile2::seen.clear();
+     m_city_costs.clear();  // A command may change a building or its owner.
+     return m_sim.execute(command);
+ }
+@@ -667,6 +668,7 @@
+     const auto dt = static_cast<std::int32_t>(dt_ms);
+     m_census.valid = false;
+     m_upgrade_ready.clear();
++    profile2::seen.clear();
+     m_city_costs.clear();
+     m_budgets.clear();  // gold_budget's flows are worked out anew in each step
+     m_in_tick = true;
+--- a/engine/sim/src/ai/ai_world.cpp
++++ b/engine/sim/src/ai/ai_world.cpp
+@@ -125,5 +125,9 @@
+ std::uint32_t Engine::supply(const City& c, std::uint8_t ware) const {
+     profile2::Scope profiler(121);
++    if (m_in_tick && rivals()) {
++        ++profile2::queries;
++        profile2::repeats += !profile2::seen.insert((unsigned(c.island)<<16)|(unsigned(c.index)<<8)|ware).second;
++    }
+     const IslandMap& map = island_of(c.island).map;
+     std::uint64_t sum = 0;
+     for (const Production& pr : m_world.productions()) {

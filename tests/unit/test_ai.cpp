@@ -895,6 +895,46 @@ struct LongCity {
 
 }  // namespace
 
+namespace o1602::sim::ai {
+
+struct SupplyTest {
+    static void check(Engine& engine, World& world, std::uint8_t ware) {
+        const auto rate = [&] { return engine.supply(*world.city(0, 0), ware); };
+        engine.m_in_tick = true;
+        CHECK(rate() == 5);
+        CHECK(rate() == 5);
+        CHECK(engine.m_supply.size() == 1);
+        // Even a rejected command must discard the previous reading.
+        (void)engine.execute(ShipOrder{});
+        CHECK(engine.m_supply.empty());
+        world.productions().back().produced = 7;
+        CHECK(rate() == 7);
+        engine.m_in_tick = false;
+        world.productions().back().produced = 9;
+        CHECK(rate() == 9);
+        engine.tick(50);
+        CHECK(engine.m_supply.empty());
+    }
+};
+
+}  // namespace o1602::sim::ai
+
+TEST_CASE("ai: supply expires before a forwarded command and on the next tick") {
+    LongCity g;
+    g.world.player(kComputer)->role = sim::PlayerRole::Human;
+    g.place(20701, 20, 20);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::Production shop;
+    shop.x = shop.y = 20;
+    shop.elapsed = 60;
+    shop.produced = 5;
+    g.world.set_production(shop);
+    sim::ai::State state;
+    state.initialised = true;
+    sim::ai::Engine engine(s, state);
+    sim::ai::SupplyTest::check(engine, g.world, g.buildings.materials().wood);
+}
+
 TEST_CASE("ai: a road edit across a block boundary changes the next layout") {
     LongCity g;
     for (int x = 12; x <= 20; ++x) {
