@@ -556,10 +556,7 @@ int cmd_bench(const Args& args) {
         const auto victory_islands = args.number("--victory-islands");
         const auto victory_computers = args.number("--victory-computers");
         const auto victory_all = args.number("--victory-all");
-        const bool victory = victory_islands || victory_computers || victory_all;
-        if ((cities != args.options.end() || ai != args.options.end() || reveal != args.options.end() ||
-             reveal_resources || victory) &&
-            !world->saved_rules()) {
+        if (!world->saved_rules()) {
             sim::Rules r;
             if (cities != args.options.end()) {
                 r.computer_cities =
@@ -583,7 +580,7 @@ int cmd_bench(const Args& args) {
             if (victory_all) {
                 r.victory.all = *victory_all != 0;
             }
-            world->set_saved_rules(r);
+            world->set_saved_rules(r.started());
         }
         simulation.emplace(*world, *buildings, *figures);
         // Resume before even --reload-at 0, without advancing the simulation by a tick.

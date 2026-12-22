@@ -8,7 +8,7 @@ Proposed implementation for the Industrialist checkout at `28d2ef00`. The [audit
 
 Each numbered step is a separate review and measurement boundary. Split independent behavior changes within a step when their effects cannot be attributed separately. Keep passing baseline behavior when a proposed gap fails to reproduce.
 
-| Step | Depends on | Result | Status (2026-12-22, p0mz0r/industrialist 7c43ed98) |
+| Step | Depends on | Result | Status (2026-12-22) |
 |---|---|---|---|
 | 0–1 | Current Improved AI | Reproducible supply decisions and fixes for confirmed mistakes | Done ([food and freight](food-and-freight.md)) |
 | 2 | 1 | Reliable delivery estimates and route choices | Done; relay stays disabled |
@@ -17,7 +17,7 @@ Each numbered step is a separate review and measurement boundary. Split independ
 | 4 | 1–3 | Recovery, safe redevelopment and bounded district growth | Material budget and rolling district growth done; recovery and redevelopment (items 1–3) open |
 | 5 | 1–4 | Industrialist playable in controlled tests with save support | Identity (v27), growth scope and capital tool chain done; strategy decisions planned in [decisions](decisions.md) |
 | 6 | 5 | Diplomacy and defense tested under economic pressure | Shared tactics done ([defense](defense.md)): defense, fleet defense (v26), ship safety, trade carts, mid-route ships (upstream #974, #981, #992, #999); retaliation and peace preferences open |
-| 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games | Open |
+| 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games | [Draw, saves and mechanism comparison](step7.md) done. Final qualification open |
 
 **Tick cost.** On 9 Gigantes at 7aeedeec, serial and unlogged, the mean tick fits the 6.25 ms budget at speed 8 (Settler 4.75 ms, Industrialist 5.00 ms wall); 15–17% of ticks exceed it, and a further Kontor search causes about one 100 ms tick per two hours ([tick profile 2](tick-profile-2.md)). An optimisation round (supply reuse, fleet grid, p99 attribution) is running. With `O1602_AI_LOG=1` runs are about 5× slower (log-only valuations, `log_value`); never time logged runs.
 
@@ -86,7 +86,7 @@ Require correct market identity in every fixture. Measure serviced residents per
 
 ### Character identity and persistence
 
-**Done** (merged into `p0mz0r/industrialist`): ID 5 given only through `set_character`, never dealt; AI state version 27 (`kStateWithIndustrialist`; 26 is fleet defense) while one is present, older versions holding ID 5 refused. Outside growth scope and the capital tool chain it still decides as Settler (`character::decides_as`); the [decisions plan](decisions.md) lists what changes first. The fourth bullet waits for those decisions.
+**Done.** Step 5 introduced ID 5 through `set_character`. [Step 7](step7.md) adds it to the fresh Improved draw. A seat with ID 5 needs AI state version 27 (`kStateWithIndustrialist`). Older versions holding ID 5 are refused. The [decisions plan](decisions.md) covers the remaining Settler decisions. The fourth bullet waits for those decisions.
 
 - Append `character::kIndustrialist` as ID 5 in `ai_state.hpp`. Preserve 0–4. In the same change decouple the eligible draw in `ai_strategy.cpp` from `kCount`. Initially keep the current upper bound at Aggressor or Settler according to `Rules::aggressors`. Retain least-represented selection, ordering and random draw count. Exercise ID 5 via `ComputerPlayers::set_character` in fixtures.
 - Update `ai_core.cpp` validation, public comments in `sim/ai.hpp`, diagnostic names in `tools/o1602-tool/savegames.cpp` and character assertions in `test_ai_arena.cpp`. The current test rejects 5. Accept 5 for eligible seats and reject 0 and 6 for explicit assignment. Test switching away from Aggressor clears its exclusive state. Keep the existing aggressor command's conversion semantics.
@@ -126,7 +126,7 @@ Shared tactics results: [defense.md](defense.md).
 
 ## 7. Enable fresh games and verify release
 
-**Proposed default.** Include Industrialist in fresh Improved games after validation. Preserve the eligible pool in existing saves, including saves made before any draw. A player-facing selector and all-identical setup remain separate UI and multiplayer decisions.
+**Implemented default.** Fresh Improved games include the Industrialist. Existing saves preserve the eligible pool, including saves made before any draw. See [step 7](step7.md) for the comparison and remaining release checks. A player-facing selector and all-identical setup remain separate UI and multiplayer decisions.
 
 1. Follow the saved rule precedent in `engine/sim/include/o1602/sim/rules.hpp` and `engine/sim/src/save/world.cpp`. Persist Industrialist eligibility independently of Aggressor. Missing key means disabled. Set fresh-game eligibility only for Improved AI. Verify new-game setup, scenario rules, save round trips and multiplayer initialization agree before the first draw.
 2. Enumerate eligible IDs in stable order. Test pools 1–3, 1–4, 1–3 plus 5, and 1–5. Verify balanced dealing, no reroll after reload, existing assigned seats preserved and deterministic tie breaking. Check legacy fixtures and classic golden hashes unchanged. Investigate every Improved golden change before updating expectations.

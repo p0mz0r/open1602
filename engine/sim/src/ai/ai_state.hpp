@@ -499,8 +499,7 @@ inline constexpr std::uint8_t kTrader = 1;     ///< economy and diplomacy
 inline constexpr std::uint8_t kConqueror = 2;  ///< military might
 inline constexpr std::uint8_t kSettler = 3;    ///< land and colonies
 inline constexpr std::uint8_t kAggressor = 4;  ///< many colonies and surprise wars (ai_tables.hpp)
-/// A capital of many residents (docs/industrialist); not dealt yet, only given
-/// (ComputerPlayers::set_character). The highest character a save or a seat may hold.
+/// A capital of many residents (docs/industrialist). The highest character a save or a seat may hold.
 inline constexpr std::uint8_t kIndustrialist = 5;
 
 /// The character whose decisions `c` takes: the industrialist the settler's until it has its own,

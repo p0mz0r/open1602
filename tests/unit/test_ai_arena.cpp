@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "../../engine/sim/src/ai/ai_archive.hpp"
+#include "../../engine/sim/src/ai/ai_engine.hpp"
 #include "../test_framework.hpp"
 #include "golden.hpp"
 
@@ -898,13 +899,13 @@ TEST_CASE("ai arena: improved computers draw a character and keep it through a s
         Arena a;
         sim::Rules rules;
         rules.bugs.classic_ai = classic;
-        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::Simulation s(a.world, a.buildings, a.figures, rules.started());
         run(s, 5 * 60'000);
         const auto view = s.computers().view();
         REQUIRE(view.size() == 2);
         for (const auto& v : view) {
             CHECK((v.character != 0) == !classic);
-            CHECK(v.character <= 4);
+            CHECK(v.character <= 5);
             CHECK(v.goal <= 3);
         }
         if (!classic) {
@@ -923,7 +924,7 @@ TEST_CASE("ai arena: improved computers draw a character and keep it through a s
     }
 }
 
-TEST_CASE("ai arena: a fresh game deals the characters it dealt before, by seed, never the industrialist") {
+TEST_CASE("ai arena: legacy pools keep their exact draws by seed, never the industrialist") {
     // Each seed's draws of both computers, with and without the aggressor dealt, and with the
     // second computer given each character (0: none) before the first draws: digits as View::character.
     std::string drawn;
@@ -967,7 +968,74 @@ TEST_CASE("ai arena: a fresh game deals the characters it dealt before, by seed,
     }
 }
 
-TEST_CASE("ai arena: an industrialist (given, not dealt) goes through a save in version 27 only while there is one") {
+TEST_CASE("ai arena: all four character pools balance ten seats around an assigned settler") {
+    for (const bool aggressors : {false, true}) {
+        for (const bool industrialists : {false, true}) {
+            Arena a;
+            a.world.set_players(std::vector<sim::Player>(10, a.world.players()[kFirst]));
+            sim::Rules rules;
+            rules.aggressors = aggressors;
+            rules.industrialists = industrialists;
+            sim::Simulation s(a.world, a.buildings, a.figures, rules);
+            sim::ai::State state;
+            sim::ai::Engine engine(s, state);
+            REQUIRE(engine.set_character(kSecond, 3));
+            REQUIRE(state.players.size() == 10);
+            std::map<std::uint8_t, unsigned> counts{{1, 0}, {2, 0}, {3, 0}};
+            if (aggressors) {
+                counts[4] = 0;
+            }
+            if (industrialists) {
+                counts[5] = 0;
+            }
+            for (auto& seat : state.players) {
+                engine.plan_strategy_for(seat);
+                REQUIRE(counts.contains(seat.strategy.character));
+                ++counts.at(seat.strategy.character);
+            }
+            CHECK(state.players[kSecond].strategy.character == 3);
+            for (const auto& entry : counts) {
+                CHECK(entry.second >= state.players.size() / counts.size());
+                CHECK(entry.second <= (state.players.size() + counts.size() - 1) / counts.size());
+            }
+        }
+    }
+}
+
+TEST_CASE("ai arena: all four pools draw identically across a pre-draw save and keep their seats") {
+    for (const bool aggressors : {false, true}) {
+        for (const bool industrialists : {false, true}) {
+            Arena a;
+            sim::Rules rules;
+            rules.aggressors = aggressors;
+            rules.industrialists = industrialists;
+            sim::Simulation host(a.world, a.buildings, a.figures, rules);
+            const auto bytes = sim::write_game(a.world, a.buildings, &host, sim::SaveOptions{false});
+            REQUIRE(bytes.ok());
+            auto loaded = sim::read_game(*bytes, a.buildings, nullptr, &a.figures);
+            REQUIRE(loaded.ok());
+            sim::Simulation peer(*loaded, a.buildings, a.figures, sim::Rules{}.started());
+            CHECK(peer.rules() == rules);
+            run(host, 5 * 60'000);
+            run(peer, 5 * 60'000);
+            CHECK(host.state_hash() == peer.state_hash());
+            const auto seats = host.computers().view();
+            REQUIRE(seats.size() == 2);
+            CHECK(seats[0].character != seats[1].character);
+            const auto after = sim::write_game(a.world, a.buildings, &host, sim::SaveOptions{false});
+            REQUIRE(after.ok());
+            auto resumed = sim::read_game(*after, a.buildings, nullptr, &a.figures);
+            REQUIRE(resumed.ok());
+            sim::Simulation next(*resumed, a.buildings, a.figures);
+            run(next, 60'000);
+            for (const auto& seat : next.computers().view()) {
+                CHECK(seat.character == seats.at(seat.player).character);
+            }
+        }
+    }
+}
+
+TEST_CASE("ai arena: an industrialist goes through a save in version 27 only while there is one") {
     Arena a;
     sim::Simulation s(a.world, a.buildings, a.figures);
     run(s, 60'000);
@@ -1116,7 +1184,7 @@ TEST_CASE("ai arena: a computer made an aggressor (o1602-tool aggressor) stays o
     CHECK(std::ranges::none_of(sf.computers().view(), [](const auto& v) { return v.player == kSecond; }));
 }
 
-TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, a new improved game turns it on") {
+TEST_CASE("ai arena: character settings leave classic unchanged and turn on in new improved games") {
     // A classic game started from the improved defaults (the setting on) keeps the bytes and the
     // hash of one from before the setting (legacy golden).
     std::uint64_t hashes[2] = {};
@@ -1125,6 +1193,7 @@ TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, 
         sim::Rules rules;
         rules.bugs.classic_ai = true;
         rules.aggressors = aggressors;
+        rules.industrialists = aggressors;
         sim::Simulation s(a.world, a.buildings, a.figures, rules);
         run(s, 60'000);
         hashes[aggressors ? 1 : 0] = s.state_hash();
@@ -1136,10 +1205,13 @@ TEST_CASE("ai arena: the aggressor's setting changes nothing in a classic game, 
     sim::Rules preset = sim::Rules::original();
     preset.bugs.classic_ai = false;
     CHECK(preset.started().aggressors);
+    CHECK(preset.started().industrialists);
     CHECK(!sim::Rules::original().started().aggressors);
+    CHECK(!sim::Rules::original().started().industrialists);
     sim::Rules classic;
     classic.bugs.classic_ai = true;
     CHECK(!classic.started().aggressors);
+    CHECK(!classic.started().industrialists);
 }
 
 TEST_CASE("ai arena: the computers' state of version 21 (944a9cb1) loads and saves the same bytes") {

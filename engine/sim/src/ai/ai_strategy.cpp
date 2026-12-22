@@ -225,12 +225,19 @@ void Engine::plan_strategy(AiPlayer& p) {
                 ++taken[o.strategy.character];
             }
         }
-        // Open1602: the aggressor only in games that deal it (Rules::aggressors); a game saved before
-        // deals the three it dealt. The industrialist is not dealt yet (only given, set_character).
-        const std::uint8_t dealt = m_sim.rules().aggressors ? character::kAggressor : character::kSettler;
-        const std::uint32_t fewest = *std::min_element(taken.begin() + 1, taken.begin() + 1 + dealt);
+        // Keep ties in ID order, even when the saved pool skips the aggressor.
+        const Rules& rules = m_sim.rules();
+        std::uint32_t fewest = taken[character::kTrader];
         std::vector<std::uint8_t> open;
-        for (std::uint8_t c = 1; c <= dealt; ++c) {
+        for (std::uint8_t c = character::kTrader; c <= character::kIndustrialist; ++c) {
+            if ((c == character::kAggressor && !rules.aggressors) ||
+                (c == character::kIndustrialist && !rules.industrialists)) {
+                continue;
+            }
+            if (taken[c] < fewest) {
+                fewest = taken[c];
+                open.clear();
+            }
             if (taken[c] == fewest) {
                 open.push_back(c);
             }

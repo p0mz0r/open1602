@@ -91,9 +91,8 @@ public:
         bool settling = false;
         bool settle_failed = false;
         std::vector<std::uint8_t> stack;
-        /// Improved computers: the character drawn (1 trader, 2 conqueror, 3 settler, 4 aggressor; 0 none yet;
-        /// 5 industrialist, only given by set_character, never drawn yet) and the goal (0 economy, 1 military, 2 gold,
-        /// 3 land).
+        /// Improved computers: the character (0 none yet, 1 trader, 2 conqueror, 3 settler, 4 aggressor,
+        /// 5 industrialist) and the goal (0 economy, 1 military, 2 gold, 3 land).
         std::uint8_t character = 0;
         std::uint8_t goal = 0;
         struct City {
