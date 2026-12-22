@@ -580,7 +580,13 @@ int cmd_bench(const Args& args) {
             if (victory_all) {
                 r.victory.all = *victory_all != 0;
             }
-            world->set_saved_rules(r.started());
+            r = r.started();
+            // --industrialists 0|1: a fresh game's pool without or with the industrialist, so one build
+            // measures the legacy pool against the new one (default: as started(), on for improved).
+            if (const auto industrialists = args.number("--industrialists")) {
+                r.industrialists = *industrialists != 0 && !r.bugs.classic_ai;
+            }
+            world->set_saved_rules(r);
         }
         simulation.emplace(*world, *buildings, *figures);
         // Resume before even --reload-at 0, without advancing the simulation by a tick.

@@ -965,11 +965,17 @@ int cmd_set_rules(const Args& args) {
 int cmd_aggressor(const Args& args) {
     // Only its own options: a mistyped --player would otherwise make every computer an aggressor.
     const bool known = std::ranges::all_of(args.options, [](const auto& o) {
-        return o.first == "--player" || o.first == "--overwrite" || o.first == "--mods";
+        return o.first == "--player" || o.first == "--character" || o.first == "--overwrite" || o.first == "--mods";
     });
     if (!known || args.positional.empty() || args.positional.size() > 2 ||
         (args.options.contains("--player") && !args.number("--player"))) {
         return usage();
+    }
+    // --character N: the character dealt (1 trader .. 5 industrialist), the aggressor without it.
+    const std::size_t dealt = args.options.contains("--character") ? args.number("--character").value_or(0) : 4;
+    if (dealt < 1 || dealt > 5) {
+        std::fprintf(stderr, "error: --character takes 1 (trader) to 5 (industrialist)\n");
+        return 1;
     }
     const fs::path in(args.positional[0]);
     const bool write = args.positional.size() == 2;
@@ -1018,7 +1024,7 @@ int cmd_aggressor(const Args& args) {
     }
     static constexpr std::array<std::string_view, 6> kCharacters = {"none yet", "trader",    "conqueror",
                                                                     "settler",  "aggressor", "industrialist"};
-    constexpr std::uint8_t kAggressor = 4;  // ai::character::kAggressor
+    const auto chosen = static_cast<std::uint8_t>(dealt);  // ai::character values
     const auto character = [&](sim::PlayerId player) -> std::optional<std::uint8_t> {
         for (const sim::ComputerPlayers::View& v : simulation.computers().view()) {
             if (v.player == player) {
@@ -1049,18 +1055,18 @@ int cmd_aggressor(const Args& args) {
             continue;
         }
         const std::optional<std::uint8_t> was = character(id);
-        const bool pick = write && (!only || *only == i) && was != kAggressor;
+        const bool pick = write && (!only || *only == i) && was != chosen;
         if (pick) {
             // A seat without a state is taken on first, as the computers' next step would.
-            if (!simulation.computers().set_character(id, kAggressor)) {
-                std::fprintf(stderr, "error: player %zu could not be made an aggressor\n", i);
+            if (!simulation.computers().set_character(id, chosen)) {
+                std::fprintf(stderr, "error: player %zu could not be made %s\n", i, kCharacters[chosen].data());
                 return 1;
             }
             ++switched;
         }
-        std::printf("player %zu: %s%s\n", i,
+        std::printf("player %zu: %s%s%s\n", i,
                     was ? kCharacters[std::min<std::size_t>(*was, kCharacters.size() - 1)].data() : "no state yet",
-                    pick ? " -> aggressor" : "");
+                    pick ? " -> " : "", pick ? kCharacters[chosen].data() : "");
     }
     if (!write) {
         return 0;
@@ -1076,7 +1082,7 @@ int cmd_aggressor(const Args& args) {
                      args.flag("--overwrite") ? "" : "; pass --overwrite to replace it");
         return 1;
     }
-    std::printf("%s: %zu computer players made aggressors\n", out.string().c_str(), switched);
+    std::printf("%s: %zu computer players made %s\n", out.string().c_str(), switched, kCharacters[chosen].data());
     return 0;
 }
 
