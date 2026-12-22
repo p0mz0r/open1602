@@ -1,0 +1,33 @@
+arm,minute,log
+A1,49,[ai 1 3270s] decision found id 3270850.0 cand 46 city 14/0 cost 2000 upkeep 15 value 10 delay 15 horizon 30 ware 0 amount 0 to 16/0
+A1,49,[ai 1 3270s] found from plan 3193600 crop 46
+A1,64,"[ai 1 4184s] mine at 39,21: built"
+A1,134,"[ai 1 8362s] mine 22401 at 47,24 with 0 road tiles"
+B1,60,[ai 1 3935s] decision found id 3935500.0 cand 0 city 9/0 cost 2000 upkeep 15 value 0 delay 15 horizon 30 ware 0 amount 0 to 16/0
+B1,60,[ai 1 3935s] found from plan 3604000 crop 47
+B1,67,"[ai 1 4361s] mine at 33,31: built"
+C1,49,[ai 1 3270s] decision found id 3270850.0 cand 46 city 14/0 cost 2000 upkeep 15 value 10 delay 15 horizon 30 ware 0 amount 0 to 16/0
+C1,49,[ai 1 3270s] found from plan 3193600 crop 46
+C1,65,"[ai 1 4200s] mine at 39,21: built"
+C1,71,"[ai 1 4610s] mine 22401 at 26,20 with 0 road tiles"
+C1,132,"[ai 1 8251s] city 16/0: the vein of the mine at 26,20 ran out"
+C1,146,"[ai 1 9066s] mine 22401 at 47,24 with 1 road tiles"
+A3,20,"[ai 1 1356s] mine at 20,30: built"
+A3,35,[ai 1 2255s] decision found id 2255950.0 cand 48 city 15/0 cost 3000 upkeep 15 value -7 delay 15 horizon 30 ware 0 amount 0 to 9/0
+A3,35,[ai 1 2255s] found from plan 2110050 crop 48
+A3,53,"[ai 1 3356s] mine at 28,25: built"
+A3,146,"[ai 1 8886s] mine 22401 at 30,31 with 3 road tiles"
+B3,34,[ai 1 2204s] decision found id 2204550.0 cand 48 city 15/0 cost 3000 upkeep 15 value -6 delay 15 horizon 30 ware 0 amount 0 to 9/0
+B3,34,[ai 1 2204s] found from plan 1883750 crop 48
+B3,50,"[ai 1 3146s] mine at 29,27: built"
+B3,90,[ai 1 5557s] decision found id 5557900.0 cand 49 city 11/0 cost 3000 upkeep 15 value 0 delay 15 horizon 30 ware 0 amount 0 to 15/0
+B3,90,[ai 1 5557s] found from plan 5350050 crop 49
+B3,90,"[ai 1 5559s] mine at 32,32: built"
+B3,176,"[ai 1 10701s] mine 22401 at 17,9 with 8 road tiles"
+C3,20,"[ai 1 1357s] mine at 16,26: built"
+C3,36,[ai 1 2330s] decision found id 2330200.0 cand 48 city 15/0 cost 3000 upkeep 15 value -7 delay 15 horizon 30 ware 0 amount 0 to 9/0
+C3,36,[ai 1 2330s] found from plan 2125050 crop 48
+C3,51,"[ai 1 3229s] mine at 29,27: built"
+C3,115,"[ai 1 7037s] mine 22401 at 16,28 with 1 road tiles"
+C3,169,"[ai 1 10260s] mine 22401 at 28,33 with 0 road tiles"
+C3,174,"[ai 1 10601s] city 9/0: the vein of the mine at 16,28 ran out"
