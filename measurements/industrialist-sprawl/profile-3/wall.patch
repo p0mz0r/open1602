@@ -1,0 +1,16 @@
+diff --git a/tools/o1602-tool/bench.cpp b/tools/o1602-tool/bench.cpp
+index ce4af51c..230a0011 100644
+--- a/tools/o1602-tool/bench.cpp
++++ b/tools/o1602-tool/bench.cpp
+@@ -673,8 +673,11 @@ int cmd_bench(const Args& args) {
+                     army->before_tick(*world);
+                 }
+                 const double start = now_us();
++                const auto before = Clock::now();
+                 simulation->tick_timed(step_ns);
++                const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - before).count();
+                 const double us = now_us() - start;
++                std::fprintf(stderr, "%lld\n", static_cast<long long>(ns));
+                 if (army) {
+                     army->after_tick(*world, *simulation);
+                 }
