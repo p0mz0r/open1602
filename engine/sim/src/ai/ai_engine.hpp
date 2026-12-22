@@ -579,6 +579,10 @@ public:
     /// Scope of housing beyond basic stage orders in the current city.
     enum class Growth { District, Frontier, ScaledOrder };
     [[nodiscard]] bool district_growth_allowed(AiPlayer& p, Growth growth = Growth::District);
+    /// Improved Industrialist: the own city that opens the iron mine for a growth capital whose
+    /// island has no vein while it buys tools and its tool chain waits on ore (tool_link): the one
+    /// with a vein nearest to it by sea; none while one of its cities has an iron mine.
+    [[nodiscard]] const City* ore_supplier(const AiPlayer& p);
     /// New lots, including their first ascent and shared services.
     [[nodiscard]] std::uint64_t district_materials(const TownZone& zone, std::uint8_t ware,
                                                    std::uint32_t minimum_sites = 0) const;
@@ -1471,8 +1475,8 @@ private:
     const assets::BuildingType* additional_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
     bool saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
     /// Industrialist: the growth capital keeps its materials for its first ore mine while the mine
-    /// waits for supplies and neither iron nor ore waits (tool_link).
-    [[nodiscard]] bool saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r) const;
+    /// waits for supplies and neither iron nor ore waits (tool_link); so does ore_supplier's city.
+    [[nodiscard]] bool saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r);
     bool residents_ready(const City& c) const;
     bool district_services(AiPlayer& p, const City& c, const CityPlan& r);
     bool develop_district(AiPlayer& p, const City& c, const CityPlan& r);

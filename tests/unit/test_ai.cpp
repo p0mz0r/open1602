@@ -978,6 +978,13 @@ struct SupplyTest {
         engine.tick(50);
         CHECK(engine.m_supply.empty());
     }
+    static bool saving_for_mine(Engine& engine, const AiPlayer& p, const City& c, const CityPlan& r) {
+        return engine.saving_for_mine(p, c, r);
+    }
+    static bool ships_ore(const Engine& engine, const AiPlayer& p, const City& to) {
+        std::uint32_t target = 0;
+        return std::ranges::count(engine.supply_wares(p, to, &target), assets::ware::kOre) != 0;
+    }
 };
 
 }  // namespace o1602::sim::ai
@@ -998,6 +1005,81 @@ TEST_CASE("ai: supply expires before a forwarded command and on the next tick") 
     sim::ai::SupplyTest::check(engine, g.world, g.buildings.materials().wood);
 }
 
+TEST_CASE("ai: an Industrialist capital without a vein gets its iron mine from an own city with one") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t capital = 1;
+    const auto colony = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(capital, 45, 200);
+    g.food_port(colony, 45, 100);
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kOre;
+    vein.x = 10;
+    vein.y = 5;
+    vein.kind = 1;
+    vein.amount = 200 * kTon;
+    g.world.island(colony).header.deposits.push_back(vein);
+    const auto tools = g.buildings.materials().tools;
+    auto& home = *g.world.city(capital, 0);
+    home.ensure_ware(assets::ware::kOre);
+    home.trade.resize(tools + 1U);
+    home.trade[tools].buy = true;  // its growth wants tools (buy_settings)
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    for (const auto island : {capital, colony}) {
+        auto& plan = p.plans.emplace_back();
+        plan.island = island;
+        plan.land = engine.free_land_for(island, 0, nullptr);
+        plan.stage = stage::kColony;
+    }
+    const sim::City* ore_city = g.world.city(colony, 0);
+    // The Settler, as before: no mine in the colony for the capital.
+    p.strategy.character = character::kSettler;
+    CHECK(engine.ore_supplier(p) == nullptr);
+
+    p.strategy.character = character::kIndustrialist;
+    CHECK(engine.ore_supplier(p) == ore_city);
+    home.trade[tools].buy = false;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    home.trade[tools].buy = true;
+    // Ore waiting in the capital goes to its smelter (tool_link) first.
+    home.goods[assets::ware::kOre] = 20 * kTon;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    home.goods[assets::ware::kOre] = 0;
+    // While the colony's mine waits for supplies (develop_mine), the colony keeps its materials for
+    // it; the capital, without a mine to wait for, does not. The Settler saves for none.
+    const auto saving = [&](std::size_t plan) {
+        return SupplyTest::saving_for_mine(engine, p, *g.world.city(p.plans[plan].island, 0), p.plans[plan]);
+    };
+    CHECK(!saving(1));
+    p.plans[1].slots[kSlotIronMine].attempts = 22401;
+    CHECK(saving(1));
+    CHECK(!saving(0));
+    p.strategy.character = character::kSettler;
+    CHECK(!saving(1));
+    p.strategy.character = character::kIndustrialist;
+    p.plans[1].slots[kSlotIronMine].attempts = 0;
+    // One mine is enough; the supply runs bring its ore, before the capital's stage lists ore too.
+    CHECK(!SupplyTest::ships_ore(engine, p, home));
+    p.plans[1].slots[kSlotIronMine].count = 1;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    CHECK(SupplyTest::ships_ore(engine, p, home));
+    CHECK(!SupplyTest::ships_ore(engine, p, *ore_city));
+    p.strategy.character = character::kSettler;
+    CHECK(!SupplyTest::ships_ore(engine, p, home));
+    p.strategy.character = character::kIndustrialist;
+    p.plans[1].slots[kSlotIronMine].count = 0;
+    // A vein of its own: the capital's tool chain opens its own mine, as before.
+    g.world.island(capital).header.deposits.push_back(vein);
+    CHECK(engine.ore_supplier(p) == nullptr);
+    g.world.island(capital).header.deposits.clear();
+    // No own city on a vein: nothing new (no colony for ore here).
+    g.world.island(colony).header.deposits.clear();
+    CHECK(engine.ore_supplier(p) == nullptr);
+}
 TEST_CASE("ai: a road edit across a block boundary changes the next layout") {
     LongCity g;
     for (int x = 12; x <= 20; ++x) {
