@@ -122,6 +122,14 @@ std::uint32_t Engine::demand(const City& c, std::uint8_t w) const {
 }
 
 std::uint32_t Engine::supply(const City& c, std::uint8_t ware) const {
+    const bool reuse = m_in_tick && rivals();
+    if (reuse) {
+        for (const Supply& entry : m_supply) {
+            if (entry.island == c.island && entry.city == c.index && entry.ware == ware) {
+                return entry.rate;
+            }
+        }
+    }
     const IslandMap& map = island_of(c.island).map;
     std::uint64_t sum = 0;
     for (const Production& pr : m_world.productions()) {
@@ -143,7 +151,11 @@ std::uint32_t Engine::supply(const City& c, std::uint8_t ware) const {
             sum += m_sheet.producer(*b)->output / 2;  // TODO(P2.4): half the full rate, a guess
         }
     }
-    return static_cast<std::uint32_t>(std::min<std::uint64_t>(sum, 0xFFFFFFFFU));
+    const auto rate = static_cast<std::uint32_t>(std::min<std::uint64_t>(sum, 0xFFFFFFFFU));
+    if (reuse) {
+        m_supply.push_back({c.island, c.index, ware, rate});
+    }
+    return rate;
 }
 
 bool Engine::food_short(const City& c) const {
