@@ -3712,3 +3712,176 @@ TEST_CASE("ai defense: troops for a colony leave home's own defence behind when 
     CHECK(boarding(false) == 4);
     CHECK(boarding(true) == 3);
 }
+
+namespace {
+
+/// Ship safety: the computer's Kontor on island 0, armed ships of both players (6 cannons, whole
+/// hull) placed with ship(), a war set with war(), then one logistics pass().
+struct SeaBoard {
+    Coast a;
+    sim::ai::AiPlayer p;
+
+    SeaBoard() {
+        a.figures = make_figures(true);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+    }
+    std::uint32_t ship(sim::PlayerId owner, std::uint32_t x, std::uint32_t y) {
+        sim::Ship sh = sim::make_ship("Ship", x, y, kShipFigure, owner, 2);
+        sh.cargo.resize(4);
+        sh.cannons = 6;
+        sh.health = 50 * 32;
+        a.world.add_ship(sh);
+        const std::uint32_t id = a.world.ships().back().id;
+        if (owner == kComputer) {
+            p.ships.emplace_back().id = id;
+        }
+        return id;
+    }
+    /// `peace`: the treaty the computer holds towards the human (Offered: it offered peace after
+    /// its war, as end_war does).
+    void war(sim::Treaty peace = sim::Treaty::None) {
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        if (peace == sim::Treaty::Offered) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kComputer, kHuman, sim::Treaty::Offered, a.world.time_ms()));
+        }
+    }
+    /// One logistics pass, or with `stop` only stop_ship on that ship.
+    void pass(std::uint32_t stop = 0) {
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        if (stop != 0) {
+            engine.stop_ship_for(p, *a.world.ship(stop));
+        } else {
+            engine.logistics_for(p);
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai ships: an unarmed ship sent home past an enemy at war it does not outgun makes for a safe own port") {
+    // send_to_city, the common way home (a new ship from the yard, a worn patrol): an armed enemy at
+    // war lies off the home Kontor, none off the colony on island 1. An unarmed ship goes to the
+    // colony, or stops where it is without one; an armed one that outguns the enemy goes home.
+    const auto order_after = [](std::uint8_t cannons, bool colony) {
+        SeaBoard b;
+        if (colony) {
+            b.a.build(kKontor, 2, 14, kComputer, 1);
+        }
+        const std::uint32_t own = b.ship(kComputer, 55, 45);
+        b.a.world.ship(own)->cannons = cannons;
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        b.a.world.ship(b.ship(kHuman, 20, 45))->health = 50 * 16;  // 21 tiles off home, half sunk
+        b.war();
+        sim::Simulation s(b.a.world, b.a.buildings, b.a.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        engine.send_to_city_for(b.p, *b.a.world.ship(own), *b.a.world.city(0, 0));
+        return b.a.world.ship(own)->order;
+    };
+    CHECK(order_after(0, true) == sim::Target::city_of(1, 1));
+    CHECK(order_after(0, false).empty());
+    CHECK(order_after(6, true) == sim::Target::city_of(0, 0));
+}
+
+TEST_CASE("ai ships: a ship at sea turns for a safe own port when an enemy it does not outgun nears its port") {
+    // Freight sinkings (naval bench): the danger is weighed when a run starts, and a war or a pirate
+    // that came up after departure sank the ship on the way. A supply ship at sea on its way home
+    // (route stop 1), or one taking soldiers home (mission 2), and an armed enemy at war now off the
+    // home Kontor, none off the colony on island 1: an unarmed ship turns for the colony and is held
+    // there; an armed one that outguns the enemy sails on.
+    const auto after = [](std::uint8_t cannons, bool troops) {
+        SeaBoard b;
+        b.a.build(kKontor, 2, 14, kComputer, 1);
+        const std::uint32_t own = b.ship(kComputer, 55, 45);
+        sim::Ship& s = *b.a.world.ship(own);
+        s.cannons = cannons;
+        if (troops) {
+            for (std::size_t k = 0; k < 2; ++k) {
+                s.cargo[k].ware = assets::unit_ware(kSword);
+                s.cargo[k].amount = sim::kHoldCapacity;
+            }
+            s.order = sim::Target::city_of(0, 0);
+            s.target = s.order;
+            b.p.ships.back().mission = 2;
+        } else {
+            s.cargo[0].ware = b.a.buildings.food_ware();
+            s.cargo[0].amount = 10 * 32;
+            s.route.stops[0].target = sim::Target::city_of(1, 1);
+            s.route.stops[1].target = sim::Target::city_of(0, 0);
+            s.route.current = 1;
+            s.route.active = true;
+            s.route.one_way = true;
+            s.order = sim::Target::city_of(0, 0);
+            s.target = s.order;
+            b.p.ships.back().supply = true;
+        }
+        b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+        b.a.world.ship(b.ship(kHuman, 20, 45))->health = 50 * 16;  // 21 tiles off home, half sunk
+        b.war();
+        b.pass();
+        const sim::Ship& after_pass = *b.a.world.ship(own);
+        return std::tuple{after_pass.order, after_pass.route.active, b.p.ships.front().cooldown != 0};
+    };
+    for (const bool troops : {false, true}) {
+        CHECK((after(0, troops) == std::tuple{sim::Target::city_of(1, 1), false, true}));
+        CHECK((after(6, troops) == std::tuple{sim::Target::city_of(0, 0), !troops, false}));
+    }
+}
+
+TEST_CASE("ai ships: a supply ship with the enemy already beside it sails on, it does not turn for a port") {
+    // Bench s11: eight ships that turned for a safe port with the enemy beside them sank on the way
+    // there. An unarmed supply ship on its way home beside an armed enemy at war that also lies off
+    // home (21 tiles), the colony on island 1 out of its reach: the ship sails on.
+    SeaBoard b;
+    b.a.build(kKontor, 2, 14, kComputer, 1);
+    const std::uint32_t own = b.ship(kComputer, 22, 45);
+    sim::Ship& s = *b.a.world.ship(own);
+    s.cannons = 0;
+    s.cargo[0].ware = b.a.buildings.food_ware();
+    s.cargo[0].amount = 10 * 32;
+    s.route.stops[0].target = sim::Target::city_of(1, 1);
+    s.route.stops[1].target = sim::Target::city_of(0, 0);
+    s.route.current = 1;
+    s.route.active = true;
+    s.route.one_way = true;
+    s.order = sim::Target::city_of(0, 0);
+    s.target = s.order;
+    b.p.ships.back().supply = true;
+    b.ship(kComputer, 95, 47);  // armed, far off: the computer guesses others' guns by its own
+    b.a.world.ship(b.ship(kHuman, 20, 45))->health = 50 * 16;
+    b.war();
+    b.pass();
+    CHECK(b.a.world.ship(own)->order == sim::Target::city_of(0, 0));
+    CHECK(b.a.world.ship(own)->route.active);
+}
+
+TEST_CASE("ai ships: a ship held in port waits its full number of logistics passes, whatever the fleet") {
+    // The supply pick and the patrol pick both counted the wait down, the latter once per city short of
+    // patrols: 15 passes were over after 8 to 13. Other idle ships change which picks run.
+    for (const std::uint32_t others : {0U, 1U, 2U}) {
+        SeaBoard b;
+        b.a.build(kKontor, 2, 14, kComputer, 1);
+        b.p.cities = 2;
+        const std::uint32_t own = b.ship(kComputer, 55, 45);
+        sim::Ship& s = *b.a.world.ship(own);
+        s.cargo[0].ware = b.a.buildings.food_ware();
+        s.cargo[0].amount = 10 * 32;
+        b.p.ships.back().cooldown = 15;
+        for (std::uint32_t i = 0; i < others; ++i) {
+            b.ship(kComputer, 95, 47 + 3 * i);
+        }
+        for (int pass = 1; pass <= 15; ++pass) {
+            b.pass();
+            CHECK(b.p.ships.front().cooldown == 15 - pass);
+            CHECK((pass == 15 || (b.a.world.ship(own)->order.empty() && !b.a.world.ship(own)->route.active)));
+        }
+    }
+}

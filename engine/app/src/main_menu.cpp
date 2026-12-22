@@ -27,7 +27,8 @@ namespace {
 
 // BASE.GAD: the buttons from the top (IDHAUPT + 2 ...). The History Edition has a sixth one,
 // "Options" (its own graphics settings) after Multiplayer, so the ones below it count one further.
-// Open1602 shows its window "Einstellungen" for it (display_menu.hpp).
+// Open1602 shows its window "Einstellungen" for it (display_menu.hpp); where BASE.GAD has no such
+// button, one of Open1602's own opens it (kSettingsButton).
 constexpr std::int32_t kSingle = 30002;
 constexpr std::int32_t kMulti = 30003;
 constexpr std::int32_t kCredits = 30004;
@@ -35,11 +36,14 @@ constexpr std::int32_t kIntro = 30005;
 constexpr std::int32_t kQuit = 30006;
 constexpr std::int32_t kHistoryOptions = 30004;
 constexpr std::int32_t kHistoryQuit = 30007;
-// Open1602's own button on BASE.GAD's screen, below the original's.
+// Open1602's own buttons on BASE.GAD's screen, below the original's and left of the picture frame
+// (its corner starts at x = 500).
 constexpr std::int32_t kModsButton = 1;
-constexpr ui::Rect kModsButtonRect{24, 714, 160, 38};
+constexpr ui::Rect kModsButtonRect{24, 714, 148, 38};
 constexpr std::int32_t kEditorButton = 2;
-constexpr ui::Rect kEditorButtonRect{192, 714, 160, 38};
+constexpr ui::Rect kEditorButtonRect{180, 714, 148, 38};
+constexpr std::int32_t kSettingsButton = 4;
+constexpr ui::Rect kSettingsButtonRect{336, 714, 148, 38};
 /// Bottom right, below the picture frame (video_frame() ends at 726).
 constexpr std::int32_t kUpdatesButton = 3;
 constexpr ui::Rect kUpdatesButtonRect{840, 729, 160, 36};
@@ -1155,6 +1159,9 @@ void MainMenu::layout_base_form() {
     m_base_form.clear();
     m_base_form.button(kModsButton, kModsButtonRect, ui::tr("menu.mods"));
     m_base_form.button(kEditorButton, kEditorButtonRect, ui::tr("menu.editor"));
+    if (!m_history_buttons) {
+        m_base_form.button(kSettingsButton, kSettingsButtonRect, ui::tr("display.title"));
+    }
     // A newer version is shown on the button itself, highlighted.
     const Updater::Status& update = m_update_model.status;
     const bool newer = update.phase == Updater::Phase::Available || update.phase == Updater::Phase::Downloading ||
@@ -1261,6 +1268,11 @@ std::vector<MenuEvent> MainMenu::mouse(std::int32_t x, std::int32_t y, bool down
         }
         if (clicked == kEditorButton) {
             out.push_back(MenuEvent{MenuEvent::Kind::Editor});
+            return out;
+        }
+        if (clicked == kSettingsButton) {
+            m_base_form.forget_mouse();  // under the window it is not highlighted
+            out.push_back(MenuEvent{MenuEvent::Kind::Display});
             return out;
         }
     }
