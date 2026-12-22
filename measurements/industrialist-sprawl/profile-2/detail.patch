@@ -1,0 +1,278 @@
+diff --git a/engine/sim/src/ai/ai_core.cpp b/engine/sim/src/ai/ai_core.cpp
+index 75d079d7..00a3eeda 100644
+--- a/engine/sim/src/ai/ai_core.cpp
++++ b/engine/sim/src/ai/ai_core.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ //
+ // Scheduler, task stack, root task and (re)initialisation of the computer players.
++#include "detail2.hpp"
+ #include <algorithm>
+ #include <chrono>
+ #include <cstdarg>
+@@ -56,6 +57,7 @@ Engine::Engine(Simulation& sim, State& state)
+ }
+
+ CommandResult Engine::execute(const Command& command) {
++    detail2::seen.clear(); detail2::Timer timer(14);
+     // Open1602 (gate f45: 3 ships sunk by pirates 2 to 33 s after a new order struck the white flag
+     // with the pirate 6 to 22 tiles off): an improved computer's ship under the flag takes no order
+     // while a pirate is near, whichever task gives it, as a player waits for the pirates to sail off.
+@@ -654,6 +656,7 @@ bool Engine::accepts(const State& state) const {
+ }
+
+ void Engine::tick(std::uint32_t dt_ms) {
++    detail2::seen.clear(); ++detail2::tick; if(detail2::tick==1) std::atexit([]{std::fprintf(stderr,"supply\t%u\t%u\n",detail2::queries,detail2::repeat);});
+     if (!m_state.initialised) {
+         reset();
+     }
+diff --git a/engine/sim/src/ai/ai_military.cpp b/engine/sim/src/ai/ai_military.cpp
+index a9bcf317..74a90bcf 100644
+--- a/engine/sim/src/ai/ai_military.cpp
++++ b/engine/sim/src/ai/ai_military.cpp
+@@ -3,6 +3,7 @@
+ // Military, diplomacy and the pirates' nest of the computer players:
+ // recruiting and guards every 6 s, ship missions with the logistics every 10 s, a look at one
+ // foreign city after every step, the soldiers on one island per tick, the treaties every 30 s.
++#include "detail2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
+@@ -264,6 +265,7 @@ std::uint32_t Engine::weighted_army(PlayerId owner) const {
+ }
+
+ std::uint32_t Engine::army_target(const AiPlayer& p, bool whole) const {
++    detail2::Timer timer(4);
+     // A scenario can ask for a fixed strength instead: a hundred cannons' worth,
+     // on every level.
+     if (player(p).scenario.has(scenario_flag::kFixedArmy)) {
+@@ -320,6 +322,7 @@ std::uint32_t Engine::army_target(const AiPlayer& p, bool whole) const {
+ }
+
+ std::uint32_t Engine::war_party_lacking(const AiPlayer& p) const {
++    detail2::Timer timer(5);
+     const Strategy& st = p.strategy;
+     if (!rivals() || st.war_party == 0 || st.war_target == kNoPlayer) {
+         return 0;
+@@ -388,6 +391,7 @@ bool Engine::in_city_of(PlayerId owner, const Soldier& s) const {
+ }
+
+ std::uint32_t Engine::intruder_strength(const AiPlayer& p) const {
++    detail2::Timer timer(6);
+     if (!rivals()) {
+         return 0;
+     }
+@@ -654,6 +658,7 @@ std::uint32_t Engine::free_holds(const Ship& s) const {
+ // Recruiting and guards (every 6 s)
+
+ bool Engine::queue_unit(AiPlayer& p, const CastleEntry& castle, std::uint32_t family) {
++    detail2::Timer timer(13);
+     // Swordsmen and cavalry one at a time per castle, the others may stack.
+     const CostBuilding* b = nullptr;
+     const std::uint16_t island = p.castle_island.value_or(0);
+@@ -696,6 +701,7 @@ bool Engine::queue_unit(AiPlayer& p, const CastleEntry& castle, std::uint32_t fa
+ }
+
+ bool Engine::guard_post(AiPlayer& p, City& c, CityPlan& r, std::int32_t& x, std::int32_t& y, bool& at_yard) {
++    detail2::Timer timer(11);
+     // The markets of the city in turn, then the own shipyard.
+     const auto market_at = [&](std::int32_t mx, std::int32_t my) {
+         const Tile t = tile(c.island, mx, my);
+@@ -792,6 +798,7 @@ void Engine::guard(AiPlayer& p, City& c, std::int32_t x, std::int32_t y, std::ui
+ }
+
+ bool Engine::market_tower(AiPlayer& p, City& c, std::int32_t mx, std::int32_t my) {
++    detail2::Timer timer(2);
+     // One stone tower beside each market, on a wall or the beach if there is one.
+     const Tile m = tile(c.island, mx, my);
+     const assets::BuildingType* tower = by_id(id::kStoneTower);
+@@ -836,6 +843,7 @@ bool Engine::market_tower(AiPlayer& p, City& c, std::int32_t mx, std::int32_t my
+ }
+
+ void Engine::recruit(AiPlayer& p) {
++    detail2::Task timer(2);
+     // One own city per call.
+     const auto& cities = m_world.cities();
+     if (cities.empty()) {
+@@ -2444,6 +2452,7 @@ std::vector<Ship*> Engine::free_warships(AiPlayer& p) {
+
+ std::pair<std::uint32_t, const Ship*> Engine::hostile_fleet(const AiPlayer& p, std::uint16_t island,
+                                                             std::int32_t ring) const {
++    detail2::Timer timer(8);
+     std::uint32_t war_mounted = 0;
+     std::uint32_t war_most = 0;
+     std::uint32_t merchant_mounted = 0;
+@@ -3169,6 +3178,7 @@ Engine::Convoy Engine::plan_convoy(const AiPlayer& p, const City& t, const City&
+
+ Ship* Engine::best_armed_ship(AiPlayer& p, const Target& ref, std::uint32_t max_same, const City* near_city,
+                               std::uint32_t at_least) {
++    detail2::Timer timer(10);
+     // An armed ship with room, well armed (and healthy, for an improved computer: takes_landing).
+     (void)max_same;
+     for (const ShipNote& n : p.ships) {
+@@ -3445,6 +3455,7 @@ std::uint32_t Engine::expedition_size(const AiPlayer& p, const City& port, bool
+ }
+
+ City* Engine::staging_city(AiPlayer& p) {
++    detail2::Timer timer(7);
+     // Recruits rally at the castle city's Kontor, even if a different city is now home.
+     if (p.castle_island && *p.castle_island != p.home_island && !p.castles.empty()) {
+         const auto& e = p.castles.front();
+@@ -3691,6 +3702,7 @@ bool Engine::raid_strong(std::size_t party, std::size_t needs) noexcept {
+ }
+
+ std::uint32_t Engine::island_threat(const AiPlayer& p, std::uint16_t island) const {
++    detail2::Timer timer(9);
+     std::uint32_t n = 0;
+     const std::vector<PlayerId> enemies = island_enemies(p, island);
+     for (const Soldier& o : m_world.soldiers()) {
+@@ -4388,6 +4400,7 @@ std::vector<std::uint8_t> Engine::walk_reach_to(const AiPlayer& p, const City& c
+ }
+
+ bool Engine::way_out(const AiPlayer& p, std::uint16_t island, const CastleEntry& e) const {
++    detail2::Timer timer(3);
+     // Open1602 (F4): units released from a castle step out on the cell next to it the engine
+     // picks and walk to the rally point, the Kontor. Where trees, walls or buildings close that
+     // cell off from the Kontor, they would stand there for good: they stay in the castle instead.
+diff --git a/engine/sim/src/ai/ai_settle.cpp b/engine/sim/src/ai/ai_settle.cpp
+index ae92f013..d14a0385 100644
+--- a/engine/sim/src/ai/ai_settle.cpp
++++ b/engine/sim/src/ai/ai_settle.cpp
+@@ -3,6 +3,7 @@
+ // Founding cities: the island search, the free land
+ // test (task 2), the Kontor site and the free cargo (task 3), the landing (task 4), later colonies
+ // and giving a city up (task 0x2E).
++#include "detail2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <cstdlib>
+@@ -1046,6 +1047,7 @@ void Engine::free_colony_cargo(AiPlayer& p, Ship& ship, bool computer) {
+ bool Engine::open_sea_ahead(std::uint16_t island, std::int32_t x, std::int32_t y, std::uint32_t width,
+                             std::uint32_t height, std::uint8_t rotation,
+                             std::pair<std::int32_t, std::int32_t>* first_water) const {
++    detail2::Timer timer(1);
+     // From the beach of a candidate, every tile towards the water out to the edge of
+     // the island's rectangle must be sea, so that a ship can reach the site from outside. Without
+     // it the computer can pick the shore of a lake inside the island, which its ship never
+@@ -1145,6 +1147,7 @@ const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) c
+ }
+
+ const std::vector<std::uint8_t>& Engine::wide_sea_joined(std::uint16_t island) const {
++    detail2::Timer timer(0);
+     // Open1602 (feedback 22): the water tiles of the island's rectangle a ship reaches from outside
+     // it without passing a channel one tile wide, by tile index: flooded over squares of two by two
+     // sailable tiles from those that reach beyond the rectangle; a tile of a square reached is
+@@ -2698,6 +2701,7 @@ void Engine::task_abandon(AiPlayer& p) {
+ }
+
+ std::optional<Engine::KontorSite> Engine::further_kontor_site(const AiPlayer& p) const {
++    detail2::Task timer(1);
+     const City* c = current_city(p);
+     const assets::BuildingType* kontor = by_id(id::kKontor1);
+     if (c == nullptr || kontor == nullptr) {
+@@ -2743,6 +2747,7 @@ std::optional<Engine::KontorSite> Engine::further_kontor_site(const AiPlayer& p)
+     if (queue.empty()) {
+         return std::nullopt;
+     }
++    { detail2::Timer flood(16);
+     for (std::size_t i = 0; i < queue.size(); ++i) {
+         const auto [x, y] = queue[i];
+         for (std::int32_t dy = -1; dy <= 1; ++dy) {
+@@ -2758,6 +2763,7 @@ std::optional<Engine::KontorSite> Engine::further_kontor_site(const AiPlayer& p)
+             }
+         }
+     }
++    }
+     // Water out of reach within the margin lies farther still.
+     const auto far = [&](std::int32_t ix, std::int32_t iy) {
+         const std::int32_t d = steps[at(static_cast<std::int32_t>(isl.x) + ix, static_cast<std::int32_t>(isl.y) + iy)];
+@@ -2781,7 +2787,7 @@ std::optional<Engine::KontorSite> Engine::further_kontor_site(const AiPlayer& p)
+         return water;
+     };
+     constexpr std::int32_t kNear = 12;  // producers counted around a site
+-    const auto producers = [&](std::int32_t cx, std::int32_t cy) {
++    const auto producers = [&](std::int32_t cx, std::int32_t cy) { detail2::Timer producer_time(18);
+         std::int32_t n = 0;
+         for (std::int32_t y = cy - kNear; y <= cy + kNear; ++y) {
+             for (std::int32_t x = cx - kNear; x <= cx + kNear; ++x) {
+@@ -2818,7 +2824,7 @@ std::optional<Engine::KontorSite> Engine::further_kontor_site(const AiPlayer& p)
+                     order.player = p.player;
+                     order.island = p.island;
+                     order.items.push_back(BuildItem{kontor->id, ox, oy, 0, 0});
+-                    const BuildPlan plan = plan_build(m_world, m_buildings, order);
++                    const BuildPlan plan = [&]{ detail2::Timer plan_time(17); return plan_build(m_world, m_buildings, order); }();
+                     const PlannedBuild& item = plan.items.front();
+                     switch (item.refusal) {
+                         case BuildRefusal::None:
+diff --git a/engine/sim/src/ai/ai_strategy.cpp b/engine/sim/src/ai/ai_strategy.cpp
+index 2cae73d6..dea781cd 100644
+--- a/engine/sim/src/ai/ai_strategy.cpp
++++ b/engine/sim/src/ai/ai_strategy.cpp
+@@ -4,6 +4,7 @@
+ // drawn once per game, and every half to whole minute a look at every rival, human or computer,
+ // which gives a stance towards each and the computer's goal for now. The goal and the character
+ // steer the army target, the gold a colony waits for and the peace offers among computers.
++#include "detail2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <cstdint>
+@@ -509,6 +510,7 @@ bool Engine::war_economy(const AiPlayer& p) const {
+ }
+
+ std::int32_t Engine::army_budget(const AiPlayer& p) const {
++    detail2::Timer timer(15);
+     const Strategy& st = p.strategy;
+     if (st.war_arming && st.war_target == kNoPlayer) {
+         return arming_budget(p);
+diff --git a/engine/sim/src/ai/ai_world.cpp b/engine/sim/src/ai/ai_world.cpp
+index 3ac2540b..e7f98e16 100644
+--- a/engine/sim/src/ai/ai_world.cpp
++++ b/engine/sim/src/ai/ai_world.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ //
+ // What the computer players read from the world: tiles, cities, land, money.
++#include "detail2.hpp"
+ #include <algorithm>
+
+ #include "ai_engine.hpp"
+@@ -122,6 +123,7 @@ std::uint32_t Engine::demand(const City& c, std::uint8_t w) const {
+ }
+
+ std::uint32_t Engine::supply(const City& c, std::uint8_t ware) const {
++    ++detail2::queries; detail2::repeat+=!detail2::seen.insert((unsigned(c.island)<<16)|(unsigned(c.index)<<8)|ware).second;
+     const IslandMap& map = island_of(c.island).map;
+     std::uint64_t sum = 0;
+     for (const Production& pr : m_world.productions()) {
+diff --git a/engine/sim/src/ai/detail2.hpp b/engine/sim/src/ai/detail2.hpp
+new file mode 100644
+index 00000000..c406f009
+--- /dev/null
++++ b/engine/sim/src/ai/detail2.hpp
+@@ -0,0 +1,26 @@
++#pragma once
++#include <chrono>
++#include <cstdio>
++#include <unordered_set>
++namespace detail2 {
++using Clock = std::chrono::steady_clock;
++inline long long totals[20]{}, calls[20]{};
++inline int mode=0;
++inline std::unordered_set<unsigned> seen;
++inline unsigned queries=0,repeat=0,tick=0;
++struct Timer {
++ int index; bool used; Clock::time_point start;
++ explicit Timer(int i):index(i),used(mode!=0){if(used)start=Clock::now();}
++ ~Timer(){if(used){totals[index]+=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count(); ++calls[index];}}
++};
++struct Task {
++ Clock::time_point start;
++ Task(int m){mode=m;for(int i=0;i<20;++i)totals[i]=calls[i]=0;start=Clock::now();}
++ ~Task(){
++ auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-start).count();
++ std::fprintf(stderr,"%u\t%d\t%lld",tick,mode,(long long)ns);
++ for(int i=0;i<20;++i)std::fprintf(stderr,"\t%lld\t%lld",calls[i],totals[i]);
++ std::fprintf(stderr,"\n"); mode=0;
++ }
++};
++}

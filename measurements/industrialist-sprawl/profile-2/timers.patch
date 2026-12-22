@@ -1,0 +1,1603 @@
+diff --git a/engine/sim/include/o1602/sim/pathfinding.hpp b/engine/sim/include/o1602/sim/pathfinding.hpp
+index be2fbd83..c2a82890 100644
+--- a/engine/sim/include/o1602/sim/pathfinding.hpp
++++ b/engine/sim/include/o1602/sim/pathfinding.hpp
+@@ -16,6 +16,7 @@
+ // original's.
+ #pragma once
+
++#include "o1602/sim/profile2.hpp"
+ #include <array>
+ #include <cstdint>
+ #include <optional>
+@@ -134,6 +135,7 @@ public:
+     /// acceptance the caller can still build a path to a remembered tile.
+     template <class Goal>
+     std::optional<TilePos> search(TilePos start, Goal&& goal) {
++        profile2::Scope profiler(154);
+         if (!start_search(start)) {
+             return std::nullopt;
+         }
+diff --git a/engine/sim/include/o1602/sim/profile2.hpp b/engine/sim/include/o1602/sim/profile2.hpp
+new file mode 100644
+index 00000000..0c9fe58f
+--- /dev/null
++++ b/engine/sim/include/o1602/sim/profile2.hpp
+@@ -0,0 +1,83 @@
++#pragma once
++#include <chrono>
++#include <cstdio>
++#include <cstdint>
++#include <algorithm>
++#include <cstdlib>
++
++namespace profile2 {
++using Clock = std::chrono::steady_clock;
++using N = long long;
++struct Row {
++    N calls{}, incl{}, self{}, peak{};
++    void add(const Row& r) {
++        calls+=r.calls; incl+=r.incl; self+=r.self; peak=std::max(peak,r.peak);
++    }
++};
++inline const char* labels[]={"Simulation::tick_timed","Engine::tick","Engine::colony_plan","Engine::project_city","Engine::task_survey","Engine::plan_strategy","Engine::city_costs","Engine::gold_budget","Engine::outflow","Engine::reliable_income","Engine::task_building","Engine::task_farm","Engine::task_workshop","Engine::task_houses","Engine::task_public","Engine::task_market","Engine::task_claim_land","Engine::task_kontor_more","Engine::task_mine","Engine::task_fisher","Engine::mine_roads","Engine::task_shipyard","Engine::task_shipyard_upgrade","Engine::task_military","Engine::task_denkmal","Engine::task_pirate_houses","Engine::task_kontor_upgrade","Engine::task_paving","Engine::task_towers","Engine::task_roads","Engine::task_layout","Engine::sweep","Engine::execute","Engine::step","Engine::run_task","Engine::check_city_loss","Engine::root","Engine::land_use","Engine::logistics","Engine::patrol_route","Engine::supply_source","Engine::supply_wares","Engine::cart_supply","Engine::supply_load","Engine::supply_ships_for","Engine::supply_need","Engine::supply_destination","Engine::home_supply_route","Engine::supply_ships_wanted","Engine::own_ships","Engine::watch_fights","Engine::guard_post","Engine::guard","Engine::recruit","Engine::plan_landing","Engine::plan_shelling","Engine::attack_fleet","Engine::fleet_defense","Engine::plan_convoy","Engine::raid_outpost","Engine::target_scan","Engine::attack_orders","Engine::attack_targets","Engine::defend","Engine::island_controller","Engine::diplomacy","Engine::overview","Engine::task_develop","Engine::civil_income","Engine::net_income","Engine::houses_wanted","Engine::first_need","Engine::run_stage","Engine::plan_building","Engine::package_chains","Engine::upgrade_materials","Engine::growth_materials","Engine::growth_capital","Engine::district_services","Engine::develop_district","Engine::colony_island_open","Engine::colony_reachable","Engine::task_settle_area","Engine::site_counts","Engine::task_settle_site","Engine::task_settle_land","Engine::raw_colony_value","Engine::search_pause","Engine::colony_candidates","Engine::choose_colony_crop","Engine::colony_chain","Engine::colony_deficit","Engine::want_colony","Engine::task_abandon","Engine::build_segments","Engine::plan_zone","Engine::choose_district","Engine::search_houses","Engine::search_workshop","Engine::search_stonemason","Engine::search_farm","Engine::search_grain","Engine::search_hunter","Engine::search_market","Engine::search_claim","Engine::search_public","Engine::search_military","Engine::search_denkmal","Engine::search_pirate_houses","Engine::search_fisher","Engine::search_shipyard","Engine::expand_frontier","Engine::claim_by_path","Engine::farm_by_path","Engine::develop_mine","Engine::rearm_mines","Engine::mine_path","Engine::join_path","Engine::search_mine","Engine::search_mine_wide","Engine::war_plan","Engine::supply","Engine::food_short","Engine::free_land","Simulation::vision_step","Simulation::diplomacy_step","Simulation::growth_step","Simulation::production_step","Simulation::cities_step","Simulation::city_events_step","Simulation::blueprints_step","Simulation::statistics_step","Simulation::houses_step","Simulation::upkeep_step","Simulation::disasters_step","Simulation::islands_step","Simulation::volcanoes_step","Simulation::computers_step","Simulation::combat_step","Simulation::ships_step","Simulation::soldiers_step","Simulation::logistics_step","SeaMap::rebuild","SeaPlanner::plan","SeaPlanner::plan_route","LandMap::rebuild","LandPlanner::plan","PathFinder::begin","Fleet::build_squares","Fleet::plan","Logistics::tick","Logistics::plan_deer","collapse_market_ruins","running_costs","PathFinder::search"};
++constexpr int count=sizeof(labels)/sizeof(*labels);
++inline Row all[count], cur[count];
++inline bool active=false;
++inline unsigned reviews=0;
++inline int depth=0;
++inline N children[128];
++inline unsigned city_seq=0;
++inline N city_calls=0, city_samples=0, city_ns=0, empty_ns=0;
++inline N ns(Clock::duration d){return std::chrono::duration_cast<std::chrono::nanoseconds>(d).count();}
++struct Scope {
++    int id;
++    Clock::time_point start;
++    explicit Scope(int i):id(active?i:-1) {
++        if(id<0)return;
++        if(++depth>=128)std::abort();
++        children[depth]=0;
++        start=Clock::now();
++    }
++    ~Scope(){
++        if(id<0)return;
++        N n=ns(Clock::now()-start);
++        auto& r=cur[id];
++        ++r.calls; r.incl+=n; r.self+=n-children[depth]; r.peak=std::max(r.peak,n);
++        children[--depth]+=n;
++    }
++};
++// Subsample the tiny binary search. Never subtract an extrapolated cost from parent scopes.
++struct CitySample {
++    bool sample;
++    Clock::time_point start;
++    CitySample():sample(false){
++        if(!active)return;
++        ++city_calls;
++        city_seq=city_seq*1664525u+1013904223u;
++        sample=(city_seq>>25)==0;
++        if(sample)start=Clock::now();
++    }
++    ~CitySample(){
++        if(!sample)return;
++        city_ns+=ns(Clock::now()-start);
++        auto t=Clock::now(); empty_ns+=ns(Clock::now()-t); ++city_samples;
++    }
++};
++inline void emit(const char* type, int i, Row r){
++    std::fprintf(stderr,"%s\t%s\t%lld\t%lld\t%lld\t%lld\n",type,labels[i],r.calls,r.incl,r.self,r.peak);
++}
++inline void begin(){
++    std::fill_n(cur,count,Row{});
++    reviews=0; children[0]=0; active=true;
++}
++inline void finish(std::size_t tick,double cpu){
++    active=false;
++    if(depth)std::abort();
++    const auto wall=cur[0].incl;
++    bool slow=wall>100000000 || cpu>100000;
++    std::fprintf(stderr,"T\t%zu\t%lld\t%.1f\t%u\t%lld\t%lld\t%lld\t%lld\t%lld\n",tick,wall,cpu,reviews,cur[1].incl,cur[2].incl,cur[3].incl,cur[4].incl,cur[5].incl);
++    for(int i=0;i<count;++i)if(cur[i].calls){
++        all[i].add(cur[i]);
++        if(slow)emit("S",i,cur[i]);
++    }
++    if(tick==144000){
++        for(int i=0;i<count;++i)emit("A",i,all[i]);
++        std::fprintf(stderr,"C\t%lld\t%lld\t%lld\t%lld\n",city_calls,city_samples,city_ns,empty_ns);
++    }
++}
++}
+diff --git a/engine/sim/src/ai/ai_budget.cpp b/engine/sim/src/ai/ai_budget.cpp
+index b0214287..97aee88b 100644
+--- a/engine/sim/src/ai/ai_budget.cpp
++++ b/engine/sim/src/ai/ai_budget.cpp
+@@ -4,6 +4,7 @@
+ // is made only while the gold, less what plans under way set aside, stays above a cushion now,
+ // when the plan begins to pay and at the horizon. The computer reckons with what it sees in its
+ // own statistics windows, nothing else.
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <array>
+
+@@ -67,6 +68,7 @@ std::uint32_t frontier_markets(const Budget& budget, const Commitment& plan, std
+ }
+
+ const std::vector<std::int32_t>& Engine::city_costs() const {
++    profile2::Scope profiler(6);
+     // All players share one scan until the next command or tick. Outside tick() the world
+     // can change between queries without going through execute().
+     if (!m_in_tick || !rivals() || m_city_costs.empty()) {
+@@ -76,6 +78,7 @@ const std::vector<std::int32_t>& Engine::city_costs() const {
+ }
+
+ Budget Engine::gold_budget(const AiPlayer& p) const {
++    profile2::Scope profiler(7);
+     const Balance& bal = m_world.balance();
+     Budget b;
+     b.cash = player(p).money;
+@@ -105,6 +108,7 @@ Budget Engine::gold_budget(const AiPlayer& p) const {
+ }
+
+ std::int64_t Engine::outflow(const AiPlayer& p) const {
++    profile2::Scope profiler(8);
+     // What the computer pays out a minute without the trade it could do without: the running costs
+     // of its cities, its army's upkeep and the inhabitants' goods it bought, a minute over the
+     // horizon's last minutes (the tab "Handel").
+@@ -136,6 +140,7 @@ std::int64_t Engine::outflow(const AiPlayer& p) const {
+ }
+
+ std::int64_t Engine::reliable_income(const AiPlayer& p) const {
++    profile2::Scope profiler(9);
+     // The taxes a computer can count on: those of its cities whose inhabitants have their food. A
+     // growing city whose taxes pay its outflow keeps no cushion; one whose taxes would fall with a
+     // famine keeps what the outflow takes beyond the rest.
+diff --git a/engine/sim/src/ai/ai_build.cpp b/engine/sim/src/ai/ai_build.cpp
+index 3fe1be43..aa8ec177 100644
+--- a/engine/sim/src/ai/ai_build.cpp
++++ b/engine/sim/src/ai/ai_build.cpp
+@@ -3,6 +3,7 @@
+ // The building tasks of the computer players: each runs its site
+ // search step by step and builds the best site through the normal build order; roads, fields,
+ // the survey of a city (task 8) and the maintenance sweep.
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <optional>
+@@ -546,6 +547,7 @@ std::int32_t Engine::clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y,
+ // The building tasks
+
+ void Engine::task_building(AiPlayer& p, std::uint8_t task) {
++    profile2::Scope profiler(10);
+     if (task == kWoodcutter || task == kGrainFarm || is_farm_task(task)) {
+         task_farm(p, task);
+         return;
+@@ -592,6 +594,7 @@ void Engine::task_building(AiPlayer& p, std::uint8_t task) {
+ }
+
+ void Engine::task_farm(AiPlayer& p, std::uint8_t task) {
++    profile2::Scope profiler(11);
+     const bool done = task == kGrainFarm ? search_grain(p) : search_farm(p, task == kWoodcutter);
+     if (!done) {
+         return;
+@@ -685,6 +688,7 @@ void Engine::task_farm(AiPlayer& p, std::uint8_t task) {
+ }
+
+ void Engine::task_workshop(AiPlayer& p) {
++    profile2::Scope profiler(12);
+     const assets::BuildingType* b = by_id(p.search.building);
+     if (b == nullptr) {
+         pop(p);
+@@ -734,6 +738,7 @@ void Engine::task_workshop(AiPlayer& p) {
+ }
+
+ void Engine::task_houses(AiPlayer& p) {
++    profile2::Scope profiler(13);
+     if (!search_houses(p)) {
+         return;
+     }
+@@ -804,6 +809,7 @@ void Engine::task_houses(AiPlayer& p) {
+ }
+
+ void Engine::task_public(AiPlayer& p, std::uint8_t task) {
++    profile2::Scope profiler(14);
+     const std::optional<PublicTask> def = public_task(slots(), task);
+     CityPlan* r = current_plan(p);
+     if (!def || r == nullptr) {
+@@ -1066,6 +1072,7 @@ bool Engine::service_swap(AiPlayer& p, const PublicTask& def) {
+ }
+
+ void Engine::task_market(AiPlayer& p) {
++    profile2::Scope profiler(15);
+     if (!search_market(p)) {
+         return;
+     }
+@@ -1094,6 +1101,7 @@ void Engine::task_market(AiPlayer& p) {
+ }
+
+ void Engine::task_claim_land(AiPlayer& p) {
++    profile2::Scope profiler(16);
+     if (!search_claim(p)) {
+         return;
+     }
+@@ -1123,6 +1131,7 @@ void Engine::task_claim_land(AiPlayer& p) {
+ }
+
+ void Engine::task_kontor_more(AiPlayer& p) {
++    profile2::Scope profiler(17);
+     pop(p);
+     refund(p);
+     CityPlan* r = current_plan(p);
+@@ -1220,6 +1229,7 @@ std::vector<Catchment> Engine::quarry_circles(const AiPlayer& p, std::uint8_t w)
+ }
+
+ void Engine::task_mine(AiPlayer& p) {
++    profile2::Scope profiler(18);
+     const assets::BuildingType* b = by_id(p.search.building);
+     if (b == nullptr) {
+         pop(p);
+@@ -1336,6 +1346,7 @@ void Engine::task_mine(AiPlayer& p) {
+ }
+
+ void Engine::task_fisher(AiPlayer& p) {
++    profile2::Scope profiler(19);
+     if (!search_fisher(p)) {
+         return;
+     }
+@@ -1392,6 +1403,7 @@ void Engine::join_yard(AiPlayer& p, std::int32_t x, std::int32_t y) {
+ }
+
+ void Engine::mine_roads(AiPlayer& p, const City& c) {
++    profile2::Scope profiler(20);
+     // The carts fetch a mine's goods over open ground too, only slower; a road to it is what a
+     // player lays, and the mine's last piece of road could be refused when it was built. A fisher's
+     // hut likewise: its stub road comes after the hut and fails on gold, and carts do not pass the
+@@ -1447,6 +1459,7 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
+ }
+
+ void Engine::task_shipyard(AiPlayer& p) {
++    profile2::Scope profiler(21);
+     if (!search_shipyard(p)) {
+         return;
+     }
+@@ -1515,6 +1528,7 @@ void Engine::task_shipyard(AiPlayer& p) {
+ }
+
+ void Engine::task_shipyard_upgrade(AiPlayer& p) {
++    profile2::Scope profiler(22);
+     // The big yard where the small one stands (it is demolished first).
+     pop(p);
+     refund(p);
+@@ -1544,6 +1558,7 @@ void Engine::task_shipyard_upgrade(AiPlayer& p) {
+ }
+
+ void Engine::task_military(AiPlayer& p) {
++    profile2::Scope profiler(23);
+     if (!search_military(p)) {
+         return;
+     }
+@@ -1587,6 +1602,7 @@ void Engine::task_military(AiPlayer& p) {
+ }
+
+ void Engine::task_denkmal(AiPlayer& p) {
++    profile2::Scope profiler(24);
+     if (!search_denkmal(p)) {
+         return;
+     }
+@@ -1599,6 +1615,7 @@ void Engine::task_denkmal(AiPlayer& p) {
+ }
+
+ void Engine::task_pirate_houses(AiPlayer& p) {
++    profile2::Scope profiler(25);
+     if (!search_pirate_houses(p)) {
+         return;
+     }
+@@ -1612,6 +1629,7 @@ void Engine::task_pirate_houses(AiPlayer& p) {
+ }
+
+ void Engine::task_kontor_upgrade(AiPlayer& p) {
++    profile2::Scope profiler(26);
+     // The next Kontor in place of the old one.
+     pop(p);
+     refund(p);
+@@ -1633,6 +1651,7 @@ void Engine::task_kontor_upgrade(AiPlayer& p) {
+ }
+
+ void Engine::task_paving(AiPlayer& p) {
++    profile2::Scope profiler(27);
+     // Dirt roads and wooden bridges around the Kontor become stone, ring by ring.
+     pop(p);
+     City* c = current_city(p);
+@@ -1681,6 +1700,7 @@ void Engine::task_paving(AiPlayer& p) {
+ }
+
+ void Engine::task_towers(AiPlayer& p) {
++    profile2::Scope profiler(28);
+     // Towers on the coast around the Kontor, apart from each other, near fish.
+     pop(p);
+     City* c = current_city(p);
+@@ -1773,6 +1793,7 @@ void Engine::task_towers(AiPlayer& p) {
+ // Roads (task 6) and the layout of the runs (task 7)
+
+ void Engine::task_roads(AiPlayer& p) {
++    profile2::Scope profiler(29);
+     pop(p);
+     City* c = current_city(p);
+     if (c == nullptr || !c->warehouse_x || !c->warehouse_y) {
+@@ -1865,6 +1886,7 @@ void Engine::task_roads(AiPlayer& p) {
+ }
+
+ void Engine::task_layout(AiPlayer& p) {
++    profile2::Scope profiler(30);
+     pop(p);
+     build_segments(p);
+     if (p.segments.empty()) {
+@@ -1876,6 +1898,7 @@ void Engine::task_layout(AiPlayer& p) {
+ // Survey (task 8)
+
+ void Engine::task_survey(AiPlayer& p) {
++    profile2::Scope profiler(4);
+     pop(p);
+     City* c = current_city(p);
+     CityPlan* r = current_plan(p);
+@@ -2247,6 +2270,7 @@ bool Engine::relocate_farm(AiPlayer& p, const City& c, CityPlan& r) {
+ }
+
+ void Engine::sweep(AiPlayer& p) {
++    profile2::Scope profiler(31);
+     CityPlan* r = current_plan(p);
+     City* c = current_city(p);
+     if (r == nullptr || c == nullptr || (r->flags & city_flag::kSurveyed) == 0) {
+diff --git a/engine/sim/src/ai/ai_core.cpp b/engine/sim/src/ai/ai_core.cpp
+index 75d079d7..4761b976 100644
+--- a/engine/sim/src/ai/ai_core.cpp
++++ b/engine/sim/src/ai/ai_core.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ //
+ // Scheduler, task stack, root task and (re)initialisation of the computer players.
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <chrono>
+ #include <cstdarg>
+@@ -56,6 +57,7 @@ Engine::Engine(Simulation& sim, State& state)
+ }
+
+ CommandResult Engine::execute(const Command& command) {
++    profile2::Scope profiler(32);
+     // Open1602 (gate f45: 3 ships sunk by pirates 2 to 33 s after a new order struck the white flag
+     // with the pirate 6 to 22 tiles off): an improved computer's ship under the flag takes no order
+     // while a pirate is near, whichever task gives it, as a player waits for the pirates to sail off.
+@@ -654,6 +656,7 @@ bool Engine::accepts(const State& state) const {
+ }
+
+ void Engine::tick(std::uint32_t dt_ms) {
++    profile2::Scope profiler(1);
+     if (!m_state.initialised) {
+         reset();
+     }
+@@ -782,6 +785,7 @@ bool Engine::directs(std::uint32_t ship) const {
+ }
+
+ void Engine::step(AiPlayer& p) {
++    profile2::Scope profiler(33);
+     const std::uint8_t id = top(p);
+     run_task(p);
+     if (id != kRoot && !p.pirates) {
+@@ -791,6 +795,7 @@ void Engine::step(AiPlayer& p) {
+ }
+
+ void Engine::run_task(AiPlayer& p) {
++    profile2::Scope profiler(34);
+     const std::uint8_t id = top(p);
+     if (tutorial() && !p.pirates) {
+         // The tutorial (TIMERS +0xA5): no city check or maintenance, no root task, so
+@@ -951,6 +956,7 @@ bool Engine::city_valid(AiPlayer& p, bool clear) {
+ }
+
+ void Engine::check_city_loss(AiPlayer& p) {
++    profile2::Scope profiler(35);
+     // Fewer cities than at the last init -> start over.
+     if (view(p).own_city_count() < p.cities) {
+         init_player(p);
+@@ -973,6 +979,7 @@ bool Engine::gifts() const {
+ // Root task
+
+ void Engine::root(AiPlayer& p) {
++    profile2::Scope profiler(36);
+     if (p.settle.active) {
+         if (p.settle.sailing) {
+             // The ship is on its way. The original keeps task 4 on the stack meanwhile, so all its
+diff --git a/engine/sim/src/ai/ai_landuse.cpp b/engine/sim/src/ai/ai_landuse.cpp
+index 53198749..30605456 100644
+--- a/engine/sim/src/ai/ai_landuse.cpp
++++ b/engine/sim/src/ai/ai_landuse.cpp
+@@ -2,6 +2,7 @@
+ // Open1602 (PB.3): the land use of a computer's city, derived from the state of the game: its town
+ // zone, the work circles of its producers and what stands on each tile. No decision reads it yet.
+
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <functional>
+ #include <utility>
+@@ -105,6 +106,7 @@ std::vector<Catchment> Engine::work_circles(const AiPlayer& p, std::vector<std::
+ }
+
+ const LandUse& Engine::land_use(const AiPlayer& p) {
++    profile2::Scope profiler(37);
+     CityScans& known = city_scans(p.island, p.city);
+     const std::uint64_t revision = island_revision(p.island);
+     const bool seeded = p.town_seed != 0;
+diff --git a/engine/sim/src/ai/ai_logistics.cpp b/engine/sim/src/ai/ai_logistics.cpp
+index 49e4b653..d19fd7e6 100644
+--- a/engine/sim/src/ai/ai_logistics.cpp
++++ b/engine/sim/src/ai/ai_logistics.cpp
+@@ -3,6 +3,7 @@
+ // The ships of the computer players: every 10 s the repair at the own
+ // shipyard, one supply run that brings goods home, the size of the fleet and new ships, and the
+ // patrols around the own islands (AI_Logistics).
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <cstdlib>
+@@ -290,6 +291,7 @@ void Engine::drop_colony_load(AiPlayer& p, const char* why) {
+ }
+
+ void Engine::logistics(AiPlayer& p) {
++    profile2::Scope profiler(38);
+     // A scenario can keep the computer's ships out of supply and patrols.
+     if (p.pirates || player(p).scenario.has(scenario_flag::kNoFleet)) {
+         // Open1602: the aggressor's colony ship, which want_colony books there too, still times out.
+@@ -840,6 +842,7 @@ std::uint32_t Engine::patrols(AiPlayer& p, std::uint16_t island) {
+ }
+
+ void Engine::patrol_route(AiPlayer& p, Ship& s, std::uint16_t island) {
++    profile2::Scope profiler(39);
+     // The corners of the island's rectangle, a little apart each time, in a loop.
+     const WorldIsland& isl = island_of(island);
+     const std::int32_t r1 = static_cast<std::int32_t>(rng().next() & 3U);
+@@ -911,6 +914,7 @@ bool Engine::tools_critical(const City& c, std::uint8_t w) const {
+
+ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, std::uint8_t w, std::uint32_t* pickup,
+                                                  const Ship* ship, const City* previous, std::uint32_t min_run) {
++    profile2::Scope profiler(40);
+     // An own city on another island with goods to spare, else the cheapest Kontor
+     // of a partner with a trade treaty.
+     const auto& m = m_buildings.materials();
+@@ -1071,6 +1075,7 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
+ }
+
+ std::vector<std::uint8_t> Engine::supply_wares(const AiPlayer& p, const City& home, std::uint32_t* target) const {
++    profile2::Scope profiler(41);
+     std::vector<std::uint8_t> wares{m_buildings.food_ware(), m_buildings.materials().tools,
+                                     m_buildings.materials().bricks, m_buildings.materials().wood, ware::kCloth};
+     *target = 10 * kTon;
+@@ -1124,6 +1129,7 @@ void unloaded_wares(const TradeRoute& route, std::vector<std::uint8_t>& out, con
+ }  // namespace
+
+ void Engine::cart_supply(AiPlayer& p) {
++    profile2::Scope profiler(42);
+     // Open1602's computers: a city buys what it lacks from a partner's city on its own island with
+     // its trade cart, as players do, before a ship sails for it. The original's computers never
+     // send a cart out.
+@@ -1511,6 +1517,7 @@ std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::
+ }
+
+ std::uint32_t Engine::supply_load(AiPlayer& p) {
++    profile2::Scope profiler(43);
+     // What a supply run brings of one ware: half the holds (a run takes two wares), by the
+     // computer's ships on average, at least one hold.
+     std::size_t holds = 0;
+@@ -1525,6 +1532,7 @@ std::uint32_t Engine::supply_load(AiPlayer& p) {
+
+ std::uint32_t Engine::supply_ships_for(AiPlayer& p, const City& to, std::uint8_t w, std::size_t src,
+                                        std::uint32_t seconds) {
++    profile2::Scope profiler(44);
+     // Open1602: as many runs at a time as it takes to bring what the city uses beyond what it
+     // makes while one run sails there and back: its shortfall a minute times the minutes of the
+     // round trip (a minute at each end for the loading), over what one run brings of the ware. From
+@@ -1571,6 +1579,7 @@ std::uint64_t Engine::supply_urgency(const City& c, std::uint8_t w, std::uint32_
+ }
+
+ std::uint64_t Engine::supply_need(AiPlayer& p, const City& c, std::uint8_t only) {
++    profile2::Scope profiler(45);
+     std::uint32_t target = 0;
+     const std::vector<std::uint8_t> wares = supply_wares(p, c, &target);
+     const std::vector<std::uint8_t> routed = routed_wares(p, 0, c);
+@@ -1593,6 +1602,7 @@ std::uint64_t Engine::supply_need(AiPlayer& p, const City& c, std::uint8_t only)
+ }
+
+ City* Engine::supply_destination(AiPlayer& p, City& home) {
++    profile2::Scope profiler(46);
+     // Open1602: an improved computer supplies each of its cities where people live, not the home
+     // city alone: the next ship goes where a ware runs out soonest; the home city keeps its runs
+     // for the rest. While a ware of the home city lasts less than kHomeFirstMinutes, the ship goes
+@@ -1673,6 +1683,7 @@ bool Engine::food_runs_out(AiPlayer& p) {
+ }
+
+ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
++    profile2::Scope profiler(47);
+     // One or two wares the home city lacks, from where they are, one-way home. An improved
+     // computer's runs go to any of its cities (supply_destination); `home` is that city.
+     std::uint32_t target = 0;
+@@ -2048,6 +2059,7 @@ std::uint32_t Engine::supply_buffer(std::uint32_t target, std::uint32_t seconds)
+ }
+
+ std::int32_t Engine::supply_ships_wanted(AiPlayer& p, const City& home) {
++    profile2::Scope profiler(48);
+     // A ship brings two wares. Open1602: an improved computer counts for each ware the runs it
+     // takes at a time (supply_ships_for: what the city lacks a minute against the way there and
+     // back), for a ware it lacks for good as well as for one low in store. At most kMaxSupplyShips.
+diff --git a/engine/sim/src/ai/ai_military.cpp b/engine/sim/src/ai/ai_military.cpp
+index a9bcf317..34bdc4f7 100644
+--- a/engine/sim/src/ai/ai_military.cpp
++++ b/engine/sim/src/ai/ai_military.cpp
+@@ -3,6 +3,7 @@
+ // Military, diplomacy and the pirates' nest of the computer players:
+ // recruiting and guards every 6 s, ship missions with the logistics every 10 s, a look at one
+ // foreign city after every step, the soldiers on one island per tick, the treaties every 30 s.
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <cmath>
+@@ -183,6 +184,7 @@ const Engine::Census* Engine::census() const {
+ }
+
+ std::vector<Ship*> Engine::own_ships(const AiPlayer& p) {
++    profile2::Scope profiler(49);
+     std::vector<Ship*> out;
+     if (const Census* c = census(); c != nullptr && p.player < c->players) {
+         out.reserve(c->own_ships[p.player].size());
+@@ -531,6 +533,7 @@ std::uint32_t Engine::guessed_cannons(const Ship& s, const assets::FigureType& t
+ }
+
+ void Engine::watch_fights() {
++    profile2::Scope profiler(50);
+     // Open1602 (G5/B): what a fight at sea shows of a ship's cannons, a warship's or a merchant
+     // ship's. A ship without cannons never fires, and a hit's damage tells the step of cannon_factor
+     // it fired with. A ship shot at within its own range that stands, has no order and no white flag
+@@ -696,6 +699,7 @@ bool Engine::queue_unit(AiPlayer& p, const CastleEntry& castle, std::uint32_t fa
+ }
+
+ bool Engine::guard_post(AiPlayer& p, City& c, CityPlan& r, std::int32_t& x, std::int32_t& y, bool& at_yard) {
++    profile2::Scope profiler(51);
+     // The markets of the city in turn, then the own shipyard.
+     const auto market_at = [&](std::int32_t mx, std::int32_t my) {
+         const Tile t = tile(c.island, mx, my);
+@@ -755,6 +759,7 @@ bool Engine::guard_takes(const Soldier& s, const Target& post) const {
+ }
+
+ void Engine::guard(AiPlayer& p, City& c, std::int32_t x, std::int32_t y, std::uint32_t n, bool castle_island) {
++    profile2::Scope profiler(52);
+     // Soldiers beyond the reserve at the Kontor go to the post.
+     std::vector<Soldier*> near = soldiers_near(p.player, c, 8, 16);
+     // A home port without a castle otherwise sends the entire boarding party to a guard post.
+@@ -836,6 +841,7 @@ bool Engine::market_tower(AiPlayer& p, City& c, std::int32_t mx, std::int32_t my
+ }
+
+ void Engine::recruit(AiPlayer& p) {
++    profile2::Scope profiler(53);
+     // One own city per call.
+     const auto& cities = m_world.cities();
+     if (cities.empty()) {
+@@ -1765,6 +1771,7 @@ std::optional<Target> Engine::surprise_beach(const AiPlayer& p, const City& t) c
+ }
+
+ void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
++    profile2::Scope profiler(54);
+     // A beach near the target's markets, away from its towers and soldiers.
+     const City* t = param_city(n.param);
+     if (t == nullptr || t->owner == p.player || building_count(*t) <= 3 ||
+@@ -1923,6 +1930,7 @@ std::vector<Engine::TowerCover> Engine::towers_over_way(const AiPlayer& p, const
+
+ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const std::vector<TowerCover>& towers,
+                                        const std::vector<Ship*>& fleet, const Ship* troops) const {
++    profile2::Scope profiler(55);
+     // Merlin's rule (plan "Landungstruppen und Türme", 2026-11-19): a fleet big enough to wreck
+     // the towers, so that the landing loses no soldiers; ships may be lost while the damage is
+     // worth more than the own losses. In gold from the game's data: the towers' build value and the
+@@ -2402,6 +2410,7 @@ bool Engine::shells_from_water(const Ship& s, std::uint16_t island, std::uint32_
+ }
+
+ std::vector<Ship*> Engine::attack_fleet(AiPlayer& p) {
++    profile2::Scope profiler(56);
+     std::vector<Ship*> landing = landing_ships(p);
+     const Ship* troops = landing.empty() ? nullptr : landing.front();
+     std::vector<Ship*> fleet;
+@@ -2531,6 +2540,7 @@ bool Engine::sails_safe(const AiPlayer& p, const Ship& s, std::pair<std::int32_t
+ }
+
+ void Engine::fleet_defense(AiPlayer& p) {
++    profile2::Scope profiler(57);
+     // Open1602 (step 6): a hostile fleet off an own island. The free healthy armed ships
+     // (free_warships: no supply run, no mission) meet it all together when they outgun it
+     // (ship_strength, the seen cannons), instead of meeting it one by one on patrol; against a
+@@ -3136,6 +3146,7 @@ bool Engine::supply_run_urgent(const AiPlayer& p, const Ship& s) const {
+ Engine::Convoy Engine::plan_convoy(const AiPlayer& p, const City& t, const City& home,
+                                    const std::vector<TowerCover>& towers, const std::vector<Ship*>& ships,
+                                    std::pair<std::int32_t, std::int32_t> from) {
++    profile2::Scope profiler(58);
+     // Ship by ship: the soldiers aboard them and those at home their free holds take (as they
+     // board, soldiers_near), until these storm the towers, or no more soldiers are at home for
+     // another ship. A ship back from a called-off landing still has its party aboard (takes_landing).
+@@ -3567,6 +3578,7 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship*
+ }
+
+ void Engine::raid_outpost(AiPlayer& p, const City& t) {
++    profile2::Scope profiler(59);
+     // A warship shells the Kontor of a tiny outpost.
+     if (m_world.diplomacy().relation(p.player, t.owner).peace == Treaty::Signed || !t.warehouse_x || !t.warehouse_y) {
+         return;
+@@ -3595,6 +3607,7 @@ void Engine::raid_outpost(AiPlayer& p, const City& t) {
+ }
+
+ void Engine::target_scan(AiPlayer& p) {
++    profile2::Scope profiler(60);
+     const auto& cities = m_world.cities();
+     if (cities.empty()) {
+         return;
+@@ -3794,6 +3807,7 @@ bool Engine::may_add_unit(bool below_core, std::int64_t money, std::int32_t next
+ }
+
+ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies) {
++    profile2::Scope profiler(61);
+     bool ordered = false;
+     // A hostile city: the group with the most soldiers goes for its markets, its Kontor,
+     // its houses. Without one: the soldiers meet the largest enemy group with a quarter more.
+@@ -4231,6 +4245,7 @@ void Engine::fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n) {
+ }
+
+ std::vector<std::pair<std::int32_t, std::int32_t>> Engine::attack_targets(const City& c) const {
++    profile2::Scope profiler(62);
+     // What a landing goes for: the markets, or the Kontor of a small city (by origin).
+     std::vector<std::pair<std::int32_t, std::int32_t>> targets;
+     const IslandMap& map = island_of(c.island).map;
+@@ -4758,6 +4773,7 @@ std::optional<std::uint8_t> Engine::own_gate(const AiPlayer& a, std::uint16_t is
+ }
+
+ bool Engine::defend(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies) {
++    profile2::Scope profiler(63);
+     // Open1602: enemy soldiers inside one of its cities come before everything else. The original
+     // meets only the enemy soldier nearest to the middle of its free soldiers, with a quarter more
+     // than the enemy has, and goes for a hostile city on the island first: its soldiers stand by or
+@@ -4876,6 +4892,7 @@ std::optional<std::uint16_t> Engine::next_watched_island() {
+ }
+
+ void Engine::island_controller() {
++    profile2::Scope profiler(64);
+     const auto n = static_cast<std::uint32_t>(m_world.islands().size());
+     if (n == 0 || m_state.islands.size() != n) {
+         return;
+@@ -4922,6 +4939,7 @@ void Engine::island_controller() {
+ // Diplomacy (every 30 s or after a change)
+
+ void Engine::diplomacy(AiPlayer& p) {
++    profile2::Scope profiler(65);
+     if (p.cities < 1) {
+         return;
+     }
+diff --git a/engine/sim/src/ai/ai_overview.cpp b/engine/sim/src/ai/ai_overview.cpp
+index 6e5b846b..8cf9f344 100644
+--- a/engine/sim/src/ai/ai_overview.cpp
++++ b/engine/sim/src/ai/ai_overview.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ //
+ // Improved computers read their cities as a player reads the statistics windows (ai_overview.hpp).
++#include "o1602/sim/profile2.hpp"
+ #include "ai_overview.hpp"
+
+ #include <algorithm>
+@@ -50,6 +51,7 @@ void add(Finances& f, const CitySample& s) {
+ }  // namespace
+
+ const Overview& Engine::overview(const AiPlayer& p) const {
++    profile2::Scope profiler(66);
+     // The figures come from the cities' last closed minutes (the statistics step closes a minute
+     // after the computers' step of its tick), so they stay the same from one close to the next: built
+     // once for them and for the computer's cities of the moment, read from the cache until either
+diff --git a/engine/sim/src/ai/ai_planner.cpp b/engine/sim/src/ai/ai_planner.cpp
+index b734e71c..07e376eb 100644
+--- a/engine/sim/src/ai/ai_planner.cpp
++++ b/engine/sim/src/ai/ai_planner.cpp
+@@ -3,6 +3,7 @@
+ // The city planner of the computer players: task 5 refreshes the
+ // current city (Kontor settings, production switches, money) or runs the handler of its stage,
+ // which asks a fixed list of Needs and queues the first building that is missing.
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <limits>
+@@ -40,6 +41,7 @@ constexpr std::int64_t kShedFarMoney = -10000;  // ... and below this whatever t
+ // Task 5
+
+ void Engine::task_develop(AiPlayer& p) {
++    profile2::Scope profiler(67);
+     if (now_ms() - p.refresh_ms >= kRefreshMs) {
+         refresh_city(p);
+         return;  // the task stays; the next step runs the stage handler
+@@ -987,6 +989,7 @@ void Engine::nothing_to_do(AiPlayer& p) {
+ }
+
+ std::int32_t Engine::civil_income(const AiPlayer& p) const {
++    profile2::Scope profiler(68);
+     // Taxes less the running costs of all own cities, per minute.
+     const auto& costs = city_costs();
+     std::int32_t sum = 0;
+@@ -1031,6 +1034,7 @@ std::int32_t Engine::unit_upkeep_estimate(const AiPlayer& p) const {
+ }
+
+ std::int32_t Engine::net_income(const AiPlayer& p) const {
++    profile2::Scope profiler(69);
+     return civil_income(p) - military_cost(p);
+ }
+
+@@ -1149,6 +1153,7 @@ std::uint32_t Engine::grown(const CityPlan& r, std::uint32_t n, bool any_stage)
+ }
+
+ std::uint32_t Engine::houses_wanted(const City& c, const CityPlan& r, std::uint32_t n, bool home) const {
++    profile2::Scope profiler(70);
+     // The home city grows from kGrowLand tiles on rather than kGrowFrom: most home islands give
+     // their main city between 1000 and 2000 tiles, and it stood at the order's number of houses.
+     const std::uint32_t wanted = home ? std::max(grown(r, n), grown_count(r.land, n, kGrowLand)) : grown(r, n);
+@@ -1171,6 +1176,7 @@ std::uint32_t Engine::houses_wanted(const City& c, const CityPlan& r, std::uint3
+
+ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int32_t money,
+                         std::span<const StageNeed> needs, bool grow) {
++    profile2::Scope profiler(71);
+     const auto count = [&](std::uint32_t n) { return grow ? grown(r, n) : n; };
+     // Open1602: an order's producers grow with the land only while the city has little of their
+     // good; more would make goods nobody needs.
+@@ -1401,6 +1407,7 @@ bool Engine::farm_animals(AiPlayer& p, const CityPlan& r) {
+ }
+
+ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
++    profile2::Scope profiler(72);
+     const std::int32_t money = player(p).money;
+     if (logging()) {
+         CityVisits& v = visits_of(p, c);
+@@ -1792,6 +1799,7 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
+
+ bool Engine::plan_building(AiPlayer& p, std::uint8_t task, const assets::BuildingType& b, std::uint8_t slot, bool force,
+                            bool from_start) {
++    profile2::Scope profiler(73);
+     if (!push(p, task, force)) {
+         return false;
+     }
+@@ -2022,6 +2030,7 @@ std::optional<std::uint8_t> Engine::package_slot(std::uint8_t w) const {
+ }
+
+ bool Engine::package_chains(AiPlayer& p, const City& c, const CityPlan& r) {
++    profile2::Scope profiler(74);
+     if (m_package_needs.empty()) {
+         return false;
+     }
+@@ -2446,6 +2455,7 @@ std::uint64_t producer_share(std::uint64_t built, std::uint32_t batch, std::uint
+ }
+
+ Engine::MaterialBudget Engine::upgrade_materials(const City& c, std::uint32_t batch) const {
++    profile2::Scope profiler(75);
+     MaterialBudget budget;
+     const auto& classes = m_buildings.resident_classes();
+     if (c.material_lock || classes.size() < 2 || c.food_ratio < kFullSupply) {
+@@ -2512,6 +2522,7 @@ Engine::MaterialBudget Engine::upgrade_materials(const City& c, std::uint32_t ba
+
+ Engine::MaterialBudget Engine::growth_materials(const City& c, const CityPlan& r, const TownZone& zone,
+                                                 std::uint32_t batch) const {
++    profile2::Scope profiler(76);
+     auto budget = upgrade_materials(c, batch);
+     if (!batch) {
+         return budget;
+@@ -2616,6 +2627,7 @@ bool Engine::saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r
+ }
+
+ const City* Engine::growth_capital(const AiPlayer& p) const {
++    profile2::Scope profiler(77);
+     // Surveyed land includes built lots. Give established housing its footprint again
+     // as a preference for growing an existing town over starting another.
+     constexpr std::uint64_t kHouseTiles = 4;
+@@ -2706,6 +2718,7 @@ bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
+ }
+
+ bool Engine::district_services(AiPlayer& p, const City& c, const CityPlan& r) {
++    profile2::Scope profiler(78);
+     const auto before = p.stack.size();
+     // Fill real coverage gaps first, including fire protection which isn't
+     // a requirement for promotion. The usual ascent gates still apply.
+@@ -2737,6 +2750,7 @@ bool Engine::district_services(AiPlayer& p, const City& c, const CityPlan& r) {
+ }
+
+ bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
++    profile2::Scope profiler(79);
+     const auto before = p.stack.size();
+     const auto queued = [&] { return p.stack.size() > before; };
+     const auto smiths = r.slots[kSlotToolsmith].count;
+diff --git a/engine/sim/src/ai/ai_projection.cpp b/engine/sim/src/ai/ai_projection.cpp
+index cf95208d..5c665db6 100644
+--- a/engine/sim/src/ai/ai_projection.cpp
++++ b/engine/sim/src/ai/ai_projection.cpp
+@@ -3,6 +3,7 @@
+ // (advance_city, advance_houses) for the city alone, with the ledger's inflow of its goods: the
+ // supply levels, satisfaction, growth, ascents and descents follow each other as in the game.
+
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <cstdint>
+@@ -24,6 +25,7 @@ namespace o1602::sim::ai {
+ CityProjection Engine::project_city(const AiPlayer& p, const City& c, std::uint32_t minutes,
+                                     std::span<const Inflow> extra, std::span<const Sheet::Producer* const> planned,
+                                     std::span<const ServiceGrant> grants) const {
++    profile2::Scope profiler(3);
+     CityProjection out;
+     // ai-view: eigen: the copy keeps only the own city's houses and runs only the own city; nothing
+     // of another player's is read from it. Its steps raise no events (nullptr). Their only draws pick
+diff --git a/engine/sim/src/ai/ai_settle.cpp b/engine/sim/src/ai/ai_settle.cpp
+index ae92f013..51acc054 100644
+--- a/engine/sim/src/ai/ai_settle.cpp
++++ b/engine/sim/src/ai/ai_settle.cpp
+@@ -3,6 +3,7 @@
+ // Founding cities: the island search, the free land
+ // test (task 2), the Kontor site and the free cargo (task 3), the landing (task 4), later colonies
+ // and giving a city up (task 0x2E).
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <cstdlib>
+@@ -294,6 +295,7 @@ bool Engine::colony_island(AiPlayer& p, std::uint16_t i, std::uint8_t crop, std:
+
+ bool Engine::colony_island_open(const AiPlayer& p, std::uint16_t i, std::uint8_t crop, std::int32_t need, bool for_goal,
+                                 bool below_limit) const {
++    profile2::Scope profiler(80);
+     // After colony_island's own tests (allowed, known, not left lately); the cheap tests first, the
+     // landing's free land (blocker) last.
+     // Above its city limit, only an island its war freed (Merlin, 2026-11-24).
+@@ -525,6 +527,7 @@ bool Engine::exploring(AiPlayer& p) {
+ }
+
+ bool Engine::colony_reachable(AiPlayer& p, std::uint8_t crop) {
++    profile2::Scope profiler(81);
+     // Open1602 (D2): whether pick_island's search can end in a colony for `crop`: an island it takes
+     // at the least free land it asks for, or one explore_next still sails to. On main the plan
+     // picked a crop the search then found no island for, and the ship was called home, loaded and
+@@ -607,6 +610,7 @@ bool Engine::rim_goal(const Ship& ship, std::uint16_t island, std::int64_t& best
+ // Task 2: free land
+
+ void Engine::task_settle_area(AiPlayer& p) {
++    profile2::Scope profiler(82);
+     pop(p);
+     Settlement& s = p.settle;
+     s.regions.clear();
+@@ -741,6 +745,7 @@ std::uint64_t Engine::island_revision(std::uint16_t island) const {
+ }
+
+ const Engine::SiteCounts& Engine::site_counts(std::uint16_t island) {
++    profile2::Scope profiler(83);
+     // The island's tiles have not changed while no block has a newer revision: the counts of the
+     // last test still hold for the next region and the next computer (TB-13).
+     const IslandMap& map = island_of(island).map;
+@@ -800,6 +805,7 @@ bool Engine::fisher_room(std::uint16_t island, const SiteCounts& counts, std::in
+ }
+
+ void Engine::task_settle_site(AiPlayer& p) {
++    profile2::Scope profiler(84);
+     pop(p);
+     Settlement& s = p.settle;
+     if (s.island < 0 || static_cast<std::size_t>(s.island) >= m_world.islands().size() || s.regions.empty()) {
+@@ -1241,6 +1247,7 @@ Target Engine::water_near(std::uint16_t island, std::int32_t x, std::int32_t y)
+ // Task 4: landing and founding
+
+ void Engine::task_settle_land(AiPlayer& p) {
++    profile2::Scope profiler(85);
+     Settlement& s = p.settle;
+     Ship* ship = settle_ship(p);
+     if (ship == nullptr || s.island < 0 || static_cast<std::size_t>(s.island) >= m_world.islands().size()) {
+@@ -1403,6 +1410,7 @@ void Engine::log_founded_value(const AiPlayer& p, const City& c, const CityPlan&
+ Engine::RawColonyValue Engine::raw_colony_value(const AiPlayer& p, const City& home, std::uint8_t crop,
+                                                 std::uint16_t island, const CityPlan& r,
+                                                 std::vector<std::uint32_t> stock) const {
++    profile2::Scope profiler(86);
+     RawColonyValue out;
+     Commitment commit = logged_commitment(p, crop);
+     const ColonyBundle bundle = colony_bundle(home, crop, commit);
+@@ -1525,6 +1533,7 @@ void Engine::site_unreachable(AiPlayer& p) {
+ }
+
+ std::uint64_t Engine::search_pause(bool improved) noexcept {
++    profile2::Scope profiler(87);
+     // Open1602 (feedback 18, K1): on a full map an improved computer's search failed, loaded its
+     // ship again a minute later and failed again: the ship lay loaded at the Kontor for good.
+     return improved ? kSearchFailedMs : kColonyCooldownMs;
+@@ -1657,6 +1666,7 @@ bool Engine::crop_blocked(const AiPlayer& p, const City& c, std::uint8_t crop) c
+ }
+
+ std::vector<std::uint8_t> Engine::colony_candidates(AiPlayer& p) {
++    profile2::Scope profiler(88);
+     // The original's order of motives; choose_colony_crop takes the first. G4b weighs them all.
+     std::vector<std::uint8_t> out;
+     const auto add = [&](std::uint8_t crop) {
+@@ -1733,11 +1743,13 @@ std::vector<std::uint8_t> Engine::colony_candidates(AiPlayer& p) {
+ }
+
+ std::uint8_t Engine::choose_colony_crop(AiPlayer& p) {
++    profile2::Scope profiler(89);
+     const std::vector<std::uint8_t> crops = colony_candidates(p);
+     return crops.empty() ? 0 : crops.front();
+ }
+
+ Engine::Chain Engine::colony_chain(const AiPlayer& p, std::uint8_t crop) const {
++    profile2::Scope profiler(90);
+     // The fields its colony order plants by the highest stage reached (colony_luxury), and the
+     // workshop that works their harvest where it takes one; a mine for ore or gold.
+     const std::uint32_t fields = colony_fields(p.max_stage);
+@@ -1894,6 +1906,7 @@ std::int64_t Engine::colony_rank(const AiPlayer& p, std::uint8_t crop) {
+ }
+
+ void Engine::colony_plan(AiPlayer& p, bool asked) {
++    profile2::Scope profiler(2);
+     // Open1602 (G4b): one decision a step, whatever order or stage asks for the colony; asked in
+     // several modes a step, the colony was wanted for one crop and not wanted by turns.
+     if (m_colony_plan_ms.size() <= p.player) {
+@@ -2033,6 +2046,7 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
+ namespace {}  // namespace
+
+ std::int64_t Engine::colony_deficit(const AiPlayer& p) const {
++    profile2::Scope profiler(91);
+     // What one of the computer's cities beyond the home city costs a minute beyond its taxes, on
+     // average over those that cost more than they pay; 0 without such a city. Its uninhabited
+     // colonies too: plantations and mines pay no taxes and cost 200 to 1400 gold a minute each,
+@@ -2300,6 +2314,7 @@ void Engine::log_room(const AiPlayer& p, const char* what) const {
+ }
+
+ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) {
++    profile2::Scope profiler(92);
+     // Why it refused, for the aggressor's room colony log (room_blocker).
+     const auto refuse = [this](const char* why) {
+         m_colony_refusal = why;
+@@ -2645,6 +2660,7 @@ void Engine::continue_colony_load(AiPlayer& p) {
+ // Task 0x2E: giving a city up
+
+ void Engine::task_abandon(AiPlayer& p) {
++    profile2::Scope profiler(93);
+     City* c = current_city(p);
+     CityPlan* r = current_plan(p);
+     if (c == nullptr || r == nullptr) {
+diff --git a/engine/sim/src/ai/ai_sites.cpp b/engine/sim/src/ai/ai_sites.cpp
+index 50f02cdd..17921322 100644
+--- a/engine/sim/src/ai/ai_sites.cpp
++++ b/engine/sim/src/ai/ai_sites.cpp
+@@ -5,6 +5,7 @@
+ // beside the road, checks it with the build rules and scores the surroundings ring by ring. One
+ // candidate that fits is scored per AI step, so a search spans many steps; the best one is built
+ // once the road list is exhausted.
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <cstdlib>
+@@ -275,6 +276,7 @@ Engine::CityScans& Engine::city_scans(std::uint16_t island, std::uint8_t city) {
+ }
+
+ void Engine::build_segments(AiPlayer& p) {
++    profile2::Scope profiler(94);
+     p.segments.clear();
+     if (!p.has_city) {
+         return;
+@@ -510,6 +512,7 @@ const TownZone& Engine::town_zone(AiPlayer& p) {
+ }
+
+ const TownZone& Engine::plan_zone(const AiPlayer& p, AiPlayer* draw) {
++    profile2::Scope profiler(95);
+     CityScans& known = city_scans(p.island, p.city);
+     const std::uint64_t revision = island_revision(p.island);
+     if (known.zone_revision == revision) {
+@@ -622,6 +625,7 @@ const TownZone& Engine::plan_zone(const AiPlayer& p, AiPlayer* draw) {
+ }
+
+ void Engine::choose_district(const AiPlayer& p, TownZone& z) const {
++    profile2::Scope profiler(96);
+     // Pick a market with room alongside its roads. Finish a partial neighbourhood
+     // before opening another. Recompute from the map, including after loading.
+     std::int32_t best = 0;
+@@ -825,6 +829,7 @@ std::int32_t parity_penalty(std::int32_t score, std::int32_t parity, std::int32_
+ }  // namespace
+
+ bool Engine::search_houses(AiPlayer& p) {
++    profile2::Scope profiler(97);
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+     if (b == nullptr) {
+@@ -981,6 +986,7 @@ bool Engine::search_houses(AiPlayer& p) {
+ }
+
+ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
++    profile2::Scope profiler(98);
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+     if (b == nullptr) {
+@@ -1058,6 +1064,7 @@ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
+ }
+
+ bool Engine::search_stonemason(AiPlayer& p) {
++    profile2::Scope profiler(99);
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+     if (b == nullptr) {
+@@ -1182,6 +1189,7 @@ void grain_tile(Acc& acc, const Tile& t, std::int32_t d, bool improved) {
+ }  // namespace
+
+ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
++    profile2::Scope profiler(100);
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+     if (b == nullptr) {
+@@ -1303,6 +1311,7 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
+ }
+
+ bool Engine::search_grain(AiPlayer& p) {
++    profile2::Scope profiler(101);
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+     if (b == nullptr) {
+@@ -1366,6 +1375,7 @@ bool Engine::search_grain(AiPlayer& p) {
+ }
+
+ bool Engine::search_hunter(AiPlayer& p) {
++    profile2::Scope profiler(102);
+     // One road position per call.
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+@@ -1421,6 +1431,7 @@ bool Engine::search_hunter(AiPlayer& p) {
+ }
+
+ bool Engine::search_market(AiPlayer& p) {
++    profile2::Scope profiler(103);
+     // As far from the other markets as their reach allows,
+     // where most unclaimed land lies.
+     const assets::BuildingType* b = by_id(p.search.building);
+@@ -1533,6 +1544,7 @@ std::int32_t Engine::market_distance(const AiPlayer& p, std::int32_t x, std::int
+ }
+
+ bool Engine::search_claim(AiPlayer& p) {
++    profile2::Scope profiler(104);
+     // Open1602 (task kClaimLand): along the road runs like search_market, the market site whose
+     // reach takes in the target tile; failing that, the one nearest to it that comes at least
+     // kClaimStep tiles nearer than the city's markets so far (`extra`), a step on the way there.
+@@ -1741,6 +1753,7 @@ std::optional<BuildItem> Engine::chapel_site(const AiPlayer& p, const assets::Bu
+ }
+
+ bool Engine::search_public(AiPlayer& p) {
++    profile2::Scope profiler(105);
+     // The site that reaches the most houses without the service. Open1602 measures
+     // from the building's centre over its whole reach (the original measures from a corner and
+     // only 16 rings, S-099).
+@@ -1826,6 +1839,7 @@ bool Engine::search_public(AiPlayer& p) {
+ }
+
+ bool Engine::search_military(AiPlayer& p) {
++    profile2::Scope profiler(106);
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+     if (b == nullptr) {
+@@ -1884,6 +1898,7 @@ bool Engine::search_military(AiPlayer& p) {
+ }
+
+ bool Engine::search_denkmal(AiPlayer& p) {
++    profile2::Scope profiler(107);
+     // Next to a road, where most house tiles lie within 8 rings.
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+@@ -1924,6 +1939,7 @@ bool Engine::search_denkmal(AiPlayer& p) {
+ }
+
+ bool Engine::search_pirate_houses(AiPlayer& p) {
++    profile2::Scope profiler(108);
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+     if (b == nullptr) {
+@@ -2324,6 +2340,7 @@ bool Engine::fisher_path(AiPlayer& p, const assets::BuildingType& hut, std::vect
+ }
+
+ bool Engine::search_fisher(AiPlayer& p) {
++    profile2::Scope profiler(109);
+     // From the dead ends of the road to the beach, where fish are and no other fisher.
+     const assets::BuildingType* b = by_id(p.search.building);
+     Search& s = p.search;
+@@ -2402,6 +2419,7 @@ bool Engine::covers_road(const AiPlayer& p, std::int32_t x0, std::int32_t y0, st
+ }
+
+ bool Engine::search_shipyard(AiPlayer& p) {
++    profile2::Scope profiler(110);
+     // The coast nearest to a road, with room for the yard; in Open1602 only at the open
+     // sea.
+     const assets::BuildingType* b = by_id(p.search.building);
+@@ -2630,6 +2648,7 @@ std::vector<BuildItem> Engine::GroundWalk::road_to(std::int32_t end) const {
+ }
+
+ void Engine::expand_frontier(AiPlayer& p, const Search& built, const assets::BuildingType& b, std::uint8_t field) {
++    profile2::Scope profiler(111);
+     // A new farm, workshop or group of houses, or a town that has exhausted its sites.
+     // An unused market on its own cannot trigger another search.
+     if (!district_growth_allowed(p, Growth::Frontier)) {
+@@ -2740,6 +2759,7 @@ void Engine::expand_frontier(AiPlayer& p, const Search& built, const assets::Bui
+ }
+
+ bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t target_y, bool local) {
++    profile2::Scope profiler(112);
+     // Open1602: a market at the edge of the city's land towards (target_x, target_y), with a road
+     // to it over the city's open ground from any of its roads (up to kClaimPath tiles). The search
+     // along the road runs found no site for it in nine of ten tries: the runs end in the built-up
+@@ -2810,6 +2830,7 @@ bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t targ
+ }
+
+ bool Engine::farm_by_path(AiPlayer& p, const assets::BuildingType& b, bool grain) {
++    profile2::Scope profiler(113);
+     // Open1602: a hungry rival's pasture or grain farm away from its roads, where none beside them
+     // scores: a site beside a road over the city's open ground from any of its roads (up to
+     // kClaimPath tiles, as claim_by_path), scored as along the roads, with the road it brings. The
+@@ -2882,6 +2903,7 @@ bool Engine::farm_by_path(AiPlayer& p, const assets::BuildingType& b, bool grain
+ }
+
+ bool Engine::develop_mine(AiPlayer& p, const assets::BuildingType& mine, std::uint8_t slot) {
++    profile2::Scope profiler(114);
+     const City* city = current_city(p);
+     const auto* market = by_id(id::kMarket);
+     if (!city) {
+@@ -3169,6 +3191,7 @@ bool Engine::develop_mine(AiPlayer& p, const assets::BuildingType& mine, std::ui
+ }
+
+ void Engine::rearm_mines(AiPlayer& p) {
++    profile2::Scope profiler(115);
+     // Open1602: search for the mines again at each refresh, not once given up, and after a lack of
+     // supplies only once the city pays for the building it lacked: until then the same search
+     // would fail the same way. Its road is left to the search: asked for a claim's full length
+@@ -3190,6 +3213,7 @@ void Engine::rearm_mines(AiPlayer& p) {
+ }
+
+ bool Engine::mine_path(AiPlayer& p, std::uint8_t w, std::vector<BuildItem>& road, std::span<const Catchment> circles) {
++    profile2::Scope profiler(116);
+     // Open1602: when no straight road reaches a slope (search_mine, search_mine_wide), the
+     // shortest way over the city's open ground from any of its roads to a slope with the deposit's
+     // rock behind it, up to kMinePath tiles; the road along it goes to `road`, the slope and the
+@@ -3266,6 +3290,7 @@ bool Engine::mine_path(AiPlayer& p, std::uint8_t w, std::vector<BuildItem>& road
+
+ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h,
+                        std::vector<BuildItem>& road, bool piers) {
++    profile2::Scope profiler(117);
+     constexpr std::int32_t kJoinPath = 24;
+     road.clear();
+     const IslandMap& map = m_world.islands()[p.island].map;
+@@ -3405,6 +3430,7 @@ bool Engine::join_roads(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_
+ }
+
+ bool Engine::search_mine(AiPlayer& p, std::uint8_t w) {
++    profile2::Scope profiler(118);
+     // One road tile per call from the start of the runs; the first mountain reached
+     // within seven tiles ends the search.
+     Search& s = p.search;
+@@ -3463,6 +3489,7 @@ bool Engine::search_mine(AiPlayer& p, std::uint8_t w) {
+ }
+
+ bool Engine::search_mine_wide(AiPlayer& p, std::uint8_t w) {
++    profile2::Scope profiler(119);
+     // Open1602 (S-099): the original only walks from the road runs and only up to seven tiles, so a
+     // market in front of the hill or a river at its foot leaves many cities without a quarry (and
+     // therefore without bricks) for good. When that walk found nothing, every road tile of the city
+diff --git a/engine/sim/src/ai/ai_strategy.cpp b/engine/sim/src/ai/ai_strategy.cpp
+index 2cae73d6..6cbc3e39 100644
+--- a/engine/sim/src/ai/ai_strategy.cpp
++++ b/engine/sim/src/ai/ai_strategy.cpp
+@@ -4,6 +4,7 @@
+ // drawn once per game, and every half to whole minute a look at every rival, human or computer,
+ // which gives a stance towards each and the computer's goal for now. The goal and the character
+ // steer the army target, the gold a colony waits for and the peace offers among computers.
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <array>
+ #include <cstdint>
+@@ -214,6 +215,7 @@ bool Engine::rival_near(const AiPlayer& p, PlayerId b, bool* unseen) {
+ }
+
+ void Engine::plan_strategy(AiPlayer& p) {
++    profile2::Scope profiler(5); profile2::reviews |= 1U << p.player;
+     const Balance& bal = m_world.balance();
+     Strategy& st = p.strategy;
+     if (st.character == character::kNone) {
+@@ -601,6 +603,7 @@ void Engine::end_war(AiPlayer& p, const char* why) {
+ }
+
+ void Engine::war_plan(AiPlayer& p, bool broke) {
++    profile2::Scope profiler(120);
+     // A war is planned against a rival it presses: near, not liked, clearly weaker. A conqueror
+     // wages one on any level, a settler from the third level on, a trader only on the hardest;
+     // humans are spared on the easiest. Every ten minutes it looks whether the war gets anywhere
+diff --git a/engine/sim/src/ai/ai_world.cpp b/engine/sim/src/ai/ai_world.cpp
+index 3ac2540b..0f677942 100644
+--- a/engine/sim/src/ai/ai_world.cpp
++++ b/engine/sim/src/ai/ai_world.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
+ //
+ // What the computer players read from the world: tiles, cities, land, money.
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+
+ #include "ai_engine.hpp"
+@@ -122,6 +123,7 @@ std::uint32_t Engine::demand(const City& c, std::uint8_t w) const {
+ }
+
+ std::uint32_t Engine::supply(const City& c, std::uint8_t ware) const {
++    profile2::Scope profiler(121);
+     const IslandMap& map = island_of(c.island).map;
+     std::uint64_t sum = 0;
+     for (const Production& pr : m_world.productions()) {
+@@ -147,6 +149,7 @@ std::uint32_t Engine::supply(const City& c, std::uint8_t ware) const {
+ }
+
+ bool Engine::food_short(const City& c) const {
++    profile2::Scope profiler(122);
+     const std::uint8_t food = m_buildings.food_ware();
+     return short_of_food(c.stock(food), supply(c, food), demand(c, food));
+ }
+@@ -275,6 +278,7 @@ std::int64_t lost_land(const IslandMap& map, const assets::BuildingTable& buildi
+ }  // namespace
+
+ std::uint32_t Engine::free_land(std::uint16_t island, std::uint8_t own, std::uint32_t* percent) const {
++    profile2::Scope profiler(123);
+     // Counted per 16x16 block, and again only for the blocks whose revision changed
+     // (IslandMap::block_revision()): growing fields touch a few blocks, not the whole island.
+     // Revisions are unique among all maps, so a reload or a new map never matches a stale count.
+diff --git a/engine/sim/src/construction.cpp b/engine/sim/src/construction.cpp
+index 086f0689..4751bcd7 100644
+--- a/engine/sim/src/construction.cpp
++++ b/engine/sim/src/construction.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
++#include "o1602/sim/profile2.hpp"
+ #include "o1602/sim/construction.hpp"
+
+ #include <algorithm>
+@@ -3275,6 +3276,7 @@ bool destroy_building(World& world, const assets::BuildingTable& buildings, std:
+
+ std::size_t collapse_market_ruins(World& world, const assets::BuildingTable& buildings,
+                                   std::vector<ConstructionEvent>* events) {
++    profile2::Scope profiler(152);
+     // The original's markets collapsed between a few seconds and about 4.5 minutes after they were
+     // destroyed (King's Edition and History Edition alike); the rubble stays.
+     std::size_t collapsed = 0;
+diff --git a/engine/sim/src/consumption.cpp b/engine/sim/src/consumption.cpp
+index f1661d36..a55b628e 100644
+--- a/engine/sim/src/consumption.cpp
++++ b/engine/sim/src/consumption.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
++#include "o1602/sim/profile2.hpp"
+ #include "o1602/sim/consumption.hpp"
+
+ #include <algorithm>
+@@ -292,6 +293,7 @@ void for_each_cost(const World& world, const assets::BuildingTable& buildings, s
+ }  // namespace
+
+ std::vector<std::int32_t> running_costs(const World& world, const assets::BuildingTable& buildings) {
++    profile2::Scope profiler(153);
+     std::vector<std::int32_t> costs(world.cities().size(), 0);
+     for_each_cost(world, buildings, std::nullopt, [&](std::size_t i, std::int32_t cost) { costs[i] += cost; });
+     return costs;
+diff --git a/engine/sim/src/land_paths.cpp b/engine/sim/src/land_paths.cpp
+index 7f3f214d..c4a33f2c 100644
+--- a/engine/sim/src/land_paths.cpp
++++ b/engine/sim/src/land_paths.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
++#include "o1602/sim/profile2.hpp"
+ #include "o1602/sim/land_paths.hpp"
+
+ #include <algorithm>
+@@ -47,6 +48,7 @@ bool soldiers_walk_on(const assets::BuildingType& b) noexcept {
+ }
+
+ void LandMap::rebuild(const World& world, const assets::BuildingTable& buildings) {
++    profile2::Scope profiler(145);
+     m_world = &world;
+     m_buildings = &buildings;
+ }
+@@ -222,6 +224,7 @@ std::uint8_t direction_to(std::int32_t dx, std::int32_t dy) noexcept {
+ }
+
+ LandCourse LandPlanner::plan(const LandMap& map, const LandPlan& r) {
++    profile2::Scope profiler(146);
+     LandCourse course;
+     if (r.radius <= 0) {
+         return course;
+diff --git a/engine/sim/src/logistics.cpp b/engine/sim/src/logistics.cpp
+index 9dabc39a..62d4a5ac 100644
+--- a/engine/sim/src/logistics.cpp
++++ b/engine/sim/src/logistics.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
++#include "o1602/sim/profile2.hpp"
+ #include "o1602/sim/logistics.hpp"
+
+ #include <algorithm>
+@@ -516,6 +517,7 @@ void Logistics::begin_step(Walker& w) {
+ }
+
+ void Logistics::tick() {
++    profile2::Scope profiler(150);
+     m_walkers.for_each([&](Handle h, Walker& w) {
+         std::uint64_t budget = kTimeUnits;
+         if (w.working()) {
+@@ -1226,6 +1228,7 @@ void Logistics::fall(Walker& w) {
+ }
+
+ bool Logistics::plan_deer(Walker& w) {
++    profile2::Scope profiler(151);
+     if (w.field) {
+         m_reserved_tiles.erase(tile_key(w.island, *w.field));
+         w.field.reset();
+diff --git a/engine/sim/src/pathfinding.cpp b/engine/sim/src/pathfinding.cpp
+index 397c87dd..2c374948 100644
+--- a/engine/sim/src/pathfinding.cpp
++++ b/engine/sim/src/pathfinding.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
++#include "o1602/sim/profile2.hpp"
+ #include "o1602/sim/pathfinding.hpp"
+
+ #include <algorithm>
+@@ -145,6 +146,7 @@ const assets::BuildingType* walk_tile(const IslandMap& map, const assets::Buildi
+
+ void PathFinder::begin(const IslandMap& map, const assets::BuildingTable& buildings, const Catchment& area,
+                        WalkClass walk, std::uint8_t speed_type, bool circle) {
++    profile2::Scope profiler(147);
+     m_map = &map;
+     m_buildings = &buildings;
+     const TilePos min = area.min();
+diff --git a/engine/sim/src/sea_paths.cpp b/engine/sim/src/sea_paths.cpp
+index 33042a93..ce67ecab 100644
+--- a/engine/sim/src/sea_paths.cpp
++++ b/engine/sim/src/sea_paths.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
++#include "o1602/sim/profile2.hpp"
+ #include "o1602/sim/sea_paths.hpp"
+
+ #include <algorithm>
+@@ -43,6 +44,7 @@ bool sailable_building(const assets::BuildingType& building) noexcept {
+ }
+
+ void SeaMap::rebuild(const World& world, const assets::BuildingTable& buildings) {
++    profile2::Scope profiler(142);
+     m_width = world.width();
+     m_height = world.height();
+     m_cells.assign(std::size_t{m_width} * m_height, 0);
+@@ -183,6 +185,7 @@ void SeaMap::label_blocks(std::uint32_t bx0, std::uint32_t by0, std::uint32_t bx
+ }
+
+ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
++    profile2::Scope profiler(143);
+     SeaCourse course;
+     const std::int32_t size = 2 * r.radius + 1;
+     if (r.radius <= 0) {
+@@ -402,6 +405,7 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
+ }
+
+ bool SeaPlanner::plan_route(const SeaMap& sea, const SeaPlan& r) {
++    profile2::Scope profiler(144);
+     const std::uint32_t start = sea.region(r.start_x, r.start_y);
+     const std::uint32_t total = sea.regions();
+     if (start == SeaMap::kNoRegion || sea.blocks_x() == 0 || sea.blocks_y() == 0) {
+diff --git a/engine/sim/src/ships.cpp b/engine/sim/src/ships.cpp
+index bb90946a..b065d52e 100644
+--- a/engine/sim/src/ships.cpp
++++ b/engine/sim/src/ships.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
++#include "o1602/sim/profile2.hpp"
+ #include "o1602/sim/ships.hpp"
+
+ #include <algorithm>
+@@ -938,6 +939,7 @@ bool Fleet::at_target(const Ship& ship, const Target& target) const {
+ // ---- Ships nearby (TB-4) ------------------------------------------------------------------------
+
+ void Fleet::build_squares() {
++    profile2::Scope profiler(148);
+     const std::vector<Ship>& ships = m_world->ships();
+     m_square_cols = (m_world->width() + kSquareTiles - 1) / kSquareTiles + 1;
+     m_square_rows = (m_world->height() + kSquareTiles - 1) / kSquareTiles + 1;
+@@ -1275,6 +1277,7 @@ std::optional<std::uint32_t> Fleet::freight_seconds(Ship ship, std::span<const R
+ }
+
+ Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {
++    profile2::Scope profiler(149);
+     ShipMotion& m = ship.motion;
+     m.path.clear();
+     m.path_index = 0;
+diff --git a/engine/sim/src/simulation.cpp b/engine/sim/src/simulation.cpp
+index 6aa0eaf1..91081fc4 100644
+--- a/engine/sim/src/simulation.cpp
++++ b/engine/sim/src/simulation.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
++#include "o1602/sim/profile2.hpp"
+ #include "o1602/sim/simulation.hpp"
+
+ #include <algorithm>
+@@ -1093,6 +1094,7 @@ void Simulation::tick() {
+ }
+
+ void Simulation::tick_timed(std::span<std::uint64_t> step_ns) {
++    profile2::Scope profiler(0);
+     const std::uint64_t construction_before = m_construction_events.total();
+     const std::uint64_t houses_before = m_house_events.total();
+     const std::uint64_t game_before = m_game_events.total();
+@@ -1166,12 +1168,14 @@ void Simulation::trim_events() {
+ }
+
+ void Simulation::vision_step() {
++    profile2::Scope profiler(124);
+     if (m_vision.active() && m_time_ms % Vision::kPeriodMs == 0) {
+         m_vision.update(*m_world, m_figures, m_buildings);
+     }
+ }
+
+ void Simulation::diplomacy_step() {
++    profile2::Scope profiler(125);
+     // Every 5 s the diplomacy counters fade (the original takes one
+     // player per call, each once in 5 s).
+     if (m_time_ms % kDiplomacyTickMs != 0) {
+@@ -1185,10 +1189,12 @@ void Simulation::diplomacy_step() {
+ }
+
+ void Simulation::growth_step() {
++    profile2::Scope profiler(126);
+     advance_growth(*m_world, *m_buildings, kTickMs);
+ }
+
+ void Simulation::production_step() {
++    profile2::Scope profiler(127);
+     if (!elapsed(m_production_ms, kProductionPeriodMs)) {
+         return;
+     }
+@@ -1206,6 +1212,7 @@ void Simulation::production_step() {
+ }
+
+ void Simulation::cities_step() {
++    profile2::Scope profiler(128);
+     // The cities consume every 10 s (comes after the production in the original).
+     if (!elapsed(m_city_ms, kCityTickMs)) {
+         return;
+@@ -1219,6 +1226,7 @@ void Simulation::cities_step() {
+ }
+
+ void Simulation::city_events_step() {
++    profile2::Scope profiler(129);
+     // Every 60-67 s a city may catch the plague, send out a robber or catch fire.
+     advance_city_events(*m_world, *m_buildings, m_rules, m_disaster_events.sink(), &m_robbers);
+     for (const RobberSpawn& r : m_robbers) {
+@@ -1228,6 +1236,7 @@ void Simulation::city_events_step() {
+ }
+
+ void Simulation::blueprints_step() {
++    profile2::Scope profiler(130);
+     if (m_time_ms % kBlueprintAutoMs != 0 || m_world->blueprint_auto().empty()) {
+         return;
+     }
+@@ -1237,6 +1246,7 @@ void Simulation::blueprints_step() {
+ }
+
+ void Simulation::statistics_step() {
++    profile2::Scope profiler(131);
+     // The goods statistics take their sample at the end of every game minute.
+     if (m_time_ms % kGoodsMinuteMs == 0) {
+         close_goods_minute(*m_world, *m_buildings, m_city_events.sink());
+@@ -1244,10 +1254,12 @@ void Simulation::statistics_step() {
+ }
+
+ void Simulation::houses_step() {
++    profile2::Scope profiler(132);
+     advance_houses(*m_world, *m_buildings, kTickMs, m_house_events.sink());
+ }
+
+ void Simulation::upkeep_step() {
++    profile2::Scope profiler(133);
+     // Soldiers' upkeep of human players (and improved computers) every 5 s: a twelfth of the upkeep per minute.
+     if (elapsed(m_upkeep_ms, kUpkeepPeriodMs)) {
+         pay_upkeep();
+@@ -1255,6 +1267,7 @@ void Simulation::upkeep_step() {
+ }
+
+ void Simulation::disasters_step() {
++    profile2::Scope profiler(134);
+     // Disasters in epochs of 10 s: they spread, end or burn the building down.
+     if (!elapsed(m_disaster_ms, kDisasterEpochMs)) {
+         return;
+@@ -1266,6 +1279,7 @@ void Simulation::disasters_step() {
+ }
+
+ void Simulation::islands_step() {
++    profile2::Scope profiler(135);
+     // Island epochs of 30 s: droughts, then deer come back and settle. The phase
+     // steps every 30 s; an island whose last phase differs is ticked. In a new game that happens
+     // at once for islands whose template says so.
+@@ -1303,6 +1317,7 @@ void Simulation::islands_step() {
+ }
+
+ void Simulation::volcanoes_step() {
++    profile2::Scope profiler(136);
+     // Eruptions and lava (figures of the original, kinds 0x20 and 0x21).
+     const std::size_t first = m_construction_events.size();
+     const assets::FigureType* lava = m_figures->get(kFigureLava);
+@@ -1312,20 +1327,24 @@ void Simulation::volcanoes_step() {
+ }
+
+ void Simulation::computers_step() {
++    profile2::Scope profiler(137);
+     m_ai.tick(kTickMs);
+ }
+
+ void Simulation::combat_step() {
++    profile2::Scope profiler(138);
+     // Figures last: first who sees whom, then ships and shipyards, then soldiers, towers and the
+     // shots that land.
+     m_combat.update();
+ }
+
+ void Simulation::ships_step() {
++    profile2::Scope profiler(139);
+     m_fleet.tick(kTickMs);
+ }
+
+ void Simulation::soldiers_step() {
++    profile2::Scope profiler(140);
+     const std::size_t first = m_construction_events.size();
+     m_military.tick(kTickMs, m_construction_events.sink());
+     handle(m_construction_events.events(), first);
+@@ -1354,6 +1373,7 @@ bool Simulation::send_yard_carrier(std::uint16_t island, std::uint16_t x, std::u
+ }
+
+ void Simulation::logistics_step() {
++    profile2::Scope profiler(141);
+     m_logistics.tick();
+     for (const Logistics::YardDelivery& d : m_logistics.take_yard_deliveries()) {
+         // Shipyards and castles (each ignores what is not its own).
+diff --git a/engine/sim/src/world.cpp b/engine/sim/src/world.cpp
+index dcde0a50..122cad8b 100644
+--- a/engine/sim/src/world.cpp
++++ b/engine/sim/src/world.cpp
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-3.0-or-later
++#include "o1602/sim/profile2.hpp"
+ #include "o1602/sim/world.hpp"
+
+ #include <algorithm>
+@@ -101,6 +102,7 @@ City* World::city(std::uint16_t island, std::uint8_t index) noexcept {
+ }
+
+ const City* World::city(std::uint16_t island, std::uint8_t index) const noexcept {
++    profile2::CitySample profiler;
+     const std::uint64_t key = (std::uint64_t{island} << 8 | index) << 32;
+     const auto it = std::lower_bound(m_city_keys.begin(), m_city_keys.end(), key);
+     if (it == m_city_keys.end() || (*it >> 32) != (key >> 32)) {
+diff --git a/tools/o1602-tool/bench.cpp b/tools/o1602-tool/bench.cpp
+index ce4af51c..7003ee44 100644
+--- a/tools/o1602-tool/bench.cpp
++++ b/tools/o1602-tool/bench.cpp
+@@ -4,6 +4,7 @@
+ // what a computer needs (docs/performance.md). Every player is handed to the computer so that the
+ // world keeps building without anyone at the controls.
+
++#include "o1602/sim/profile2.hpp"
+ #include <algorithm>
+ #include <chrono>
+ #include <cstdint>
+@@ -672,9 +673,11 @@ int cmd_bench(const Args& args) {
+                     army->order(*simulation, *world, tick);
+                     army->before_tick(*world);
+                 }
++                profile2::begin();
+                 const double start = now_us();
+                 simulation->tick_timed(step_ns);
+                 const double us = now_us() - start;
++                profile2::finish(tick+1,us);
+                 if (army) {
+                     army->after_tick(*world, *simulation);
+                 }
