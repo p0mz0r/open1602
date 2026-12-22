@@ -299,7 +299,9 @@ void Engine::plan_strategy(AiPlayer& p) {
         }
         StanceInput in;
         in.allied = d.allied(p.player, b);
-        in.trade_partner = rel.trade == Treaty::Signed && st.character == character::kTrader;
+        // Open1602: the industrialist too respects its trading partners (docs/industrialist/playbook.md).
+        in.trade_partner = rel.trade == Treaty::Signed &&
+                           (st.character == character::kTrader || st.character == character::kIndustrialist);
         in.mood = mood;
         in.near = near;
         in.own = own;
@@ -364,7 +366,8 @@ void Engine::plan_strategy(AiPlayer& p) {
 
     // The goal: the economy first in debt; arms against a stronger enemy nearby or, as a conqueror,
     // against a weaker one; gold once the aristocrats are near without a gold mine; land as a
-    // settler, or with gold to spare and few cities; else the economy.
+    // settler, or with gold to spare and few cities; else the economy. Open1602: the industrialist
+    // has no standing goal of land; its colonies come from its needs (docs/industrialist/decisions.md).
     std::uint8_t g = goal::kEconomy;
     const std::int32_t money = player(p).money;
     bool aristocrats_near = false;
@@ -384,8 +387,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     } else if (aristocrats_near && !p.present[kSlotGoldMine]) {
         g = goal::kGold;
     } else if (p.cities < city_room(p) &&
-               (character::decides_as(st.character) == character::kSettler || aggressor(p) ||
-                (money >= 8000 && p.cities < 3)) &&
+               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && p.cities < 3)) &&
                p.max_stage >= stage::kMain2) {
         g = goal::kLand;
     }
@@ -728,6 +730,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     }
     const bool willing = st.character == character::kConqueror ||
                          (character::decides_as(st.character) == character::kSettler && level >= 2) || level >= 3;
+    // Open1602 (docs/industrialist/playbook.md): below the hardest level the industrialist wages a
+    // war only on a rival that holds an island growing a crop it lacks (holds_wanted_crop).
+    const bool motive_only = st.character == character::kIndustrialist && level < 3;
     if (!willing || !war_supplied(p) || (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < kWarRestMs)) {
         return;
     }
@@ -760,6 +765,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         // half-fertile land, with no free island to grow it fully, turns its war on a rival that
         // holds such an island (holds_wanted_crop) before any other it presses.
         const bool motive = rivals() && holds_wanted_crop(p, b);
+        if (motive_only && !motive) {
+            continue;
+        }
         if ((motive && !best_motive) || (motive == best_motive && ratio > best_ratio)) {
             best = b;
             best_ratio = ratio;

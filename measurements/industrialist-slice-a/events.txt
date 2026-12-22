@@ -1,0 +1,89 @@
+settler-p0 [ai 9 32813s] decision colony plan id 32813150.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 1831 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p0 [ai 9 32871s] stance towards player 10: 1 (mood 24, strength 114 against 98)
+settler-p0 [ai 9 33381s] stance towards player 10: 0 (mood 20, strength 125 against 98)
+settler-p0 [ai 9 34701s] goal: land
+settler-p0 [ai 9 36126s] decision colony plan id 36126950.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 287 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p0 [ai 9 36209s] found a city on island 521 at 33,29: built
+settler-p0 [ai 9 36209s] found from plan 36126950 crop 48
+settler-p0 [ai 9 37415s] decision colony plan id 37415950.0 cand 255 city -1/-1 cost 2000 upkeep 15 value 240 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p0 [ai 9 38025s] found a city on island 487 at 33,29: built
+settler-p0 [ai 9 38025s] found from plan 37415950 crop 255
+settler-p0 [ai 9 38181s] stance towards player 11: 1 (mood 22, strength 160 against 170)
+settler-p0 [ai 9 38271s] stance towards player 11: 0 (mood 20, strength 161 against 171)
+industrialist-p0 [ai 9 31521s] stance towards player 0: 1 (mood 0, strength 103 against 48)
+industrialist-p0 [ai 9 31521s] stance towards player 1: 1 (mood 0, strength 103 against 54)
+industrialist-p0 [ai 9 31521s] stance towards player 2: 1 (mood 2, strength 103 against 31)
+industrialist-p0 [ai 9 31521s] stance towards player 3: 1 (mood 1, strength 103 against 116)
+industrialist-p0 [ai 9 31521s] stance towards player 7: 1 (mood 0, strength 103 against 90)
+industrialist-p0 [ai 9 31521s] stance towards player 10: 1 (mood 17, strength 103 against 95)
+industrialist-p0 [ai 9 31521s] stance towards player 11: 1 (mood 13, strength 103 against 123)
+industrialist-p0 [ai 9 31521s] stance towards player 12: 1 (mood 0, strength 103 against 14)
+industrialist-p0 [ai 9 32467s] decision colony plan id 32467200.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 1415 delay 15 horizon 30 ware 0 amount 0 to 522/0
+industrialist-p0 [ai 9 33621s] goal: economy
+industrialist-p0 [ai 9 36062s] decision colony plan id 36062000.0 cand 48 city -1/-1 cost 3000 upkeep 15 value 2548 delay 15 horizon 30 ware 0 amount 0 to 522/0
+industrialist-p0 [ai 9 36924s] found a city on island 521 at 33,29: built
+industrialist-p0 [ai 9 36924s] found from plan 36062000 crop 48
+industrialist-p0 [ai 9 38508s] decision colony plan id 38508500.0 cand 255 city -1/-1 cost 3000 upkeep 15 value 528 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p300 [ai 9 32575s] decision colony plan id 32575700.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 1852 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p300 [ai 9 33771s] goal: land
+settler-p300 [ai 9 34131s] stance towards player 3: 1 (mood 21, strength 127 against 141)
+settler-p300 [ai 9 34161s] stance towards player 3: 0 (mood 20, strength 127 against 141)
+settler-p300 [ai 9 36045s] decision colony plan id 36045000.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 229 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p300 [ai 9 36620s] found a city on island 521 at 33,29: built
+settler-p300 [ai 9 36620s] found from plan 36045000 crop 48
+settler-p300 [ai 9 37641s] stance towards player 3: 1 (mood 21, strength 154 against 164)
+settler-p300 [ai 9 37701s] stance towards player 3: 0 (mood 20, strength 154 against 164)
+settler-p300 [ai 9 37731s] stance towards player 3: 1 (mood 23, strength 154 against 164)
+settler-p300 [ai 9 37820s] decision colony plan id 37820800.0 cand 255 city -1/-1 cost 2000 upkeep 15 value 7954 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p300 [ai 9 38061s] stance towards player 3: 0 (mood 20, strength 158 against 167)
+settler-p300 [ai 9 38066s] found a city on island 487 at 33,29: built
+settler-p300 [ai 9 38066s] found from plan 37820800 crop 255
+settler-p300 [ai 9 38181s] stance towards player 3: 1 (mood 22, strength 159 against 173)
+settler-p300 [ai 9 38241s] stance towards player 3: 0 (mood 20, strength 160 against 174)
+industrialist-p300 [ai 9 31521s] stance towards player 0: 1 (mood 0, strength 103 against 48)
+industrialist-p300 [ai 9 31521s] stance towards player 1: 1 (mood 0, strength 103 against 54)
+industrialist-p300 [ai 9 31521s] stance towards player 2: 1 (mood 2, strength 103 against 31)
+industrialist-p300 [ai 9 31521s] stance towards player 3: 1 (mood 1, strength 103 against 116)
+industrialist-p300 [ai 9 31521s] stance towards player 7: 1 (mood 0, strength 103 against 90)
+industrialist-p300 [ai 9 31521s] stance towards player 10: 1 (mood 17, strength 103 against 95)
+industrialist-p300 [ai 9 31521s] stance towards player 11: 1 (mood 13, strength 103 against 123)
+industrialist-p300 [ai 9 31521s] stance towards player 12: 1 (mood 0, strength 103 against 14)
+industrialist-p300 [ai 9 32417s] decision colony plan id 32417000.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 1480 delay 15 horizon 30 ware 0 amount 0 to 522/0
+industrialist-p300 [ai 9 33141s] goal: economy
+industrialist-p300 [ai 9 36025s] decision colony plan id 36025500.0 cand 48 city -1/-1 cost 3000 upkeep 15 value 2742 delay 15 horizon 30 ware 0 amount 0 to 522/0
+industrialist-p300 [ai 9 36201s] found a city on island 521 at 33,29: built
+industrialist-p300 [ai 9 36201s] found from plan 36025500 crop 48
+industrialist-p300 [ai 9 38583s] decision colony plan id 38583600.0 cand 255 city -1/-1 cost 3000 upkeep 15 value 92 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p900 [ai 9 32593s] decision colony plan id 32593950.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 1870 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p900 [ai 9 34101s] stance towards player 3: 1 (mood 28, strength 127 against 132)
+settler-p900 [ai 9 34221s] decision colony plan id 34221900.0 cand 255 city -1/-1 cost 2000 upkeep 15 value 3696 delay 15 horizon 30 ware 0 amount 0 to 522/0
+settler-p900 [ai 9 34521s] stance towards player 3: 0 (mood 20, strength 132 against 149)
+settler-p900 [ai 9 34851s] goal: land
+settler-p900 [ai 9 36092s] decision colony plan id 36092600.0 cand 255 city -1/-1 cost 2000 upkeep 15 value 234 delay 15 horizon 30 ware 0 amount 0 to 522/0
+industrialist-p900 [ai 9 31521s] stance towards player 0: 1 (mood 0, strength 103 against 48)
+industrialist-p900 [ai 9 31521s] stance towards player 1: 1 (mood 0, strength 103 against 54)
+industrialist-p900 [ai 9 31521s] stance towards player 2: 1 (mood 2, strength 103 against 31)
+industrialist-p900 [ai 9 31521s] stance towards player 3: 1 (mood 1, strength 103 against 116)
+industrialist-p900 [ai 9 31521s] stance towards player 7: 1 (mood 0, strength 103 against 90)
+industrialist-p900 [ai 9 31521s] stance towards player 10: 1 (mood 17, strength 103 against 95)
+industrialist-p900 [ai 9 31521s] stance towards player 11: 1 (mood 13, strength 103 against 123)
+industrialist-p900 [ai 9 31521s] stance towards player 12: 1 (mood 0, strength 103 against 14)
+industrialist-p900 [ai 9 32604s] decision colony plan id 32604550.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 1479 delay 15 horizon 30 ware 0 amount 0 to 522/0
+industrialist-p900 [ai 9 33591s] goal: economy
+industrialist-p900 [ai 9 34948s] found a city on island 521 at 33,29: built
+industrialist-p900 [ai 9 34948s] found from plan 32604550 crop 48
+industrialist-p900 [ai 9 36031s] decision colony plan id 36031150.0 cand 48 city -1/-1 cost 3000 upkeep 15 value 14 delay 15 horizon 30 ware 0 amount 0 to 522/0
+base-industrialist-p0 [ai 9 32467s] decision colony plan id 32467200.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 1415 delay 15 horizon 30 ware 0 amount 0 to 522/0
+base-industrialist-p0 [ai 9 33621s] goal: land
+base-industrialist-p0 [ai 9 34401s] stance towards player 11: 1 (mood 28, strength 127 against 151)
+base-industrialist-p0 [ai 9 34521s] stance towards player 10: 1 (mood 25, strength 128 against 100)
+base-industrialist-p0 [ai 9 34731s] stance towards player 10: 0 (mood 20, strength 131 against 101)
+base-industrialist-p0 [ai 9 34761s] stance towards player 11: 0 (mood 20, strength 131 against 154)
+base-industrialist-p0 [ai 9 34971s] stance towards player 0: 1 (mood 29, strength 131 against 142)
+base-industrialist-p0 [ai 9 36021s] stance towards player 11: 1 (mood 24, strength 138 against 161)
+base-industrialist-p0 [ai 9 36062s] decision colony plan id 36062000.0 cand 48 city -1/-1 cost 2000 upkeep 15 value 2548 delay 15 horizon 30 ware 0 amount 0 to 522/0
+base-industrialist-p0 [ai 9 36201s] stance towards player 11: 0 (mood 20, strength 138 against 161)
+base-industrialist-p0 [ai 9 36924s] found a city on island 521 at 33,29: built
+base-industrialist-p0 [ai 9 36924s] found from plan 36062000 crop 48
+base-industrialist-p0 [ai 9 37611s] stance towards player 11: 1 (mood 70, strength 144 against 172)
+base-industrialist-p0 [ai 9 38508s] decision colony plan id 38508500.0 cand 255 city -1/-1 cost 2000 upkeep 15 value 528 delay 15 horizon 30 ware 0 amount 0 to 522/0

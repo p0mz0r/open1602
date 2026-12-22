@@ -1,0 +1,8 @@
+run	goal_changes	goal_land	goal_military	goal_economy	goal_gold	wars_declared	wars_on_seat	colonies_founded	colony_crops	partner_stances	pressure_stances	hostile_stances	partners_at_end	end_cities	end_inhabitants	end_gold
+industrialist-p0	1	0	0	1	0	0	0	1	48	8	0	0	8	4	4753	243037
+industrialist-p300	1	0	0	1	0	0	0	1	48	8	0	0	8	4	4912	218041
+industrialist-p900	1	0	0	1	0	0	0	1	48	8	0	0	8	4	4732	222417
+settler-p0	1	1	0	0	0	0	0	2	48,255	2	0	0	0	5	5084	239389
+settler-p300	1	1	0	0	0	0	0	2	48,255	4	0	0	0	5	4967	257396
+settler-p900	1	1	0	0	0	0	0	0	-	1	0	0	0	3	5240	251281
+base-industrialist-p0	1	1	0	0	0	0	0	1	48	5	0	0	2	4	4753	243037
