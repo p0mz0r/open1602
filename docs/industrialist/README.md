@@ -9,7 +9,8 @@ A human playstyle reference for Open1602's improved computer players. The name d
 | [Decision guide](playbook.md) | The eleven interview rounds condensed into decisions, exceptions and examples |
 | [Evidence](evidence.md) | Three saves, taxes, trade, production comparisons, the war with Blue and limits of inference |
 | [AI audit and experiments](audit.md) | Existing code, gaps, test cases and a suggested first experiment |
-| [Implementation plan](implementation-plan.md) | Shared AI upgrades, Industrialist decisions, save compatibility and release checks |
+| [Implementation plan](implementation-plan.md) | Shared AI upgrades, Industrialist decisions, save compatibility and release checks, with the status of each step |
+| [Decisions plan](decisions.md) | Where the Industrialist still decides as Settler, and the next strategy changes in order |
 | [Residential atlas](residential-atlas/index.html) · [Centre comparison](residential-atlas/cores.png) | Six districts, 1,182 houses and 71 complete eight-house blocks |
 | [Farm atlas](farm-atlas/index.html) · [Field comparison](farm-atlas/fields.png) | 26 settlements and 1,773 crop farms, with selectable field areas |
 

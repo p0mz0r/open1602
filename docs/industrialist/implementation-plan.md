@@ -8,16 +8,18 @@ Proposed implementation for the Industrialist checkout at `28d2ef00`. The [audit
 
 Each numbered step is a separate review and measurement boundary. Split independent behavior changes within a step when their effects cannot be attributed separately. Keep passing baseline behavior when a proposed gap fails to reproduce.
 
-| Step | Depends on | Result |
-|---|---|---|
-| 0–1 | Current Improved AI | Reproducible supply decisions and fixes for confirmed mistakes |
-| 2 | 1 | Reliable delivery estimates and route choices |
-| 2b | 2 | Small tool runs for a city out of tools |
-| 3 | 0 | Verified market reach, mine chains, districts, frontier markets, town and farm candidates |
-| 4 | 1–3 | Recovery, safe redevelopment and bounded district growth |
-| 5 | 1–4 | Industrialist playable in controlled tests with save support |
-| 6 | 5 | Diplomacy and defense tested under economic pressure |
-| 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games |
+| Step | Depends on | Result | Status (2026-12-22, p0mz0r/industrialist 7c43ed98) |
+|---|---|---|---|
+| 0–1 | Current Improved AI | Reproducible supply decisions and fixes for confirmed mistakes | Done ([food and freight](food-and-freight.md)) |
+| 2 | 1 | Reliable delivery estimates and route choices | Done; relay stays disabled |
+| 2b | 2 | Small tool runs for a city out of tools | Done |
+| 3 | 0 | Verified market reach, mine chains, districts, frontier markets, town and farm candidates | Mine chains, districts and frontier markets ported ([sprawl port](sprawl-port.md)); farm candidates open |
+| 4 | 1–3 | Recovery, safe redevelopment and bounded district growth | Material budget and rolling district growth done; recovery and redevelopment (items 1–3) open |
+| 5 | 1–4 | Industrialist playable in controlled tests with save support | Identity (v27), growth scope and capital tool chain done; strategy decisions planned in [decisions](decisions.md) |
+| 6 | 5 | Diplomacy and defense tested under economic pressure | Shared tactics done ([defense](defense.md)): defense, fleet defense (v26), ship safety, trade carts, mid-route ships (upstream #974, #981, #992, #999); retaliation and peace preferences open |
+| 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games | Open |
+
+**Tick cost.** On 9 Gigantes at 7aeedeec, serial and unlogged, the mean tick fits the 6.25 ms budget at speed 8 (Settler 4.75 ms, Industrialist 5.00 ms wall); 15–17% of ticks exceed it, and a further Kontor search causes about one 100 ms tick per two hours ([tick profile 2](tick-profile-2.md)). An optimisation round (supply reuse, fleet grid, p99 attribution) is running. With `O1602_AI_LOG=1` runs are about 5× slower (log-only valuations, `log_value`); never time logged runs.
 
 Keep decisions in the [existing AI](../../engine/sim/src/ai/). Shared code answers whether a plan is affordable, reachable and supplied. Strategy chooses which feasible goal to pursue. Difficulty retains its current visibility, timing, force and expansion constraints. Classic AI, scripted seats and pirates keep their current paths. Preserve scenario objectives and fixed forces. No second simulation, planner hierarchy or new personality picker required.
 
@@ -84,7 +86,7 @@ Require correct market identity in every fixture. Measure serviced residents per
 
 ### Character identity and persistence
 
-**Done** on `p0mz0r/industrialist-identity`: ID 5 given only through `set_character`, never dealt; AI state version 27 (`kStateWithIndustrialist`; 26 is fleet defense) while one is present, older versions holding ID 5 refused. Until it has decisions of its own it decides as Settler (`character::decides_as`). The fourth bullet waits for the decisions.
+**Done** (merged into `p0mz0r/industrialist`): ID 5 given only through `set_character`, never dealt; AI state version 27 (`kStateWithIndustrialist`; 26 is fleet defense) while one is present, older versions holding ID 5 refused. Outside growth scope and the capital tool chain it still decides as Settler (`character::decides_as`); the [decisions plan](decisions.md) lists what changes first. The fourth bullet waits for those decisions.
 
 - Append `character::kIndustrialist` as ID 5 in `ai_state.hpp`. Preserve 0–4. In the same change decouple the eligible draw in `ai_strategy.cpp` from `kCount`. Initially keep the current upper bound at Aggressor or Settler according to `Rules::aggressors`. Retain least-represented selection, ordering and random draw count. Exercise ID 5 via `ComputerPlayers::set_character` in fixtures.
 - Update `ai_core.cpp` validation, public comments in `sim/ai.hpp`, diagnostic names in `tools/o1602-tool/savegames.cpp` and character assertions in `test_ai_arena.cpp`. The current test rejects 5. Accept 5 for eligible seats and reject 0 and 6 for explicit assignment. Test switching away from Aggressor clears its exclusive state. Keep the existing aggressor command's conversion semantics.
@@ -106,6 +108,8 @@ Use existing goals and stances in `ai_strategy.cpp`. Apply these priorities when
 | Attack or blocked essential resource | Defend immediately, counterattack when solvent and supplied, seek peace once objective ends | Resumes trade and civilian transport after conflict |
 
 **Growth scope.** Done for rolling districts, frontier markets and land-scaled housing orders. The Industrialist concentrates housing in its capital. After repeated house-site failures, one independently supplied satellite with spare transport can grow while capital coverage and operating income hold. Settler keeps rolling growth in every eligible city. Other characters keep their previous behavior. See [the gate, fixtures and paired results](growth-scope.md).
+
+**Upgrade materials and capital tool chain.** Done. Improved computers budget wood and tools for eligible house upgrades at every tier ([upgrade budget](upgrade-budget.md)). The Industrialist secures its capital's own tools from forecast upgrade demand: toolsmith, smelter or ore mine, with a save-for-mine rule (material lock and district hold while the first mine waits for supplies). On 9 Gigantes the capital's mine produces from minute 25 instead of 109 and it ends with 43 merchant houses instead of 28; the empire ends with about 360 fewer residents and roughly 10% less income at 120 minutes. The rule stays by decision: an own ore mine is part of the Industrialist's self-sufficiency ([tool chain](tool-chain.md)).
 
 Keep opening construction flexible. Test early food, cloth, tools and services against time to domestic tools, first positive operating income and failed starts. Use rule-derived costs and demand. Avoid fixed tax rates, exact fleet counts and layout quotas from the [interview](playbook.md).
 
