@@ -2094,6 +2094,51 @@ TEST_CASE("ai strategy: an industrialist seeks land only with gold to spare and 
     CHECK(goal_of(ai::character::kIndustrialist, 8000, 2) == ai::goal::kLand);
 }
 
+TEST_CASE("ai war plan: below the hardest level an industrialist arms against a pressed rival only for a crop") {
+    // Slice A2: the settler arms from the third level on against a weaker rival it presses; the
+    // industrialist only when that rival holds an island growing a crop it lacks (holds_wanted_crop),
+    // or on the hardest level, as every computer.
+    namespace ai = sim::ai;
+    const auto arms = [](std::uint8_t character, bool wants_spices, std::uint8_t level = 2) {
+        Coast a;
+        sim::World::GameSettings settings = a.world.game_settings();
+        settings.difficulty = level;
+        a.world.set_game_settings(settings);
+        if (wants_spices) {
+            assets::ResidentClass settlers;
+            settlers.max_per_house = 8;
+            settlers.needs.push_back({assets::ware::kSpices, 100});
+            a.buildings.set_resident_classes({settlers});
+        }
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;  // the rival's island grows every crop fully
+        a.world.island(1).explore(kComputer);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 4, 14, kHuman, 1);
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        a.add(kComputer, 40, 28, 0);  // stronger than the rival, short of a war's army
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain;
+        p.strategy.character = character;
+        p.strategy.stances.resize(a.world.players().size());
+        p.strategy.stances[kHuman] = ai::stance::kPressure;
+        engine.war_plan_for(p);
+        return p.strategy.war_arming;
+    };
+    CHECK(arms(ai::character::kSettler, false));
+    CHECK(!arms(ai::character::kIndustrialist, false));
+    CHECK(arms(ai::character::kSettler, true));
+    CHECK(arms(ai::character::kIndustrialist, true));
+    CHECK(arms(ai::character::kIndustrialist, false, 3));  // the hardest level: as every computer
+}
+
 TEST_CASE("ai war plan: an aggressor whose home was taken ends its war at the next look") {
     // Review round 4: without a home the food check was skipped and the war went on.
     const auto war_left = [](std::uint8_t character) {

@@ -728,6 +728,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     }
     const bool willing = st.character == character::kConqueror ||
                          (character::decides_as(st.character) == character::kSettler && level >= 2) || level >= 3;
+    // Open1602 (docs/industrialist/playbook.md): below the hardest level the industrialist wages a
+    // war only on a rival that holds an island growing a crop it lacks (holds_wanted_crop).
+    const bool motive_only = st.character == character::kIndustrialist && level < 3;
     if (!willing || !war_supplied(p) || (st.war_ended_ms != 0 && now_ms() - st.war_ended_ms < kWarRestMs)) {
         return;
     }
@@ -760,6 +763,9 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         // half-fertile land, with no free island to grow it fully, turns its war on a rival that
         // holds such an island (holds_wanted_crop) before any other it presses.
         const bool motive = rivals() && holds_wanted_crop(p, b);
+        if (motive_only && !motive) {
+            continue;
+        }
         if ((motive && !best_motive) || (motive == best_motive && ratio > best_ratio)) {
             best = b;
             best_ratio = ratio;
