@@ -38,7 +38,6 @@ constexpr std::uint32_t kLandRange = 12;   // founding: the ship within 12 tiles
 // The Industrialist's first site: the band of the most free land within which ore and a quarry
 // slope decide (first_site_order), in percent.
 constexpr std::uint32_t kFirstSiteBand = 80;
-constexpr std::array<std::array<std::int32_t, 2>, 4> kSide{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
 
 bool in_circle(std::int32_t dx, std::int32_t dy, std::uint32_t r) {
     static const std::vector<std::uint8_t> kNear = circle_half_widths(kReach);
@@ -344,6 +343,7 @@ bool Engine::quarry_slope(const AiPlayer& p, std::uint16_t island) const {
             return (d.ware == ware::kOre || d.ware == ware::kGold) && d.amount > 0 && d.x == rock.ox && d.y == rock.oy;
         });
     };
+    constexpr std::array<std::array<std::int32_t, 2>, 4> kSteps{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
     const auto w = static_cast<std::int32_t>(isl.map.width());
     const auto h = static_cast<std::int32_t>(isl.map.height());
     for (std::int32_t y = 0; y < h; ++y) {
@@ -354,8 +354,8 @@ bool Engine::quarry_slope(const AiPlayer& p, std::uint16_t island) const {
             }
             bool rock = false;
             bool next = false;
-            for (const auto& d : kSide) {
-                const Tile o = tile(island, x + d[0], y + d[1]);
+            for (const auto& [dx, dy] : kSteps) {
+                const Tile o = tile(island, x + dx, y + dy);
                 next = next || (o.valid() && o.kind == kind::kSlope);
                 rock = rock || (o.valid() && o.kind == kind::kRock && !mined(o));
             }

@@ -208,3 +208,5 @@ kStateWithIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: next AI
 8 | engine/sim/src/ai/ai_planner.cpp | derived from: the existing one-in-eight pioneer limit in houses_wanted, also used for rolling district housing
 kHouseTiles | engine/sim/src/ai/ai_planner.cpp | derived from: a 2 by 2 residential lot contributes four tiles of established housing to the growth capital ranking
 kDistrictTiles | engine/sim/src/ai/ai_planner.cpp | derived from: kDistrictHouses lots of kHouseTiles tiles, one district core of difference before changing the stable map ID preference
+kFirstSiteBand | engine/sim/src/ai/ai_settle.cpp | derived from: the user's decision (2026-12-22) to break ties within a band of the most free land, starting at 80 %; unmeasured, tune from the mechanism run
+80 | engine/sim/src/ai/ai_settle.cpp | derived from: kFirstSiteBand, the user's starting band of 80 % of the most free land for the Industrialist's first site; unmeasured, tune from the mechanism run
