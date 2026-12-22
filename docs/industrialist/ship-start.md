@@ -10,7 +10,7 @@ Order item 3 of the [decisions plan](decisions.md). When the Industrialist found
 
 A refused island still passes to the next, as before, and a failed pass lowers the need as before. The search starts at the top of the ranking. Other characters, Classic and every later colony search are unchanged. No saved state was added; the AI state stays at version 27.
 
-`quarry_slope` is new. It looks for a free slope with rock behind it and a second slope beside it, as `mountain_walk` takes it for a quarry. Unlike the quarry search it skips ore mountains as well as gold mountains, so it means "a stone source that does not compete with the iron mine".
+`quarry_slope` is new. It looks for a free slope with rock behind it and a second slope beside it, as `mountain_walk` takes it for a quarry. It skips gold mountains (feedback 22). An ore mountain counts only while the iron mine still fits beside it once the quarry stands (`ore_face_left`), the rule of the quarry search (issue 950; user decision 2026-12-22).
 
 ## Fixtures
 
@@ -42,7 +42,7 @@ In seed 1 both candidates had an ore vein and a quarry slope, so land decided: 1
 
 * **The 80 % band** never decided anything here. The only diverging choice had both candidates within it with ore and quarry. A band test needs a map where the second-largest island has ore and the largest has none. Generated maps rarely make one. Keep 80 % until a custom map shows a case.
 * **Most of the effect is the discovery order.** With normal visibility the ship takes the first island that passes, before it knows a better one. The playbook's "explore extensively while ship-only overhead is low" would need the first search to explore before it lowers the need. That is a separate change.
-* **The quarry definition is open.** The helper skips ore mountains, while the quarry search uses one once no other mountain is left (issue 950). Counting ore mountains would put nearly every ore island in the top tier. Skipping them prefers islands with a separate stone mountain.
+* **The quarry definition is resolved** (user decision 2026-12-22). The helper skipped every ore mountain, while the quarry search uses one once no other mountain is left (issue 950). It now takes the quarry search's rule: an ore mountain counts when it fits both a quarry and an iron mine. The runs above used the old helper; seed 3's island 9 ("none by the helper") may now have a quarry slope. Only games where an Industrialist has no city are affected.
 
 ## Files
 

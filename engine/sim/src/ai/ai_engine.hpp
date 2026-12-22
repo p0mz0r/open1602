@@ -644,13 +644,18 @@ public:
     /// of `circles`; true without circles.
     [[nodiscard]] bool masons_reach(std::span<const Catchment> circles, const assets::BuildingType& quarry,
                                     std::int32_t x, std::int32_t y) const;
-    /// Open1602 (issue 950): whether the tile (rx, ry) is rock of a mountain with iron ore left in it.
-    [[nodiscard]] bool ore_mountain(const AiPlayer& p, std::int32_t rx, std::int32_t ry) const;
-    /// Open1602 (issue 950): whether the mountain of rock tile (rx, ry) keeps a place for an iron
-    /// mine when a quarry takes the slope at (x, y): an iron mine stands beside it already, or two
-    /// free slope tiles side by side lie beside it out of the quarry's reach.
-    [[nodiscard]] bool ore_face_left(const AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t rx,
-                                     std::int32_t ry) const;
+    /// Open1602 (issue 950): whether the tile (rx, ry) of `island` is rock of a mountain with iron
+    /// ore left in it.
+    [[nodiscard]] bool ore_mountain(std::uint16_t island, std::int32_t rx, std::int32_t ry) const;
+    /// Open1602 (issue 950): whether the mountain of rock tile (rx, ry) of `island` keeps a place
+    /// for an iron mine when a quarry takes the slope at (x, y): an iron mine stands beside it
+    /// already, or two free slope tiles side by side lie beside it out of the quarry's reach.
+    [[nodiscard]] bool ore_face_left(const AiPlayer& p, std::uint16_t island, std::int32_t x, std::int32_t y,
+                                     std::int32_t rx, std::int32_t ry) const;
+    /// A free slope beside a mountain without gold, with a second slope beside it, on an island
+    /// whose resources `p` knows: room for a quarry. On an ore mountain only while an iron mine
+    /// still fits beside it (ore_face_left, issue 950).
+    [[nodiscard]] bool quarry_slope(const AiPlayer& p, std::uint16_t island) const;
 
     // ai_military.cpp
     /// Open1602 (F5): when the cell where ship `s`'s soldiers would land at `p`'s city `c` is cut
@@ -1115,9 +1120,6 @@ private:
     /// The islands in the order the Industrialist's first search tries them: land first, ore and a
     /// quarry slope as tie-break among those within kFirstSiteBand of the most free land.
     [[nodiscard]] std::vector<std::uint16_t> first_site_order(AiPlayer& p, bool for_goal);
-    /// A free slope beside a mountain without ore or gold, with a second slope beside it, on an
-    /// island whose resources `p` knows: room for a quarry.
-    [[nodiscard]] bool quarry_slope(const AiPlayer& p, std::uint16_t island) const;
     /// Whether pick_island takes `island` for a colony growing `crop` (0: any) with `need` tiles of
     /// free land.
     [[nodiscard]] bool colony_island(AiPlayer& p, std::uint16_t island, std::uint8_t crop, std::int32_t need,
