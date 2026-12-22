@@ -2030,6 +2030,13 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
         ColonyCandidate c;
         c.crop = crop;
         c.passes = b.refusal(colony_commitment(p, crop == kAnyCrop ? std::uint8_t{0} : crop)) == Refusal::None;
+        // Open1602 (docs/industrialist/playbook.md, slice B1): while its operating income is
+        // negative the industrialist delays a discretionary colony; one whose crop covers a good its
+        // home city already lacks it still founds.
+        if (c.passes && p.strategy.character == character::kIndustrialist && b.net < 0 &&
+            !home_short_of_crop(p, crop)) {
+            c.passes = false;
+        }
         if (c.passes && !any_island && (crop == kAnyCrop || !colony_reachable(p, crop))) {
             c.passes = false;
             unreachable = true;

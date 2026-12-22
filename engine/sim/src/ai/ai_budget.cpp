@@ -310,6 +310,12 @@ std::uint8_t crop_good(std::uint8_t crop) {
 
 }  // namespace
 
+bool Engine::home_short_of_crop(const AiPlayer& p, std::uint8_t crop) const {
+    const City* home = p.home_valid ? city(p.home_island, p.home_city) : nullptr;
+    const std::uint8_t good = crop_good(crop);
+    return home != nullptr && good != 0 && demand(*home, good) > supply(*home, good);
+}
+
 Inflow Engine::colony_inflow(const City& home, std::uint8_t crop, const Commitment& c) const {
     // shortcut: the colony covers what the home city lacks of the good, from the interim delivery
     // minute on; upgrade when P2.8 projects the colony's own crop and the ships' runs.
