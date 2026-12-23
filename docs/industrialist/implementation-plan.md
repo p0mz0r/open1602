@@ -8,7 +8,7 @@ Proposed implementation for the Industrialist checkout at `28d2ef00`. The [audit
 
 Each numbered step is a separate review and measurement boundary. Split independent behavior changes within a step when their effects cannot be attributed separately. Keep passing baseline behavior when a proposed gap fails to reproduce.
 
-| Step | Depends on | Result | Status (2026-12-22) |
+| Step | Depends on | Result | Status (2026-12-23) |
 |---|---|---|---|
 | 0–1 | Current Improved AI | Reproducible supply decisions and fixes for confirmed mistakes | Done ([food and freight](food-and-freight.md)) |
 | 2 | 1 | Reliable delivery estimates and route choices | Done; relay stays disabled |
@@ -16,10 +16,27 @@ Each numbered step is a separate review and measurement boundary. Split independ
 | 3 | 0 | Verified market reach, mine chains, districts, frontier markets, town and farm candidates | Mine chains, districts and frontier markets ported ([sprawl port](sprawl-port.md)); farm candidates open |
 | 4 | 1–3 | Recovery, safe redevelopment and bounded district growth | Material budget and rolling district growth done; recovery and redevelopment (items 1–3) open |
 | 5 | 1–4 | Industrialist playable in controlled tests with save support | Identity (v27), growth scope and capital tool chain done; strategy decisions planned in [decisions](decisions.md) |
-| 6 | 5 | Diplomacy and defense tested under economic pressure | Shared tactics done ([defense](defense.md)): defense, fleet defense (v26), ship safety, trade carts, mid-route ships (upstream #974, #981, #992, #999); [first tower with delivered cannons](colony-garrison.md) tested on a branch, retaliation and peace preferences open |
-| 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games | [Draw, saves and mechanism comparison](step7.md) done. Final qualification open |
+| 6 | 5 | Diplomacy and defense tested under economic pressure | Shared tactics done ([defense](defense.md)): defense, fleet defense (v26), ship safety, trade carts, mid-route ships (upstream #974, #981, #992, #999); [first tower with delivered cannons](colony-garrison.md) merged ([trace](garrison-trace.md): its one bad game was chaos), retaliation and peace preferences open |
+| 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games | [Draw, saves and mechanism comparison](step7.md) done. [Final checks](final.md) on seed 17 done; slice C (below) next, then more seeds |
 
-**Tick cost.** On 9 Gigantes at 7aeedeec, serial and unlogged, the mean tick fits the 6.25 ms budget at speed 8 (Settler 4.75 ms, Industrialist 5.00 ms wall); 15–17% of ticks exceed it, and a further Kontor search causes about one 100 ms tick per two hours ([tick profile 2](tick-profile-2.md)). An optimisation round (supply reuse, fleet grid, p99 attribution) is running. With `O1602_AI_LOG=1` runs are about 5× slower (log-only valuations, `log_value`); never time logged runs.
+**Tick cost.** On 9 Gigantes at 7aeedeec, serial and unlogged, the mean tick fits the 6.25 ms budget at speed 8 (Settler 4.75 ms, Industrialist 5.00 ms wall); 15–17% of ticks exceed it, and a further Kontor search causes about one 100 ms tick per two hours ([tick profile 2](tick-profile-2.md)). Supply reuse and the fleet grid are merged (upstream #1008). Since upstream #1022 the log skips repeated valuations; `O1602_AI_LOG=full` restores every line. Never time logged runs. Over 1,200 minutes both 9 Gigantes games outgrow the budget (mean 9 ms, [final](final.md#9-gigantes-1200-minutes)).
+
+## Continuation (2026-12-23)
+
+`p0mz0r/industrialist` on the fork holds everything below, merged with `origin/main` at `b006e24c`. Build, test and bench commands are in [final](final.md) (Release, warnings as errors, clang 18 format/tidy, `tools/check_ai_view.py` and `tools/check_ai_constants.py` against `origin/main` after committing). The local suite has 8 known failures (7 `data:`, 1 `history edition:`).
+
+Last round: [supply hold](supply-hold.md) and [colony garrison](colony-garrison.md) merged, [surplus shutdown](surplus-shutdown.md) archived (no benefit, code only on `p0mz0r/surplus-shutdown-3`), [garrison trace](garrison-trace.md) (chaos, rule kept), [toolmaker cap](toolmaker-cap.md) merged (118 → 3 smiths on 9 Gigantes).
+
+**Slice C, in this order** (evidence in [final](final.md#proposed-slice-c-ranked)):
+
+1. **Debt recovery, shared by all Improved computers.** Let a seat deep in debt cut costs in the home and largest city, which `restructure` never touches (phase 750: −373,616 gold, no city given up in 390 minutes); shrink an army with no war target to its budget before the gold is gone (58 soldiers at 726/min for 190 minutes); check why about 30 soldiers did not stop three raiders while emergency recruiting overspent ([garrison trace](garrison-trace.md)). Rerun both arms, since it changes every character.
+2. **Guard a lone home city.** Two of three pair Industrialists lost their only city with 8,000–17,000 gold banked and no tower. Probably shared (a Settler fell the same way).
+3. **Giant capital.** Rerun 9 Gigantes 1,200 minutes with the toolmaker cap (329 houses against the Settler's 712 before it).
+4. **Earlier supply colonies when rich** (42 colony plans refused as `not positive` while holding 26,000–46,000 gold).
+
+Open leads: the home switch leaves soldiers at the old home ([colony garrison](colony-garrison.md)); a single loss-making city cannot be defended by tactics; more seeds before any balance verdict.
+
+**Decisions in force** (see [decisions](decisions.md) and [growth scope](growth-scope.md)): one capital chosen by the land, grown near its maximum first; the capital's and the ore supplier's save-for-mine holds stay; ship-only start prefers land, ore as tie-break; ore mountains take quarries only if a quarry and an ore mine both fit; stone colony deferred.
 
 Keep decisions in the [existing AI](../../engine/sim/src/ai/). Shared code answers whether a plan is affordable, reachable and supplied. Strategy chooses which feasible goal to pursue. Difficulty retains its current visibility, timing, force and expansion constraints. Classic AI, scripted seats and pirates keep their current paths. Preserve scenario objectives and fixed forces. No second simulation, planner hierarchy or new personality picker required.
 
