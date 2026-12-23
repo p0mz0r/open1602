@@ -535,9 +535,11 @@ void Engine::material_lock(AiPlayer& p, City& c) {
         }
         return;
     }
-    // An Industrialist's growth capital also holds its ascents, gold or not, while its top class
-    // (citizens or above) has gone short of a good for a quarter of an hour that ships rather than its own
-    // workshops bring (collapse.md, phase 900). Restored deliveries free it.
+    // An Industrialist's city also holds its ascents, gold or not, while its top class (citizens
+    // or above) has gone short of a good for a quarter of an hour that ships rather than its own
+    // workshops bring. Every city, not only the growth capital: at phase 900 the capital by land
+    // was the colony while the home's merchants ran out of cloth (supply-hold.md). Restored
+    // deliveries free it.
     if (supply_hold(p, c)) {
         if (!c.material_lock) {
             set_material_lock(p, c, true);
@@ -575,7 +577,7 @@ void Engine::material_lock(AiPlayer& p, City& c) {
 }
 
 bool Engine::supply_hold(const AiPlayer& p, const City& c) const {
-    if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist || &c != growth_capital(p)) {
+    if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist) {
         return false;
     }
     const auto& classes = m_buildings.resident_classes();

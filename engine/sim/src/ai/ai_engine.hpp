@@ -1323,7 +1323,7 @@ private:
     /// good its upper classes want, as a player would.
     void material_lock(AiPlayer& p, City& c);
     void set_material_lock(AiPlayer& p, City& c, bool on);
-    /// An Industrialist growth capital whose top class lacks an imported good (material_lock).
+    /// An Industrialist city whose top class lacks an imported good (material_lock).
     [[nodiscard]] bool supply_hold(const AiPlayer& p, const City& c) const;
     [[nodiscard]] std::int64_t stage_gold(std::uint32_t gold) const;
     void subsidy(AiPlayer& p, std::int32_t m);

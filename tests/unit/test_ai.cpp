@@ -982,6 +982,7 @@ struct SupplyTest {
         return engine.saving_for_mine(p, c, r);
     }
     static void material_lock(Engine& engine, AiPlayer& p, City& c) { engine.material_lock(p, c); }
+    static const City* growth_capital(const Engine& engine, const AiPlayer& p) { return engine.growth_capital(p); }
     static bool ships_ore(const Engine& engine, const AiPlayer& p, const City& to) {
         std::uint32_t target = 0;
         return std::ranges::count(engine.supply_wares(p, to, &target), assets::ware::kOre) != 0;
@@ -1156,11 +1157,13 @@ TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road se
     }
 }
 
-TEST_CASE("ai: an Industrialist capital holds ascents while its class's imported cloth runs short") {
+TEST_CASE("ai: an Industrialist city holds ascents while its class's imported cloth runs short") {
     using namespace sim::ai;
     Game g;
     const std::uint16_t capital = 1;
     g.food_port(capital, 45, 0);
+    const auto colony = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(colony, 45, 10);
     const auto food = g.buildings.food_ware();
     const auto cloth = assets::ware::kCloth;
     assets::ResidentClass pioneers;
@@ -1189,7 +1192,12 @@ TEST_CASE("ai: an Industrialist capital holds ascents while its class's imported
     p.player = kComputer;
     auto& plan = p.plans.emplace_back();
     plan.island = capital;
-    plan.stage = stage::kSettlers;
+    plan.stage = stage::kCitizens;
+    // A colony with more land is the growth capital; the home with the short cloth holds still.
+    auto& far = p.plans.emplace_back();
+    far.island = colony;
+    far.land = 4000;
+    REQUIRE(SupplyTest::growth_capital(engine, p) == g.world.city(colony, 0));
     REQUIRE(g.world.player(kComputer)->money >= 3000);  // profitable: no debt lock
 
     p.strategy.character = character::kSettler;
