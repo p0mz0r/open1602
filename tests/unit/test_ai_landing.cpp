@@ -3308,6 +3308,8 @@ TEST_CASE("ai defense: a supplier chosen as home can spend its last two tons on 
         capital.book(food, sim::GoodsFlow::ShippedIn, 320);
         const auto guns = a.buildings.materials().cannons;
         colony.ensure_ware(guns);
+        colony.book(guns, sim::GoodsFlow::ShippedIn, 64);
+        colony.ledger.close_minute(colony.goods);
         colony.goods[guns] = 64;
         a.world.player(kComputer)->money = money;
         a.world.add_ship(sim::make_ship("Rival", 56, 20, kShipFigure, kHuman, 2));
