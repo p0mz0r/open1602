@@ -2610,7 +2610,26 @@ bool Engine::keeps_upgrades(const City& c, const assets::BuildingType::BuildCost
            leaves(m.bricks, cost.bricks, keep.bricks) && leaves(m.cannons, cost.cannons, keep.cannons);
 }
 
-const assets::BuildingType* Engine::additional_smith(const AiPlayer& p, const City& c, const CityPlan& r) const {
+bool Engine::tool_capacity_short(const City& c, const CityPlan& r, std::uint8_t link, std::uint32_t target) const {
+    const auto tools = m_buildings.materials().tools;
+    const auto stock = c.available(tools);
+    const auto* smith = producer(tools, ware::kIron);
+    const auto* rates = smith ? m_sheet.producer(*smith) : nullptr;
+    if (stock >= target || !rates || !rates->output) {
+        return false;
+    }
+    // Cover the forecast once, including workshops still waiting for their first cycle.
+    const auto workshop_minutes = std::uint64_t{r.slots[link].count} * GoodsLedger::kQuarterMinutes;
+    if (link == kSlotToolsmith) {
+        return workshop_minutes * rates->output < target - stock;
+    }
+    const auto* smelter = producer(ware::kIron, ware::kOre);
+    const auto* iron = smelter ? m_sheet.producer(*smelter) : nullptr;
+    const auto needed = ((target - stock) * rates->raw_use + rates->output - 1) / rates->output;
+    return iron && iron->output && c.available(ware::kIron) + workshop_minutes * iron->output < needed;
+}
+
+const assets::BuildingType* Engine::additional_smith(AiPlayer& p, const City& c, const CityPlan& r) {
     const auto& slot = r.slots[kSlotToolsmith];
     if (!slot.count || !settling_district(p, r) || r.land < kGrowFrom || slot.fail_level >= kNoSiteLevel ||
         !m_buildings.first_house(1) || c.available(ware::kIron) < kGrowStock * kTon) {
@@ -2645,10 +2664,15 @@ const assets::BuildingType* Engine::additional_smith(const AiPlayer& p, const Ci
     if (c.available(m.tools) >= used + cost.tools || stock_change(c, m.tools, minutes) >= 0) {
         return nullptr;
     }
-    return food_short(c) || food_behind(c) ? nullptr : smith;
+    if (food_short(c) || food_behind(c)) {
+        return nullptr;
+    }
+    const auto batch = growth_batch(gold_budget(p), {});
+    const auto target = growth_materials(c, r, batch ? town_zone(p) : TownZone{}, batch).forecast.tools;
+    return tool_capacity_short(c, r, kSlotToolsmith, target) ? smith : nullptr;
 }
 
-bool Engine::saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& r) const {
+bool Engine::saving_for_smith(AiPlayer& p, const City& c, const CityPlan& r) {
     // Stop deferring new houses in the last third of the quarter. Ascents remain open.
     constexpr auto minutes = GoodsLedger::kQuarterMinutes;
     if (c.ledger.minutes_closed() % minutes >= minutes * 2 / 3) {
@@ -2926,9 +2950,11 @@ bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
     if (spent == 1 && settler && p.strategy.character == character::kIndustrialist && &c == growth_capital(p) &&
         shortfall(tools, materials.tools)) {
         const auto chain = tool_link(c.available(ware::kIron), c.available(ware::kOre));
-        (void)need(p, chain, r.slots[chain].count + 1U);
-        if (queued()) {
-            return true;
+        if (chain == kSlotIronMine || tool_capacity_short(c, r, chain, materials.tools)) {
+            (void)need(p, chain, r.slots[chain].count + 1U);
+            if (queued()) {
+                return true;
+            }
         }
     }
     // Wood and tools rarely stand in stock together while houses take both.
