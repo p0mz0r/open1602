@@ -535,6 +535,15 @@ void Engine::material_lock(AiPlayer& p, City& c) {
         }
         return;
     }
+    // An Industrialist's growth capital also holds its ascents, gold or not, while its top class
+    // has gone short of a good for a quarter of an hour that ships rather than its own
+    // workshops bring (collapse.md, phase 900). Restored deliveries free it.
+    if (supply_hold(p, c)) {
+        if (!c.material_lock) {
+            set_material_lock(p, c, true);
+        }
+        return;
+    }
     // Houses that rise without the goods of their class only lose their people again, and with
     // them the taxes that pay for the city. So the material stays locked while the city has no
     // food left, or none of a good that its classes from the citizens on want and that it does
@@ -563,6 +572,34 @@ void Engine::material_lock(AiPlayer& p, City& c) {
     if (lack != c.material_lock) {
         set_material_lock(p, c, lack);
     }
+}
+
+bool Engine::supply_hold(const AiPlayer& p, const City& c) const {
+    if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist || &c != growth_capital(p)) {
+        return false;
+    }
+    const auto& classes = m_buildings.resident_classes();
+    std::size_t top = std::min(classes.size(), c.inhabitants.size());
+    while (top != 0 && c.inhabitants[top - 1] == 0) {
+        --top;
+    }
+    if (top == 0) {
+        return false;
+    }
+    for (const assets::ResidentClass::Need& n : classes[top - 1].needs) {
+        if (n.ware == m_buildings.food_ware() || n.ware >= c.supply.size() || c.supply[n.ware].ratio >= kFullSupply) {
+            continue;
+        }
+        // Short now and over the quarter, and the city's own output covers less than what
+        // came by ship plus what was still missing.
+        const FlowTotals t = c.ledger.totals(n.ware, GoodsLedger::kQuarterMinutes);
+        const std::uint64_t missing =
+            t.of(GoodsFlow::Demand) - std::min(t.of(GoodsFlow::Demand), t.of(GoodsFlow::Residents));
+        if (missing != 0 && t.production() < t.of(GoodsFlow::Bought) + t.of(GoodsFlow::ShippedIn) + missing) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Engine::set_material_lock(AiPlayer& p, City& c, bool on) {

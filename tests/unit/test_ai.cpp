@@ -981,6 +981,7 @@ struct SupplyTest {
     static bool saving_for_mine(Engine& engine, const AiPlayer& p, const City& c, const CityPlan& r) {
         return engine.saving_for_mine(p, c, r);
     }
+    static void material_lock(Engine& engine, AiPlayer& p, City& c) { engine.material_lock(p, c); }
     static bool ships_ore(const Engine& engine, const AiPlayer& p, const City& to) {
         std::uint32_t target = 0;
         return std::ranges::count(engine.supply_wares(p, to, &target), assets::ware::kOre) != 0;
@@ -1153,6 +1154,64 @@ TEST_CASE("ai: a district can cover an isolated pioneer after the chapel road se
             CHECK(plan.slots[sim::ai::kSlotKapelle].count == (classic ? 0 : 1));
         }
     }
+}
+
+TEST_CASE("ai: an Industrialist capital holds ascents while its class's imported cloth runs short") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t capital = 1;
+    g.food_port(capital, 45, 0);
+    const auto food = g.buildings.food_ware();
+    const auto cloth = assets::ware::kCloth;
+    assets::ResidentClass pioneers;
+    assets::ResidentClass settlers;
+    settlers.needs.push_back({food, 100});
+    settlers.needs.push_back({cloth, 100});
+    g.buildings.set_resident_classes({pioneers, settlers});
+    auto& c = *g.world.city(capital, 0);
+    c.inhabitants = {0, 100};
+    c.goods[food] = 60 * kTon;
+    c.ensure_ware(cloth);
+    c.supply.resize(cloth + 1U);
+    // A quarter of cloth that ships brought, a third of it missing; the city makes a little.
+    for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+        c.book(cloth, sim::GoodsFlow::Residents, 2 * kTon);
+        c.book(cloth, sim::GoodsFlow::ShippedIn, 2 * kTon);
+        c.book(cloth, sim::GoodsFlow::Produced, kTon / 2);
+        c.ledger.close_minute(c.goods);
+    }
+    c.supply[cloth].ratio = 85;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    auto& plan = p.plans.emplace_back();
+    plan.island = capital;
+    plan.stage = stage::kSettlers;
+    REQUIRE(g.world.player(kComputer)->money >= 3000);  // profitable: no debt lock
+
+    p.strategy.character = character::kSettler;
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
+    p.strategy.character = character::kIndustrialist;
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(c.material_lock);
+    // Deliveries restore the ratio: the lock clears.
+    c.supply[cloth].ratio = 128;
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
+    // Cloth its own weavers make is no hold, short or not.
+    c.supply[cloth].ratio = 85;
+    for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+        c.book(cloth, sim::GoodsFlow::Residents, 2 * kTon);
+        c.book(cloth, sim::GoodsFlow::Produced, 4 * kTon);
+        c.ledger.close_minute(c.goods);
+    }
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
 }
 
 TEST_CASE("ai: Industrialist growth follows land and coverage independently of the saved home") {
