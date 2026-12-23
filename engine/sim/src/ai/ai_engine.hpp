@@ -1481,8 +1481,9 @@ private:
     [[nodiscard]] bool service_gap(const City& c, const ComputerSlot& def) const;
     std::uint32_t pioneer_houses(const City& c) const;
     static std::int64_t stock_change(const City& c, std::uint8_t ware, std::uint32_t minutes);
-    const assets::BuildingType* additional_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
-    bool saving_for_smith(const AiPlayer& p, const City& c, const CityPlan& r) const;
+    bool tool_capacity_short(const City& c, const CityPlan& r, std::uint8_t link, std::uint32_t target) const;
+    const assets::BuildingType* additional_smith(AiPlayer& p, const City& c, const CityPlan& r);
+    bool saving_for_smith(AiPlayer& p, const City& c, const CityPlan& r);
     /// Industrialist: the growth capital keeps its materials for its first ore mine while the mine
     /// waits for supplies and neither iron nor ore waits (tool_link); so does ore_supplier's city.
     [[nodiscard]] bool saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r);

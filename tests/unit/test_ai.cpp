@@ -1584,7 +1584,7 @@ TEST_CASE("ai: a district keeps one upgrade in stock and reopens chapel placemen
 }
 
 TEST_CASE("ai: a busy district saves for a second toolsmith and spends the last upgrade reserve") {
-    enum class Case { Save, Early, Exports, Idle, Iron, NoSite, Poor, Timeout, Classic, Flat };
+    enum class Case { Save, Early, Stocked, Covered, Exports, Idle, Iron, NoSite, Poor, Timeout, Classic, Flat };
     const auto check_smith = [](auto character, Case scenario) {
         LongCity g;
         upgrade_classes(g.buildings, 2);
@@ -1597,6 +1597,9 @@ TEST_CASE("ai: a busy district saves for a second toolsmith and spends the last 
         smith.raw_amount = smith.produce_amount = 32;
         smith.build_cost.tools = 3 * 32;
         smith.build_cost.money = 500;
+        // One busy smith makes 15 t a quarter. Vary only the ready ascent's tool bill.
+        const auto bill = scenario == Case::Stocked ? 1U : scenario == Case::Covered ? 16U : 30U;
+        g.buildings.by_id(20621)->build_cost.tools = bill * 32;
         city.inhabitants = {20, 6};
         city.ensure_ware(smith.raw_ware);
         city.goods[smith.raw_ware] = 45 * 32;
@@ -1615,7 +1618,8 @@ TEST_CASE("ai: a busy district saves for a second toolsmith and spends the last 
         const bool use = scenario != Case::Exports;
         rules.bugs.classic_ai = scenario == Case::Classic;
         city.material_lock = scenario == Case::NoSite || scenario == Case::Poor || scenario == Case::Timeout;
-        if (scenario == Case::Early || scenario == Case::Flat) {
+        if (scenario == Case::Early || scenario == Case::Flat || scenario == Case::Stocked ||
+            scenario == Case::Covered) {
             city.goods[m.tools] = 8 * 32;
         }
         if (falls) {
@@ -1664,9 +1668,10 @@ TEST_CASE("ai: a busy district saves for a second toolsmith and spends the last 
             CHECK(city.stock(m.tools) == (save ? 0 : 5 * 32));
         }
     };
-    for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
-        for (const auto scenario : {Case::Save, Case::Early, Case::Exports, Case::Idle, Case::Iron, Case::NoSite,
-                                    Case::Poor, Case::Timeout, Case::Classic, Case::Flat}) {
+    for (const auto character :
+         {sim::ai::character::kTrader, sim::ai::character::kAggressor, sim::ai::character::kIndustrialist}) {
+        for (const auto scenario : {Case::Save, Case::Early, Case::Stocked, Case::Covered, Case::Exports, Case::Idle,
+                                    Case::Iron, Case::NoSite, Case::Poor, Case::Timeout, Case::Classic, Case::Flat}) {
             check_smith(character, scenario);
         }
     }
