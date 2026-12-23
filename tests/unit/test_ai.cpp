@@ -1227,6 +1227,13 @@ TEST_CASE("ai: an Industrialist city holds ascents while its class's imported cl
     }
     SupplyTest::material_lock(engine, p, c);
     CHECK(!c.material_lock);
+    // Nor is cloth that nothing brings.
+    for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+        c.ledger.close_minute(c.goods);
+    }
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
 }
 
 TEST_CASE("ai: Industrialist growth follows land and coverage independently of the saved home") {

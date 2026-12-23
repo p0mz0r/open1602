@@ -594,12 +594,12 @@ bool Engine::supply_hold(const AiPlayer& p, const City& c) const {
         if (n.ware == m_buildings.food_ware() || n.ware >= c.supply.size() || c.supply[n.ware].ratio >= kFullSupply) {
             continue;
         }
-        // Short now and over the quarter, and the city's own output covers less than what
-        // came by ship plus what was still missing.
+        // Short now and over the quarter, and ships brought more than the city made. A good
+        // that nothing brings is no supply to protect: a first citizen house without spices
+        // held phase 600 for an hour (supply-hold.md).
         const FlowTotals t = c.ledger.totals(n.ware, GoodsLedger::kQuarterMinutes);
-        const std::uint64_t missing =
-            t.of(GoodsFlow::Demand) - std::min(t.of(GoodsFlow::Demand), t.of(GoodsFlow::Residents));
-        if (missing != 0 && t.production() < t.of(GoodsFlow::Bought) + t.of(GoodsFlow::ShippedIn) + missing) {
+        if (t.of(GoodsFlow::Demand) > t.of(GoodsFlow::Residents) &&
+            t.production() < t.of(GoodsFlow::Bought) + t.of(GoodsFlow::ShippedIn)) {
             return true;
         }
     }
