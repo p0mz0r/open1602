@@ -47,6 +47,7 @@
 #include "o1602/assets/text_table.hpp"
 #include "o1602/assets/unlock_levels.hpp"
 #include "o1602/audio/package_music.hpp"
+#include "o1602/render/river_holes.hpp"
 #include "o1602/render/world_renderer.hpp"
 #include "o1602/sim/construction.hpp"
 #include "o1602/sim/game_data.hpp"
@@ -691,12 +692,16 @@ void MapViewer::start_preloading() {
     options.dither = m_app_settings.display.classic_graphics;
     m_preload_season = wanted_season();
     options.season = m_preload_season;
+    options.dock_sprites = render::dock_sprites(m_buildings);
+    options.mouth_sprites = render::mouth_sprites(m_buildings);
+    if (m_app_settings.data_fixes && !m_options.original_data) {
+        options.river_sprites = render::river_sprites(m_buildings);
+    }
     if (m_preload_season != render::Season::Summer) {
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);
         options.forest_sprites = render::forest_sprites(m_buildings);
         options.autumn_tones = render::autumn_tree_tones(m_buildings);
-        options.dock_sprites = render::dock_sprites(m_buildings);
         options.road_sprites = render::road_sprites(m_buildings);
         options.wall_sprites = render::wall_sprites(m_buildings);
         options.building_pictures = render::building_pictures(m_buildings);
@@ -1381,8 +1386,17 @@ std::string MapViewer::tile_status() const {
     if (!spot) {
         return {};
     }
-    return app::tile_status(m_state->world.islands()[spot->island], spot->x, spot->y, m_local_player, m_buildings,
-                            *m_hud->texts(), m_state->world.balance().climates);
+    // Nothing about what the player has not explored; in the fog of war what they last saw there.
+    const sim::WorldIsland& island = m_state->world.islands()[spot->island];
+    const auto x = static_cast<std::uint32_t>(spot->x);
+    const auto y = static_cast<std::uint32_t>(spot->y);
+    const sim::Vision& vision = m_state->simulation.vision();
+    if (!vision.explored(m_state->world, m_local_player, island.x + x, island.y + y)) {
+        return {};
+    }
+    return app::tile_status(island, spot->x, spot->y, m_local_player, m_buildings, *m_hud->texts(),
+                            m_state->world.balance().climates,
+                            vision.remembered(m_state->world, m_local_player, spot->island, x, y));
 }
 
 sim::Catchment MapViewer::world_catchment(std::uint16_t island, sim::Catchment area) const {
@@ -1566,6 +1580,7 @@ render::WorldLayers MapViewer::world_layers(const ZoomGraphics& graphics) const 
     layers.ship_smoke = &m_combat.ship_smoke();
     layers.dither = graphics.graphics.dither.sheets.empty() ? nullptr : &graphics.graphics.dither;
     layers.south = graphics.graphics.south;
+    layers.docked_mouths = &graphics.graphics.docked_mouths;
     return layers;
 }
 

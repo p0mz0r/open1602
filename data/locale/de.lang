@@ -219,6 +219,7 @@ keys.action.mode_options = Optionen
 keys.action.ship_list = Schiffsliste
 keys.action.city_list = Städteliste
 keys.action.diplomacy = Diplomatie
+keys.action.relations = Diplomatie: alle Spieler
 keys.action.goods_statistics = Warenbilanz
 keys.action.chat = Chat (Mehrspieler)
 keys.action.rotate_building = Gebäude drehen
@@ -507,6 +508,16 @@ diplomacy.alliance.withdraw = Angebot zurückziehen
 diplomacy.alliance.accept = Bündnis annehmen
 diplomacy.alliance.end = Bündnis kündigen
 diplomacy.alliance.help = Bündnis: Verbündete helfen sich im Krieg
+
+# The window of all players' relations (Shift+V, or a click on a partner's name in the diplomacy window)
+relations.title = Diplomatie: alle Spieler
+relations.player = Spieler
+relations.war = Krieg mit
+relations.alliance = Bündnis mit
+relations.trade = Handel mit
+relations.allies = {1} ist verbündet mit {2}
+relations.hint = Alle nicht genannten Spieler leben miteinander in Frieden. Ein Klick auf einen Spieler zeigt rechts Eure Verträge mit ihm.
+relations.open_help = Diplomatie: Wer führt Krieg, wer ist verbündet? (Umschalt+V)
 
 # Trade route editor: the row below the stops, and the stop the ship sails to now
 route.copy = Route kopieren
@@ -1111,7 +1122,6 @@ display.save_game = Spiel speichern
 display.load_game = Spiel laden
 display.quit_game = Spiel beenden
 
-stats.open = Warenbilanz
 stats.open_help = Warenbilanz: was Ihre Städte erzeugen, kaufen, verbrauchen und verkaufen (F2)
 info.rating_alone = Die Bewertung gibt es nur im Spiel allein: Im Mehrspielerspiel würde sie das Spiel nur auf einem Rechner anhalten.
 stats.title = Warenbilanz
@@ -1141,6 +1151,8 @@ stats.hours = {1} Std
 stats.gone = leer
 stats.hint = Tonnen pro Minute, Durchschnitt der letzten {1} Spielminuten. Klick auf eine Ware zeigt Einzelheiten.
 stats.hint_short = Tonnen pro Minute über die bisher erfassten {1} Spielminuten (von {2}).
+stats.balance_island = Bilanz: Erzeugt + Einfuhr - Verbrauch
+stats.balance_all = Bilanz: Erzeugt + Einfuhr (ohne eigene Schiffe) - Verbrauch
 stats.stock = Im Lager: {1} t von {2} t
 stats.supply = Versorgung der Bewohner
 stats.producers = Betriebe

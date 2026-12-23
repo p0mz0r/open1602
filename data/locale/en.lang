@@ -246,6 +246,7 @@ keys.action.mode_options = Options
 keys.action.ship_list = Ship list
 keys.action.city_list = City list
 keys.action.diplomacy = Diplomacy
+keys.action.relations = Diplomacy: all players
 keys.action.goods_statistics = Goods balance
 keys.action.chat = Chat (multiplayer)
 keys.action.rotate_building = Rotate building
@@ -531,6 +532,16 @@ diplomacy.alliance.withdraw = Withdraw offer
 diplomacy.alliance.accept = Accept alliance
 diplomacy.alliance.end = End alliance
 diplomacy.alliance.help = Alliance: allies help each other in war
+
+# The window of all players' relations (Shift+V, or a click on a partner's name in the diplomacy window)
+relations.title = Diplomacy: all players
+relations.player = Player
+relations.war = At war with
+relations.alliance = Allied with
+relations.trade = Trades with
+relations.allies = {1} is allied with {2}
+relations.hint = Players not named are at peace with each other. A click on a player shows your treaties with them on the right.
+relations.open_help = Diplomacy: who is at war, who is allied? (Shift+V)
 
 # Trade route editor: the row below the stops (copy a route, show the stops {1} as 1-4 or 5-8),
 # and the help line of the stop the ship sails to now ({1}: the original's help line)
@@ -1147,8 +1158,7 @@ display.load_game = Load game
 display.quit_game = Quit game
 
 # The window "Goods balance" (goods_window.cpp, docs/architecture/0012-goods-statistics.md) and the
-# line of the player status that opens it
-stats.open = Goods balance
+# button of the player status that opens it
 stats.open_help = Goods balance: what your cities produce, buy, use and sell (F2)
 info.rating_alone = The rating sheet is only available when playing alone: in a multiplayer game it would stop the game on one computer only.
 stats.title = Goods balance
@@ -1184,6 +1194,9 @@ stats.gone = empty
 stats.hint = Tons per minute, average of the last {1} game minutes. Click a good for its details.
 # {1}: the minutes recorded so far (a game just begun or loaded), {2}: the minutes chosen
 stats.hint_short = Tons per minute over the {1} game minutes recorded so far (of {2}).
+# How the column "Balance" is reckoned (the names of the columns): for one island, for all islands
+stats.balance_island = Balance: produced + imported - used
+stats.balance_all = Balance: produced + imported (without own ships) - used
 # {1}: tons in store, {2}: room for the good in the warehouses
 stats.stock = In store: {1} t of {2} t
 stats.supply = Supply of the inhabitants

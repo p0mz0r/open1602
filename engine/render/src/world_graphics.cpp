@@ -77,6 +77,8 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
         }
         pointers.push_back(sources.back().get());
     }
+    const RiverHolesSource whole_rivers(*pointers.front(), options.river_sprites);
+    pointers.front() = &whole_rivers;
     // The packages' images join the terrain at their sprite numbers, after STADTFLD's, then the
     // packages' redirects; `placed`, `own` and `redirected` keep what the result refers to.
     const auto with_packages = [&options](const SpriteSource& base, Zoom z, PlacedSources& placed,
@@ -383,13 +385,29 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
     } else if (options.season == Season::Autumn) {
         pointers.push_back(summer);
     }
+    // The river mouths cut for a dock behind them, also in the southern islands' colours.
+    std::vector<std::pair<std::size_t, const DockedMouthSource*>> docked_mouths;  // terrain, source
+    if (!options.mouth_sprites.empty() && !options.dock_sprites.empty()) {
+        std::vector<std::size_t> terrains{0};
+        if (south_source < pointers.size()) {
+            terrains.push_back(south_source);
+        }
+        for (const std::size_t terrain_at : terrains) {
+            auto source = std::make_unique<DockedMouthSource>(*pointers[terrain_at], options.mouth_sprites,
+                                                              options.dock_sprites.front().first);
+            docked_mouths.emplace_back(terrain_at, source.get());
+            sources.push_back(std::move(source));
+            pointers.push_back(sources.back().get());
+        }
+    }
+    const std::size_t docked_source = pointers.size() - docked_mouths.size();
     auto atlas = SpriteAtlas::build(
         std::span<const SpriteSource* const>(pointers), options.page_size, options.cancel,
         options.indexed_pages ? std::span<const assets::Rgba>(palette.colours()) : std::span<const assets::Rgba>());
     if (!atlas) {
         return atlas.error();
     }
-    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
+    WorldGraphics g{std::move(atlas).value(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}};
     for (std::size_t i = 0; i < loaded.size(); ++i) {
         const auto k = static_cast<std::size_t>(loaded[i].id);
         g.base[k] = g.atlas.sheet_base(i);
@@ -458,7 +476,11 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
     if (dock_snow != nullptr) {
         g.dock_snow = dock_snow->table(g.atlas.sheet_base(dock_source));
     }
-    if (south_source < pointers.size()) {
+    for (std::size_t k = 0; k < docked_mouths.size(); ++k) {
+        const auto& [terrain_at, source] = docked_mouths[k];
+        source->add_to(g.docked_mouths, g.atlas.sheet_base(terrain_at), g.atlas.sheet_base(docked_source + k));
+    }
+    if (south_source < docked_source) {
         g.south = SouthTerrain{g.atlas.sheet_base(0), summer->count(), g.atlas.sheet_base(south_source)};
         // The copies light their windows as the terrain does.
         WindowLightTable lights = g.window_lights;

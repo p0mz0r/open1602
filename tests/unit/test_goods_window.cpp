@@ -92,6 +92,19 @@ void click(GoodsWindow& w, ui::Form::Id id, ui::MouseButton button = ui::MouseBu
     REQUIRE(false);  // no such widget
 }
 
+/// A left click on the arrow at the left (`back`) or right end of the widget.
+void click_arrow(GoodsWindow& w, ui::Form::Id id, bool back) {
+    const auto& list = w.form().widgets();
+    const auto at = std::ranges::find(list, id, &ui::Form::Widget::id);
+    REQUIRE(at != list.end());
+    const ui::Rect r = at->rect;
+    const double scale = w.form().scale();
+    const auto x = static_cast<std::int32_t>((back ? r.x + 12 : r.x + r.w - 12) * scale);
+    const auto y = static_cast<std::int32_t>((r.y + r.h / 2) * scale);
+    (void)w.mouse(x, y, true);
+    (void)w.mouse(x, y, false);
+}
+
 constexpr ui::Form::Id kIsland = 1;
 constexpr ui::Form::Id kWindow = 2;
 constexpr ui::Form::Id kBack = 5;
@@ -153,6 +166,24 @@ TEST_CASE("goods window: only the player's own cities, all islands or one") {
     CHECK(shows(w, kRow + kFood));
 }
 
+TEST_CASE("goods window: the arrows beside the island go forward and back") {
+    const sim::World world = make_world();
+    for (const double scale : {1.0, 2.0}) {
+        GoodsWindow w(app::GoodsStyle{}, names(25), 192);
+        w.set_scale(scale);
+        (void)w.draw(world, assets::BuildingTable{}, kFigures, 0, kNoFonts);
+        click_arrow(w, kIsland, false);
+        click_arrow(w, kIsland, false);
+        CHECK(w.island() == std::uint16_t{1});
+        click_arrow(w, kIsland, true);  // back to the first island, not on to all of them
+        CHECK(w.island() == std::uint16_t{0});
+        click_arrow(w, kIsland, true);
+        CHECK(!w.island().has_value());
+        click_arrow(w, kIsland, true);  // round to the last
+        CHECK(w.island() == std::uint16_t{1});
+    }
+}
+
 TEST_CASE("goods window: the time window goes 1, 5, 15, 60 minutes, five at first") {
     GoodsWindow w(app::GoodsStyle{}, names(25), 192);
     sim::World world = make_world();
@@ -188,6 +219,34 @@ TEST_CASE("goods window: a click on a good opens its page, Escape goes back to t
     CHECK(w.back());
     CHECK(!w.detail().has_value());
     CHECK(!w.back());  // on the table Escape closes the window
+}
+
+TEST_CASE("goods window: the balance leaves out exports, and for all islands own ships") {
+    sim::World world = make_world();
+    sim::City& c = city(world, 0, 0);
+    c.goods[kWood] = 10 * kTon;
+    c.book(kWood, GoodsFlow::Produced, 6 * kTon);
+    c.book(kWood, GoodsFlow::ShippedIn, 3 * kTon);
+    c.book(kWood, GoodsFlow::Construction, 2 * kTon);
+    c.book(kWood, GoodsFlow::Sold, 9 * kTon);
+    c.ledger.close_minute(c.goods);
+    GoodsWindow w(app::GoodsStyle{}, names(25), 192);
+    w.open();
+    const auto draw = [&] { return w.draw(world, assets::BuildingTable{}, kFigures, 0, kNoFonts); };
+    auto items = draw();
+    CHECK(draws_text(items, "+4.0"));
+    CHECK(draws_text(items, "9.0"));    // the exports keep their column
+    CHECK(draws_text(items, "5 min"));  // the stock does fall, by 2 t a minute
+    CHECK(draws_text(items, ui::tr("stats.balance_all")));
+    click(w, kIsland);
+    items = draw();
+    CHECK(draws_text(items, "+7.0"));
+    CHECK(draws_text(items, ui::tr("stats.balance_island")));
+    click(w, kRow + kWood);
+    items = draw();
+    CHECK(draws_text(items, "+7.0 " + ui::tr("stats.per_minute")));
+    CHECK(draws_text(items, ui::tr("stats.lasts", {"5 min"})));
+    CHECK(draws_text(items, ui::tr("stats.balance_island")));
 }
 
 TEST_CASE("goods window: the parchment is the same on every computer") {
@@ -448,6 +507,10 @@ TEST_CASE("goods window: a spectator chooses in the title whose figures it reads
     CHECK(!draws_text(items, tons(14)));
     click(w, kPlayer);  // round to the first
     (void)w.draw(world, assets::BuildingTable{}, kFigures, sim::kNoPlayer, kNoFonts);
+    CHECK(w.watched() == 0);
+    click_arrow(w, kPlayer, true);  // the left arrow goes backwards: the last
+    CHECK(w.watched() == 1);
+    click_arrow(w, kPlayer, false);  // the right one forward
     CHECK(w.watched() == 0);
     click(w, kPlayer, ui::MouseButton::Right);  // backwards: the last
     (void)w.draw(world, assets::BuildingTable{}, kFigures, sim::kNoPlayer, kNoFonts);

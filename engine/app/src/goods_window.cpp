@@ -56,6 +56,11 @@ std::uint64_t exported(const sim::FlowTotals& t) {
     return t.of(GoodsFlow::Sold) + t.of(GoodsFlow::ShippedOut) + t.of(GoodsFlow::Lost);
 }
 
+/// How the balance is reckoned (sim::supply_balance), in words.
+std::string balance_hint(const sim::GoodsScope& scope) {
+    return ui::tr(scope.island ? "stats.balance_island" : "stats.balance_all");
+}
+
 /// The flows of a good's page, with their texts.
 struct FlowLine {
     GoodsFlow flow;
@@ -211,12 +216,7 @@ std::vector<ui::DrawItem> GoodsWindow::draw(const sim::World& world, const asset
 void GoodsWindow::layout_head(const sim::World& world, sim::PlayerId player, Painter& below, Painter& above) {
     const GoodsStyle& s = m_style;
     const ui::FormStyle& st = s.form;
-    // The frame: a dark outline, lit at the top left and shaded at the bottom right.
-    below.outline(Rect{0, 0, kWidth, kHeight}, s.dark, 2);
-    below.fill(Rect{2, 2, kWidth - 4, 1}, s.light);
-    below.fill(Rect{2, 3, 1, kHeight - 5}, s.light);
-    below.fill(Rect{2, kHeight - 3, kWidth - 4, 1}, s.shade);
-    below.fill(Rect{kWidth - 3, 3, 1, kHeight - 5}, s.shade);
+    below.frame(kWidth, kHeight, s);
     if (m_spectating) {
         layout_player(world, above);
     } else {
@@ -225,10 +225,7 @@ void GoodsWindow::layout_head(const sim::World& world, sim::PlayerId player, Pai
     // The close button: a cross.
     const Rect close{kWidth - 40, 8, 30, 30};
     m_form.row(kClose, close, false);
-    for (std::int32_t i = 0; i < 15; ++i) {
-        above.fill(Rect{close.x + 7 + i, close.y + 7 + i, 3, 3}, s.dark);
-        above.fill(Rect{close.x + 7 + i, close.y + 21 - i, 3, 3}, s.dark);
-    }
+    above.cross(close, s.dark);
 
     // The island and the time averaged over.
     std::string island = ui::tr("stats.all_islands", {std::to_string(m_islands.size())});
@@ -339,7 +336,7 @@ void GoodsWindow::layout_table(const sim::World& world, sim::PlayerId player, Pa
             above.text(Rect{kColumns[c].right - kColumnW, y, kColumnW, kRowH}, values[c], Align::Right, tone,
                        kFontMedium);
         }
-        const std::int64_t net = t.balance();
+        const std::int64_t net = sim::supply_balance(t, scope);
         above.text(Rect{kColumns[5].right - kColumnW, y, kColumnW, kRowH}, rate_text(net, m, true), Align::Right,
                    net > 0   ? ui::kTextInkGreen
                    : net < 0 ? ui::kTextInkRed
@@ -357,13 +354,13 @@ void GoodsWindow::layout_table(const sim::World& world, sim::PlayerId player, Pa
         const std::int32_t half = kRowH / 2 - 5;
         std::int64_t top = 1;
         for (const sim::GoodsSample& g : history) {
-            top = std::max(top, std::abs(g.balance()));
+            top = std::max(top, std::abs(sim::supply_balance(g, scope)));
         }
         const std::size_t slots = sim::GoodsLedger::kMinutes;
         const std::size_t first = slots - std::min(slots, history.size());
         for (std::size_t k = 0; k < history.size() && k < slots; ++k) {
             const sim::GoodsSample& g = history[history.size() - std::min(slots, history.size()) + k];
-            const std::int64_t v = g.balance();
+            const std::int64_t v = sim::supply_balance(g, scope);
             const auto h = static_cast<std::int32_t>(std::abs(v) * half / top);
             const std::int32_t x = kSparkX + static_cast<std::int32_t>((first + k) * kSparkW / slots);
             if (v > 0) {
@@ -377,6 +374,8 @@ void GoodsWindow::layout_table(const sim::World& world, sim::PlayerId player, Pa
     // The scroll bar: a click above or below the thumb turns a page.
     layout_scroll_bar(below);
     // Below the table: what the figures mean.
+    above.text(Rect{kMargin, kFooterY - 25, kColumns[6].right - kMargin, 18}, balance_hint(scope), Align::Right, st.dim,
+               kFontSmall);
     below.fill(Rect{kMargin, kFooterY - 4, kWidth - 2 * kMargin, 1}, s.shade);
     const std::string hint = known < window && known != 0
                                  ? ui::tr("stats.hint_short", {std::to_string(known), std::to_string(window)})
@@ -393,7 +392,8 @@ void GoodsWindow::layout_detail(const sim::World& world, const assets::BuildingT
     const std::uint32_t m = std::max<std::uint32_t>(t.minutes, 1);
     const std::uint64_t stock = sim::goods_stock(world, scope, ware);
     const std::uint64_t room = sim::goods_capacity(world, scope);
-    const std::int64_t net = t.balance();
+    const std::int64_t net = sim::supply_balance(t, scope);
+    const std::int64_t trend = t.balance();  // of the stock, with every movement
 
     // The good, its stock and balance (producers idle only for a full warehouse count as working).
     below.fill(Rect{kMargin, 84, 50, 48}, s.dark);
@@ -402,8 +402,8 @@ void GoodsWindow::layout_detail(const sim::World& world, const assets::BuildingT
     above.text(Rect{kMargin + 60, 112, 300, 18},
                ui::tr("stats.stock", {std::to_string(tons(stock)), std::to_string(tons(room))}), Align::Left, st.dim,
                kFontSmall);
-    above.text(Rect{kWidth - 330, 86, 180, 26}, ui::tr("stats.col.balance"), Align::Right, st.text, kFontMedium);
-    above.text(Rect{kWidth - 150, 84, 136, 30}, rate_text(net, m, true) + " " + ui::tr("stats.per_minute"),
+    above.text(Rect{kWidth - 330, 80, 180, 24}, ui::tr("stats.col.balance"), Align::Right, st.text, kFontMedium);
+    above.text(Rect{kWidth - 150, 78, 136, 28}, rate_text(net, m, true) + " " + ui::tr("stats.per_minute"),
                Align::Right,
                net > 0   ? ui::kTextInkGreen
                : net < 0 ? ui::kTextInkRed
@@ -411,16 +411,17 @@ void GoodsWindow::layout_detail(const sim::World& world, const assets::BuildingT
     std::string outlook;
     if (const std::optional<std::uint32_t> left = sim::minutes_left(stock, t)) {
         outlook = stock == 0 ? ui::tr("stats.gone") : ui::tr("stats.lasts", {lasts_text(left)});
-    } else if (net > 0 && room > stock) {
+    } else if (trend > 0 && room > stock) {
         // Rounded up: a store that is not yet full is never full "in 0 min".
-        const auto rise = static_cast<std::uint64_t>(net);
+        const auto rise = static_cast<std::uint64_t>(trend);
         const std::uint64_t full = std::max<std::uint64_t>(1, ((room - stock) * m + rise - 1) / rise);
         outlook =
             ui::tr("stats.full_in", {lasts_text(static_cast<std::uint32_t>(std::min<std::uint64_t>(full, 99999)))});
     } else if (room != 0 && stock >= room) {
         outlook = ui::tr("stats.full");
     }
-    above.text(Rect{kWidth - 330, 112, 316, 18}, outlook, Align::Right, st.dim, kFontSmall);
+    above.text(Rect{kWidth - 330, 102, 316, 17}, outlook, Align::Right, st.dim, kFontSmall);
+    above.text(Rect{kWidth - 464, 118, 450, 17}, balance_hint(scope), Align::Right, st.dim, kFontSmall);
 
     // Where it came from and went to: two columns of bars.
     const std::vector<sim::GoodsProducers> producers = sim::goods_producers(world, buildings, scope, ware);
@@ -645,8 +646,8 @@ void GoodsWindow::layout_detail(const sim::World& world, const assets::BuildingT
 
 void GoodsWindow::layout_player(const sim::World& world, Painter& above) {
     const GoodsStyle& s = m_style;
-    // The title names the player; a click goes to the next (the right button to the previous), as
-    // the island below. The swatch before the name is the player's banner colour.
+    // The title names the player; a click goes to the next (the right button or the left arrow
+    // to the previous), as the island below. The swatch before the name is the player's banner colour.
     const Rect title{kWidth / 2 - 190, 8, 380, 30};
     const sim::Player* p = world.player(m_watched);
     const std::string name = p != nullptr ? player_name(*p) : std::string();
@@ -660,12 +661,22 @@ void GoodsWindow::layout_player(const sim::World& world, Painter& above) {
     above.arrow(title.x + title.w - 9, title.y + title.h / 2, false, 7, s.dark);
 }
 
+bool GoodsWindow::on_back_arrow(ui::Form::Id id, std::int32_t x) const {
+    constexpr std::int32_t kArrowW = 32;  // the arrow and some room around it
+    if (id != kIsland && id != kPlayer) {
+        return false;  // no arrows
+    }
+    const auto w = std::ranges::find(m_form.widgets(), id, &ui::Form::Widget::id);
+    return w != m_form.widgets().end() && x < (w->rect.x + kArrowW) * m_form.scale();
+}
+
 GoodsWindow::Result GoodsWindow::mouse(std::int32_t x, std::int32_t y, bool down, ui::MouseButton button) {
     const auto id = m_form.mouse(x, y, down, button);
     if (!id) {
         return Result::None;
     }
-    const bool forward = m_form.clicked_with() == ui::MouseButton::Left;
+    // The left button chooses the next value, but the previous one on the arrow pointing left.
+    const bool forward = m_form.clicked_with() == ui::MouseButton::Left && !on_back_arrow(*id, x);
     switch (*id) {
         case kClose:
             return Result::Close;
