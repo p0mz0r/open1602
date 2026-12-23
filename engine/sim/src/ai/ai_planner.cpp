@@ -535,6 +535,17 @@ void Engine::material_lock(AiPlayer& p, City& c) {
         }
         return;
     }
+    // An Industrialist's city also holds its ascents, gold or not, while its top class (citizens
+    // or above) has gone short of a good for a quarter of an hour that ships rather than its own
+    // workshops bring. Every city, not only the growth capital: at phase 900 the capital by land
+    // was the colony while the home's merchants ran out of cloth (supply-hold.md). Restored
+    // deliveries free it.
+    if (supply_hold(p, c)) {
+        if (!c.material_lock) {
+            set_material_lock(p, c, true);
+        }
+        return;
+    }
     // Houses that rise without the goods of their class only lose their people again, and with
     // them the taxes that pay for the city. So the material stays locked while the city has no
     // food left, or none of a good that its classes from the citizens on want and that it does
@@ -563,6 +574,39 @@ void Engine::material_lock(AiPlayer& p, City& c) {
     if (lack != c.material_lock) {
         set_material_lock(p, c, lack);
     }
+}
+
+bool Engine::supply_hold(const AiPlayer& p, const City& c) const {
+    if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist) {
+        return false;
+    }
+    const auto& classes = m_buildings.resident_classes();
+    std::size_t top = std::min(classes.size(), c.inhabitants.size());
+    while (top != 0 && c.inhabitants[top - 1] == 0) {
+        --top;
+    }
+    // From the citizens on, as the debt lock: below, the stages that build the city's first
+    // workshops wait for the very ascents a hold would stop (phase 0 stalled at six settlers).
+    if (top <= kLockFromClass) {
+        return false;
+    }
+    for (const assets::ResidentClass::Need& n : classes[top - 1].needs) {
+        // A lock holds through one delivery that fills the ratio for a moment: at phase 900 the
+        // merchants rose from 300 to 389 in the four minutes such a delivery freed (supply-hold.md).
+        if (n.ware == m_buildings.food_ware() || n.ware >= c.supply.size() ||
+            (!c.material_lock && c.supply[n.ware].ratio >= kFullSupply)) {
+            continue;
+        }
+        // Short over the quarter, and ships brought more than the city made. A good that
+        // nothing brings is no supply to protect: a first citizen house without spices held
+        // phase 600 for an hour (supply-hold.md).
+        const FlowTotals t = c.ledger.totals(n.ware, GoodsLedger::kQuarterMinutes);
+        if (t.of(GoodsFlow::Demand) > t.of(GoodsFlow::Residents) &&
+            t.production() < t.of(GoodsFlow::Bought) + t.of(GoodsFlow::ShippedIn)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Engine::set_material_lock(AiPlayer& p, City& c, bool on) {

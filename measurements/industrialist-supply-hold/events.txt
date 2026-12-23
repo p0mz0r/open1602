@@ -1,0 +1,31 @@
+# Selected log lines (grep -n line numbers of each stderr). v2 = growth capital only, v4 = imports must dominate, v5 = built.
+## v2 phase 900
+28227:[ai 1 18903s] city 15/0: material locked, goods are missing
+29926:[ai 1 19685s] city 15/0: material free again
+29966:[ai 1 19711s] city 15/0: material locked, goods are missing
+32056:[ai 1 20513s] city 22/0: material locked, goods are missing
+30083:[ai 3 19754s] declares war on player 1 (surprise conquest, ship 4)
+## v4 phase 900
+27071:[ai 1 18388s] city 22/0: material locked, goods are missing
+27976:[ai 1 18784s] city 22/0: material free again
+28226:[ai 1 18903s] city 15/0: material locked, goods are missing
+28586:[ai 1 19050s] city 22/0: material locked, goods are missing
+32394:[ai 1 20659s] city 22/0: material free again
+32939:[ai 1 20813s] city 15/0: material free again
+33103:[ai 1 20907s] city 15/0: material locked, goods are missing
+33244:[ai 1 20986s] city 22/0: material locked, goods are missing
+29865:[ai 3 19674s] declares war on player 1 (surprise raid, ship 4)
+37167:[ai 1 22643s] in debt (gold -5022, income -517): gives up city 22/0, which costs 609 a minute
+## v5 phase 900
+27071:[ai 1 18388s] city 22/0: material locked, goods are missing
+28225:[ai 1 18903s] city 15/0: material locked, goods are missing
+31004:[ai 1 20062s] city 15/0: material free again
+33236:[ai 1 20956s] city 15/0: material locked, goods are missing
+34909:[ai 1 21611s] city 15/0: material free again
+55627:[ai 1 29472s] city 15/0: material locked, goods are missing
+30025:[ai 3 19724s] declares war on player 1 (surprise raid, ship 4)
+49946:[ai 1 27643s] in debt (gold -5039, income -235): gives up city 22/0, which costs 344 a minute
+## v3 phase 600 (stopped at minute ~290)
+17206:[ai 3 12911s] city 13/0: material locked, goods are missing
+17559:[ai 3 13142s] report goods 13/0: tax 402, costs 420, food 121/76 (1/32 t a min), food makers 2/1/1, stock t: cloth 108 alcohol 83 tobacco 37 spices 0 cocoa 0 clothes 0 jewellery 0, content 128/128/128/99/102, tax rate 192/180/132/128/128, food ahead 1, supplies growth 1 (used up: ware 0), good
+25141:[ai 3 16879s] city 13/0: material free again
