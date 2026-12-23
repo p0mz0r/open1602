@@ -3286,6 +3286,61 @@ TEST_CASE("ai defense: a colony short of soldiers against a landing gets troops 
     CHECK(!sends({.home_threat = true}));
 }
 
+TEST_CASE("ai defense: an exposed supplier gets a garrison before a landing") {
+    const auto landed = [](bool classic, int money, bool supplying = true) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kComputer, 1);
+        a.build(kMarket, 10, 14, kComputer, 1);
+        auto& capital = *a.world.city(0, 0);
+        auto& colony = *a.world.city(1, 1);
+        capital.inhabitants = {300};
+        colony.inhabitants = {120};
+        const auto food = a.buildings.food_ware();
+        if (supplying) {
+            colony.book(food, sim::GoodsFlow::ShippedOut, 320);
+            colony.ledger.close_minute(colony.goods);
+            capital.book(food, sim::GoodsFlow::ShippedIn, 320);
+            capital.ledger.close_minute(capital.goods);
+        }
+        a.world.player(kComputer)->money = money;
+        for (int k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        a.world.add_ship(ship);
+        const auto id = a.world.ships().back().id;
+        a.world.add_ship(sim::make_ship("Rival", 56, 20, kShipFigure, kHuman, 2));
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        rules.computer_players = sim::Computers::Off;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.plans.emplace_back().island = 0;
+        p.ships.emplace_back().id = id;
+        engine.recruit_for(p);
+        CHECK(a.world.player(kComputer)->money == money);
+        for (int i = 0; i < 12; ++i) {
+            run(s, 10'000);
+            engine.run_missions(p);
+        }
+        return a.soldiers_on(kComputer, 1);
+    };
+    CHECK(landed(false, 20'000) == 4);
+    CHECK(landed(false, 20'000, false) == 0);
+    CHECK(landed(false, -100) == 0);
+    CHECK(landed(true, 20'000) == 0);
+}
+
 TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fixed army") {
     const auto left = [](bool fixed) {
         Coast a;
