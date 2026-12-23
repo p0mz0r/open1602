@@ -998,7 +998,11 @@ void Engine::recruit(AiPlayer& p) {
                                                         civil_income(p), army_budget(p)));
     // A tower beside the market (cannons from the city: 2 t in the home city, 1 t elsewhere).
     const bool home = p.home_valid && p.home_island == c->island && p.home_city == c->index;
-    const std::uint32_t cannons_needed = home ? 0x41U : 0x20U;
+    // A supplier can become home at the hourly review with exactly the two tons shipped to it.
+    // Let affordable check the actual price for its first defense, without the extra home reserve.
+    const bool undefended =
+        home && rivals() && r.slots[kSlotStoneTower].count == 0 && soldiers_on_island(p.player, c->island) == 0;
+    const std::uint32_t cannons_needed = home && !undefended ? 0x41U : 0x20U;
     const assets::BuildingType* tower = by_id(id::kStoneTower);
     if (can_add && !at_yard && tower != nullptr && c->stock(m_buildings.materials().cannons) >= cannons_needed &&
         unlocked(p, *tower) && affordable(p, *c, *tower)) {
@@ -1083,40 +1087,15 @@ void Engine::recruit(AiPlayer& p) {
     // What the troop ship must outgun on its way: the fleet at war off the colony (rivals() only).
     const std::uint32_t trip =
         home_c != nullptr && home_c != c && rivals() ? hostile_fleet(p, c->island, kNearIsland).first : 0;
-    if (home_c != nullptr && home_c != c && rivals()) {
+    if (home_c != nullptr && home_c != c && !classic()) {
         // Open1602: a colony with enemy soldiers on its island and fewer of its own than they have
         // gets troops from home at once; the original sends them only by the size of its army.
         const std::uint32_t threat = island_threat(p, c->island);
-        // A surprise landing can come with the declaration. Post an existing party while a
-        // rival's ship can reach an unguarded capital or recent supplier.
-        const auto exposed = [&] {
-            if (k != 0 || r.slots[kSlotStoneTower].count != 0 || player(p).money <= 0 ||
-                army < kExpedition + kRaidParty || c->island == home_c->island) {
-                return false;
-            }
-            if (std::ranges::any_of(p.ships, [](const ShipNote& n) { return n.mission == 2; })) {
-                return false;  // A troop ship is still delivering its party.
-            }
-            if (c != growth_capital(p) && !std::ranges::any_of(m_world.goods().trade_wares(), [&](std::uint8_t w) {
-                    return c->ledger.totals(w, GoodsLedger::kQuarterMinutes).of(GoodsFlow::ShippedOut) != 0;
-                })) {
-                return false;
-            }
-            return std::ranges::any_of(
-                m_world.ships(), [&](const Ship& s) {  // ai-view: gesehen: ships are drawn everywhere
-                    return s.owner != p.player && !s.sinking && near_island(island_of(c->island), s) &&
-                           m_world.acts_as(s.owner, FactionBehaviour::Settlers) &&
-                           !m_world.diplomacy().allied(p.player, s.owner) && armable(s) != nullptr;
-                });
-        };
-        const bool prevent = threat == 0 && exposed();
-        const bool relief = threat != 0 && k < threat + threat / 4 + 1;
-        const auto keeps = [&] { return std::max(home_keeps(p, *home_c), prevent ? kRaidParty : 0U); };
-        if ((prevent || relief) && soldiers_near(p.player, *home_c, 8, 16).size() >= kExpedition + keeps()) {
-            if (Ship* ship = best_armed_ship(p, Target::city_of(home_c->island, home_c->index), 1, home_c, trip)) {
-                if (prevent) {
-                    log(p, "ship %u goes for a garrison for %u/%u", ship->id, c->island, c->index);
-                }
+        // Open1602: home keeps its own defence (home_keeps) besides the four that go.
+        const std::uint32_t keeps = threat != 0 ? home_keeps(p, *home_c) : 0;
+        if (threat != 0 && k < threat + threat / 4 + 1 && soldiers_near(p.player, *home_c, 8, 16).size() >= 4 + keeps) {
+            if (Ship* ship = best_armed_ship(p, Target::city_of(home_c->island, home_c->index), 1,
+                                             rivals() ? home_c : nullptr, trip)) {
                 ship_send(p, *ship, Target::city_of(home_c->island, home_c->index), 1, city_param(*c));
                 return;
             }
