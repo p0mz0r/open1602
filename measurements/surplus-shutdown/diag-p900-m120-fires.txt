@@ -1,0 +1,2 @@
+5233:[ai 2 3111s] city 12/0: switches a producer off whose ware it has plenty of (gold 1944, income -8)
+5261:[ai 2 3121s] city 12/0: switches a producer off whose ware it has plenty of (gold 1944, income -3)

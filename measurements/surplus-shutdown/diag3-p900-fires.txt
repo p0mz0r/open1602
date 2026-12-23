@@ -1,0 +1,8 @@
+[ai 0 42418s] city 10/0: switches a producer off whose ware it has plenty of (gold -1938, income -400)
+[ai 0 43388s] city 10/0: switches a producer off whose ware it has plenty of (gold -5822, income -136)
+[ai 0 43424s] city 10/0: switches a producer off whose ware it has plenty of (gold -5859, income -128)
+[ai 0 43461s] city 10/0: switches a producer off whose ware it has plenty of (gold -5723, income -141)
+[ai 0 43497s] city 10/0: switches a producer off whose ware it has plenty of (gold -5773, income -132)
+[ai 0 60509s] city 10/0: switches a producer off whose ware it has plenty of (gold -1220, income -609)
+[ai 0 60541s] city 10/0: switches a producer off whose ware it has plenty of (gold -1595, income -606)
+[ai 0 60551s] city 10/0: switches a producer off whose ware it has plenty of (gold -1696, income -615)
