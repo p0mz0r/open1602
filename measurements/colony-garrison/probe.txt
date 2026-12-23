@@ -1,0 +1,8 @@
+[ai 1 17858s] home 22 near 6 near22 6 army 6 add 1 training 0 unlock 1 afford 0 wood 64/32 bricks 1024/192 tools 224/64 cannons 0/64 threshold 32 strength 35 vs 34
+[ai 1 17991s] home 22 near 6 near22 6 army 7 add 0 training 1 unlock 1 afford 0 wood 64/32 bricks 1120/192 tools 224/64 cannons 0/64 threshold 32 strength 36 vs 33
+[ai 1 18010s] home 15 near 0 near22 6 army 7 add 0 training 1 unlock 1 afford 0 wood 0/32 bricks 1152/192 tools 192/64 cannons 0/64 threshold 65 strength 36 vs 35
+[ai 1 18373s] home 15 near 0 near22 6 army 7 add 0 training 1 unlock 1 afford 1 wood 32/32 bricks 736/192 tools 64/64 cannons 64/64 threshold 65 strength 36 vs 35
+[ai 1 18845s] home 15 near 0 near22 8 army 8 add 1 training 0 unlock 1 afford 0 wood 0/32 bricks 1248/192 tools 608/64 cannons 64/64 threshold 65 strength 37 vs 38
+[ai 1 18990s] home 15 near 0 near22 9 army 9 add 1 training 0 unlock 1 afford 1 wood 160/32 bricks 1216/192 tools 704/64 cannons 64/64 threshold 65 strength 38 vs 39
+[ai 1 19135s] home 15 near 0 near22 10 army 10 add 0 training 0 unlock 1 afford 1 wood 64/32 bricks 832/192 tools 288/64 cannons 64/64 threshold 65 strength 39 vs 32
+[ai 1 19716s] home 15 near 0 near22 9 army 10 add 0 training 0 unlock 1 afford 1 wood 32/32 bricks 1248/192 tools 768/64 cannons 64/64 threshold 65 strength 39 vs 41

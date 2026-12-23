@@ -998,10 +998,16 @@ void Engine::recruit(AiPlayer& p) {
                                                         civil_income(p), army_budget(p)));
     // A tower beside the market (cannons from the city: 2 t in the home city, 1 t elsewhere).
     const bool home = p.home_valid && p.home_island == c->island && p.home_city == c->index;
-    const std::uint32_t cannons_needed = home ? 0x41U : 0x20U;
+    // A supplier can become home at the hourly review with exactly the two tons shipped to it.
+    // Let affordable check the actual price for its first defense, without the extra home reserve.
+    const auto cannons = m_buildings.materials().cannons;
+    const bool delivered = home && rivals() && r.slots[kSlotStoneTower].count == 0 &&
+                           soldiers_on_island(p.player, c->island) == 0 &&
+                           c->ledger.totals(cannons, GoodsLedger::kMinutes).of(GoodsFlow::ShippedIn) != 0;
+    const std::uint32_t cannons_needed = home && !delivered ? 0x41U : 0x20U;
     const assets::BuildingType* tower = by_id(id::kStoneTower);
-    if (can_add && !at_yard && tower != nullptr && c->stock(m_buildings.materials().cannons) >= cannons_needed &&
-        unlocked(p, *tower) && affordable(p, *c, *tower)) {
+    if (can_add && !at_yard && tower != nullptr && c->stock(cannons) >= cannons_needed && unlocked(p, *tower) &&
+        affordable(p, *c, *tower)) {
         const bool own_city = p.has_city && p.island == c->island && p.city == c->index;
         const bool saved = p.has_city;
         const std::uint16_t si = p.island;

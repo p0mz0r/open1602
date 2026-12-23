@@ -78,6 +78,11 @@ assets::BuildingTable make_buildings(const std::string& food = "") {
             "  @Nummer: +1\n  Id: 21073\n  Kind: 30\n  Gfx: 120\n  Size: 1, 1\n  Wegspeed: 145, 120, 170, 100\n"
             "  @Nummer: +1\n  Id: 22121\n  Kind: 35\n  Gfx: 130\n  Size: 2, 3\n  Destroyflg: 1\n  NoShotFlg: 1\n"
             "  KreuzBase: 15\n"
+            "  @Nummer: +1\n  Id: 20305\n  Kind: 6\n  Gfx: 140\n  Size: 1, 1\n  Maxenergy: 55\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 16\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Kanon: 2\n    Money: 300\n  EndObj\n"
+            "  @Nummer: +1\n  Id: 20102\n  Kind: 11\n  Gfx: 141\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 52\n  EndObj\n"
             "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -3284,6 +3289,50 @@ TEST_CASE("ai defense: a colony short of soldiers against a landing gets troops 
     CHECK(!sends({.damaged = true}));
     CHECK(!sends({.supply = true}));  // civilian supply goes on
     CHECK(!sends({.home_threat = true}));
+}
+
+TEST_CASE("ai defense: a supplier chosen as home can spend its last two tons on its first tower") {
+    const auto builds = [](bool classic, int money, bool delivered = true) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kComputer, 1);
+        a.build(kMarket, 10, 14, kComputer, 1);
+        REQUIRE(a.world.island(1).map.place(*a.buildings.by_id(20102), 9, 14, 0, 0, kComputer, 1).ok());
+        auto& capital = *a.world.city(0, 0);
+        auto& colony = *a.world.city(1, 1);
+        capital.inhabitants = {300};
+        colony.inhabitants = {120};
+        const auto food = a.buildings.food_ware();
+        colony.book(food, sim::GoodsFlow::ShippedOut, 320);
+        capital.book(food, sim::GoodsFlow::ShippedIn, 320);
+        const auto guns = a.buildings.materials().cannons;
+        colony.ensure_ware(guns);
+        colony.book(guns, delivered ? sim::GoodsFlow::ShippedIn : sim::GoodsFlow::Produced, 64);
+        colony.ledger.close_minute(colony.goods);
+        colony.goods[guns] = 64;
+        a.world.player(kComputer)->money = money;
+        a.world.add_ship(sim::make_ship("Rival", 56, 20, kShipFigure, kHuman, 2));
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 1;
+        p.home_city = 1;
+        engine.recruit_for(p);
+        const bool built = a.buildings.by_sprite(a.world.island(1).map.top(9, 14).sprite)->id == 20305;
+        CHECK(a.world.player(kComputer)->money == money - (built ? 300 : 0));
+        CHECK(colony.stock(guns) == (built ? 0U : 64U));
+        return built;
+    };
+    CHECK(builds(false, 20'000));
+    CHECK(!builds(false, 20'000, false));
+    CHECK(!builds(false, -100));
+    CHECK(!builds(true, 20'000));
 }
 
 TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fixed army") {
