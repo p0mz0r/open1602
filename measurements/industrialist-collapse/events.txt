@@ -1,0 +1,114 @@
+s17-m600-p900-i1.err
+434 [ai 3 556s] character 4
+696 [ai 1 643s] found a city on island 22 at 33,35: built
+701 [ai 1 643s] character 5
+5040 [ai 1 3850s] city 22/0: mine 22401 tried 10 approaches, market affordable 1, short of goods 1, range 40
+5253 [ai 1 4050s] city 22/0: mine 22401 and its market unaffordable
+5413 [ai 1 4200s] next stage city 22/0 class 1>2 full 27/27 food 128 satisfaction 45/45 share 90 services 0 lacks 130 lock 1 material 0 missing 4 reach 32768:27 16:0 12:27 288:0 goods 19:128/128 18:0/0 15:0/0 16:0/0
+6697 [ai 1 5385s] city 22/0: mine 22401 tried 10 approaches, market affordable 1, short of goods 1, range 40
+8727 [ai 1 7200s] next stage city 22/0 class 1>2 full 27/27 food 128 satisfaction 128/128 share 90 services 0 lacks 130 lock 1 material 1 missing 2 reach 32768:27 16:0 12:27 288:0 goods 19:128/128 18:0/0 15:128/115 16:128/128
+8816 [ai 1 7203s] city 22/0: mine 22401 tried 10 approaches, market affordable 1, short of goods 1, range 40
+9233 [ai 1 7545s] mine 22401 at 48,18 with 0 road tiles
+9565 [ai 1 7800s] next stage city 22/0 class 1>2 full 27/27 food 128 satisfaction 128/128 share 90 services 0 lacks 130 lock 0 material 0 missing 2 reach 32768:27 16:0 12:27 288:0 goods 19:128/128 18:0/0 15:128/128 16:128/128
+13505 [ai 1 11087s] city 22/0: the vein of the mine at 48,18 ran out, ore runs low
+17532 [ai 1 13299s] mine 22405 at 49,23 with 3 road tiles
+20736 [ai 1 15000s] track gold 3080
+20737 [ai 1 15000s] track money civil 624 military 45 kontor -136 ships -188 young 0 sold 1370 bought 2376
+20839 [ai 1 15000s] colony plan: crop 46 rank 654 (first 2 rank -60)
+20846 [ai 1 15000s] decision colony plan id 15000150.0 cand 46 city -1/-1 cost 3000 upkeep 15 value 654 delay 15 horizon 30 ware 0 amount 0 to 22/0
+21189 [ai 1 15268s] found a city on island 15 at 23,47: built
+21191 [ai 1 15268s] found from plan 15000150 crop 46
+22711 [ai 1 16151s] supply ship 2: ware 19 (18 t) from city 15/0 to 22/0, 410 s away, and a second ware
+22751 [ai 1 16171s] supply ship 24: ware 18 (15 t) from city 15/0 to 22/0, 340 s away
+25668 [ai 1 17661s] supply ship 12: ware 15 (15 t) from city 15/0 to 22/0, 384 s away
+26218 [ai 1 18000s] track city 22/0 people 711 tax 1673 cost 769 goods 2:0/576/0/0/192/128 3:224/0/0/0/1056/128 4:440/0/0/0/24/128 7:1520/0/0/0/0/128 8:3616/0/0/0/0/128 9:1776/0/0/0/16/128 10:256/0/0/0/0/128 11:64/0/0/0/32/128 13:128/0/0/0/160/128 14:1688/544/2566/2566/2248/128 15:0/1184/965/965/864/128 16:1491/0/965/965/1626/128 17:0/0/0/6221/0/0 18:0/1376/1250/1250/748/128 19:164/1120/1346/1346/413/128 20:0/0/0/555/0/0 21:0/0/0/200/0/0 22:224/416/0/0/160/128 23:992/0/0/0/0/128 24:1440/0/0/0/288/128 classes 0/128/0 36/128/75 405/128/991 270/128/607 0/76/0
+27414 [ai 1 18600s] track city 22/0 people 726 tax 1326 cost 789 goods 2:0/960/0/0/544/128 3:224/0/0/0/928/128 4:416/0/0/0/24/128 7:1088/0/0/0/0/128 8:3680/0/0/0/0/128 9:1872/0/0/0/16/128 10:192/320/0/0/320/128 11:0/0/0/0/32/128 13:0/0/0/0/96/128 14:1576/1344/2699/2699/2525/128 15:0/1088/1051/1051/901/128 16:1470/0/1051/1051/1074/128 17:0/0/0/9320/0/0 18:0/320/1068/2434/0/59 19:216/320/891/5219/0/29 20:0/0/0/557/0/0 21:0/0/0/200/0/0 22:64/192/0/0/352/128 23:864/0/0/0/128/128 24:1472/384/0/0/928/128 classes 0/128/0 36/119/42 390/128/778 300/115/506 0/62/0
+27780 [ai 1 18681s] supply ship 11: ware 19 (17 t) from city 15/0 to 22/0, 211 s away
+28439 [ai 1 18991s] ship 11 turns for city 22/0: a danger it does not outgun on its way to city 15/0
+28855 [ai 1 19200s] track city 22/0 people 764 tax 1703 cost 844 goods 2:0/352/0/0/0/128 3:224/0/0/0/1184/128 4:616/0/0/0/0/128 7:1904/0/0/0/0/128 8:3584/0/0/0/0/128 9:1760/0/0/0/16/128 10:480/0/0/0/32/128 11:288/0/0/0/96/128 13:352/0/0/0/224/128 14:1792/1056/2794/2794/2531/128 15:0/640/1111/1111/430/128 16:1491/0/1111/1111/1123/128 17:0/0/0/10979/0/0 18:0/1472/1472/1851/0/102 19:320/544/888/11131/0/42 20:0/0/0/459/0/0 21:0/0/0/168/0/0 22:512/576/0/0/736/128 23:1024/736/0/0/96/128 24:1440/0/0/0/224/128 classes 0/128/0 36/105/65 315/123/709 413/103/929 0/71/0
+29747 [ai 3 19596s] attack on city 15/0 of player 1 with ship 4
+30082 [ai 3 19754s] ship 4 lands 3 soldiers against player 1
+30083 [ai 3 19754s] declares war on player 1 (surprise conquest, ship 4)
+30085 [ai 3 19754s] landing of ship 4 on island 15 against player 1: party 5x3 HP 1728/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 14 inhabitants 144
+30108 [ai 1 19758s] recruits unit family 13 (upkeep 157 + 14, budget 57, civil 560, trade -403, gold 6001, goal 0, war 255, army 12 core 10)
+30234 [ai 1 19800s] track city 15/0 people 144 tax 297 cost 239 goods 2:0/0/0/0/32/128 4:1240/0/0/0/40/128 7:0/0/0/0/48/128 8:2304/0/0/0/256/128 9:1072/0/0/0/0/128 10:192/0/0/0/0/128 11:128/0/0/0/128/128 13:0/0/0/0/64/128 14:1472/0/536/536/1573/128 15:0/0/9/9/148/128 16:0/320/10/10/1017/128 18:0/416/150/150/1155/128 19:1280/0/197/197/746/128 22:0/448/0/0/192/128 23:224/640/0/0/0/128 24:576/0/0/0/832/128 classes 36/128/70 108/128/227 0/128/0 0/128/0 0/128/0
+31658 [ai 1 20400s] track city 22/0 people 749 tax 1326 cost 849 goods 2:0/576/0/0/192/128 3:64/0/0/0/800/128 4:400/0/0/0/16/128 7:2080/0/0/0/0/128 8:3584/0/0/0/0/128 9:1792/0/0/0/16/128 10:576/0/0/0/0/128 11:0/0/0/0/352/128 13:352/0/0/0/448/128 14:2016/0/2675/2675/2797/128 15:0/320/556/6601/0/61 16:1428/0/1078/1078/1103/128 17:0/0/0/12142/0/0 18:0/704/704/11979/0/82 19:32/256/288/17035/0/6 20:0/0/0/600/0/0 21:0/0/0/240/0/0 22:416/0/0/0/800/128 23:864/0/0/0/32/128 24:1440/0/0/0/1088/128 classes 0/128/0 33/99/47 292/109/564 424/92/715 0/54/0
+31920 [ai 1 20448s] recruits unit family 13 (upkeep 255 + 14, budget 173, civil 385, trade -231, gold 6290, goal 1, war 255, army 19 core 9)
+32018 [ai 1 20496s] city 15/0: lost houses (1 of 2) or markets (0 of 0), searches anew
+32052 [ai 3 20508s] its war freed island 15
+32496 [ai 7 20762s] found a city on island 15 at 25,44: built
+33045 [ai 1 20906s] decision supply id 20906300.0 cand 22 city 22/0 cost 1470 upkeep 0 value 0 delay 0 horizon 30 ware 22 amount 336 to 22/0
+33293 food 350 7 15/0 stock 480 asked 0 ate 0 in 0 out 0 upkeep 65
+33685 [ai 1 21167s] city 22/0: lost houses (43 of 44) or markets (5 of 5), searches anew
+33943 [ai 1 21310s] city 22/0: lost houses (42 of 43) or markets (5 of 5), searches anew
+34163 [ai 1 21452s] decision build id 21452050.0 cand 20521 city 22/0 cost 200 upkeep 25 value 0 delay 0 horizon 30 ware 10 amount 0 to 22/0
+34393 [ai 1 21600s] track money civil -16 military 269 kontor -67 ships -131 young 0 sold 900 bought 2176
+34394 [ai 1 21600s] track city 22/0 people 425 tax 868 cost 884 goods 2:0/576/0/0/832/128 3:224/0/0/0/1056/128 4:536/0/0/0/48/128 7:2144/0/0/0/128/128 8:3648/0/0/0/0/128 9:1824/0/0/0/16/128 10:352/320/0/0/0/128 11:0/0/0/0/352/128 12:256/0/0/0/352/128 13:96/0/0/0/96/128 14:2040/640/2030/2030/2931/128 15:0/0/0/12933/0/0 16:1449/0/758/758/1514/128 17:0/0/0/7281/0/0 18:0/0/0/12761/0/3 19:332/0/276/13348/0/33 20:0/0/0/450/0/0 21:0/0/0/179/0/0 22:128/1280/0/0/1984/128 23:960/0/0/0/32/128 24:1472/384/0/0/1920/128 classes 0/128/0 14/38/21 411/58/847 0/42/0 0/26/0
+35301 [ai 1 22003s] in debt, city 22/0: class 1: 22 at 116% tax 128; class 2: 345 at 84% tax 128; stock food 107 cloth 0 alcohol 0 tobacco 0 spices 46
+35367 [ai 1 22043s] in debt, city 22/0: class 1: 20 at 89% tax 128; class 2: 335 at 75% tax 128; stock food 108 cloth 0 alcohol 0 tobacco 0 spices 47
+36135 [ai 1 22363s] in debt, city 22/0: class 1: 20 at 114% tax 128; class 2: 309 at 95% tax 128; stock food 113 cloth 0 alcohol 0 tobacco 0 spices 34
+37663 [ai 1 23016s] supply ship 22: ware 19 (13 t) from city 20/0 to 22/0, 450 s away
+37748 [ai 1 23076s] ship 22 turns for city 22/0: a danger it does not outgun on its way to city 20/0
+37890 [ai 1 23163s] in debt, city 22/0: class 1: 13 at 78% tax 128; class 2: 366 at 72% tax 128; stock food 101 cloth 0 alcohol 0 tobacco 0 spices 50
+38124 [ai 1 23311s] disbands a soldier in debt (18 left, gold -1153, upkeep 269 of 0)
+38128 [ai 1 23315s] city 22/0: switches 9 full producers off in debt
+38280 [ai 1 23396s] disbands a soldier in debt (4 left, gold -3970, upkeep 115 of 15)
+38305 [ai 1 23400s] track money civil -32 military 101 kontor 96 ships -22 young 0 sold 0 bought 0
+38306 [ai 1 23400s] track city 22/0 people 317 tax 647 cost 679 goods 3:192/0/0/0/1184/128 4:608/0/0/0/48/128 7:2080/0/0/0/0/128 8:3616/0/0/0/0/128 9:1968/0/0/0/16/128 10:0/0/0/0/800/128 11:0/0/0/0/352/128 12:0/0/0/0/352/128 13:96/0/0/0/800/128 14:2056/0/1486/1486/3532/128 15:0/0/0/8397/0/0 16:1155/0/522/522/1800/128 17:0/0/0/540/0/0 18:0/0/0/11625/0/0 19:336/0/368/9075/0/81 22:0/0/0/0/1984/128 23:608/0/0/0/768/128 24:1248/0/0/0/3904/128 classes 0/128/0 11/86/16 306/74/631 0/54/0 0/76/0
+38451 [ai 1 23402s] disbands a soldier in debt (3 left, gold -4203, upkeep 101 of 13)
+38520 [ai 3 23444s] attack on city 22/0 of player 1 with ship 4
+39158 [ai 3 23824s] ship 4 lands 6 soldiers against player 1
+39501 [ai 1 24000s] track money civil -237 military 40 kontor 156 ships -11 young 0 sold 2454 bought 0
+40070 [ai 1 24233s] city 22/0: tears down 2 producers nobody needs in debt (gold -5038)
+40286 [ai 3 24334s] landing of ship 4 on island 22 against player 1: party 5x5 13x1 HP 3264/32; towers reaching the landing 0 of 8 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 9 inhabitants 208
+40292 [ai 3 24334s] landing of ship 26 on island 22 against player 1: party 5x3 HP 1728/32; towers reaching the landing 0 of 8 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 9 inhabitants 208
+42908 [ai 1 25762s] city 22/0: tears down a public building nobody uses in debt (gold -10061)
+42932 [ai 1 25767s] city 22/0: tears down a public building nobody uses in debt (gold -10063)
+49350 [ai 1 28564s] city 22/0: tears down 1 producers nobody needs in debt (gold -25458)
+56544 [ai 1 31200s] track city 22/0 people 69 tax 122 cost 459 goods 3:0/0/0/0/864/128 4:576/0/0/0/272/128 7:592/0/0/0/4800/128 8:1600/0/0/0/4800/128 9:656/0/0/0/4800/128 10:0/0/0/0/800/128 11:0/0/0/0/352/128 12:0/0/0/0/352/128 13:0/0/0/0/800/128 14:608/0/264/264/4756/128 15:0/0/0/655/0/0 16:0/0/40/40/340/128 18:0/0/0/1671/0/0 19:256/0/126/126/264/128 22:0/0/0/0/1984/128 23:0/0/0/0/768/128 24:0/0/0/0/1920/128 classes 4/128/7 43/119/70 22/91/45 0/99/0 0/102/0
+58511 [ai 1 32066s] decision supply id 32066400.0 cand 17 city 22/0 cost 2243 upkeep 0 value 0 delay 0 horizon 30 ware 17 amount 1436 to 22/0
+67052 [ai 3 35595s] attack on city 22/0 of player 1 with ship 23
+67749 [ai 3 35956s] war on player 1: census 54 inhabitants in 1 cities
+67878 [ai 1 36000s] track money civil -398 military 20 kontor 51 ships 0 young 0 sold 130 bought 0
+67879 [ai 1 36000s] track city 22/0 people 54 tax 91 cost 489 goods 3:0/0/0/0/864/128 4:32/0/0/0/624/128 7:1952/0/0/0/4384/128 8:3616/0/0/0/3968/128 9:1952/0/0/0/4160/128 10:0/0/0/0/800/128 11:0/0/0/0/352/128 12:0/0/0/0/352/128 13:0/0/0/0/800/128 14:2712/0/204/204/4787/128 15:0/0/0/300/0/0 16:0/0/20/20/129/128 18:0/0/0/1214/0/0 19:0/0/95/95/214/128 22:0/0/0/0/1984/128 23:0/0/0/0/768/128 24:0/0/0/0/1920/128 classes 4/128/7 43/119/70 7/91/14 0/99/0 0/102/0
+
+s17-m600-p600-i1.err
+55 [ai 7 73s] found a city on island 20 at 33,48: built
+60 [ai 7 73s] character 1
+177 [ai 0 277s] character 2
+432 [ai 3 542s] found a city on island 13 at 29,13: built
+437 [ai 3 542s] character 5
+702 [ai 1 628s] character 4
+10737 [ai 3 9023s] supply ship 4: ware 15 (31 t) from city 20/0 to 13/0, 360 s away
+11383 [ai 7 9433s] in debt, city 20/0: class 0: 6 at 128% tax 192; class 1: 191 at 120% tax 184; stock food 109 cloth 109 alcohol 29 tobacco 74 spices 0
+15317 [ai 7 11858s] supply ship 5: ware 18 (20 t) from city 13/0 to 20/0, 458 s away
+15622 [ai 7 12009s] yard: builds one (fleet target 3, surveyed 1 of 1)
+15623 [ai 7 12009s] decision build id 12009100.0 cand 22115 city 20/0 cost 1100 upkeep 100 value 0 delay 0 horizon 30 ware 0 amount 0 to 20/0
+15624 [ai 7 12009s] city 20/0: reserve 1100 gold for building 22115 (money left 629)
+16592 [ai 7 12600s] track gold 5
+17014 [ai 3 12849s] found a city on island 18 at 37,9: built
+17602 [ai 0 13157s] declares war on player 7 (war plan, 9 soldiers, strength 13 against 2)
+17604 [ai 0 13159s] attack on city 20/0 of player 7 with ship 1
+17753 [ai 7 13200s] track gold 589
+18016 [ai 7 13338s] city 20/0: disasters: 0 fires, 1 plagues (inhabitants 225, fire brigades 1, doctors 0)
+18226 [ai 0 13460s] ship 1 lands 4 soldiers against player 7
+18228 [ai 0 13460s] landing of ship 1 on island 20 against player 7: party 5x4 HP 2304/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 5 inhabitants 210
+18264 [ai 7 13472s] city 20/0: disasters: 0 fires, 5 plagues (inhabitants 209, fire brigades 1, doctors 0)
+18582 [ai 7 13632s] city 20/0: disasters: 0 fires, 0 plagues (inhabitants 194, fire brigades 1, doctors 0)
+18699 [ai 7 13681s] city 20/0: lost houses (34 of 34) or markets (5 of 6), searches anew
+19054 [ai 7 13801s] city 20/0: lost houses (34 of 34) or markets (4 of 5), searches anew
+19116 [ai 7 13830s] city 20/0: lost houses (34 of 34) or markets (3 of 4), searches anew
+19639 food 235 7 20/0 stock 201 asked 37 ate 37 in 0 out 0 upkeep 60
+19905 [ai 7 14208s] supply ship 5: ware 14 (4 t) from city 18/0 to 20/0, 143 s away, and a second ware
+19989 [ai 7 14253s] city 20/0: lost houses (1 of 2) or markets (0 of 0), searches anew
+20007 [ai 0 14266s] its war freed island 20
+20052 [ai 0 14277s] ends the war on player 7: the target is gone
+20121 [ai 7 14348s] found a city on island 20 at 33,48: not enough gold
+20192 food 240 2 12/0 stock 3134 asked 98 ate 98 in 0 out 0 upkeep 510
+20273 [ai 7 14400s] track gold -265
+22686 [ai 1 15706s] found a city on island 20 at 33,48: built
+23257 food 265 1 20/0 stock 480 asked 0 ate 0 in 0 out 0 upkeep 35
+29156 [ai 7 18813s] ship 5 sinks: figure 21, 4 cannons, at 204,279, order 1/0, by player 0
+66849 [ai 3 36000s] track gold 1125
+66851 [ai 3 36000s] track city 18/0 people 693 tax 1644 cost 804 goods 4:2160/0/0/0/0/128 7:2352/0/0/0/0/128 8:960/0/0/0/0/128 9:448/0/0/0/0/128 10:544/0/0/0/0/128 11:0/0/0/0/320/128 13:192/0/0/0/800/128 14:2109/640/2466/2466/2512/128 15:0/384/972/972/625/128 16:2961/0/972/972/1244/128 17:0/640/694/694/975/128 18:0/64/948/2740/0/60 19:1092/384/1322/1322/568/128 20:0/0/33/33/269/128 21:0/0/0/180/0/0 22:576/128/0/0/64/128 23:1472/1024/0/0/1696/128 24:736/576/0/0/384/128 classes 0/128/0 48/128/90 220/128/509 425/128/1045 0/114/0
+66853 [ai 3 36000s] track city 9/1 people 144 tax 303 cost 260 goods 2:0/0/0/0/160/128 4:1448/0/0/0/16/128 6:576/0/0/0/0/128 7:1472/0/0/0/0/128 13:0/0/0/0/64/128 14:1240/0/540/540/1166/128 15:304/256/10/10/729/128 16:0/608/10/10/558/128 18:0/672/195/195/446/128 19:664/576/256/256/675/128 22:0/512/0/0/128/128 23:1056/0/0/0/864/128 24:1184/0/0/0/1920/128 classes 0/128/0 144/128/303 0/128/0 0/128/0 0/128/0
