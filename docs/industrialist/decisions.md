@@ -2,6 +2,8 @@
 
 [Implementation plan, step 5](implementation-plan.md#decisions-at-each-strategy-review) · [Playbook](playbook.md)
 
+**Step 6 follow-up, 2026-12-23.** [Colony garrison](colony-garrison.md) is a merge candidate. The first tower may use the last two tons of delivered cannons after a change of home. Phase 900 kept the supplier, while the phase 600 trader still had no cannons.
+
 Planning only, from the code at 7c43ed98. The Industrialist (`character::kIndustrialist`, 5) still decides as Settler everywhere except growth scope and the capital tool chain (`character::decides_as`). This maps each row of the step 5 table to the code that decides it today, the gap to the playbook, and the smallest change with its test. Slices are ordered by how distinct and how cheap they are.
 
 ## Where the Industrialist acts as Settler today

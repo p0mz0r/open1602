@@ -1,0 +1,116 @@
+base900
+L22711 [ai 1 16151s] supply ship 2: ware 19 (18 t) from city 15/0 to 22/0, 410 s away, and a second ware
+L22751 [ai 1 16171s] supply ship 24: ware 18 (15 t) from city 15/0 to 22/0, 340 s away
+L23938 [ai 1 16800s] track flows 15/0 4:made=1208,workshops=832 7:made=1504,workshops=1216 8:made=704,workshops=1024 9:made=512,workshops=448 14:made=992,residents=154 18:residents=28,shipout=480 19:made=416,residents=36,shipout=576 22:bought=192,construction=640 23:made=1408,construction=1568 24:shipin=416
+L27417 [ai 1 18600s] track city 15/0 people 126 tax 260 cost 155 goods 2:0/416/0/0/416/128 4:1472/0/0/0/1560/128 7:720/0/0/0/2000/128 8:928/0/0/0/0/128 9:432/0/0/0/640/128 13:0/64/0/0/64/128 14:352/0/422/422/2216/128 15:0/0/9/9/166/128 16:0/992/9/9/716/128 18:0/0/127/127/519/128 19:640/0/167/167/745/128 22:0/96/0/0/64/128 23:1312/0/0/0/32/128 24:544/0/0/0/928/128 classes 30/128/58 96/128/202 0/128/0 0/128/0 0/128/0
+L27679 [ai 1 18643s] report city 22/0: stage 40, people 726, houses 44 (0/6/26/12/0), land 1299, grown16 16, wanted 44, house slot 44/0/0, market 5/0/0 flag 0, food 75 t short 0
+L27681 [ai 1 18643s] report city 15/0: stage 31, people 126, houses 31 (15/16/0/0/0), land 1332, grown16 16, wanted 31, house slot 31/0/0, market 4/0/0 flag 1, food 61 t short 0
+L28497 [ai 1 18996s] recruits unit family 5 (upkeep 135 + 14, budget 61, civil 946, trade -766, gold 3026, goal 0, war 255, army 10 core 10)
+L30025 [ai 3 19724s] declares war on player 1 (surprise raid, ship 4)
+L30027 [ai 3 19724s] landing of ship 4 on island 15 against player 1: party 5x2 13x1 HP 1536/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 14 inhabitants 144
+L30175 [ai 1 19800s] track city 15/0 people 144 tax 297 cost 229 goods 2:0/0/0/0/32/128 4:1280/0/0/0/0/128 8:2304/0/0/0/256/128 9:1072/0/0/0/0/128 10:64/0/0/0/0/128 11:160/0/0/0/160/128 13:0/0/0/0/64/128 14:1568/480/533/533/1967/128 15:0/0/9/9/148/128 16:0/320/10/10/1017/128 18:0/416/150/150/1155/128 19:1280/0/197/197/1002/128 22:0/768/0/0/768/128 23:160/320/0/0/64/128 24:576/576/0/0/1248/128 classes 36/128/70 108/128/227 0/128/0 0/128/0 0/128/0
+L31810 [ai 1 20400s] track city 15/0 people 26 tax 49 cost 65 goods 2:0/0/0/0/32/128 4:448/0/0/0/0/128 8:608/0/0/0/320/128 9:320/0/0/0/0/128 11:0/0/0/0/160/128 13:0/0/0/0/64/128 14:384/0/259/259/290/128 15:0/0/6/6/142/128 16:0/0/5/5/319/128 18:0/0/67/67/308/128 19:276/0/86/86/306/128 22:0/128/0/0/0/128 23:1120/896/0/0/320/128 24:192/288/0/0/320/128 classes 21/128/40 5/128/9 0/128/0 0/128/0 0/128/0
+L49946 [ai 1 27643s] in debt (gold -5039, income -235): gives up city 22/0, which costs 344 a minute
+L54627 [ai 3 29164s] landing of ship 53 on island 15 against player 1: party 13x3 5x1 HP 1728/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 3, all 4 (field 3, in castles 1); city 13 inhabitants 172
+
+party900
+L25796 [ai 1 17858s] ship 16 goes for a garrison for 15/0
+L26400 [ai 1 18101s] ship 16 lands off 392,122: the landing cell is cut off from the city
+L29327 [ai 3 19516s] attack on city 10/0 of player 0 with ship 28
+L29642 [ai 3 19654s] landing of ship 28 on island 10 against player 0: party 13x2 5x1 HP 1344/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 16 inhabitants 0
+L29987 [ai 1 19800s] track city 15/0 people 152 tax 316 cost 185 goods 4:1752/0/0/0/680/128 7:624/0/0/0/880/128 8:2336/0/0/0/576/128 9:1056/0/0/0/0/128 13:0/64/0/0/64/128 14:1696/0/564/564/2077/128 15:0/0/10/10/147/128 16:0/512/9/9/729/128 18:0/736/164/164/1283/128 19:1280/0/217/217/735/128 22:0/192/0/0/800/128 23:224/0/0/0/192/128 24:576/0/0/0/1152/128 classes 32/128/63 120/128/253 0/128/0 0/128/0 0/128/0
+L31274 [ai 1 20400s] track city 15/0 people 156 tax 323 cost 350 goods 2:0/320/0/0/0/128 4:1480/0/0/0/0/128 5:544/0/0/0/0/128 7:608/0/0/0/0/128 8:2304/0/0/0/704/128 9:1088/0/0/0/0/128 10:320/0/0/0/32/128 11:160/0/0/0/160/128 13:0/0/0/0/64/128 14:1536/0/574/574/3007/128 15:0/0/9/9/138/128 16:0/320/10/10/719/128 18:176/256/167/167/940/128 19:1280/0/220/220/867/128 22:0/928/0/0/768/128 23:1056/352/0/0/32/128 24:544/800/0/0/928/128 classes 30/128/58 126/128/265 0/128/0 0/128/0 0/128/0
+L38903 [ai 7 23665s] ship 29 goes for a garrison for 19/0
+L43811 [ai 0 25554s] landing of ship 38 on island 12 against player 2: party 13x4 HP 1536/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 15, all 16 (field 15, in castles 1); city 6 inhabitants 445
+L48597 [ai 0 27213s] its war freed island 12
+L57378 [ai 0 30532s] landing of ship 1 on island 12 against player 2: party 5x3 13x1 HP 2112/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 19 inhabitants 55
+L58708 [ai 0 30927s] its war freed island 12
+L70484 [ai 1 36000s] track city 22/0 people 342 tax 655 cost 854 goods 3:224/0/0/0/416/128 4:192/0/0/0/24/128 7:1488/0/0/0/0/128 8:6688/0/0/0/0/128 9:3344/0/0/0/2816/128 10:0/0/0/0/32/128 11:0/0/0/0/352/128 13:0/0/0/0/800/128 14:1618/0/1351/1351/3936/128 15:0/0/0/5922/0/0 16:1470/0/361/361/995/128 17:0/928/206/206/1095/128 18:0/704/600/600/329/128 19:0/0/0/10314/0/0 20:0/0/37/37/435/128 21:0/0/13/13/876/128 22:0/0/0/0/928/128 23:1056/0/0/0/2176/128 24:1440/0/0/0/2880/128 classes 8/128/15 122/128/188 127/91/261 85/99/191 0/127/0
+L70486 [ai 1 36000s] track city 15/0 people 773 tax 1812 cost 1129 goods 2:896/0/0/0/2080/128 3:0/384/0/0/800/128 4:720/0/0/0/40/128 5:3264/0/0/0/0/128 6:2144/0/0/0/0/128 7:1184/0/0/0/0/128 8:3008/0/0/0/0/128 9:1536/0/0/0/64/128 10:0/0/0/0/2560/128 11:0/0/0/0/320/128 12:0/0/0/0/320/128 13:0/0/0/0/832/128 14:2249/0/2688/2688/3208/128 15:1088/768/1116/1116/2211/128 16:0/384/384/12768/0/24 17:0/1344/1082/6499/262/128 18:1688/320/1360/1360/2428/128 19:420/960/943/14177/125/128 20:128/480/37/37/279/128 21:384/160/14/14/1020/128 22:0/0/0/0/1984/128 23:1632/0/0/0/2752/128 24:544/0/0/0/2624/128 classes 10/128/19 66/128/139 72/126/161 625/126/1493 0/128/0
+
+tower900
+L18516 [ai 1 13919s] city 22/0: reserve 300 gold for building 20305 (money left 2307)
+L23679 [ai 1 16661s] supply ship 2: ware 18 (30 t) from city 21/1 to 22/0, 391 s away, and a second ware
+L27721 [ai 1 18600s] track city 21/1 people 128 tax 268 cost 195 goods 4:864/0/0/0/32/128 7:2896/0/0/0/1264/128 8:640/0/0/0/0/128 9:960/0/0/0/64/128 14:1848/0/477/477/2784/128 15:0/0/10/10/172/128 16:0/320/10/10/1004/128 18:0/800/164/164/1294/128 19:400/0/216/216/646/128 22:0/1344/0/0/832/128 23:1056/608/0/0/0/128 24:672/384/0/0/1504/128 classes 8/128/15 120/128/253 0/128/0 0/128/0 0/128/0
+L28247 [ai 3 18836s] attack on city 21/1 of player 1 with ship 21
+L28551 [ai 3 18994s] landing of ship 21 on island 21 against player 1: party 5x3 13x1 HP 2112/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 14 inhabitants 143
+L29645 [ai 3 19414s] landing of ship 21, minute 7: 0 alive (0 ashore), HP 0/32; towers reaching them 0, on the island 0 of 0; defenders in the field HP 0/32 (0 there at the landing, 0 new, 0 from other islands); city 14 owner 1 inhabitants 120; ships afloat 1 of 1, HP 1600/32, soldiers aboard 0; buildings destroyed 21207x7 21215x12 21217x4 21216x6 21214x8 21218x5 21221x9 21051x4 21015x12 21016x1 21014x4 21012x10 21013x8 21017x2 21052x4 21031x7 21011x2 21020x1 21019x1 21018x1 21513x2 21032x3 20413x2 20811x1 20606x1 20610x2 22322x5 22306x3 20622x1 20511x2 20608x2 22308x3 21106x1 22310x2 20624x1 20607x1 20503x1 22307x1 20809x3 22305x3 20817x1 20611x1 21034x1 22105x1 22302x3 22304x1 22303x2 21206x1 21110x1 20902x5 20905x1 (value 9850); the party is gone (fallen or aboard)
+L30381 [ai 1 19800s] track city 21/1 people 34 tax 66 cost 85 goods 4:736/0/0/0/0/128 7:1632/0/0/0/128/128 8:288/0/0/0/320/128 9:32/0/0/0/0/128 14:608/42/372/372/471/128 15:0/160/9/9/314/128 16:0/6/9/9/319/128 17:42/0/0/0/0/128 18:0/34/109/109/273/128 19:224/0/142/142/286/128 22:0/320/0/0/64/128 23:992/320/0/0/64/128 24:320/0/0/0/320/128 classes 25/128/48 9/128/18 0/128/0 0/128/0 0/128/0
+L70831 [ai 1 36000s] track city 22/0 people 422 tax 930 cost 584 goods 3:0/0/0/0/800/128 4:496/0/0/0/0/128 7:1216/0/0/0/0/128 8:3328/0/0/0/0/128 9:1840/0/0/0/0/128 13:0/0/0/0/64/128 14:1576/1248/1578/1578/2227/128 15:0/384/384/1298/0/41 16:1512/0/412/412/1022/128 17:0/832/31/31/1034/128 18:0/2784/687/687/1857/128 19:320/928/803/803/935/128 22:0/0/0/0/640/128 23:704/0/0/0/4000/128 24:1056/0/0/0/4000/128 classes 8/128/15 114/128/240 300/128/675 0/128/0 0/128/0
+L70833 [ai 1 36000s] track city 21/1 people 573 tax 1395 cost 879 goods 4:4704/0/0/0/32/128 7:2704/0/0/0/0/128 8:960/0/0/0/0/128 9:1008/0/0/0/0/128 10:192/0/0/0/32/128 11:352/0/0/0/288/128 13:0/0/0/0/32/128 14:2384/672/2142/2142/2498/128 15:0/960/688/1628/389/128 16:0/1760/747/747/1305/128 17:2037/0/33/33/1721/128 18:0/1824/1006/1006/1989/128 19:2256/928/1136/1136/1796/128 22:0/0/0/0/384/128 23:1120/0/0/0/3936/128 24:1344/0/0/0/4256/128 classes 0/128/0 18/128/37 555/128/1358 0/128/0 0/128/0
+
+shipped900
+L27237 [ai 1 18600s] track flows 15/0 2:shipin=416 4:made=1472,workshops=1280 7:made=720,workshops=448 8:made=928,workshops=864 9:made=432,workshops=128 13:shipin=64 14:made=352,residents=422 15:residents=9 16:shipin=992,residents=9,sold=832 18:residents=127 19:made=640,residents=167,sold=320,shipout=352 22:bought=96,construction=256 23:made=1312,construction=1376 24:made=544,construction=384,shipout=384
+L28273 [ai 1 18991s] city 22/0: reserve 300 gold for building 21509 (money left 2472)
+L28741 [ai 1 19200s] track money civil 834 military 154 kontor -490 ships -263 young 0 sold 1170 bought 8416
+L28745 [ai 1 19200s] track flows 15/0 2:workshops=96 4:made=1776,workshops=1792 7:made=544,workshops=1344 8:made=2112,workshops=1888 9:made=944,workshops=1712 10:made=96 13:construction=64 14:made=1720,residents=485,sold=960 15:residents=9 16:shipin=352,residents=9,sold=352 18:shipin=512,residents=142 19:made=896,shipin=352,residents=186,sold=576,shipout=544 22:bought=960,construction=800 23:made=1376,workshops=96,construction=1184 24:made=576,shipin=384,construction=1504
+L29483 [ai 3 19516s] attack on city 10/0 of player 0 with ship 14
+L29724 [ai 3 19654s] landing of ship 14 on island 10 against player 0: party 5x2 13x1 HP 1536/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 16 inhabitants 0
+L31442 [ai 1 20400s] track city 15/0 people 152 tax 316 cost 304 goods 4:1024/0/0/0/40/128 5:352/0/0/0/0/128 8:2176/0/0/0/320/128 9:1056/0/0/0/0/128 10:416/0/0/0/0/128 11:128/0/0/0/288/128 13:64/0/0/0/64/128 14:768/1088/561/561/2564/128 15:0/0/10/10/138/128 16:0/320/9/9/688/128 18:64/0/162/162/673/128 19:724/0/213/213/729/128 22:512/0/0/0/704/128 23:1216/320/0/0/0/128 24:544/384/0/0/1024/128 classes 32/128/63 120/128/253 0/128/0 0/128/0 0/128/0
+L52385 [ai 0 29474s] landing of ship 44 on island 12 against player 2: party 13x4 HP 1536/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 15, all 16 (field 15, in castles 1); city 6 inhabitants 446
+L52439 [ai 3 29514s] landing of ship 4 on island 12 against player 2: party 13x4 HP 1536/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 15, all 17 (field 15, in castles 2); city 6 inhabitants 446
+L53104 [ai 0 29824s] landing of ship 44 on island 12 against player 2: party 13x4 HP 1536/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 4, all 6 (field 4, in castles 2); city 6 inhabitants 445
+L53616 [ai 2 30000s] track money civil 428 military 13 kontor -151 ships -2 young 0 sold 400 bought 2760
+L55051 [ai 0 30443s] its war freed island 12
+L67324 [ai 1 36000s] track city 22/0 people 560 tax 1361 cost 829 goods 2:0/384/0/0/576/128 3:224/0/0/0/800/128 4:624/0/0/0/48/128 7:992/0/0/0/0/128 8:4608/0/0/0/0/128 9:2384/0/0/0/0/128 10:448/0/0/0/864/128 11:0/0/0/0/352/128 13:32/0/0/0/800/128 14:1925/0/2094/2094/1956/128 15:0/1024/726/726/641/128 16:1428/0/727/727/1251/128 17:0/640/33/33/1702/128 18:0/1376/982/982/1488/128 19:352/320/1107/1107/140/128 22:448/0/0/0/1216/128 23:992/0/0/0/1952/128 24:1440/0/0/0/1824/128 classes 2/128/3 18/128/37 540/128/1321 0/128/0 0/128/0
+L67326 [ai 1 36000s] track city 15/0 people 638 tax 1569 cost 824 goods 2:832/0/0/0/3488/128 4:1912/0/0/0/0/128 5:2864/0/0/0/0/128 7:2464/0/0/0/0/128 8:2112/0/0/0/0/128 9:1056/0/0/0/0/128 10:0/0/0/0/2592/128 11:0/0/0/0/320/128 13:0/0/0/0/544/128 14:2306/0/2385/2385/2483/128 15:0/1024/909/909/806/128 16:0/1504/910/910/1445/128 17:0/0/324/324/2183/128 18:1440/640/1162/1162/2630/128 19:1068/416/1244/1244/750/128 20:0/0/0/525/0/0 21:0/0/0/180/0/0 22:0/0/0/0/1440/128 23:960/0/0/0/2944/128 24:544/0/0/0/1856/128 classes 2/128/3 6/128/12 480/128/1175 150/128/379 0/102/0
+L67328 [ai 1 36000s] track city 8/0 people 0 tax 0 cost 355 goods 2:0/0/0/0/1120/128 6:688/0/0/0/0/128 13:0/128/0/0/64/128 14:0/0/0/0/160/128 15:640/0/0/0/880/128 18:1728/0/0/0/624/128 22:0/96/0/0/352/128 23:576/0/0/0/1824/128 24:736/0/0/0/1120/128 classes 0/128/0 0/128/0 0/128/0 0/128/0 0/128/0
+L67330 [ai 1 36000s] track city 19/1 people 0 tax 0 cost 55 goods 6:0/0/0/0/2720/128 14:0/0/0/0/160/128 22:0/0/0/0/480/128 23:0/0/0/0/800/128 24:0/0/0/0/1184/128 classes 0/128/0 0/128/0 0/128/0 0/128/0 0/128/0
+
+base600
+L17488 [ai 0 13157s] declares war on player 7 (war plan, 9 soldiers, strength 13 against 2)
+L17639 [ai 7 13200s] track gold 589
+L17640 [ai 7 13200s] track money civil -165 military 0 kontor 161 ships 0 young 0 sold 2020 bought 0
+L17641 [ai 7 13200s] track city 20/0 people 209 tax 440 cost 605 goods 2:448/0/0/0/0/128 4:1288/0/0/0/2304/128 6:1344/0/0/0/3264/128 7:608/0/0/0/3456/128 8:2112/0/0/0/3392/128 9:1056/0/0/0/3520/128 10:576/0/0/0/1216/128 14:800/0/780/780/3455/128 15:384/0/10/10/3157/128 16:0/0/10/10/298/128 18:624/0/275/275/1412/128 19:736/0/364/364/3483/128 22:512/0/0/0/1088/128 23:800/0/0/0/928/128 24:352/0/0/0/3168/128 classes 4/128/7 198/128/417 7/128/16 0/128/0 0/128/0
+L18114 [ai 0 13460s] landing of ship 1 on island 20 against player 7: party 5x4 HP 2304/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 5 inhabitants 210
+L19877 [ai 0 14266s] its war freed island 20
+
+party600
+L17488 [ai 0 13157s] declares war on player 7 (war plan, 9 soldiers, strength 13 against 2)
+L17639 [ai 7 13200s] track gold 589
+L17640 [ai 7 13200s] track money civil -165 military 0 kontor 161 ships 0 young 0 sold 2020 bought 0
+L17641 [ai 7 13200s] track city 20/0 people 209 tax 440 cost 605 goods 2:448/0/0/0/0/128 4:1288/0/0/0/2304/128 6:1344/0/0/0/3264/128 7:608/0/0/0/3456/128 8:2112/0/0/0/3392/128 9:1056/0/0/0/3520/128 10:576/0/0/0/1216/128 14:800/0/780/780/3455/128 15:384/0/10/10/3157/128 16:0/0/10/10/298/128 18:624/0/275/275/1412/128 19:736/0/364/364/3483/128 22:512/0/0/0/1088/128 23:800/0/0/0/928/128 24:352/0/0/0/3168/128 classes 4/128/7 198/128/417 7/128/16 0/128/0 0/128/0
+L18114 [ai 0 13460s] landing of ship 1 on island 20 against player 7: party 5x4 HP 2304/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 5 inhabitants 210
+L19877 [ai 0 14266s] its war freed island 20
+L42432 [ai 3 26077s] ship 4 goes for a garrison for 13/0
+
+tower600
+L17488 [ai 0 13157s] declares war on player 7 (war plan, 9 soldiers, strength 13 against 2)
+L17639 [ai 7 13200s] track gold 589
+L17640 [ai 7 13200s] track money civil -165 military 0 kontor 161 ships 0 young 0 sold 2020 bought 0
+L17641 [ai 7 13200s] track city 20/0 people 209 tax 440 cost 605 goods 2:448/0/0/0/0/128 4:1288/0/0/0/2304/128 6:1344/0/0/0/3264/128 7:608/0/0/0/3456/128 8:2112/0/0/0/3392/128 9:1056/0/0/0/3520/128 10:576/0/0/0/1216/128 14:800/0/780/780/3455/128 15:384/0/10/10/3157/128 16:0/0/10/10/298/128 18:624/0/275/275/1412/128 19:736/0/364/364/3483/128 22:512/0/0/0/1088/128 23:800/0/0/0/928/128 24:352/0/0/0/3168/128 classes 4/128/7 198/128/417 7/128/16 0/128/0 0/128/0
+L18114 [ai 0 13460s] landing of ship 1 on island 20 against player 7: party 5x4 HP 2304/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 5 inhabitants 210
+L19877 [ai 0 14266s] its war freed island 20
+
+shipped600
+L17488 [ai 0 13157s] declares war on player 7 (war plan, 9 soldiers, strength 13 against 2)
+L17639 [ai 7 13200s] track gold 589
+L17640 [ai 7 13200s] track money civil -165 military 0 kontor 161 ships 0 young 0 sold 2020 bought 0
+L17641 [ai 7 13200s] track city 20/0 people 209 tax 440 cost 605 goods 2:448/0/0/0/0/128 4:1288/0/0/0/2304/128 6:1344/0/0/0/3264/128 7:608/0/0/0/3456/128 8:2112/0/0/0/3392/128 9:1056/0/0/0/3520/128 10:576/0/0/0/1216/128 14:800/0/780/780/3455/128 15:384/0/10/10/3157/128 16:0/0/10/10/298/128 18:624/0/275/275/1412/128 19:736/0/364/364/3483/128 22:512/0/0/0/1088/128 23:800/0/0/0/928/128 24:352/0/0/0/3168/128 classes 4/128/7 198/128/417 7/128/16 0/128/0 0/128/0
+L18114 [ai 0 13460s] landing of ship 1 on island 20 against player 7: party 5x4 HP 2304/32; towers reaching the landing 0 of 0 on the island; hostile soldiers seen 0, all 0 (field 0, in castles 0); city 5 inhabitants 210
+L19877 [ai 0 14266s] its war freed island 20
+
+base0
+
+party0
+L40247 [ai 2 24242s] ship 35 goes for a garrison for 19/1
+L45950 [ai 7 26122s] ship 47 goes for a garrison for 9/1
+L53762 [ai 3 28735s] ship 36 goes for a garrison for 7/1
+L60155 [ai 1 30499s] ship 2 goes for a garrison for 8/1
+
+tower0
+
+shipped0
+
+base300
+
+party300
+L33319 [ai 7 21723s] ship 5 goes for a garrison for 18/0
+L33760 [ai 7 21941s] ship 5 goes for a garrison for 18/0
+L34077 [ai 7 22050s] ship 5 goes for a garrison for 18/0
+L60944 [ai 3 32436s] ship 17 goes for a garrison for 7/1
+L68826 [ai 0 35731s] ship 58 goes for a garrison for 19/1
+
+tower300
+
+shipped300

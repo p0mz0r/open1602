@@ -3292,7 +3292,7 @@ TEST_CASE("ai defense: a colony short of soldiers against a landing gets troops 
 }
 
 TEST_CASE("ai defense: a supplier chosen as home can spend its last two tons on its first tower") {
-    const auto builds = [](bool classic, int money) {
+    const auto builds = [](bool classic, int money, bool delivered = true) {
         Coast a(0, -1, "1.3");
         a.build(kKontor, 28, 14, kComputer, 0);
         a.build(kMarket, 18, 14, kComputer, 0);
@@ -3308,7 +3308,7 @@ TEST_CASE("ai defense: a supplier chosen as home can spend its last two tons on 
         capital.book(food, sim::GoodsFlow::ShippedIn, 320);
         const auto guns = a.buildings.materials().cannons;
         colony.ensure_ware(guns);
-        colony.book(guns, sim::GoodsFlow::ShippedIn, 64);
+        colony.book(guns, delivered ? sim::GoodsFlow::ShippedIn : sim::GoodsFlow::Produced, 64);
         colony.ledger.close_minute(colony.goods);
         colony.goods[guns] = 64;
         a.world.player(kComputer)->money = money;
@@ -3330,6 +3330,7 @@ TEST_CASE("ai defense: a supplier chosen as home can spend its last two tons on 
         return built;
     };
     CHECK(builds(false, 20'000));
+    CHECK(!builds(false, 20'000, false));
     CHECK(!builds(false, -100));
     CHECK(!builds(true, 20'000));
 }
