@@ -1213,8 +1213,17 @@ TEST_CASE("ai: an Industrialist city holds ascents while its class's imported cl
     c.inhabitants = {0, 50, 100};
     SupplyTest::material_lock(engine, p, c);
     CHECK(c.material_lock);
-    // Deliveries restore the ratio: the lock clears.
+    // One delivery that fills the ratio for a moment frees nothing; a quarter of full
+    // deliveries clears the lock.
     c.supply[cloth].ratio = 128;
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(c.material_lock);
+    for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+        c.book(cloth, sim::GoodsFlow::Residents, 3 * kTon);
+        c.book(cloth, sim::GoodsFlow::ShippedIn, 3 * kTon);
+        c.ledger.close_minute(c.goods);
+    }
     SupplyTest::material_lock(engine, p, c);
     CHECK(!c.material_lock);
     // Cloth its own weavers make is no hold, short or not.

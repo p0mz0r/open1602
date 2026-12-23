@@ -591,12 +591,15 @@ bool Engine::supply_hold(const AiPlayer& p, const City& c) const {
         return false;
     }
     for (const assets::ResidentClass::Need& n : classes[top - 1].needs) {
-        if (n.ware == m_buildings.food_ware() || n.ware >= c.supply.size() || c.supply[n.ware].ratio >= kFullSupply) {
+        // A lock holds through one delivery that fills the ratio for a moment: at phase 900 the
+        // merchants rose from 300 to 389 in the four minutes such a delivery freed (supply-hold.md).
+        if (n.ware == m_buildings.food_ware() || n.ware >= c.supply.size() ||
+            (!c.material_lock && c.supply[n.ware].ratio >= kFullSupply)) {
             continue;
         }
-        // Short now and over the quarter, and ships brought more than the city made. A good
-        // that nothing brings is no supply to protect: a first citizen house without spices
-        // held phase 600 for an hour (supply-hold.md).
+        // Short over the quarter, and ships brought more than the city made. A good that
+        // nothing brings is no supply to protect: a first citizen house without spices held
+        // phase 600 for an hour (supply-hold.md).
         const FlowTotals t = c.ledger.totals(n.ware, GoodsLedger::kQuarterMinutes);
         if (t.of(GoodsFlow::Demand) > t.of(GoodsFlow::Residents) &&
             t.production() < t.of(GoodsFlow::Bought) + t.of(GoodsFlow::ShippedIn)) {
