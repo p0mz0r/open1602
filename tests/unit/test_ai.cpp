@@ -1164,12 +1164,12 @@ TEST_CASE("ai: an Industrialist capital holds ascents while its class's imported
     const auto food = g.buildings.food_ware();
     const auto cloth = assets::ware::kCloth;
     assets::ResidentClass pioneers;
-    assets::ResidentClass settlers;
-    settlers.needs.push_back({food, 100});
-    settlers.needs.push_back({cloth, 100});
-    g.buildings.set_resident_classes({pioneers, settlers});
+    assets::ResidentClass citizens;
+    citizens.needs.push_back({food, 100});
+    citizens.needs.push_back({cloth, 100});
+    g.buildings.set_resident_classes({pioneers, citizens, citizens});
     auto& c = *g.world.city(capital, 0);
-    c.inhabitants = {0, 100};
+    c.inhabitants = {0, 50, 100};
     c.goods[food] = 60 * kTon;
     c.ensure_ware(cloth);
     c.supply.resize(cloth + 1U);
@@ -1196,6 +1196,13 @@ TEST_CASE("ai: an Industrialist capital holds ascents while its class's imported
     SupplyTest::material_lock(engine, p, c);
     CHECK(!c.material_lock);
     p.strategy.character = character::kIndustrialist;
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(c.material_lock);
+    // Settlers on top: their ascents build the first workshops, no hold.
+    c.inhabitants = {0, 150, 0};
+    SupplyTest::material_lock(engine, p, c);
+    CHECK(!c.material_lock);
+    c.inhabitants = {0, 50, 100};
     SupplyTest::material_lock(engine, p, c);
     CHECK(c.material_lock);
     // Deliveries restore the ratio: the lock clears.

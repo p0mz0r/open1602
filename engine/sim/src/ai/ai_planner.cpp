@@ -536,7 +536,7 @@ void Engine::material_lock(AiPlayer& p, City& c) {
         return;
     }
     // An Industrialist's growth capital also holds its ascents, gold or not, while its top class
-    // has gone short of a good for a quarter of an hour that ships rather than its own
+    // (citizens or above) has gone short of a good for a quarter of an hour that ships rather than its own
     // workshops bring (collapse.md, phase 900). Restored deliveries free it.
     if (supply_hold(p, c)) {
         if (!c.material_lock) {
@@ -583,7 +583,9 @@ bool Engine::supply_hold(const AiPlayer& p, const City& c) const {
     while (top != 0 && c.inhabitants[top - 1] == 0) {
         --top;
     }
-    if (top == 0) {
+    // From the citizens on, as the debt lock: below, the stages that build the city's first
+    // workshops wait for the very ascents a hold would stop (phase 0 stalled at six settlers).
+    if (top <= kLockFromClass) {
         return false;
     }
     for (const assets::ResidentClass::Need& n : classes[top - 1].needs) {
