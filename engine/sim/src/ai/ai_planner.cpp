@@ -3262,6 +3262,19 @@ bool Engine::claim_fields(AiPlayer& p, std::uint8_t slot, std::uint8_t field) {
     return claim_land(p, slot, x, y);
 }
 
+bool Engine::another_woodcutter(AiPlayer& p, const CityPlan& r, const char* who) {
+    const std::uint32_t woodcutters = r.slots[kSlotWoodcutter].count;
+    const std::size_t before = p.stack.size();
+    if (woodcutters < std::min<std::uint32_t>(1 + r.slots[kSlotHouses].count / 4, kMostWoodcutters)) {
+        (void)need(p, kSlotWoodcutter, woodcutters + 1);
+    }
+    if (p.stack.size() == before) {
+        return false;
+    }
+    log(p, "city %u/%u: %s for wood, woodcutter %u", r.island, r.city, who, woodcutters + 1);
+    return true;
+}
+
 bool Engine::need_houses(AiPlayer& p, std::uint32_t n) {
     // Houses while affordable, with half a ton of food and more than 1000 gold.
     City* c = current_city(p);
@@ -3286,15 +3299,7 @@ bool Engine::need_houses(AiPlayer& p, std::uint32_t n) {
         const auto& m = m_buildings.materials();
         if (!classic() && c->stock(m.wood) < b->build_cost.wood &&
             std::int64_t{player(p).money} >= b->build_cost.money && c->stock(m.tools) >= b->build_cost.tools) {
-            const std::uint32_t woodcutters = r->slots[kSlotWoodcutter].count;
-            const std::size_t before = p.stack.size();
-            if (woodcutters < std::min<std::uint32_t>(1 + s.count / 4, kMostWoodcutters)) {
-                (void)need(p, kSlotWoodcutter, woodcutters + 1);
-            }
-            if (p.stack.size() > before) {
-                log(p, "city %u/%u: houses wait for wood, woodcutter %u", r->island, r->city, woodcutters + 1);
-                return true;
-            }
+            return another_woodcutter(p, *r, "houses wait");
         }
         return false;
     }

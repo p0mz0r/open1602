@@ -2484,6 +2484,16 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
     if (!classic() && !food && !colony_load_in_stock(p, false)) {
         food = true;
     }
+    // Open1602 (docs/industrialist/rich-colony.md): a home city short of the load's wood gets another
+    // woodcutter for a crop its people want now or in their next class. The one it had fed its smelter
+    // to the last ton, and its colony waited five hours with 46,000 gold in hand.
+    if (const City* home = home_city(p); planned && home != nullptr && home == current_city(p) &&
+                                         home->stock(m_buildings.materials().wood) < colony_full_load() &&
+                                         home_wants_crop(p, p.settle.plan_crop)) {
+        if (const CityPlan* r = current_plan(p); r != nullptr && another_woodcutter(p, *r, "a colony waits")) {
+            return true;
+        }
+    }
     const std::uint32_t ship = colony_ship_candidate(p);
     if (ship == 0) {
         cancel_colony_load(p, "no ship", true);

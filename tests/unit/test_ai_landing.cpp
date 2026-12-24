@@ -49,8 +49,8 @@ constexpr std::uint16_t kShipFigure = 21;
 constexpr sim::PlayerId kHuman = 0;
 constexpr sim::PlayerId kComputer = 1;
 
-/// `food`: the global Nahrung (what an inhabitant eats), none without.
-assets::BuildingTable make_buildings(const std::string& food = "") {
+/// `food`: the global Nahrung (what an inhabitant eats), none without; `woodcutter`: one to order.
+assets::BuildingTable make_buildings(const std::string& food = "", bool woodcutter = false) {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"BGRUPPE", 5}};
     const auto doc = assets::cod::parse(
         (food.empty() ? std::string() : "Nahrung: " + food + "\n") +
@@ -85,7 +85,12 @@ assets::BuildingTable make_buildings(const std::string& food = "") {
             "  @Nummer: +1\n  Id: 20102\n  Kind: 11\n  Gfx: 141\n  Size: 1, 1\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 52\n  EndObj\n"
             "  @Nummer: +1\n  Id: 20899\n  Kind: 14\n  Gfx: 142\n  Size: 1, 1\n"  // costs 70 a minute
-            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 1\n    Kosten: 70, 70\n  EndObj\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 1\n    Kosten: 70, 70\n  EndObj\n" +
+            (woodcutter ? "  @Nummer: +1\n  Id: 22001\n  Kind: 14\n  Gfx: 143\n  Size: 2, 2\n"
+                          "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n"
+                          "    Prodmenge: 1\n    Radius: 3\n  EndObj\n"
+                          "  Objekt: HAUS_BAUKOST\n    Money: 50\n  EndObj\n"
+                        : "") +
             "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -135,8 +140,8 @@ struct Coast {
     /// water across the human's island, -1 for none; `food`: what an inhabitant eats (make_buildings);
     /// `second_x`: where the second island begins (44 leaves a channel of four tiles).
     explicit Coast(std::int32_t human_beach = 0, std::int32_t human_river = -1, const std::string& food = "",
-                   std::uint32_t second_x = 60)
-        : buildings(make_buildings(food)) {
+                   std::uint32_t second_x = 60, bool woodcutter = false)
+        : buildings(make_buildings(food, woodcutter)) {
         std::vector<sim::Player> players(2);
         players[kHuman].role = sim::PlayerRole::Human;
         players[kComputer].role = sim::PlayerRole::Computer;
@@ -2250,6 +2255,74 @@ TEST_CASE("ai colony plan: an industrialist at a negative net plans only a colon
     const std::uint8_t industrialist = plans(ai::character::kIndustrialist, true);
     CHECK(settler != 0);
     CHECK((industrialist == sim::ware::kSugarField || industrialist == sim::ware::kWineField));
+}
+
+TEST_CASE("ai colony plan: a home short of the load's wood orders a woodcutter for a colony whose crop it wants") {
+    // docs/industrialist/rich-colony.md: one woodcutter fed the smelter to the last ton, and a city
+    // with 46,000 gold waited five hours for the 20 t of wood its cocoa colony sails with.
+    namespace ai = sim::ai;
+    struct Asked {
+        std::uint8_t plan = 0;
+        bool woodcutter = false;
+        bool called = false;  // the ship goes home to load
+    };
+    const auto ask = [](std::int32_t money, bool wants_alcohol, std::uint32_t wood) {
+        Coast a(0, -1, "1.3", 60, true);
+        a.world.player(kComputer)->money = money;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        assets::ResidentClass pioneers;
+        pioneers.max_per_house = 8;
+        if (wants_alcohol) {
+            pioneers.needs.push_back({assets::ware::kAlcohol, 100});
+        }
+        a.buildings.set_resident_classes({pioneers});
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;  // a free island grows every crop fully
+        a.world.island(1).explore(kComputer);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+            home.ensure_ware(w);
+            home.goods[w] = 40 * 32;
+        }
+        home.goods[m.wood] = wood * 32;
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain2;
+        p.strategy.character = ai::character::kIndustrialist;
+        p.has_city = true;  // the home city's order asks
+        p.has_plan = true;
+        p.budget = 14;  // of its visit
+        ai::CityPlan& r = p.plans.emplace_back();
+        r.slots[ai::kSlotWoodcutter].count = 1;
+        r.slots[ai::kSlotHouses].count = 30;
+        engine.want_colony_for(p, 3, true);
+        return Asked{p.settle.plan_crop, !p.stack.empty(), p.settle.ship != 0};
+    };
+    const Asked rich = ask(20'000, true, 1);
+    CHECK((rich.plan == sim::ware::kSugarField || rich.plan == sim::ware::kWineField));
+    CHECK(rich.woodcutter);
+    CHECK(!rich.called);
+    const Asked poor = ask(500, true, 1);  // its budget carries no colony
+    CHECK(poor.plan == 0);
+    CHECK(!poor.woodcutter);
+    CHECK(!ask(20'000, false, 1).woodcutter);  // a crop nobody there uses
+    const Asked stocked = ask(20'000, true, 40);
+    CHECK(!stocked.woodcutter);
+    CHECK(stocked.called);
 }
 
 TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the rival holds no crop it lacks") {

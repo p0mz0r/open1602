@@ -1032,6 +1032,8 @@ private:
     [[nodiscard]] Inflow colony_inflow(const City& home, std::uint8_t crop, const Commitment& c) const;
     /// Whether `crop`'s good is used in `p`'s home city beyond what it makes now (slice B1).
     [[nodiscard]] bool home_short_of_crop(const AiPlayer& p, std::uint8_t crop) const;
+    /// So too with what its people use once they rise to their next class (demand_ahead).
+    [[nodiscard]] bool home_wants_crop(const AiPlayer& p, std::uint8_t crop) const;
     /// P2.8: colony_inflow as the action list a colony is (colony_bundle), for the home city.
     [[nodiscard]] ColonyBundle colony_bundle(const City& home, std::uint8_t crop, Commitment& c) const;
     /// The computer log only: a report of each city every half hour of game time.
@@ -1461,6 +1463,8 @@ private:
     }
     /// The slot of the package's Need that makes `w`, if any.
     [[nodiscard]] std::optional<std::uint8_t> package_slot(std::uint8_t w) const;
+    /// Orders one more woodcutter for `who` (the log), one for every four houses; whether it did.
+    bool another_woodcutter(AiPlayer& p, const CityPlan& r, const char* who);
     bool need_houses(AiPlayer& p, std::uint32_t n);
     bool need_market(AiPlayer& p, std::uint32_t n);
     bool need_kontor(AiPlayer& p, std::uint32_t level);
