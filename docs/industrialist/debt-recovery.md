@@ -116,7 +116,7 @@ clang-tidy 18 only the known `set_balance` finding in `world.hpp`; both AI check
 ## Runway follow-up
 
 24 December 2026, `p0mz0r/debt-runway` from `f67c01fd`. **Verdict: fails the rule against the merged
-candidate.** The Industrialist is not worse (1,153 to 1,368 residents a seat) and phase 750 is
+candidate; archived, code only on `p0mz0r/debt-runway`.** The Industrialist is not worse (1,153 to 1,368 residents a seat) and phase 750 is
 better, but over both arms collapses rise from 12 to 19 and seats below -50,000 from 3 to 5, and on
 the on arm residents and gold are worse by more than two standard errors. "Merged" below is the
 candidate measured above; one seed.
@@ -161,16 +161,16 @@ seat 3 still disbands at about 250,000 gold when the loss of the moment would ea
 | on, merged | 40 | 6608 | 1107338 | 5 | 4 | 2 | -248523 |
 | on, runway | 40 | 6249 | 788343 | 10 | 4 | 1 | -232530 |
 
-Runway minus the older build, paired by phase, mean ± standard error:
+Runway minus the older build, paired by phase, mean Â± standard error:
 
 | Against | Arm | Residents | Gold | Collapses |
 |---|---|---|---|---|
-| merged | off | -434 ± 276 | -23,481 ± 130,400 | +0.2 ± 0.4 |
-| merged | on | -359 ± 163 | -318,995 ± 120,729 | +0.6 ± 0.2 |
-| base | off | -142 ± 279 | +276,106 ± 162,565 | -0.4 ± 0.3 |
-| base | on | +102 ± 299 | +65,358 ± 156,743 | 0.0 ± 0.3 |
+| merged | off | -434 Â± 276 | -23,481 Â± 130,400 | +0.2 Â± 0.4 |
+| merged | on | -359 Â± 163 | -318,995 Â± 120,729 | +0.6 Â± 0.2 |
+| base | off | -142 Â± 279 | +276,106 Â± 162,565 | -0.4 Â± 0.3 |
+| base | on | +102 Â± 299 | +65,358 Â± 156,743 | 0.0 Â± 0.3 |
 
-Industrialist seat, paired: +215 ± 191 residents against merged, +1 ± 309 against base. The gain is
+Industrialist seat, paired: +215 Â± 191 residents against merged, +1 Â± 309 against base. The gain is
 phase 750 (+1,411) and 900 (+583); phases 150 (723) and 1050 (970) stay low.
 
 By character, off arm:
@@ -222,7 +222,7 @@ Do not merge on this set; more seeds, for both builds, would have to decide.
 
 `run.ps1 -Root C:\tmp\debt-runway` for phases 0 to 1050 and arms 0 and 1, three at a time, then
 `summarize.py` into `measurements/debt-recovery/seats-1200-runway.csv` and `compare.py`. Frozen
-`C:\tmp\debt-runway\bin\o1602-tool.exe`, SHA-256 `ede6dd56…e21daf`, built just before the commit; the
+`C:\tmp\debt-runway\bin\o1602-tool.exe`, SHA-256 `ede6dd56â€¦e21daf`, built just before the commit; the
 commit differs from it only in the wrapping of a comment. All 16 games exited 0 with empty stderr.
 
 Warnings-as-errors build clean for the project (one warning in the fetched `stb_vorbis.c`); full suite
