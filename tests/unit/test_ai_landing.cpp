@@ -42,6 +42,7 @@ constexpr std::uint32_t kTower = 22601;
 constexpr std::uint32_t kCastle = 22521;
 constexpr std::uint32_t kPier = 21073;
 constexpr std::uint32_t kKontorDestroyed = 22121;
+constexpr std::uint32_t kCostly = 20899;
 constexpr std::uint16_t kSword = 1;
 constexpr std::uint16_t kShipFigure = 21;
 
@@ -83,6 +84,8 @@ assets::BuildingTable make_buildings(const std::string& food = "") {
             "  Objekt: HAUS_BAUKOST\n    Kanon: 2\n    Money: 300\n  EndObj\n"
             "  @Nummer: +1\n  Id: 20102\n  Kind: 11\n  Gfx: 141\n  Size: 1, 1\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 9\n    Ware: 52\n  EndObj\n"
+            "  @Nummer: +1\n  Id: 20899\n  Kind: 14\n  Gfx: 142\n  Size: 1, 1\n"  // costs 70 a minute
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 1\n    Kosten: 70, 70\n  EndObj\n"
             "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -3357,6 +3360,92 @@ TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fi
     };
     CHECK(left(false) == 3);
     CHECK(left(true) == 4);
+}
+
+TEST_CASE("ai defense: an army over budget shrinks before the gold is gone, but not in a war of its own") {
+    struct Case {
+        std::int32_t money = 5000;
+        bool war = false;
+        bool intruder = false;
+        bool classic = false;
+        bool fixed = false;
+        std::int32_t inhabitants = 0;
+    };
+    const auto left = [](const Case& c) {
+        Coast a;
+        a.figures = make_figures(false, nullptr, false, "50");  // four soldiers: 200 a minute
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.world.city(0, 0)->inhabitants.assign(1, static_cast<std::uint32_t>(c.inhabitants));
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.add(kComputer, 2 * (10 + 26) + k, 2 * (10 + 20), 0);
+        }
+        REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        if (c.intruder) {
+            a.add(kHuman, 2 * (10 + 28), 2 * (10 + 14), 0);
+        }
+        a.world.player(kComputer)->money = c.money;
+        if (c.fixed) {
+            a.world.player(kComputer)->scenario.flags = sim::scenario_flag::kFixedArmy;
+        }
+        sim::Rules rules;
+        rules.bugs.classic_ai = c.classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.strategy.goal = sim::ai::goal::kMilitary;  // a threat
+        if (c.war) {
+            p.strategy.war_target = kHuman;
+        }
+        engine.recruit_for(p);
+        return a.soldiers_on(kComputer, 0);
+    };
+    CHECK(left({}) == 3);
+    CHECK(left({.money = 50'000}) == 4);  // its gold still pays for the army under threat
+    CHECK(left({.war = true}) == 4);
+    CHECK(left({.intruder = true}) == 4);
+    CHECK(left({.classic = true}) == 4);
+    CHECK(left({.fixed = true}) == 4);
+    CHECK(left({.inhabitants = 2000}) == 4);  // half its inhabitants' army stays
+}
+
+TEST_CASE("ai debt: a colony nobody lives in is given up below a quarter of the deficit, an inhabited one not") {
+    const auto given_up = [](std::uint32_t inhabitants, bool classic = false) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kKontor, 4, 14, kComputer, 1);
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.build(kCostly, 10 + 2 * k, 10, kComputer, 0);
+        }
+        a.build(kCostly, 10, 10, kComputer, 1);
+        a.world.city(0, 0)->inhabitants.assign(1, 20);  // the home city and the largest
+        a.world.city(1, 1)->inhabitants.assign(1, inhabitants);
+        a.world.player(kComputer)->money = -6000;
+        a.world.set_time_ms(3'600'000);
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 2;
+        for (std::uint8_t i = 0; i < 2; ++i) {
+            sim::ai::CityPlan& r = p.plans.emplace_back();
+            r.island = i;
+            r.city = i;
+        }
+        engine.plan_strategy_for(p);
+        CHECK((p.plans[0].flags & sim::ai::city_flag::kAbandon) == 0);
+        return (p.plans[1].flags & sim::ai::city_flag::kAbandon) != 0;
+    };
+    CHECK(given_up(0));
+    CHECK(!given_up(4));
+    CHECK(!given_up(0, true));
 }
 
 TEST_CASE("ai defense: after peace a ship shelling an outpost is free for freight again") {

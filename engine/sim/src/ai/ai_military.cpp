@@ -843,12 +843,18 @@ void Engine::recruit(AiPlayer& p) {
     }
     // Open1602: an improved computer deep in debt with its gold still falling disbands a soldier
     // every few seconds, as a player cuts the army's upkeep, down to half its inhabitants' army;
-    // not while a war or a threat is worth the debt. An army beyond its budget otherwise only
-    // stops growing: disbanding costs gold, and the budget moves with the goal. A scenario's fixed
-    // army (army_target) stays whole; it only adds nothing while in debt.
+    // not while a war or a threat is worth the debt. Without a war of its own it does so before the
+    // gold is gone, while the army costs more than its budget and the gold falls with its trade
+    // counted: a threat that lasts would else eat it all (docs/industrialist/debt-recovery.md); not
+    // with enemy soldiers inside its cities. A scenario's fixed army (army_target) stays whole; it
+    // only adds nothing while in debt.
     const std::int32_t upkeep = rivals() ? military_cost(p) : 0;
     const std::int32_t budget = upkeep != 0 ? army_budget(p) : 0;
-    if (rivals() && net_income(p) < 0 && player(p).money < -1000 && !war_economy(p)) {
+    const bool falling = rivals() && net_income(p) < 0;
+    const bool in_debt = falling && player(p).money < -1000 && !war_economy(p);
+    const bool over_budget = falling && !p.pirates && p.strategy.war_target == kNoPlayer && upkeep > budget &&
+                             earned_income(p) < 0 && intruder_strength(p) == 0;
+    if (in_debt || over_budget) {
         const auto counts = army_counts(p.player);
         const std::uint32_t units = counts[0] + counts[1] + counts[2] + counts[3];
         const Balance& bal = m_world.balance();
@@ -873,13 +879,15 @@ void Engine::recruit(AiPlayer& p) {
                     cmd.soldier = s.id;
                     cmd.op = SoldierCommand::Op::Disband;
                     execute(cmd);
-                    log(p, "disbands a soldier in debt (%u left, gold %d, upkeep %d of %d)", units - 1, player(p).money,
-                        upkeep, budget);
-                    break;
+                    log(p, "disbands a soldier %s (%u left, gold %d, upkeep %d of %d)",
+                        in_debt ? "in debt" : "over budget", units - 1, player(p).money, upkeep, budget);
+                    return;
                 }
             }
         }
-        return;
+        if (in_debt) {
+            return;
+        }
     }
     City* c = nullptr;
     for (std::size_t n = 0; n < cities.size(); ++n) {

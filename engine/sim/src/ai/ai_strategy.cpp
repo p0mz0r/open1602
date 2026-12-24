@@ -415,8 +415,8 @@ void Engine::restructure(AiPlayer& p) {
     // running costs are well above its taxes: its buildings cost whether anybody lives there or not,
     // and a colony that cannot pay for itself drags the whole economy down for good. Never the home
     // city or its largest one, nor a city that makes what another of its cities lacks; only one
-    // whose loss covers a good part of the deficit, and one at a time with a pause between, so that
-    // the last one shows in the income first.
+    // whose loss covers a good part of the deficit, or where nobody lives, and one at a time with a
+    // pause between, so that the last one shows in the income first.
     if (!rivals() || p.pirates || player(p).money >= kRestructureMoney) {
         return;
     }
@@ -480,7 +480,7 @@ void Engine::restructure(AiPlayer& p) {
         }
         const auto i = static_cast<std::size_t>(c - m_world.cities().data());
         const std::int32_t net = tax_income(*c, m_buildings) - costs[i];
-        if (-net >= enough && net < worst_net && !supplies(*c)) {
+        if (-net >= (population(*c) == 0 ? kRestructureSaving : enough) && net < worst_net && !supplies(*c)) {
             worst = &r;
             worst_net = net;
         }
