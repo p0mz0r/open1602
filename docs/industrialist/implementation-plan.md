@@ -29,12 +29,14 @@ Last round: [supply hold](supply-hold.md) and [colony garrison](colony-garrison.
 
 **Slice C, in this order** (evidence in [final](final.md#proposed-slice-c-ranked)):
 
-1. **Debt recovery, shared by all Improved computers.** Let a seat deep in debt cut costs in the home and largest city, which `restructure` never touches (phase 750: −373,616 gold, no city given up in 390 minutes); shrink an army with no war target to its budget before the gold is gone (58 soldiers at 726/min for 190 minutes); check why about 30 soldiers did not stop three raiders while emergency recruiting overspent ([garrison trace](garrison-trace.md)). Rerun both arms, since it changes every character. **Status 2026-12-24:** the army over budget and the empty colony are done on `p0mz0r/debt-recovery`, both arms measured, passes ([debt recovery](debt-recovery.md)). Cutting costs in the home and largest city and emergency recruiting are deferred.
+1. **Debt recovery, shared by all Improved computers.** Let a seat deep in debt cut costs in the home and largest city, which `restructure` never touches (phase 750: −373,616 gold, no city given up in 390 minutes); shrink an army with no war target to its budget before the gold is gone (58 soldiers at 726/min for 190 minutes); check why about 30 soldiers did not stop three raiders while emergency recruiting overspent ([garrison trace](garrison-trace.md)). Rerun both arms, since it changes every character. **Status 2026-12-24:** the army over budget and the empty colony are merged, both arms measured, passes ([debt recovery](debt-recovery.md)). A six-hour runway gate failed against it and is archived (code only on `p0mz0r/debt-runway`); its trace shows the Industrialist's phase 150 and 1050 losses are chance in who gets which land. Cutting costs in the home and largest city and emergency recruiting are deferred.
 2. **Guard a lone home city.** Two of three pair Industrialists lost their only city with 8,000–17,000 gold banked and no tower. Probably shared (a Settler fell the same way).
 3. **Giant capital.** Rerun 9 Gigantes 1,200 minutes with the toolmaker cap (329 houses against the Settler's 712 before it).
 4. **Earlier supply colonies when rich** (42 colony plans refused as `not positive` while holding 26,000–46,000 gold).
 
 Open leads: the home switch leaves soldiers at the old home ([colony garrison](colony-garrison.md)); a single loss-making city cannot be defended by tactics; more seeds before any balance verdict.
+
+**Benches from 2026-12-24:** seeds 17 and 18, 1,200 minutes, phases 0–1050, both arms (`measurements/debt-recovery/queue.py 17,18 <build>`). Runs of a merged candidate become the next base while nothing else is merged; base at `f67c01fd` is `C:\tmp\debt-recovery\cand\runs` (exe SHA `2110939e…`).
 
 **Decisions in force** (see [decisions](decisions.md) and [growth scope](growth-scope.md)): one capital chosen by the land, grown near its maximum first; the capital's and the ore supplier's save-for-mine holds stay; ship-only start prefers land, ore as tie-break; ore mountains take quarries only if a quarry and an ore mine both fit; stone colony deferred.
 
