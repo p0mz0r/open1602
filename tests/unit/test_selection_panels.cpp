@@ -9,6 +9,8 @@
 #include <fstream>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -21,11 +23,13 @@
 #include "o1602/assets/game_directory.hpp"
 #include "o1602/assets/own_figures.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/render/banner.hpp"
 #include "o1602/render/combat_effects.hpp"
 #include "o1602/sim/mission.hpp"
 #include "o1602/sim/simulation.hpp"
 #include "o1602/sim/world.hpp"
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/package_icons.hpp"
 #include "o1602/ui/unit_selection.hpp"
 
 using namespace o1602;
@@ -1475,6 +1479,97 @@ TEST_CASE("selection panels: the diplomacy window offers and accepts treaties an
     CHECK(p->back());
     CHECK(&p->panel() == treaties);
     CHECK(!p->back());
+}
+
+TEST_CASE("selection panels: the alliance is a treaty of its own beside the other two on the tribute page") {
+    constexpr std::int32_t kAlliance = 64097;
+    Game g("o1602-test-selection-alliance");
+    ui::set_package_icons(ui::builtin_icons());
+    Town t;
+    std::vector<sim::Player> players(2);
+    players[1].role = sim::PlayerRole::Computer;
+    players[1].name = "Rival";
+    t.world.set_players(players);
+    const auto relate = [&](sim::Treaty peace, sim::Treaty alliance) {
+        t.world.diplomacy().relation(kLocal, 1).peace = peace;
+        t.world.diplomacy().relation(kLocal, 1).alliance = alliance;
+    };
+    sim::Simulation simulation(t.world, t.buildings, t.figures);
+    SelectionPanels panels(*g.dir);
+    const PanelContext c{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    Selection window;
+    window.kind = Selection::Kind::Diplomacy;
+    SelectionPanel* p = panels.panel_for(window, c);
+    REQUIRE(p != nullptr);
+    p->opened();
+    p->refresh(window, c);
+    std::vector<sim::Command> out;
+    p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, 56061}, window, c, out);  // the hand
+    const auto original = p->panel().position(64007);
+    // How many of Open1602's icons the page draws, and whether `name` is one of them.
+    const auto icons = [&](const char* name) {
+        p->refresh(window, c);
+        const auto sprite = ui::package_icon_sprite(std::string("open1602:alliance_") + name);
+        REQUIRE(sprite.has_value());
+        std::pair<int, bool> found{0, false};
+        for (const ui::DrawItem& item : p->panel().draw(kNoFonts)) {
+            if (item.kind == ui::DrawItem::Kind::Sprite && item.gfx >= assets::kFirstPackageIcon) {
+                ++found.first;
+                found.second = found.second || item.gfx == *sprite;
+            }
+        }
+        return found;
+    };
+    relate(sim::Treaty::None, sim::Treaty::None);
+    CHECK((icons("none") == std::pair{0, false}));  // at war
+    // The rolled treaty with the two coats of arms, by its state; a click takes the next step.
+    using Step = std::tuple<sim::Treaty, const char*, int, sim::Treaty>;
+    for (const auto& [now, name, count, next] : {Step{sim::Treaty::None, "none", 3, sim::Treaty::Offered},
+                                                 Step{sim::Treaty::Offered, "offered", 3, sim::Treaty::None},
+                                                 Step{sim::Treaty::Received, "received", 3, sim::Treaty::Signed},
+                                                 Step{sim::Treaty::Signed, "signed_en", 1, sim::Treaty::None}}) {
+        relate(sim::Treaty::Signed, now);
+        CHECK((icons(name) == std::pair{count, true}));
+        out.clear();
+        p->clicked(ui::PanelEvent{ui::PanelEvent::Kind::Clicked, kAlliance}, window, c, out);
+        REQUIRE(out.size() == 1);
+        const auto* order = std::get_if<sim::DiplomacyOrder>(&out[0]);
+        REQUIRE(order != nullptr);
+        CHECK(order->kind == sim::DiplomacyOrder::Kind::Alliance);
+        CHECK(order->partner == 1);
+        CHECK(order->value == next);
+    }
+    CHECK(p->help(kAlliance, window, c)->starts_with(ui::tr("diplomacy.alliance.end")));
+    // The coats of arms: the partner's behind the own one, each in its player's pattern and colour.
+    const render::BannerTable banners = render::BannerTable::original();
+    PanelContext coloured{simulation, t.buildings, t.figures, &g.texts, kLocal};
+    coloured.banners = &banners;
+    t.world.player(kLocal)->banner = 0;
+    t.world.player(1)->banner = 1;
+    relate(sim::Treaty::Signed, sim::Treaty::None);
+    p->refresh(window, coloured);
+    std::vector<std::pair<std::int32_t, assets::Rgba>> arms;
+    for (const ui::DrawItem& item : p->panel().draw(kNoFonts)) {
+        if (item.kind == ui::DrawItem::Kind::Sprite && item.gfx >= assets::kFirstPackageIcon && item.tint) {
+            arms.emplace_back(item.gfx, item.tint->colour);
+        }
+    }
+    CHECK((arms == std::vector<std::pair<std::int32_t, assets::Rgba>>{
+                       {*ui::package_icon_sprite("open1602:alliance_arms_1"), assets::Rgba{24, 110, 180, 255}},
+                       {*ui::package_icon_sprite("open1602:alliance_arms_0"), assets::Rgba{200, 60, 18, 255}}}));
+    // Without alliances (the original's computers) the original's three gadgets keep their places.
+    const auto hand = p->panel().position(64007);
+    sim::Rules rules = simulation.rules();
+    rules.bugs.classic_ai = true;
+    sim::Simulation classic(t.world, t.buildings, t.figures, rules);
+    relate(sim::Treaty::Signed, sim::Treaty::None);
+    p->refresh(window, PanelContext{classic, t.buildings, t.figures, &g.texts, kLocal});
+    CHECK(std::ranges::none_of(p->panel().draw(kNoFonts), [](const ui::DrawItem& item) {
+        return item.kind == ui::DrawItem::Kind::Sprite && item.gfx >= assets::kFirstPackageIcon;
+    }));
+    CHECK(p->panel().position(64007) == original);
+    CHECK(hand != original);
+    ui::set_package_icons({});
 }
 
 TEST_CASE("selection panels: the ship window gives the orders of a ship at sea and near a free island") {
