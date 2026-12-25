@@ -200,17 +200,27 @@ void Engine::subsidy(AiPlayer& p, std::int32_t m) {
 // ---------------------------------------------------------------------------------------------
 // Kontor settings and production switches
 
+namespace {
+
+/// How much a city that wants `target` of a ware buys: a quarter more.
+std::uint32_t buy_limit(std::uint32_t target) {
+    return target + target / 4;
+}
+
+}  // namespace
+
 void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
-    const std::uint32_t level = kontor_level(c);
-    if (level == 0 || !c.warehouse_x || !c.warehouse_y) {
+    if (!c.warehouse_x || !c.warehouse_y) {
+        return;
+    }
+    if (kontor_level(c) == 0) {
+        if (restores_kontor(p)) {
+            buy_for_kontor(p, c);
+        }
         return;
     }
     const Tile k = tile(c.island, *c.warehouse_x, *c.warehouse_y);
     const std::uint32_t max_entries = k.valid() ? k.type->max_wares2 : 0;
-    struct Want {
-        std::uint8_t ware;
-        std::uint32_t limit;
-    };
     std::vector<Want> wanted;
     std::uint32_t counted = 0;
     const auto want = [&](std::uint8_t w, std::uint32_t target, bool counts = true) {
@@ -221,7 +231,7 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
             return;  // already wanted, by an improved computer's need
         }
         if (c.stock(w) < target) {
-            wanted.push_back({w, target + target / 4});
+            wanted.push_back({w, buy_limit(target)});
             counted += counts ? 1U : 0U;
         }
     };
@@ -293,6 +303,36 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r) {
         }
         want(ware::kJewellery, lux(ware::kJewellery, 4), false);
     }
+    set_buying(p, c, wanted);
+}
+
+bool Engine::restores_kontor(const AiPlayer& p) const {
+    // Open1602 (issue 1038): as a player does. The original's gets the goods as gifts (subsidy) and
+    // builds only from its second stage on.
+    return rivals() && !p.pirates;
+}
+
+void Engine::buy_for_kontor(AiPlayer& p, const City& c) {
+    // Open1602 (issue 1038): a razed Kontor still trades, but the computer bought nothing there: a
+    // city that lacked the wood or tools for a new one had none for good, whatever gold it had.
+    const assets::BuildingType* kontor = by_id(id::kontor(1));
+    const Tile razed = tile(c.island, *c.warehouse_x, *c.warehouse_y);
+    if (kontor == nullptr || !razed.valid() || razed.prod != prod::kKontor) {
+        return;
+    }
+    const auto& m = m_buildings.materials();
+    const auto& cost = kontor->build_cost;
+    std::vector<Want> wanted;
+    for (const auto& [ware, need] :
+         {std::pair{m.tools, cost.tools}, std::pair{m.wood, cost.wood}, std::pair{m.bricks, cost.bricks}}) {
+        if (c.stock(ware) < need && wanted.size() < razed.type->max_wares2) {
+            wanted.push_back({ware, buy_limit(need)});
+        }
+    }
+    set_buying(p, c, wanted);
+}
+
+void Engine::set_buying(AiPlayer& p, const City& c, std::span<const Want> wanted) {
     for (const std::uint8_t w : m_world.goods().trade_wares()) {
         const City::Trade* t = c.trade_of(w);
         const auto it = std::find_if(wanted.begin(), wanted.end(), [&](const Want& x) { return x.ware == w; });
