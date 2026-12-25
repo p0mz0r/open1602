@@ -238,14 +238,13 @@ std::int32_t tax_income(const City& city, const assets::BuildingTable& buildings
 
 namespace {
 
-/// Adds the running costs of every building to `add(city slot, cost)`; with `only`, of the
-/// buildings on that island alone.
-template <typename Add>
-void for_each_cost(const World& world, const assets::BuildingTable& buildings, std::optional<std::uint16_t> only,
-                   Add&& add) {
+/// Adds the running costs of every building on the islands `wanted(island)` picks to
+/// `add(city slot, cost)`.
+template <typename Wanted, typename Add>
+void for_each_cost(const World& world, const assets::BuildingTable& buildings, Wanted&& wanted, Add&& add) {
     const auto& cities = world.cities();
     const auto city_at = [&](std::uint16_t island, std::uint16_t x, std::uint16_t y) -> std::optional<std::size_t> {
-        if (only && island != *only) {
+        if (!wanted(island)) {
             return std::nullopt;
         }
         const IslandMap& map = world.islands()[island].map;
@@ -293,7 +292,28 @@ void for_each_cost(const World& world, const assets::BuildingTable& buildings, s
 
 std::vector<std::int32_t> running_costs(const World& world, const assets::BuildingTable& buildings) {
     std::vector<std::int32_t> costs(world.cities().size(), 0);
-    for_each_cost(world, buildings, std::nullopt, [&](std::size_t i, std::int32_t cost) { costs[i] += cost; });
+    for_each_cost(
+        world, buildings, [](std::uint16_t) { return true; },
+        [&](std::size_t i, std::int32_t cost) { costs[i] += cost; });
+    return costs;
+}
+
+std::vector<std::int32_t> running_costs(const World& world, const assets::BuildingTable& buildings, PlayerId owner) {
+    const auto& cities = world.cities();
+    std::vector<std::int32_t> costs(cities.size(), 0);
+    std::vector<std::uint8_t> settled(world.islands().size(), 0);
+    for (const City& c : cities) {
+        if (c.owner == owner && c.island < settled.size()) {
+            settled[c.island] = 1;
+        }
+    }
+    for_each_cost(
+        world, buildings, [&](std::uint16_t island) { return settled[island] != 0; },
+        [&](std::size_t i, std::int32_t cost) {
+            if (cities[i].owner == owner) {
+                costs[i] += cost;
+            }
+        });
     return costs;
 }
 
@@ -304,11 +324,13 @@ std::int32_t running_cost(const World& world, const assets::BuildingTable& build
     }
     const auto slot = static_cast<std::size_t>(&city - cities.data());
     std::int32_t total = 0;
-    for_each_cost(world, buildings, city.island, [&](std::size_t i, std::int32_t cost) {
-        if (i == slot) {
-            total += cost;
-        }
-    });
+    for_each_cost(
+        world, buildings, [&](std::uint16_t island) { return island == city.island; },
+        [&](std::size_t i, std::int32_t cost) {
+            if (i == slot) {
+                total += cost;
+            }
+        });
     return total;
 }
 

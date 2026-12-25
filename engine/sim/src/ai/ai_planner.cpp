@@ -997,7 +997,7 @@ void Engine::nothing_to_do(AiPlayer& p) {
 
 std::int32_t Engine::civil_income(const AiPlayer& p) const {
     // Taxes less the running costs of all own cities, per minute.
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings);
+    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
     std::int32_t sum = 0;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         const City& c = m_world.cities()[i];
@@ -1061,7 +1061,7 @@ std::int32_t Engine::earned_income(const AiPlayer& p) const {
 
 bool Engine::incomes_ok(const AiPlayer& p, std::int32_t minimum) const {
     // Every inhabited city of the computer earns at least `minimum` per minute.
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings);
+    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         const City& c = m_world.cities()[i];
         if (c.owner == p.player && population(c) > 0 && tax_income(c, m_buildings) - costs[i] < minimum) {

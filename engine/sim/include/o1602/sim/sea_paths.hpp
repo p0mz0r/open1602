@@ -48,6 +48,10 @@ public:
                static_cast<std::uint32_t>(y) < m_height &&
                m_cells[static_cast<std::size_t>(y) * m_width + static_cast<std::uint32_t>(x)] != 0;
     }
+    /// The tiles of row `y` (0 <= y < height()), 1 = sailable.
+    [[nodiscard]] const std::uint8_t* row(std::uint32_t y) const noexcept {
+        return m_cells.data() + static_cast<std::size_t>(y) * m_width;
+    }
     [[nodiscard]] std::uint32_t width() const noexcept { return m_width; }
     [[nodiscard]] std::uint32_t height() const noexcept { return m_height; }
 

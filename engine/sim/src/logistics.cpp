@@ -1589,6 +1589,9 @@ bool Logistics::field_reserved(std::uint16_t island, TilePos tile) const {
 
 void Logistics::advance_islands(const std::vector<bool>* due) {
     const std::uint64_t now = m_world->time_ms();
+    // The places on the islands due whose deer still lives, sorted and read once for all slots looked
+    // at: most of them have one.
+    std::optional<std::vector<std::uint64_t>> homes;
     for (std::uint16_t i = 0; i < m_world->islands().size(); ++i) {
         if (due != nullptr && (i >= due->size() || !(*due)[i])) {
             continue;
@@ -1611,7 +1614,19 @@ void Logistics::advance_islands(const std::vector<bool>* due) {
                               static_cast<int>(tree_tile(*m_world, *m_buildings, i, x, y + 1));
             const bool forest = centre != nullptr && centre->prod_kind == prod::kRipe && centre->ware == ware::kTree;
             if (forest && sides >= 2) {
-                spawn_deer(i, TilePos{x, y});
+                if (!homes) {
+                    homes.emplace();
+                    m_walkers.for_each([&](Handle, const Walker& w) {
+                        if (w.kind == WalkerKind::Deer &&
+                            (due == nullptr || (w.island < due->size() && (*due)[w.island]))) {
+                            homes->push_back(tile_key(w.island, w.home_tile));
+                        }
+                    });
+                    std::sort(homes->begin(), homes->end());
+                }
+                if (!std::binary_search(homes->begin(), homes->end(), tile_key(i, TilePos{x, y}))) {
+                    spawn_deer(i, TilePos{x, y});
+                }
             } else {
                 spot.used = false;
             }

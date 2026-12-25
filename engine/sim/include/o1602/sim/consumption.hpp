@@ -114,6 +114,9 @@ void consume_pirates(City& city, Random& random);
 /// production buildings and shipyards with their switched-on or -off
 /// costs; castles only for human players (computer players never pay them).
 [[nodiscard]] std::vector<std::int32_t> running_costs(const World& world, const assets::BuildingTable& buildings);
+/// The same for the cities of `owner` alone, 0 for all others: looks only at the islands it lives on.
+[[nodiscard]] std::vector<std::int32_t> running_costs(const World& world, const assets::BuildingTable& buildings,
+                                                      PlayerId owner);
 /// The running costs of one city of `world` (an element of World::cities()), looking only at the
 /// buildings of its island; 0 for a city that is not in the list.
 [[nodiscard]] std::int32_t running_cost(const World& world, const assets::BuildingTable& buildings, const City& city);

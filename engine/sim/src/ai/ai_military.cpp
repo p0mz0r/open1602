@@ -4275,8 +4275,13 @@ std::vector<std::uint8_t> Engine::walk_reach_to(const AiPlayer& p, const City& c
     constexpr std::array<std::pair<std::int32_t, std::int32_t>, 4> kSteps = {{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}};
     for (std::int32_t y = 0; y < h; ++y) {
         for (std::int32_t x = 0; x < w; ++x) {
-            const Tile t = tile(c.island, x, y);
-            if (!t.valid() || t.city != c.index || t.owner != c.owner || t.kind != goal) {
+            // Most of the island is not the city's: its tiles are passed over without decoding them.
+            const MapCell& cell = isl.map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+            if (cell.city != c.index || cell.owner != c.owner) {
+                continue;
+            }
+            const Tile t = tile_of(cell, x, y);
+            if (!t.valid() || t.kind != goal) {
                 continue;
             }
             for (const auto& [dx, dy] : kSteps) {

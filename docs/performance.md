@@ -116,6 +116,15 @@ the tile. On the 9 Gigantes save (30 game minutes, llvm-mingw Clang, Windows, 20
 computers took 2.5 ms a tick instead of 10.9 ms and the whole tick 4.6 ms instead of 13.1 ms, with
 the same state hash.
 
+What a computer asks of its own cities no longer reads the whole world or the whole island: the
+running costs look only at the islands the player lives on (`running_costs` with an owner), the
+supply of a good only at the island's production entries (`World::island_productions`), and the
+survey, the road layout and the town zone only at the 16 x 16 blocks that hold a tile of the city
+(`Engine::for_city_tiles`). With smaller savings in the sea courses, the combat's neighbour lists and
+the deer, a tick on the 9 Gigantes save (10 game minutes, llvm-mingw Clang, Windows, Ryzen 9 5950X,
+2026-12) takes 2.3 ms instead of 4.2 ms, late in that game 3.0 ms instead of 5.7 ms, and with eight
+players on 707 x 495 after ten hours 0.68 ms instead of 1.08 ms, each with the same state hash.
+
 ### Drawing
 
 The game with the dense world, SDL's software renderer (no GPU), vsync off, speed 1:

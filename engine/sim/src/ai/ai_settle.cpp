@@ -2039,7 +2039,7 @@ std::int64_t Engine::colony_deficit(const AiPlayer& p) const {
     // and five of them founded on a margin of 500 a minute took a computer into a debt of 79,000.
     // A young colony (young_colony) is left out: with its Kontor alone it cost little, and each
     // founding made the next one look cheaper.
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings);
+    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
     std::int64_t sum = 0;
     std::int64_t n = 0;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
