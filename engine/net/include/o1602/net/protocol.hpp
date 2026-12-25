@@ -34,8 +34,13 @@ namespace o1602::net {
 /// rank, pending appeasements), which a build of 38 would play otherwise.
 /// 40: release 0.9.5: ships planning around ships lying still, the aggressor's raids, the improved
 /// computers' gold reserve, quarries and markets, which a build of 39 would play otherwise.
-/// 41: improved computers can draw the industrialist, which a build of 40 would skip.
-inline constexpr std::uint16_t kProtocolVersion = 41;
+/// 41: release 0.9.6: Rules::fire_over_at_towers, improved computers gathering a party before they
+/// storm a neighbour's towers, and their ships, carts, colonies and mines, which a build of 40 would
+/// play otherwise.
+/// 42: release 0.9.7: improved computers buying what a razed Kontor needs and building it again,
+/// which a build of 41 would play otherwise.
+/// 43: improved computers can draw the industrialist, which a build of 42 would skip.
+inline constexpr std::uint16_t kProtocolVersion = 43;
 
 /// The port Open1602 hosts on unless told otherwise (annokit::net::enet_listen).
 inline constexpr std::uint16_t kDefaultPort = 16020;

@@ -420,6 +420,42 @@ TEST_CASE("ai military: a computer with a castle and a sword smith trains swords
     }
 }
 
+TEST_CASE("ai military: a castle on an island shared with an enemy recruits from the city's stock") {
+    // #1047: only the castles of one island recruited, and only in a city with a smithy.
+    Island a;
+    a.build(kKontor, 10, 8, kComputer, 0);
+    a.build(kMarket, 30, 8, kComputer, 0);
+    a.build(kCastle, 40, 8, kComputer, 0);
+    a.build(kSwordsmith, 46, 8, kComputer, 0);
+    a.world.city(0, 0)->inhabitants = {160};  // the home city, on an island of its own
+    a.add_island(10, 32, 60, 8);
+    a.build(kKontor, 2, 2, kComputer, 0, 2);  // no market: no guard post
+    a.build(kCastle, 10, 2, kComputer, 0, 2);
+    a.build(kKontor, 50, 2, kHuman, 1, 2);
+    a.world.city(2, 0)->inhabitants = {16};
+    a.world.city(2, 0)->goods.assign(48, 0);
+    a.world.city(2, 0)->goods[11] = 3 * 32;  // swords for one swordsman
+    for (std::int32_t k = 0; k < 2; ++k) {
+        a.add(kHuman, 2 * (100 + 2 + k), 2 * (10 + 4), 1);  // the army to outdo
+    }
+    a.war();
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    run(s, 4 * 60'000);
+    std::size_t home = 0;
+    std::size_t front = 0;
+    for (const sim::Soldier& soldier : a.world.soldiers()) {
+        home += soldier.home == sim::Target::building(0, 40, 8) ? 1U : 0U;
+        front += soldier.home == sim::Target::building(2, 10, 2) ? 1U : 0U;
+    }
+    for (const sim::CostBuilding& c : a.world.cost_buildings()) {
+        if (c.island == 2) {
+            CHECK(std::ranges::all_of(c.slots, [](const sim::CastleSlot& k) { return k.armed; }));
+        }
+    }
+    CHECK(front >= 1);
+    CHECK(home >= 1);  // without weapons left at the front, home goes on
+}
+
 TEST_CASE("ai military: an improved computer in debt adds no unit, by its budget neither") {
     // Gate f24: P7 refilled its army after a lost landing, ten units, the first at gold -686 by its
     // army budget, and slid into debt with its upkeep at half its civil income.
@@ -802,6 +838,79 @@ TEST_CASE("ai military: improved soldiers go first for the tower that covers the
     };
     CHECK(play(false) >= 4);
     CHECK(play(true) == 0);
+}
+
+/// `soldiers` of the computer by its city (with `own_city`), a human's market under a tower's fire
+/// 40 tiles on, both at war.
+static void neighbour_tower(Island& a, int soldiers, bool own_city) {
+    const assets::CodPredefinedSymbol types[] = {{"FIGUR", 1}};
+    auto figures = assets::FigureTable::from_cod(assets::cod::parse(
+        "Objekt: FIGUR\n"
+        "  Nummer: 1\n  Kind: 1\n  Gfx: 0\n  Blocknr: 1\n  Speed: 260\n  Shotradius: 0.75\n  Maxstepcnt: 1\n"
+        "  Rohstoff: 11\n  Rohmenge: 3\n  Worktime: 0.8\n  Shottime: 0.6\n  Maxenergy: 20\n  Hitpoint: 1.0\n"
+        "  Nummer: 38\n  Gfx: 0\n  Blocknr: 3\n  Maxenergy: 55\n  Hitpoint: 4.0\n  Worktime: 3.0\n"
+        "  Shotradius: 7.5\n"
+        "EndObj\n",
+        types));
+    REQUIRE(figures.ok());
+    a.figures = std::move(figures).value();
+    if (own_city) {
+        a.build(kKontor, 4, 8, kComputer, 0);
+    }
+    a.build(kMarket, 60, 8, kHuman, 1);
+    a.build(kTower, 55, 10, kHuman, 1);
+    sim::Tower tw;
+    tw.island = 0;
+    tw.x = 55;
+    tw.y = 10;
+    tw.owner = kHuman;
+    tw.figure = 38;  // KANONTURM
+    a.world.towers().push_back(tw);
+    for (std::int32_t k = 0; k < soldiers; ++k) {
+        a.add(kComputer, 2 * (10 + 12) + k / 8, 2 * (10 + 4) + 2 * (k % 8));
+    }
+    a.war();
+}
+
+TEST_CASE("ai military: beside its own city an improved computer gathers a party before it storms a tower") {
+    // Issue 1032: each recruit went alone for the neighbour's tower and fell to it.
+    const auto at_tower = [](int soldiers, bool own_city, bool classic) {
+        Island a;
+        neighbour_tower(a, soldiers, own_city);
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        a.world.set_saved_rules(rules);
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.strategy.war_target = kHuman;
+        (void)engine.run_attack_orders(p, 0, {kHuman});
+        std::size_t n = 0;
+        for (const sim::Soldier* u : a.soldiers(kComputer)) {
+            n += u->target.kind == sim::Target::Kind::Building ? 1U : 0U;
+        }
+        // While it gathers, the war arms for those it lacks.
+        CHECK((p.strategy.war_party != 0) == (n == 0));
+        return n;
+    };
+    CHECK(at_tower(1, true, false) == 0);
+    CHECK(at_tower(24, true, false) == 24);
+    CHECK(at_tower(1, false, false) == 1);  // no city to go back to: a landed party fights on
+    CHECK(at_tower(1, true, true) == 1);    // the original's go one by one
+}
+
+TEST_CASE("ai military: a recruit alone lives on at home, a party razes the neighbour's tower") {
+    // Issue 1032, played on.
+    for (const int soldiers : {1, 24}) {
+        Island a;
+        neighbour_tower(a, soldiers, true);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        run(s, 5 * 60'000);
+        CHECK(a.world.towers().size() == (soldiers == 1 ? 1U : 0U));
+        CHECK(!a.soldiers(kComputer).empty());
+    }
 }
 
 TEST_CASE("ai military: improved soldiers go first for a tower beside another market they attack") {

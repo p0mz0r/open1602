@@ -520,7 +520,7 @@ annokit::core::Result<std::unique_ptr<MapViewer>> MapViewer::create(const assets
     viewer->m_input = std::make_unique<MapInput>(
         MapInput::Parts{*viewer, viewer->m_buildings, viewer->m_figures, viewer->m_state, viewer->m_local_player,
                         viewer->m_camera, viewer->m_tool, viewer->m_command_sink, *viewer->m_sound, *viewer->m_window,
-                        viewer->m_hud.get(), options.original_mouse, options.confirm, options.keys_file});
+                        viewer->m_hud.get(), options.confirm, options.keys_file});
     if (viewer->m_local_player < viewer->m_state->world.unit_groups().size()) {
         viewer->m_input->restore_groups(viewer->m_state->world.unit_groups()[viewer->m_local_player]);
     }
@@ -691,13 +691,16 @@ void MapViewer::start_preloading() {
     options.derive_missing_sheets = m_options.derive_small_figures;
     options.dither = m_app_settings.display.classic_graphics;
     m_preload_season = wanted_season();
+    m_preload_fade = season_shown_progress(m_preload_season) < 1.0F;
     options.season = m_preload_season;
+    options.fade_season = m_preload_fade;
     options.dock_sprites = render::dock_sprites(m_buildings);
     options.mouth_sprites = render::mouth_sprites(m_buildings);
     if (m_app_settings.data_fixes && !m_options.original_data) {
         options.river_sprites = render::river_sprites(m_buildings);
     }
-    if (m_preload_season != render::Season::Summer) {
+    if (m_preload_season != render::Season::Summer || m_preload_fade) {
+        options.sea_sprites = render::sea_sprites(m_buildings);
         options.nature_sprites = render::nature_sprites(m_buildings);
         options.ground_sprites = render::ground_sprites(m_buildings);
         options.forest_sprites = render::forest_sprites(m_buildings);
@@ -752,24 +755,40 @@ annokit::core::Status MapViewer::ensure_graphics(render::Zoom zoom) {
 
 namespace {
 constexpr std::array<std::string_view, 4> kSeasonNames{"spring", "summer", "autumn", "winter"};  // render::Season
-}  // namespace
 
-render::Season MapViewer::wanted_season() const {
-    // O1602_SEASON=spring|summer|autumn|winter: always that season (to look at one), even with the switch off.
-    static const std::optional<render::Season> forced = []() -> std::optional<render::Season> {
+struct ForcedSeason {
+    render::Season season = render::Season::Summer;
+    float progress = 1.0F;
+};
+
+/// O1602_SEASON=spring|summer|autumn|winter: always that season (to look at one), even with the
+/// switch off; with :P after it, P percent of the way from the season before.
+const std::optional<ForcedSeason>& forced_season() {
+    static const std::optional<ForcedSeason> forced = []() -> std::optional<ForcedSeason> {
         const auto value = annokit::core::environment_variable("O1602_SEASON");
-        for (std::size_t i = 0; value && i < kSeasonNames.size(); ++i) {
-            if (*value == kSeasonNames[i]) {
-                return static_cast<render::Season>(i);
+        if (!value) {
+            return std::nullopt;
+        }
+        const std::string name = value->substr(0, value->find(':'));
+        for (std::size_t i = 0; i < kSeasonNames.size(); ++i) {
+            if (name == kSeasonNames[i]) {
+                const float percent =
+                    name.size() < value->size() ? std::strtof(value->c_str() + name.size() + 1, nullptr) : 100.0F;
+                return ForcedSeason{static_cast<render::Season>(i), std::clamp(percent / 100.0F, 0.0F, 1.0F)};
             }
         }
         return std::nullopt;
     }();
+    return forced;
+}
+}  // namespace
+
+render::Season MapViewer::wanted_season() const {
     if (m_season_cheat && !m_editor && m_state) {
         return *m_season_cheat;
     }
-    if (forced && !m_editor && m_state) {
-        return *forced;
+    if (forced_season() && !m_editor && m_state) {
+        return forced_season()->season;
     }
     if (!m_app_settings.display.seasons || m_editor || !m_state) {
         return render::Season::Summer;
@@ -777,10 +796,22 @@ render::Season MapViewer::wanted_season() const {
     return render::season_at(m_state->simulation.game_time_ms());
 }
 
+float MapViewer::season_shown_progress(render::Season season) const {
+    if (m_editor || !m_state || m_season_cheat || wanted_season() != season) {
+        return 1.0F;  // a season picked by hand is there at once
+    }
+    if (forced_season()) {
+        return forced_season()->progress;
+    }
+    const std::uint64_t now = m_state->simulation.game_time_ms();
+    return m_app_settings.display.seasons && render::season_at(now) == season ? render::season_progress(now) : 1.0F;
+}
+
 void MapViewer::adopt_preloaded_graphics() {
-    if (m_preloader && wanted_season() != m_preload_season) {
-        // A new season (or the switch): its colours are made in the background; the map keeps the
-        // last ones until they are there, then they take their place (install_graphics).
+    if (const render::Season season = wanted_season();
+        m_preloader && (season != m_preload_season || (season_shown_progress(season) < 1.0F) != m_preload_fade)) {
+        // A new season (or the switch), or one that has wholly come: its colours are made in the background; the map
+        // keeps the last ones until they are there, then they take their place (install_graphics).
         start_preloading();
     }
     for (std::size_t z = 0; z < m_incoming.size(); ++z) {
@@ -814,7 +845,8 @@ void MapViewer::adopt_preloaded_graphics() {
             continue;
         }
         const auto& shown = m_graphics[static_cast<std::size_t>(zoom)];
-        if (shown && shown->graphics.season == prepared->graphics.season) {
+        if (shown && shown->graphics.season == prepared->graphics.season &&
+            shown->graphics.season_fade.previous.empty() == prepared->graphics.season_fade.previous.empty()) {
             continue;
         }
         if (shown) {
@@ -974,6 +1006,7 @@ int MapViewer::run() {
         last = now;
         m_gamepad.frame(delta, *m_input, m_window->sdl_window());
         m_input->set_click_roads(click_roads_on(m_app_settings.display, m_gamepad.controller()));
+        m_input->set_original_mouse(m_options.original_mouse || m_app_settings.display.original_mouse);
         m_input->set_quick_build_hold(m_app_settings.display.quick_build);
         m_input->quick_build_frame(delta);
         // A video that starts now plays in the minimap's window only while one is on screen.
@@ -1386,14 +1419,11 @@ std::string MapViewer::tile_status() const {
     if (!spot) {
         return {};
     }
-    // Nothing about what the player has not explored; in the fog of war what they last saw there.
+    // In the fog of war what the player last saw there.
     const sim::WorldIsland& island = m_state->world.islands()[spot->island];
     const auto x = static_cast<std::uint32_t>(spot->x);
     const auto y = static_cast<std::uint32_t>(spot->y);
     const sim::Vision& vision = m_state->simulation.vision();
-    if (!vision.explored(m_state->world, m_local_player, island.x + x, island.y + y)) {
-        return {};
-    }
     return app::tile_status(island, spot->x, spot->y, m_local_player, m_buildings, *m_hud->texts(),
                             m_state->world.balance().climates,
                             vision.remembered(m_state->world, m_local_player, spot->island, x, y));
@@ -1467,14 +1497,25 @@ render::TileLighting MapViewer::tile_lighting() const {
         if (!m_app_settings.display.classic_graphics) {
             l.foreign_borders();
         }
-        // A building with a catchment being placed: the border of its circle at the mouse (none for
-        // a further Kontor, which holds no land).
+        // A building with a catchment being placed or moved: the border of its circle at the mouse
+        // (none for a further Kontor, which holds no land).
         const assets::BuildingType* b = m_tool.mode() == BuildTool::Mode::Build ? m_tool.selected() : nullptr;
-        const auto spot = m_input->spot_at_mouse();
+        auto spot = m_input->spot_at_mouse();
+        std::optional<sim::TilePos> moved_from;
+        if (const auto order = spot ? m_tool.move_order(m_local_player, *spot) : std::nullopt) {
+            b = m_tool.move_hand()->type;
+            spot = BuildTool::Spot{order->island, order->x, order->y};  // the mouse holds it by its middle
+            moved_from = order->from;
+        }
         if (b != nullptr && spot && shows_catchment(*b) &&
             !planned_further_kontor(m_state->world, m_buildings, spot->island, *b, sim::TilePos{spot->x, spot->y})) {
             l.outline(world_catchment(spot->island,
                                       sim::catchment_of(*b, m_tool.rotation(), sim::TilePos{spot->x, spot->y})));
+            // What the player's public buildings of its type already reach on the island.
+            for (const sim::Catchment& area :
+                 public_coverage(m_state->world, m_buildings, m_local_player, spot->island, *b, moved_from)) {
+                l.cover(world_catchment(spot->island, area));
+            }
         }
         return l;
     }
@@ -1731,8 +1772,11 @@ void MapViewer::render() {
                 if (const auto order = m_tool.build_order(m_state->world, m_local_player, *spot)) {
                     // Blueprints are placed as the buildings would be, without paying.
                     const bool blueprint = m_tool.blueprint() && !order->ship;
-                    const sim::BuildPlan plan = blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
-                                                          : sim::plan_build(m_state->world, m_buildings, *order);
+                    const sim::BuildPlan plan = [&] {
+                        const SeenGround seen(m_state->world, m_state->simulation.vision(), m_local_player, *order);
+                        return blueprint ? sim::plan_blueprints(m_state->world, m_buildings, *order)
+                                         : sim::plan_build(m_state->world, m_buildings, *order);
+                    }();
                     m_pending_bill = plan.shown;
                     if (plan.city != sim::MapCell::kNoCity) {
                         m_pending_city.emplace(order->island, plan.city);
@@ -2137,6 +2181,9 @@ void MapViewer::render() {
                   [](const auto& a, const auto& b) { return a.first < b.first; });
         render::build_world_draw_list(m_state->world, m_buildings, m_clock, m_camera.view(), m_camera.viewport(),
                                       layers, m_commands, m_draw_scratch);
+        render::season_fade_commands(m_commands, graphics->graphics.season_fade,
+                                     season_shown_progress(graphics->graphics.season), graphics->graphics.atlas,
+                                     m_camera.view(), m_fade_scratch, !m_software_renderer);
         render::dock_snow_commands(m_commands, graphics->graphics.dock_snow);
         if (terrain_preview) {
             terrain_preview->cancel();
@@ -2236,7 +2283,8 @@ void MapViewer::apply_production_events() {
     }
     // Messages for the local player.
     show_notices(m_events.production_events(m_state->world, m_local_player, production));
-    show_notices(m_events.city_events(m_state->world, m_local_player, m_state->simulation.take_city_events()));
+    show_notices(m_events.city_events(m_state->world, m_state->simulation.vision(), m_local_player,
+                                      m_state->simulation.take_city_events()));
     const std::vector<sim::ShipEvent> ship_events = m_state->simulation.take_ship_events();
     m_sound->ships(m_state->world, m_figures, ship_events, m_local_player, m_state->world.time_ms());
     show_notices(m_events.ship_events(m_state->world, m_local_player, ship_events));
@@ -2696,7 +2744,7 @@ void MapViewer::draw_weather() {
     const bool paused = m_state->simulation.paused();
     const std::uint64_t step = paused ? 0 : delta;
     constexpr float kChangePerSecond = 0.4F;
-    // No snow falls in the tropics: over the southern islands winter brings rain.
+    // No snow falls over the southern half of the map: winter brings rain there.
     const float tropics = snow && m_weather_cheat != WeatherCheat::Snow ? m_tropics_in_view : 0.0F;
     m_rain_shown = render::approach(m_rain_shown, snow ? strength * tropics : strength, kChangePerSecond, step);
     m_snow_shown = render::approach(m_snow_shown, snow ? strength * (1.0F - tropics) : 0.0F, kChangePerSecond, step);
@@ -2743,7 +2791,7 @@ void MapViewer::draw_weather() {
 }
 
 void MapViewer::update_tropics_in_view() {
-    // The share of the land on screen that lies on southern islands, from a coarse grid of screen
+    // The share of the land on screen that lies on snow-free islands, from a coarse grid of screen
     // points; over open sea it keeps the last land's.
     std::int32_t w = 0;
     std::int32_t h = 0;
@@ -2762,7 +2810,7 @@ void MapViewer::update_tropics_in_view() {
                 continue;  // open sea
             }
             ++land;
-            south += (m_state->world.islands()[island].header.climate & 1U) == assets::climate::kSouth ? 1 : 0;
+            south += render::snow_free(m_state->world, m_state->world.islands()[island]) ? 1 : 0;
         }
     }
     if (land > 0) {
@@ -3059,11 +3107,11 @@ Hud::Resources MapViewer::resources() const {
     } else if (m_state->simulation.speed() != 1) {
         r.speed = ui::tr("hud.speed", {std::to_string(m_state->simulation.speed())});
     }
-    // The city a pending build order builds in, else the city on the tile under the mouse.
-    std::uint16_t island_index = 0;
-    std::uint8_t city_index = sim::MapCell::kNoCity;
+    // The city a pending build order builds in, else the city on the tile under the mouse as far as
+    // the player knows it. A spectator (no player of its own) sees every city, as in the city list.
+    const sim::City* city = nullptr;
     if (m_pending_city) {
-        std::tie(island_index, city_index) = *m_pending_city;
+        city = m_state->world.city(m_pending_city->first, m_pending_city->second);
     } else {
         const auto tile = m_input->tile_at_mouse();
         if (!tile || tile->x >= m_state->world.width() || tile->y >= m_state->world.height()) {
@@ -3073,13 +3121,10 @@ Hud::Resources MapViewer::resources() const {
         if (cell.island == sim::World::kSea) {
             return r;
         }
-        island_index = cell.island;
-        city_index = m_state->world.islands()[cell.island].map.top(cell.local_x, cell.local_y).city;
+        city = known_city_at(m_state->world, m_state->simulation.vision(), m_local_player, cell.island, cell.local_x,
+                             cell.local_y);
     }
-    const sim::WorldIsland& island = m_state->world.islands()[island_index];
-    const sim::City* city = m_state->world.city(island_index, city_index);
-    // A spectator (no player of its own) sees every city, as in the city list.
-    if (city == nullptr || (m_local_player != sim::kNoPlayer && !island.discovered_by(m_local_player))) {
+    if (city == nullptr) {
         return r;
     }
     const sim::Player* owner = m_state->world.player(city->owner);
@@ -3243,6 +3288,7 @@ void MapViewer::apply_hud(const Hud::Action& action) {
                 }
                 // Leaving a multiplayer game leaves its session: the others go on without us (or
                 // learn that the host left), and the menu can open or join the next one.
+                const bool multiplayer = m_session != nullptr;
                 end_session();
                 // The game's voice messages end with it, not in the main menu.
                 if (m_sound) {
@@ -3254,6 +3300,7 @@ void MapViewer::apply_hud(const Hud::Action& action) {
                         m_hud->open_menu();  // the tutorial has no score sheet
                     } else {
                         show_end_screen(local_outcome(), false, m_local_player == sim::kNoPlayer);
+                        m_left_multiplayer = multiplayer;
                     }
                 } else {
                     m_running = false;
@@ -3315,8 +3362,8 @@ void MapViewer::apply_game_events() {
     m_sound->combat(m_state->world, m_figures, military, m_local_player, m_state->world.time_ms());
     m_combat.military(m_state->world, m_buildings, m_figures, military);
     m_events.set_rival_wars(m_app_settings.display.rival_wars);
-    show_notices(
-        m_events.diplomacy_notices(m_state->world, m_local_player, m_state->simulation.take_diplomacy_notices()));
+    show_notices(m_events.diplomacy_notices(m_state->world, m_state->simulation.vision(), m_local_player,
+                                            m_state->simulation.take_diplomacy_notices()));
     show_notices(m_events.game_events(m_state->world, m_local_player, m_state->simulation.take_game_events(),
                                       annokit::platform::ticks_ms()));
     apply_script_output();
@@ -4676,6 +4723,7 @@ void MapViewer::apply_menu() {
     if (m_hud && m_hud->end_screen_active()) {
         if (const auto choice = m_hud->take_end_choice()) {
             m_hud->close_end_screen(*choice);
+            const bool multiplayer = std::exchange(m_left_multiplayer, false) || m_session != nullptr;
             // A test game of the editor's map ends back in the editor, as its quit key does.
             if (*choice != EndScreen::Choice::Resume && m_test_play && m_test_play->running) {
                 editor_end_test_play();
@@ -4689,10 +4737,13 @@ void MapViewer::apply_menu() {
             if (*choice != EndScreen::Choice::Resume && m_sound) {
                 m_sound->stop_voices();
             }
-            // "Neues Spiel": the mission screen of the same scenario alone, the main menu with
-            // several players.
-            if (*choice == EndScreen::Choice::NewGame && humans() == 1 && m_hud->menu() != nullptr) {
-                m_hud->menu()->open_mission(sim::game_identity(m_state->world).name);
+            // "Neues Spiel": where the next game of the same kind is chosen.
+            if (*choice == EndScreen::Choice::NewGame && m_hud->menu() != nullptr) {
+                if (multiplayer) {
+                    open_multiplayer_menu();
+                } else {
+                    m_hud->menu()->open_scenarios();
+                }
             }
         }
         return;
@@ -5050,7 +5101,11 @@ void MapViewer::preview_move(const BuildTool::Spot& spot,
     }
     const sim::Rules& rules = m_state->simulation.rules();
     const bool pay = rules.moving == sim::Moving::Rebuild;
-    const sim::BuildPlan plan = sim::plan_move(world, m_buildings, *order, pay);
+    const sim::BuildPlan plan = [&] {
+        const SeenGround seen(world, m_state->simulation.vision(), m_local_player,
+                              sim::move_build_order(piece, *order));
+        return sim::plan_move(world, m_buildings, *order, pay);
+    }();
     if (plan.items.size() != 1 || plan.items[0].type == nullptr) {
         return;
     }

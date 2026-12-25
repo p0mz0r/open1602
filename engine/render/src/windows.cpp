@@ -62,22 +62,37 @@ bool glass(const Pixel& p, const WindowRules& rules) noexcept {
             (rules.blue_glass && lit_glass(p)));
 }
 
-}  // namespace
+/// Adds to `candidate` the dark bars down the middle of narrow black panes: three pixels or more in a
+/// column, each between two single black ones.
+void join_barred_panes(const std::vector<Pixel>& px, std::uint32_t width, const WindowRules& rules,
+                       std::vector<std::uint8_t>& candidate) {
+    const std::size_t height = width == 0 ? 0 : px.size() / width;
+    const std::vector<std::uint8_t> glass_only = candidate;
+    const auto bar = [&](std::size_t x, std::size_t y) {
+        const std::size_t p = y * width + x;
+        const auto black = [&](std::size_t q) { return px[q].opaque && px[q].v <= rules.max_black_value; };
+        return px[p].opaque && glass_only[p] == 0 && px[p].v <= rules.max_bar_value && black(p - 1) && black(p + 1) &&
+               (x < 2 || glass_only[p - 2] == 0) && (x + 2 >= width || glass_only[p + 2] == 0);
+    };
+    for (std::size_t x = 1; x + 1 < width; ++x) {
+        std::size_t run = 0;
+        for (std::size_t y = 0; y <= height; ++y) {
+            if (y < height && bar(x, y)) {
+                ++run;
+                continue;
+            }
+            for (std::size_t k = 1; run >= 3 && k <= run; ++k) {
+                candidate[(y - k) * width + x] = 1;
+            }
+            run = 0;
+        }
+    }
+}
 
-std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height,
-                                        const WindowRules& rules, std::uint16_t& count) {
-    count = 0;
-    const std::size_t n = std::size_t{width} * height;
-    std::vector<std::uint16_t> out(n, 0);
-    if (rgba.size() < n * 4) {
-        return out;
-    }
-    std::vector<Pixel> px(n);
-    std::vector<std::uint8_t> candidate(n, 0);
-    for (std::size_t p = 0; p < n; ++p) {
-        px[p] = pixel_at(rgba, p);
-        candidate[p] = glass(px[p], rules) ? 1 : 0;
-    }
+/// Numbers in `out`, from `count` on, the connected groups of `candidate` pixels that are panes.
+void find_panes(const std::vector<Pixel>& px, std::uint32_t width, std::uint32_t height, const WindowRules& rules,
+                const std::vector<std::uint8_t>& candidate, std::vector<std::uint16_t>& out, std::uint16_t& count) {
+    const std::size_t n = px.size();
     std::vector<std::uint8_t> seen(n, 0);
     std::vector<std::size_t> pane;
     std::vector<std::size_t> stack;
@@ -123,7 +138,10 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         const std::uint32_t w = x1 - x0 + 1;
         const std::uint32_t h = y1 - y0 + 1;
         if (torn || pane.size() < rules.min_area || pane.size() > rules.max_area || std::min(w, h) < rules.min_side ||
-            std::max(w, h) > rules.max_side || h < std::max(rules.min_height, w) ||
+            std::max(w, h) > rules.max_side ||
+            (pane.size() > rules.large_area &&
+             static_cast<float>(h) > rules.max_large_height * static_cast<float>(w)) ||
+            h < std::max(rules.min_height, w) ||
             static_cast<float>(pane.size()) < rules.min_fill * static_cast<float>(w * h)) {
             continue;
         }
@@ -161,8 +179,8 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         }
         glass_v /= static_cast<float>(pane.size());
         const bool sunlit = lit * 2 > pane.size();
-        if (!sunlit && black < rules.min_black) {
-            continue;  // a gap in a slate roof or a shaded corner, not glass
+        if (!sunlit && (black < rules.min_black || pane.size() < rules.min_dark_area)) {
+            continue;  // a gap in a slate roof, a shaded corner or a chimney's mouth, not glass
         }
         if (sunlit && height - 1 - y1 < rules.min_blue_below) {
             continue;  // blue paving on the ground
@@ -189,7 +207,8 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         if (around == 0 || static_cast<float>(wall) < rules.min_wall_share * static_cast<float>(around)) {
             continue;  // in a shadow or among more dark pixels: no window
         }
-        if (!sunlit && static_cast<float>(wall) < rules.full_wall_share * static_cast<float>(around) &&
+        if (!sunlit && pane.size() <= rules.max_gap_area &&
+            static_cast<float>(wall) < rules.full_wall_share * static_cast<float>(around) &&
             static_cast<float>(black) < rules.min_black_share * static_cast<float>(pane.size())) {
             continue;  // a dark gap at a roof's edge, half in the wall
         }
@@ -200,6 +219,33 @@ std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std:
         if (count == 0xFFFF) {
             break;
         }
+    }
+}
+
+}  // namespace
+
+std::vector<std::uint16_t> find_windows(std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height,
+                                        const WindowRules& rules, std::uint16_t& count) {
+    count = 0;
+    const std::size_t n = std::size_t{width} * height;
+    std::vector<std::uint16_t> out(n, 0);
+    if (rgba.size() < n * 4) {
+        return out;
+    }
+    std::vector<Pixel> px(n);
+    std::vector<std::uint8_t> candidate(n, 0);
+    for (std::size_t p = 0; p < n; ++p) {
+        px[p] = pixel_at(rgba, p);
+        candidate[p] = glass(px[p], rules) ? 1 : 0;
+    }
+    join_barred_panes(px, width, rules, candidate);
+    find_panes(px, width, height, rules, candidate, out, count);
+    if (rules.blue_glass) {
+        // A shaded wall can be as blue as sunlit glass and swallow the dark panes in it: those alone.
+        for (std::size_t p = 0; p < n; ++p) {
+            candidate[p] = candidate[p] != 0 && out[p] == 0 && !lit_glass(px[p]) ? 1 : 0;
+        }
+        find_panes(px, width, height, rules, candidate, out, count);
     }
     return out;
 }
@@ -633,7 +679,7 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
     std::vector<std::pair<std::size_t, DrawCommand>> lights;
     for (std::size_t i = 0; i < map.size(); ++i) {
         const DrawCommand& c = map[i];
-        if (c.overlay() || (c.mode != DrawCommand::Mode::Normal && c.mode != DrawCommand::Mode::Dimmed)) {
+        if (c.overlay() || c.faded() || (c.mode != DrawCommand::Mode::Normal && c.mode != DrawCommand::Mode::Dimmed)) {
             continue;
         }
         if (c.self_lit != 0) {
@@ -722,7 +768,8 @@ void window_light_commands(std::span<const DrawCommand> map, const WindowLightTa
     std::size_t next = 0;
     for (std::size_t i = lights.front().first; i < map.size(); ++i) {
         const DrawCommand& c = map[i];
-        if (!c.overlay() && c.mode != DrawCommand::Mode::Shadow) {
+        // The last season's picture lies over the new one, which hides the same already.
+        if (!c.overlay() && !c.faded() && c.mode != DrawCommand::Mode::Shadow) {
             const AtlasRect& r = atlas.rect(c.sprite);
             if (!r.empty() &&
                 any_cell(c.x, c.y - r.height, c.x + r.width, c.y, [](std::uint8_t cell) { return cell != 0; })) {
@@ -775,8 +822,7 @@ RestFrames painted_light_sprites(const assets::BuildingTable& buildings) {
 
 WindowRules dark_glass_rules(WindowRules rules) noexcept {
     rules.blue_glass = false;
-    rules.full_wall_share = 0.96F;
-    rules.min_area = 6;
+    rules.max_gap_area = rules.max_area;
     return rules;
 }
 

@@ -2067,6 +2067,15 @@ bool Engine::survey_tile(AiPlayer& p, const City& c, CityPlan& r, std::uint32_t 
             p.yard_y = static_cast<std::uint16_t>(y);
             return true;
         case prod::kMilitary:
+            // Open1602 (#1047): the list holds one island's castles, the home island's before
+            // another's; the original's mixes them under the island surveyed last.
+            if (!classic() && p.castle_island && *p.castle_island != p.island) {
+                if (!p.home_valid || p.home_island != p.island) {
+                    count(kSlotCastle);
+                    return true;
+                }
+                p.castles.clear();
+            }
             if (p.castles.size() < 3) {
                 CastleEntry e;
                 e.x = static_cast<std::uint16_t>(x);
@@ -2168,8 +2177,12 @@ bool Engine::demolish_surplus(AiPlayer& p, const City& c, CityPlan& r, const Til
     if (const ComputerSlot* k = computer_slot(slots(), *slot);
         k != nullptr && k->process_from != kNoProducer && (t.raw == 0 || c.stock(t.raw) == 0)) {
         const std::uint32_t fed = processors_fed(c, r, *k);
-        // One more than that stays: the next producers of the raw material keep it busy.
-        spare = s.count > fed + 1;
+        // One more than that stays: the next producers of the raw material keep it busy. Not when
+        // the gold runs out and no city makes the raw material: a butcher without cattle (issue 1045).
+        const bool dead = heading_for_debt(p) && std::ranges::none_of(view(p).own_cities(), [&](const City* o) {
+                              return supply(*o, t.raw) != 0;
+                          });
+        spare = s.count > fed + (dead ? 0U : 1U);
         far = s.count > 2 * fed + 2;
     }
     // Open1602: not a producer switched off while its good fills the warehouse. The city asks
@@ -2588,7 +2601,7 @@ void Engine::kontor_restore(AiPlayer& p) {
     // Kontor I, because it compares the intact Ids).
     City* c = current_city(p);
     CityPlan* r = current_plan(p);
-    if (c == nullptr || r == nullptr || !c->warehouse_x || !c->warehouse_y || p.score <= 1) {
+    if (c == nullptr || r == nullptr || !c->warehouse_x || !c->warehouse_y || (p.score <= 1 && !restores_kontor(p))) {
         return;
     }
     const Tile t = tile(p.island, *c->warehouse_x, *c->warehouse_y);

@@ -17,6 +17,7 @@ add_library(o1602_render
     src/figure_animation.cpp
     src/flag_tint.cpp
     src/dither.cpp
+    src/drawn_snow.cpp
     src/docked_mouths.cpp
     src/graphics_preloader.cpp
     src/island_renderer.cpp
@@ -27,6 +28,7 @@ add_library(o1602_render
     src/shape_tint.cpp
     src/package_sprites.cpp
     src/river_holes.cpp
+    src/season_fade.cpp
     src/seasons.cpp
     src/weather.cpp
     src/windows.cpp

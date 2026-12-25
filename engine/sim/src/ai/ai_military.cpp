@@ -653,18 +653,43 @@ std::uint32_t Engine::free_holds(const Ship& s) const {
 // ---------------------------------------------------------------------------------------------
 // Recruiting and guards (every 6 s)
 
-bool Engine::queue_unit(AiPlayer& p, const CastleEntry& castle, std::uint32_t family) {
-    // Swordsmen and cavalry one at a time per castle, the others may stack.
-    const CostBuilding* b = nullptr;
-    const std::uint16_t island = p.castle_island.value_or(0);
-    for (const CostBuilding& c : m_world.cost_buildings()) {
-        if (c.kind == CostBuilding::Kind::Castle && c.island == island && c.x == castle.x && c.y == castle.y) {
-            b = &c;
+std::vector<const CostBuilding*> Engine::castles_in(const City& c) const {
+    std::vector<const CostBuilding*> out;
+    const IslandMap& map = island_of(c.island).map;
+    for (const CostBuilding& b : m_world.cost_buildings()) {
+        if (b.kind == CostBuilding::Kind::Castle && b.island == c.island && map.top(b.x, b.y).owner == c.owner &&
+            map.top(b.x, b.y).city == c.index) {
+            out.push_back(&b);
         }
     }
-    if (b == nullptr) {
+    return out;
+}
+
+/// Whether `c` has cannons for a unit beyond those it keeps for its towers and ships.
+static bool cannons_to_spare(const City& c) {
+    return c.stock(ware::kCannons) > 127;
+}
+
+bool Engine::arms_in_stock(const City& c, std::uint32_t family) const {
+    const assets::FigureType* t = m_sim.m_figures != nullptr ? m_sim.m_figures->get(family) : nullptr;
+    return t != nullptr && c.stock(t->combat.weapon_ware) >= t->combat.weapon_amount &&
+           (family != figure::kUnitFamilies[3] || cannons_to_spare(c));
+}
+
+bool Engine::front_recruits(const AiPlayer& p, const City& c) const {
+    if (!island_enemies(p, c.island).empty()) {
         return false;
     }
+    return std::ranges::any_of(m_world.cities(), [&](const City& o) {  // ai-view: eigen: own cities
+        return o.owner == p.player && o.island != c.island &&
+               std::ranges::any_of(figure::kUnitFamilies, [&](std::uint32_t f) { return arms_in_stock(o, f); }) &&
+               std::ranges::any_of(castles_in(o), [](const CostBuilding* b) { return b->slots.empty(); }) &&
+               !island_enemies(p, o.island).empty();
+    });
+}
+
+bool Engine::queue_unit(AiPlayer& p, const CostBuilding& castle, std::uint32_t family) {
+    // Swordsmen and cavalry one at a time per castle, the others may stack.
     // Open1602: a soldier of a package of the same kind is trained as often as the original's
     // (docs/modding/own-figures.md#soldiers); the original's computers know only theirs.
     if (!classic() && m_sim.m_figures != nullptr) {
@@ -680,14 +705,14 @@ bool Engine::queue_unit(AiPlayer& p, const CastleEntry& castle, std::uint32_t fa
         }
     }
     const std::uint32_t t = family_index(m_sim.m_figures, family);
-    for (const CastleSlot& slot : b->slots) {
+    for (const CastleSlot& slot : castle.slots) {
         if (slot.figure != 0 && family_index(m_sim.m_figures, slot.figure) == t && t < 2) {
             return false;
         }
     }
     CastleOrder order;
     order.player = p.player;
-    order.island = island;
+    order.island = castle.island;
     order.x = castle.x;
     order.y = castle.y;
     order.op = CastleOrder::Op::Recruit;
@@ -904,7 +929,11 @@ void Engine::recruit(AiPlayer& p) {
     std::int32_t px = 0;
     std::int32_t py = 0;
     bool at_yard = false;
-    if (!guard_post(p, *c, r, px, py, at_yard)) {
+    // Open1602 (#1047): every castle of an improved computer recruits, whatever island it is on; the
+    // original's know those of one island only (AiPlayer::castles).
+    const std::vector<const CostBuilding*> castles = rivals() ? castles_in(*c) : std::vector<const CostBuilding*>{};
+    const bool post = guard_post(p, *c, r, px, py, at_yard);
+    if (!post && castles.empty()) {
         return;
     }
     const std::uint32_t army = m_sim.military().army_size(p.player);
@@ -939,8 +968,23 @@ void Engine::recruit(AiPlayer& p) {
                             !player(p).scenario.has(scenario_flag::kPassive) && c == staging_city(p);
     if (!full || (expedition && expedition_size(p, *c, false) < kExpedition)) {
         // A trained unit already counts against the cap. Releasing it costs no army space.
-        for (const CastleEntry& e : p.castles) {
-            const std::uint16_t island = p.castle_island.value_or(0);
+        std::vector<std::pair<std::uint16_t, CastleEntry>> all;
+        if (rivals()) {
+            for (const City& own : cities) {
+                if (own.owner != p.player) {
+                    continue;
+                }
+                for (const CostBuilding* b : castles_in(own)) {
+                    all.emplace_back(b->island, CastleEntry{b->x, b->y, own.warehouse_x.value_or(b->x),
+                                                            own.warehouse_y.value_or(b->y)});
+                }
+            }
+        } else {
+            for (const CastleEntry& e : p.castles) {
+                all.emplace_back(p.castle_island.value_or(0), e);
+            }
+        }
+        for (const auto& [island, e] : all) {
             for (const CostBuilding& b : m_world.cost_buildings()) {
                 if (b.kind != CostBuilding::Kind::Castle || b.island != island || b.x != e.x || b.y != e.y) {
                     continue;
@@ -1014,7 +1058,7 @@ void Engine::recruit(AiPlayer& p) {
                            c->ledger.totals(cannons, GoodsLedger::kMinutes).of(GoodsFlow::ShippedIn) != 0;
     const std::uint32_t cannons_needed = home && !delivered ? 0x41U : 0x20U;
     const assets::BuildingType* tower = by_id(id::kStoneTower);
-    if (can_add && !at_yard && tower != nullptr && c->stock(cannons) >= cannons_needed && unlocked(p, *tower) &&
+    if (can_add && post && !at_yard && tower != nullptr && c->stock(cannons) >= cannons_needed && unlocked(p, *tower) &&
         affordable(p, *c, *tower)) {
         const bool own_city = p.has_city && p.island == c->island && p.city == c->index;
         const bool saved = p.has_city;
@@ -1043,17 +1087,38 @@ void Engine::recruit(AiPlayer& p) {
         return;
     }
     p.castle_cursor = static_cast<std::uint8_t>((p.castle_cursor + 1) % 3);
-    if (p.castle_island && *p.castle_island == c->island) {
+    const bool main_island = p.castle_island && *p.castle_island == c->island;
+    if (main_island || !castles.empty()) {
         const bool normal = target != 0 && weighted_army(p.player) <= target;
-        if (can_add && p.castle_cursor < p.castles.size() && (normal || reinforce)) {
+        const CostBuilding* castle = nullptr;
+        if (!castles.empty()) {
+            // The emptiest one: the cursor can keep step with the turns of the cities and miss it for good.
+            castle = *std::ranges::min_element(castles, {}, [](const CostBuilding* b) { return b->slots.size(); });
+        } else if (p.castle_cursor < p.castles.size()) {
             const CastleEntry& e = p.castles[p.castle_cursor];
+            for (const CostBuilding& b : m_world.cost_buildings()) {
+                if (b.kind == CostBuilding::Kind::Castle && b.island == c->island && b.x == e.x && b.y == e.y) {
+                    castle = &b;
+                }
+            }
+        }
+        // A city without the smithy arms its units from its stock, one unit at a time: nothing makes
+        // the weapons a second one would wait for.
+        const auto armed = [&](std::uint8_t slot, std::uint32_t family) {
+            return r.slots[slot].count != 0 ||
+                   (!castles.empty() && arms_in_stock(*c, family) &&
+                    std::ranges::all_of(castle->slots, [](const CastleSlot& k) { return k.armed; }));
+        };
+        // Castles on an island shared with an enemy recruit before those out of the enemy's reach.
+        const bool waits = rivals() && !party && !emergency && !reinforce && front_recruits(p, *c);
+        if (can_add && castle != nullptr && !waits && (normal || reinforce)) {
             // Open1602: a computer that pays upkeep orders one unit a look, so that the budget is
             // checked for each; the original's order up to four at once.
-            const bool one = pays || !normal;
+            const bool one = pays || !normal || !main_island;
             bool queued = false;
             const auto order = [&](std::uint32_t family) {
                 if (!(one && queued)) {
-                    queued = queue_unit(p, e, family) || queued;
+                    queued = queue_unit(p, *castle, family) || queued;
                     if (queued && one && logging()) {
                         log(p,
                             "recruits unit family %u (upkeep %d + %d, budget %d, civil %d, trade %d, gold %d, "
@@ -1069,28 +1134,34 @@ void Engine::recruit(AiPlayer& p) {
                     }
                 }
             };
-            if (r.slots[kSlotMuskets].count != 0 && c->stock(ware::kMuskets) > 31) {
+            if (armed(kSlotMuskets, figure::kUnitFamilies[2]) && c->stock(ware::kMuskets) > 31) {
                 order(figure::kUnitFamilies[2]);
             }
-            if (r.slots[kSlotCannons].count != 0 && c->stock(ware::kCannons) > 127) {
+            if (armed(kSlotCannons, figure::kUnitFamilies[3]) && cannons_to_spare(*c)) {
                 order(figure::kUnitFamilies[3]);
             }
-            if (r.slots[kSlotSwords].count != 0) {
+            const bool cavalry = armed(kSlotSwords, figure::kUnitFamilies[1]);
+            if (cavalry) {
                 order(figure::kUnitFamilies[1]);
-                if (r.slots[kSlotMuskets].count == 0 && r.slots[kSlotCannons].count == 0) {
-                    order(figure::kUnitFamilies[0]);
+            }
+            if (armed(kSlotSwords, figure::kUnitFamilies[0]) &&
+                (!cavalry || (r.slots[kSlotMuskets].count == 0 && r.slots[kSlotCannons].count == 0))) {
+                order(figure::kUnitFamilies[0]);
+                if (cavalry) {
                     order(figure::kUnitFamilies[1]);
                 }
             }
         }
-        if (!at_yard) {
-            guard(p, *c, px, py, r.slots[kSlotMarket].count, true);
+        if (main_island) {
+            if (post && !at_yard) {
+                guard(p, *c, px, py, r.slots[kSlotMarket].count, true);
+            }
+            return;
         }
-        return;
     }
     // A colony: guards, and troops from home by ship.
     const std::uint32_t k = soldiers_on_island(p.player, c->island);
-    if (k != 0 && !at_yard) {
+    if (k != 0 && post && !at_yard) {
         guard(p, *c, px, py, static_cast<std::uint32_t>(r.posts.size()), false);
     }
     City* home_c = home_city(p);
@@ -3738,6 +3809,79 @@ std::uint32_t Engine::home_keeps(const AiPlayer& p, const City& home) const {
     return threat != 0 ? threat + threat / 4 + 1 : 0;
 }
 
+std::size_t Engine::storm_lacking(const AiPlayer& a, const City& c, const std::vector<std::uint32_t>& ready) const {
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> party;
+    std::int64_t cx = 0;
+    std::int64_t cy = 0;
+    for (const std::uint32_t id : ready) {
+        const Soldier* u = m_world.soldier(id);  // ai-view: eigen: its own soldiers
+        cx += u->cell_x();
+        cy += u->cell_y();
+    }
+    const auto n = static_cast<std::int64_t>(ready.size());
+    const std::pair<std::int32_t, std::int32_t> from{static_cast<std::int32_t>(cx / n),
+                                                     static_cast<std::int32_t>(cy / n)};
+    const std::vector<TowerCover> towers = towers_over_way(a, c, from.first, from.second, true);
+    if (towers.empty()) {
+        return 0;
+    }
+    for (const Soldier& u : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
+        if (u.owner != a.player || u.island != c.island || u.away() || u.dying()) {
+            continue;
+        }
+        // Those who fight already count too, not those on their way to the doctor.
+        if (u.target.kind == Target::Kind::Building && u.target.island == c.island &&
+            tile(c.island, static_cast<std::int32_t>(u.target.x), static_cast<std::int32_t>(u.target.y)).owner ==
+                a.player) {
+            continue;
+        }
+        party.emplace_back(u.figure, u.health);
+    }
+    const std::size_t needs = storm_needs(a, c, towers, party, from);
+    if (raid_strong(party.size(), needs)) {
+        return 0;
+    }
+    return needs == SIZE_MAX ? SIZE_MAX : needs + needs / 4 - party.size();
+}
+
+bool Engine::walks_home(const AiPlayer& a, std::uint16_t island, const std::vector<std::uint32_t>& soldiers) const {
+    const WorldIsland& isl = island_of(island);
+    return std::ranges::any_of(m_world.cities(), [&](const City& c) {  // ai-view: eigen: own cities
+        if (c.owner != a.player || c.island != island) {
+            return false;
+        }
+        for (const bool kontor : {false, true}) {
+            const std::vector<std::uint8_t> to = walk_reach_to(a, c, kontor);
+            for (const std::uint32_t id : soldiers) {
+                const Soldier* s = m_world.soldier(id);  // ai-view: eigen: its own soldiers
+                const std::int32_t x = s->cell_x() / 2 - static_cast<std::int32_t>(isl.x);
+                const std::int32_t y = s->cell_y() / 2 - static_cast<std::int32_t>(isl.y);
+                if (isl.map.contains(x, y) &&
+                    to[static_cast<std::size_t>(y) * isl.map.width() + static_cast<std::size_t>(x)] != 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    });
+}
+
+void Engine::arm_for_storm(AiPlayer& a, const City& c, std::size_t lacking) {
+    Strategy& st = a.strategy;
+    const std::uint32_t key = city_param(c);
+    if (c.owner != st.war_target || lacking == SIZE_MAX ||
+        (st.war_party != 0 && st.war_party_city != key && lacking >= st.war_party)) {
+        return;
+    }
+    const auto n = static_cast<std::uint16_t>(std::min<std::size_t>(lacking, UINT16_MAX));
+    if (n != st.war_party || key != st.war_party_city) {
+        log(a, "war on player %u: gathers at home, %u more soldiers to storm city %u/%u by land", c.owner, unsigned{n},
+            c.island, c.index);
+    }
+    st.war_party = n;
+    st.war_party_city = n != 0 ? key : 0;
+}
+
 std::vector<PlayerId> Engine::island_enemies(const AiPlayer& a, std::uint16_t island) const {
     // Hostile humans or natives here: soldiers of theirs or a city.
     std::vector<PlayerId> enemies;
@@ -3913,9 +4057,24 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     const bool home_island = std::ranges::any_of(m_world.cities(), [&](const City& o) {  // ai-view: eigen: own cities
         return o.island == island && o.owner == a.player;
     });
+    // Open1602 (issue 1032): beside a city of their own the soldiers wait at home until they are
+    // enough to storm the towers over their way; each new recruit went alone and fell to them. A
+    // party that cannot walk home (landed, or across a river) fights on.
+    bool waits = false;
+    const bool may_wait = rivals() && home_island && !hostiles.empty() && walks_home(a, island, mine);
     for (const City* hc : hostiles) {
         const City& c = *hc;
         goals.clear();
+        if (may_wait) {
+            const std::size_t lacking = storm_lacking(a, c, mine);
+            if (lacking != 0 || a.strategy.war_party_city == city_param(c)) {
+                arm_for_storm(a, c, lacking);
+            }
+            if (lacking != 0) {
+                waits = true;
+                continue;
+            }
+        }
         // Open1602: an aggressor's raid (or its party left after one) goes for the markets only: no
         // towers or houses, and the Kontor only once no market of the city stands (issue 979: the
         // party sailed off and left the Kontor of the city it had razed). Ending a raid clears the
@@ -4107,25 +4266,7 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
         // Issue 984: likewise where a city of their own on the island lies out of their reach, as
         // from the pier of a Kontor they razed.
         const WorldIsland& isl = island_of(island);
-        const auto walks_to = [&](const City& c) {
-            for (const bool kontor : {false, true}) {
-                const std::vector<std::uint8_t> to = walk_reach_to(a, c, kontor);
-                for (const std::uint32_t id : mine) {
-                    const Soldier* s = m_world.soldier(id);  // ai-view: eigen: its own soldiers
-                    const std::int32_t x = s->cell_x() / 2 - static_cast<std::int32_t>(isl.x);
-                    const std::int32_t y = s->cell_y() / 2 - static_cast<std::int32_t>(isl.y);
-                    if (isl.map.contains(x, y) &&
-                        to[static_cast<std::size_t>(y) * isl.map.width() + static_cast<std::size_t>(x)] != 0) {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        };
-        const bool strand =
-            rivals() && std::ranges::none_of(m_world.cities(), [&](const City& c) {  // ai-view: eigen: own cities
-                return c.owner == a.player && c.island == island && walks_to(c);
-            });
+        const bool strand = rivals() && !waits && !walks_home(a, island, mine);
         std::vector<std::uint8_t> reach;
         if (strand) {
             reach = land_reach(a.player, island, mine);
@@ -4150,6 +4291,9 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
             if (strand && !reached(o)) {
                 continue;
             }
+            if (waits && in_city_of(o.owner, o)) {
+                continue;  // under the towers they are too few for
+            }
             ++enemy_count;
             const std::int64_t d = std::abs(o.pos_x - cx) + std::abs(o.pos_y - cy);
             if (best < 0 || d < best) {
@@ -4173,6 +4317,8 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
             }
         } else if (strand) {
             fetch_stranded(a, island, mine);
+        } else if (waits) {
+            peacetime_orders(a, island);  // to the Kontor or the doctor
         }
     }
     stop_rest();

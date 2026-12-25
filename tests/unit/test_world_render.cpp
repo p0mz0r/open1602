@@ -256,13 +256,14 @@ TEST_CASE("world renderer: islands replace the sea, buildings use their elevatio
     CHECK(cy == 30 * 4 + 4);
 }
 
-TEST_CASE("world renderer: in winter the southern islands are drawn from their copy of the terrain") {
+TEST_CASE("world renderer: in winter the islands of the southern half are drawn from their copy of the terrain") {
     const auto table = make_table();
     sim::World world;
-    auto north = make_island(10, 20, 2, 2);
+    // The place decides, not the climate: each island has the other half's. The map is 350 high.
+    auto north = make_island(10, 173, 2, 2);
+    north.header.climate = assets::climate::kSouth;
     REQUIRE(north.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
-    auto south = make_island(30, 20, 2, 2);
-    south.header.climate = assets::climate::kSouth;
+    auto south = make_island(30, 174, 2, 2);
     REQUIRE(south.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
     REQUIRE(world.add_island(std::move(north)).ok());
     REQUIRE(world.add_island(std::move(south)).ok());
@@ -284,9 +285,11 @@ TEST_CASE("world renderer: in winter the southern islands are drawn from their c
         winter += c.sprite >= 100 && c.sprite < 104 ? 1U : 0U;
         sea_copies += c.sprite >= 5010 && c.sprite < 5014 ? 1U : 0U;
     }
-    CHECK(summer == 4);                        // the southern house
-    CHECK(winter == 4);                        // the northern one as it was
-    CHECK(sea_copies == 0);                    // the open sea stays winter's
+    CHECK(summer == 4);      // the southern house
+    CHECK(winter == 4);      // the northern one as it was
+    CHECK(sea_copies == 0);  // the open sea stays winter's
+    CHECK(!render::snow_free(world, world.islands()[0]));
+    CHECK(render::snow_free(world, world.islands()[1]));
     CHECK(layers.south.sprite(1000) == 1000);  // beyond the terrain: not a copy
 }
 
@@ -699,6 +702,58 @@ TEST_CASE("world renderer: a catchment circle lights the land, its border is das
         CHECK(edges == expected);
         CHECK(dimmed == std::size_t{500} * 350 - 4);  // all but the player's building
     }
+}
+
+TEST_CASE("world renderer: covered land gets one border in its own colour around overlapping circles") {
+    const auto table = make_table();
+    sim::World world;
+    REQUIRE(world.add_island(make_island(10, 20, 2, 2)).ok());
+    const render::AnimationClock clock(table);
+    sim::Catchment a;
+    a.centre = sim::TilePos{10, 20};
+    a.radius = 3;
+    sim::Catchment b = a;
+    b.centre.x += 3;
+    render::TileLighting lighting = render::TileLighting::territory(0);
+    CHECK(!lighting.covered());
+    lighting.cover(a).cover(b);
+    CHECK(lighting.covered());
+    CHECK(!lighting.outlined());
+    sim::MapCell own;
+    own.sprite = 100;
+    own.owner = 0;
+    CHECK(!lighting.dimmed(10, 10, &own));  // the lit land stays as it is
+
+    render::WorldView view;
+    view.zoom = render::Zoom::Small;
+    render::Viewport all;
+    render::world_pixel_size(view, all.width, all.height);
+    render::WorldLayers layers;
+    layers.extent = render::SpriteExtent{16, 8};
+    layers.lighting = &lighting;
+    std::vector<render::DrawCommand> commands;
+    render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+    const auto in = [&](std::int32_t x, std::int32_t y) {
+        return lighting.in_covered(x, y) ? std::size_t{1} : std::size_t{0};
+    };
+    std::size_t expected = 0;
+    for (std::int32_t y = 10; y < 30; ++y) {
+        for (std::int32_t x = 0; x < 25; ++x) {
+            expected += in(x, y) * (4 - in(x - 1, y) - in(x + 1, y) - in(x, y - 1) - in(x, y + 1));
+        }
+    }
+    std::size_t edges = 0;
+    std::size_t shadows = 0;
+    for (const auto& c : commands) {
+        if (c.sprite == render::DrawCommand::kOverlayOutline) {
+            const bool shadow = c.tint.b == render::kCoverageShadow.b;
+            CHECK((shadow || c.tint.b == render::kCoverageOutline.b));
+            (shadow ? shadows : edges) += static_cast<std::size_t>(std::popcount(static_cast<unsigned>(c.edges)));
+        }
+    }
+    CHECK(expected > 0);
+    CHECK(edges == expected);
+    CHECK(shadows == expected);  // the darker dashes below each edge
 }
 
 TEST_CASE("world renderer: another player's land gets a dotted border while building (History Edition)") {

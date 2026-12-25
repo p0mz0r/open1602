@@ -777,10 +777,12 @@ private:
     void draw_window_lights(ZoomGraphics& graphics);
     /// Rain or snow over the map just drawn (m_weather).
     void draw_weather();
-    /// Measures m_tropics_in_view: the share of the land on screen on southern islands.
+    /// Measures m_tropics_in_view: the share of the land on screen on snow-free islands (render::snow_free).
     void update_tropics_in_view();
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
     [[nodiscard]] render::Season wanted_season() const;
+    /// How far `season` has replaced the last one on the map (render::season_progress), 1: wholly.
+    [[nodiscard]] float season_shown_progress(render::Season season) const;
     /// Applies how the game is shown (the window "Einstellungen", F11): full screen, the window's size,
     /// the interface's size, the zoom and vertical sync. Saved with the other settings.
     void apply_display(const DisplaySettings& display);
@@ -943,6 +945,7 @@ private:
     bool m_fetching_packages = false;  ///< the game joined last was asked for its packages
     bool m_migrating = false;          ///< following a successor, its game not here yet
     std::string m_successor_name;      ///< the one followed
+    bool m_left_multiplayer = false;   ///< the end screen shows a multiplayer game whose session was left
     /// The local player's commands: to m_state's simulation, or to m_session while there is one.
     CommandSink m_command_sink;
     std::unique_ptr<net::LanBrowser> m_lan_browser;  ///< while the multiplayer menu looks for games
@@ -976,7 +979,7 @@ private:
     std::uint64_t m_weather_real_ms = 0;
     float m_rain_shown = 0.0F;
     float m_snow_shown = 0.0F;
-    float m_tropics_in_view = 0.0F;  ///< share of the land on screen on southern islands (update_tropics_in_view)
+    float m_tropics_in_view = 0.0F;  ///< share of the land on screen on snow-free islands (update_tropics_in_view)
     float m_storm_shown = 0.0F;      ///< 0 .. 1: how much of a thunderstorm the rain is
     /// The game time the weather last looked for lightning; the last strike's flash (on the
     /// weather's clock) and the thunder still to come after it.
@@ -997,6 +1000,7 @@ private:
     std::optional<render::Season> m_season_cheat;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
+    bool m_preload_fade = false;  ///< with the last season's pictures, while it is still replaced
     /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.
     std::array<std::optional<ZoomGraphics>, 3> m_incoming;
     bool m_software_renderer = false;  ///< SDL draws without a GPU
@@ -1013,7 +1017,8 @@ private:
     render::ProductionPhases m_production_phases;  ///< animation phases, presentation only
     StockNotes m_stock_notes;                     ///< "Lager: 3", "Lager voll" rising over the local player's buildings
     std::vector<render::DrawCommand> m_commands;  ///< reused every frame
-    render::DrawListScratch m_draw_scratch;       ///< reused every frame
+    std::vector<render::DrawCommand> m_fade_scratch;
+    render::DrawListScratch m_draw_scratch;  ///< reused every frame
 
     /// The editor's document while the editor runs (ADR 0013): it edits m_state's world.
     struct EditorSession {

@@ -139,7 +139,6 @@ MapInput::MapInput(const Parts& parts)
       m_sound(parts.sound),
       m_window(parts.window),
       m_hud(parts.hud),
-      m_original_mouse(parts.original_mouse),
       m_confirm(parts.confirm),
       m_keys_file(parts.keys_file) {
     setup_keys();
@@ -256,7 +255,7 @@ ui::KeyBindings MapInput::default_keys() {
     general(chord(SDLK_ESCAPE), KeyAction::Cancel);
     // Windows
     general(chord(SDLK_B), KeyAction::ModeBuild);
-    general(chord(SDLK_Q), KeyAction::QuickBuild);
+    general(chord(SDLK_J), KeyAction::QuickBuild);  // Q turns the view
     general(chord(SDLK_K), KeyAction::ModeMilitary);
     general(chord(SDLK_I), KeyAction::ModeInfo);
     general(chord(SDLK_O), KeyAction::ModeOptions);
@@ -498,8 +497,9 @@ void MapInput::show_key_help() {
         }
         entries.push_back(KeyHelpEntry{b.action, std::move(key)});
     }
-    auto pages = key_help_pages(entries, [](KeyAction a) { return action_label(a); }, m_pad, m_pad_style);
-    add_click_lines(pages);
+    auto pages =
+        key_help_pages(entries, [](KeyAction a) { return action_label(a); }, m_pad, m_pad_style, m_original_mouse);
+    add_click_lines(pages, m_original_mouse);
     m_hud->show_help(std::move(pages));
 }
 
@@ -787,6 +787,10 @@ void MapInput::scroll_with_pad(double x, double y, std::uint32_t delta_ms) {
     m_camera.scroll(x * distance, y * distance);
 }
 
+double MapInput::click_tolerance() const {
+    return MapDrag::kClickTolerance * static_cast<double>(m_window.display_scale());
+}
+
 bool MapInput::edge_scroll_paused() const noexcept {
     return m_hud != nullptr && (m_hud->modal() || m_hud->typing() || m_hud->menu_active());
 }
@@ -1021,8 +1025,15 @@ void MapInput::run_action(const ui::KeyBinding& b) {
             // The pipette: the building under the mouse becomes the order, as the player can order
             // it (a grown house as the first house, a road crossing as a road, a ripe field sown).
             if (const auto spot = spot_at_mouse()) {
+                // In the fog of war the one the player last saw there.
+                const sim::MapCell* seen = simulation().vision().remembered(world(), local(), spot->island,
+                                                                            static_cast<std::uint32_t>(spot->x),
+                                                                            static_cast<std::uint32_t>(spot->y));
                 const auto at = sim::building_at(world(), m_buildings, spot->island, {spot->x, spot->y});
-                if (const assets::BuildingType* pick = at ? m_tool.orderable(*at->type) : nullptr) {
+                const assets::BuildingType* type = seen != nullptr ? m_buildings.by_sprite(seen->sprite)
+                                                   : at            ? at->type
+                                                                   : nullptr;
+                if (const assets::BuildingType* pick = type != nullptr ? m_tool.orderable(*type) : nullptr) {
                     if (m_hud) {
                         (void)m_hud->show_in_build_menu(pick->id);  // the panel shows what is in hand
                     }
@@ -1394,6 +1405,8 @@ void MapInput::handle_event(const SDL_Event& event) {
                 // The quick build menu takes every click: the left button picks, the right one closes it.
                 if (event.button.button == SDL_BUTTON_LEFT) {
                     m_sound.click();
+                    // The press ends here: still held, it must not pick an icon of the pop-up that opens under it.
+                    m_left_down = false;
                     m_hud->quick_build_aim_at(static_cast<std::int32_t>(event.button.x),
                                               static_cast<std::int32_t>(event.button.y));
                     if (const auto a = m_hud->pick_quick_build()) {
@@ -1470,10 +1483,11 @@ void MapInput::handle_event(const SDL_Event& event) {
                 const auto tile = tile_at_mouse();
                 m_right_stroke = tile && m_host.editor_stroke(tile, Host::Stroke::Begin, true);
                 if (!m_right_stroke) {
-                    m_drag.press();
+                    m_drag.press(click_tolerance());
                 }
             } else if (event.button.button == SDL_BUTTON_RIGHT || event.button.button == SDL_BUTTON_MIDDLE) {
-                m_drag.press();
+                // The middle button has no click to tell apart: the map follows it at once.
+                m_drag.press(event.button.button == SDL_BUTTON_RIGHT ? click_tolerance() : 0.0);
                 // Held still it opens the quick build menu (not with units selected: their orders).
                 m_right_hold = event.button.button == SDL_BUTTON_RIGHT && m_quick_build_hold && m_hud &&
                                m_units.empty() && !m_tool.dragging();
@@ -1848,10 +1862,19 @@ std::optional<BuildTool::Spot> MapInput::spot_at_mouse() const {
         return std::nullopt;
     }
     const auto& cell = world().cell(tile->x, tile->y);
-    if (cell.island == sim::World::kSea) {
+    // Land the player has not explored (Rules::map_visibility) is black, like the sea beside it: no
+    // tool may tell the two apart, or what stands there.
+    if (cell.island == sim::World::kSea || !simulation().vision().explored(world(), local(), tile->x, tile->y)) {
         return std::nullopt;
     }
     return BuildTool::Spot{cell.island, cell.local_x, cell.local_y};
+}
+
+std::optional<render::TileHit> MapInput::selectable_at(double sx, double sy) const {
+    return building_tile_at(sx, sy, [&](std::uint16_t island, const sim::SubTile& t) {
+        return t.building != nullptr && world().islands()[island].map.contains(t.origin_x, t.origin_y) &&
+               selectable(*t.building);
+    });
 }
 
 void MapInput::select_building_at_mouse(const Selection& before) {
@@ -1863,11 +1886,7 @@ void MapInput::select_building_at_mouse(const Selection& before) {
     Selection sel;
     // A building: its origin, so that every tile of it selects the same. Picked by its picture:
     // a click anywhere on it, also where it reaches over the tiles behind it.
-    const auto hit = building_tile_at(m_mouse_x, m_mouse_y, [&](std::uint16_t island, const sim::SubTile& t) {
-        return t.building != nullptr && w.islands()[island].map.contains(t.origin_x, t.origin_y) &&
-               selectable(*t.building);
-    });
-    if (hit) {
+    if (const auto hit = selectable_at(m_mouse_x, m_mouse_y)) {
         const sim::SubTile t = w.islands()[hit->island].map.sub_tile(buildings, hit->local_x, hit->local_y);
         sel.kind = Selection::Kind::Building;
         sel.island = hit->island;
@@ -2323,7 +2342,14 @@ void MapInput::map_left_up(double x, double y, std::uint16_t mod, int clicks) {
         selection_changed(true);
         return;
     }
+    const bool commanding = !m_units.empty() && m_units.owner(world()) == local();
+    const std::int32_t panel_mode = m_hud ? m_hud->mode() : Hud::kModeInfo;
     if (const auto unit = unit_at(x, y)) {
+        const ClickedOn on = ui::unit_owner(world(), *unit) == local() ? ClickedOn::OwnUnit : ClickedOn::ForeignUnit;
+        if (commanding && !m_units.contains(*unit) && left_click_orders(m_original_mouse, panel_mode, on, ctrl)) {
+            map_order(x, y, shift, ctrl);
+            return;
+        }
         if (ctrl || clicks >= 2) {
             // All of this kind on screen.
             const ui::Rect v = m_hud ? m_hud->game_view() : ui::Rect{0, 0, 1 << 15, 1 << 15};
@@ -2338,7 +2364,8 @@ void MapInput::map_left_up(double x, double y, std::uint16_t mod, int clicks) {
     }
     // Ctrl + left click is a command on the object in both mappings, as in the original
     // ("command on this object"): wounded soldiers onto their own doctor to be healed.
-    if ((m_original_mouse || ctrl) && !m_units.empty() && m_units.owner(world()) == local()) {
+    if (commanding && left_click_orders(m_original_mouse, panel_mode,
+                                        selectable_at(x, y) ? ClickedOn::Building : ClickedOn::Elsewhere, ctrl)) {
         map_order(x, y, shift, ctrl);
         return;
     }
@@ -2611,6 +2638,9 @@ bool MapInput::cancel_action() {
 }
 
 void MapInput::selection_changed(bool box) {
+    // The windows are told now; follow_selection() telling them again would take away the building
+    // the same click selects after the units.
+    (void)m_units.take_changed();
     if (!m_hud) {
         return;
     }

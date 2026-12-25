@@ -9,10 +9,12 @@
 #include <vector>
 
 #include "../test_framework.hpp"
+#include "panel_common.hpp"
 #include "relations_window.hpp"
 
 #include "o1602/sim/diplomacy.hpp"
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/package_icons.hpp"
 
 using namespace o1602;
 using app::RelationsWindow;
@@ -33,7 +35,8 @@ struct Table {
     render::BannerTable banners = render::BannerTable::original();
     RelationsWindow window{app::GoodsStyle{}};
 
-    /// `count` players in the original's four colours in turn, then the pirates; all at peace.
+    /// `count` players in the original's four colours in turn, then the pirates, at war with all; the
+    /// others at peace.
     explicit Table(std::size_t count) {
         std::vector<sim::Player> p(count + 1);
         for (std::size_t i = 0; i < count; ++i) {
@@ -108,6 +111,21 @@ TEST_CASE("relations window: every player's wars, alliances and trade treaties, 
     CHECK(std::ranges::none_of(t.window.form().widgets(), [](const auto& w) { return w.id == kRow + 4; }));
 }
 
+TEST_CASE("relations window: a war with the pirates shows their skull, not a player's coat of arms") {
+    ui::set_package_icons(ui::builtin_icons());
+    const auto pirate = ui::package_icon_sprite("open1602:pirate_arms");
+    REQUIRE(pirate.has_value());
+    Table t(3);
+    t.both(0, 3, &sim::Relation::peace, Treaty::Signed);  // bought; the others are at war from the start
+    CHECK(t.arms(1, 1).empty());                          // no pirates in this world
+    sim::City nest;
+    nest.owner = 3;
+    t.world.set_cities({nest});
+    CHECK((t.arms(1, 1) == Arms{*pirate - kArms}));
+    CHECK(t.arms(0, 1).empty());
+    ui::set_package_icons({});
+}
+
 TEST_CASE("relations window: a click on a player opens the treaties with it, not one's own row") {
     Table t(4);
     (void)t.draw();
@@ -157,4 +175,11 @@ TEST_CASE("relations window: many players stay inside the window, their arms ins
             }
         }
     }
+}
+
+TEST_CASE("relations window: the coats of arms move with the edition's sprite numbers") {
+    assets::GadgetLayout layout;
+    CHECK(app::coat_of_arms_gfx(layout) == kArms);
+    layout.constants["GFXPIRAT"] = 548;  // five sprites more before it
+    CHECK(app::coat_of_arms_gfx(layout) == kArms + 5);
 }

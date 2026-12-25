@@ -796,6 +796,9 @@ public:
     /// (production_switches): torn down, its fields would be swept with it and cost the whole
     /// plantation again once the ware sells or is wanted (gate f25, g4-202 P1).
     [[nodiscard]] static bool may_shed(const assets::BuildingType& b, const WareSet& keep) noexcept;
+    /// Whether gold `money` that changes by `net` a minute is gone within the hour a building is
+    /// weighed over (worth_demolishing): from then on costs nobody needs are cut (issue 1045).
+    [[nodiscard]] static bool heading_for_debt(std::int64_t money, std::int64_t net) noexcept;
     /// Whether a luxury crop is planted on an island of `fertility` (island_fertility): where it
     /// grows fully; where it grows half only as a last resort: while the computer's cities lack
     /// its good now (`lacking`, goods_short), trade does not cover it (`traded`: a partner offers
@@ -1313,15 +1316,31 @@ private:
     void doctor_gaps(AiPlayer& p, const City& c, CityPlan& r);
     std::uint32_t tool_stock(const AiPlayer& p, const City& c, const CityPlan& r) const;
     void buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudget& materials);
+    struct Want {
+        std::uint8_t ware;
+        std::uint32_t limit;
+        bool urgent = false;  ///< offered at the full price
+    };
+    /// Asks for a woodcutter where a city has neither one nor the wood for a market or, razed, its
+    /// Kontor; whether the city's order waits for it or for that Kontor.
+    bool wood_first(AiPlayer& p, const City& c, const CityPlan& r);
+    /// The goods a razed Kontor needs to be built again, on its trade list.
+    void buy_for_kontor(AiPlayer& p, const City& c);
+    /// The trade list buys `wanted` and nothing else.
+    void set_buying(AiPlayer& p, const City& c, std::span<const Want> wanted);
+    /// Whether the computer builds a razed Kontor again at any stage, with goods it buys.
+    [[nodiscard]] bool restores_kontor(const AiPlayer& p) const;
     void sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials);
     void production_switches(AiPlayer& p, City& c);
-    /// Deep in debt: tears down the city's producers of wares none of the computer's cities needs.
+    /// heading_for_debt with the gold and net income of `p`.
+    [[nodiscard]] bool heading_for_debt(const AiPlayer& p) const;
+    /// Heading for debt: tears down the city's producers of wares none of the computer's cities needs.
     void shed_producers(AiPlayer& p, City& c);
     void shed_public(AiPlayer& p, City& c);
     /// With `sales` also the wares its cities sold in the last hour (sold_wares): kept standing in
     /// debt (shed_producers), not kept running (production_switches).
     [[nodiscard]] WareSet needed_wares(const AiPlayer& p, bool soon, bool sales) const;
-    /// Whether it switches off what it does not need: in debt, or for its army's upkeep.
+    /// Whether it switches off what it does not need: heading for debt, or for its army's upkeep.
     [[nodiscard]] bool saving_costs(const AiPlayer& p) const;
     void tax_rates(AiPlayer& p, City& c);
     /// Whether `p` is in debt and losing money, so that tax_rates taxes up to just content.
@@ -1440,8 +1459,15 @@ private:
     /// Improved computers: a workshop for `w` in the current city where it has the workshop's raw
     /// material in store and none yet; whether one was planned.
     bool workshop_for(AiPlayer& p, const City& c, std::uint8_t w);
-    /// The lowest class that needs the public building of slot `def` (0: none from the citizens on).
-    [[nodiscard]] std::size_t gate_class(const ComputerSlot& def) const;
+    /// The lowest class from `from` on that needs the public building of slot `def` (0: none).
+    [[nodiscard]] std::size_t gate_class(const ComputerSlot& def, std::size_t from = 2) const;
+    /// The lowest class that has any use of the public building of slot `def`: one that needs it,
+    /// and the citizens for the gallows (0: every class).
+    [[nodiscard]] std::size_t user_class(const ComputerSlot& def) const;
+    /// Whether a house of `c` has all its class needs, but not without the building of slot `def`.
+    [[nodiscard]] bool houses_depend(const City& c, const ComputerSlot& def) const;
+    /// Whether anybody of class `k` or above lives in `c`.
+    [[nodiscard]] static bool lives_from(const City& c, std::size_t k) noexcept;
     static constexpr std::uint32_t kAscentStockMinutes = 5;
     /// Open1602: what one producer of `b` makes in a city, 1/32 t a minute (made_per_minute).
     [[nodiscard]] std::uint32_t made_per_minute(const City& c, const assets::BuildingType& b) const;
@@ -1926,7 +1952,14 @@ private:
     /// Improved computers: a ship without a mission and with soldiers aboard takes them home.
     void troops_home(AiPlayer& p, ShipNote& n);
     [[nodiscard]] std::uint32_t free_holds(const Ship& s) const;
-    bool queue_unit(AiPlayer& p, const CastleEntry& castle, std::uint32_t family);
+    /// The castles standing in city `c` of its owner.
+    [[nodiscard]] std::vector<const CostBuilding*> castles_in(const City& c) const;
+    /// Whether city `c` holds the weapons of one unit of `family`.
+    [[nodiscard]] bool arms_in_stock(const City& c, std::uint32_t family) const;
+    /// Open1602 (#1047): whether `p` has an empty castle with weapons on an island shared with an
+    /// enemy, while `c`'s island has none: that castle recruits first.
+    [[nodiscard]] bool front_recruits(const AiPlayer& p, const City& c) const;
+    bool queue_unit(AiPlayer& p, const CostBuilding& castle, std::uint32_t family);
     bool guard_post(AiPlayer& p, City& c, CityPlan& r, std::int32_t& x, std::int32_t& y, bool& at_yard);
     void guard(AiPlayer& p, City& c, std::int32_t x, std::int32_t y, std::uint32_t n, bool castle_island);
     bool market_tower(AiPlayer& p, City& c, std::int32_t mx, std::int32_t my);
@@ -2050,6 +2083,17 @@ private:
     /// Open1602: the soldiers home keeps at its Kontor against the enemies on its own island when
     /// it sends troops to a colony: a quarter more than they are, plus one.
     [[nodiscard]] std::uint32_t home_keeps(const AiPlayer& p, const City& home) const;
+    /// Open1602 (issue 1032): how many soldiers `a` lacks on the island of `c` to storm the towers over
+    /// the way of the soldiers `ready` (never empty) with a quarter to spare (storm_needs); 0 with no
+    /// tower there, SIZE_MAX when its soldiers do the towers no harm.
+    [[nodiscard]] std::size_t storm_lacking(const AiPlayer& a, const City& c,
+                                            const std::vector<std::uint32_t>& ready) const;
+    /// Open1602: whether one of `soldiers` can walk to a city of `a`'s own on `island`.
+    [[nodiscard]] bool walks_home(const AiPlayer& a, std::uint16_t island,
+                                  const std::vector<std::uint32_t>& soldiers) const;
+    /// Open1602 (issue 1032): the war arms for the `lacking` soldiers (Strategy::war_party, 0: no
+    /// more) while `c` is of its target.
+    void arm_for_storm(AiPlayer& a, const City& c, std::size_t lacking);
     void peacetime_orders(AiPlayer& a, std::uint16_t island);
     bool attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
     /// Open1602: the island tiles the soldiers can walk to from where they stand (closed gates of

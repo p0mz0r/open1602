@@ -167,6 +167,26 @@ assets::Rgba autumn_leaf(assets::Rgba colour, LeafTone tone, float crown) noexce
 
 }  // namespace
 
+float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noexcept {
+    const auto corner = [&](std::int64_t cu, std::int64_t cv) {
+        const auto wrap = [&](std::int64_t c) { return static_cast<std::uint32_t>(((c % period) + period) % period); };
+        std::uint32_t h = wrap(cu) * 73856093U ^ wrap(cv) * 19349663U ^ seed * 0x9e3779b9U;
+        h ^= h >> 16U;
+        h *= 0x7feb352dU;
+        h ^= h >> 15U;
+        h *= 0x846ca68bU;
+        h ^= h >> 16U;
+        return static_cast<float>(h & 0xffffU) / 65535.0F;
+    };
+    const float fu = std::floor(u);
+    const float fv = std::floor(v);
+    const auto cu = static_cast<std::int64_t>(fu);
+    const auto cv = static_cast<std::int64_t>(fv);
+    const float tu = (u - fu) * (u - fu) * (3.0F - 2.0F * (u - fu));  // smoothstep: no creases
+    const float tv = (v - fv) * (v - fv) * (3.0F - 2.0F * (v - fv));
+    return mix(mix(corner(cu, cv), corner(cu + 1, cv), tu), mix(corner(cu, cv + 1), corner(cu + 1, cv + 1), tu), tv);
+}
+
 Season season_at(std::uint64_t game_time_ms) noexcept {
     return static_cast<Season>(game_time_ms / kSeasonLengthMs % 4);
 }
@@ -302,6 +322,11 @@ std::vector<std::uint8_t> autumn_tree_tones(const assets::BuildingTable& buildin
     return out;
 }
 
+std::vector<std::pair<std::uint32_t, std::uint32_t>> sea_sprites(const assets::BuildingTable& buildings) {
+    return building_sprite_ranges(buildings,
+                                  [](const assets::BuildingType& b) { return b.kind == assets::kind::kSea; });
+}
+
 std::vector<std::pair<std::uint32_t, std::uint32_t>> dock_sprites(const assets::BuildingTable& buildings) {
     return building_sprite_ranges(buildings,
                                   [](const assets::BuildingType& b) { return b.kind == assets::kind::kPier; });
@@ -316,21 +341,21 @@ std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites(const assets::
 std::vector<std::pair<std::uint32_t, std::uint32_t>> wall_sprites(const assets::BuildingTable& buildings) {
     namespace kind = assets::kind;
     return building_sprite_ranges(buildings, [](const assets::BuildingType& b) {
-        return (b.kind >= kind::kGate && b.kind <= kind::kTowerBeach) || b.kind == kind::kBridge || b.native;
+        return (b.kind >= kind::kGate && b.kind <= kind::kTowerBeach) || b.kind == kind::kBridge;
     });
 }
 
-std::vector<std::vector<TileSprite>> building_pictures(const assets::BuildingTable& buildings) {
-    std::vector<std::vector<TileSprite>> out;
+std::vector<BuildingPicture> building_pictures(const assets::BuildingTable& buildings) {
+    std::vector<BuildingPicture> out;
     std::vector<std::uint32_t> firsts;  // several ids share their pictures
     for (const assets::BuildingType& b : buildings.types()) {
-        if (b.tile_count() < 2) {
-            continue;
-        }
         const std::uint32_t rotations = b.rotate > 0 ? 4 : 1;
         const std::uint32_t frames = std::max(b.anim_count, 1U);
         for (std::uint32_t r = 0; r < rotations; ++r) {
-            std::vector<TileSprite> picture;
+            BuildingPicture picture{.sprites = {}, .snow = drawn_snow(b.id, r)};
+            if (b.tile_count() < 2 && picture.snow.empty()) {
+                continue;
+            }
             for (std::uint32_t f = 0; f < frames; ++f) {
                 const std::uint32_t first = b.gfx + r * b.rotate + (b.anim_count > 1 ? f * b.anim_add : 0);
                 if (std::find(firsts.begin(), firsts.end(), first) != firsts.end()) {
@@ -340,10 +365,10 @@ std::vector<std::vector<TileSprite>> building_pictures(const assets::BuildingTab
                 // As the map lays the building out: the sprite of rotation r on the tiles of rotation r.
                 sim::for_each_footprint(b, 0, 0, static_cast<std::uint8_t>(r),
                                         [&](std::int32_t x, std::int32_t y, std::uint32_t k) {
-                                            picture.push_back(TileSprite{first + k, x, y, f});
+                                            picture.sprites.push_back(TileSprite{first + k, x, y, f});
                                         });
             }
-            if (!picture.empty()) {
+            if (!picture.sprites.empty()) {
                 out.push_back(std::move(picture));
             }
         }
@@ -379,28 +404,6 @@ std::vector<float> around(const std::vector<float>& weight, std::span<const std:
         }
     }
     return out;
-}
-
-/// A smooth noise 0 .. 1 at (u, v), in cells of the grid (bilinear between its corners), repeating
-/// every `period` cells in both directions.
-float grid_noise(float u, float v, std::int64_t period, std::uint32_t seed) noexcept {
-    const auto corner = [&](std::int64_t cu, std::int64_t cv) {
-        const auto wrap = [&](std::int64_t c) { return static_cast<std::uint32_t>(((c % period) + period) % period); };
-        std::uint32_t h = wrap(cu) * 73856093U ^ wrap(cv) * 19349663U ^ seed * 0x9e3779b9U;
-        h ^= h >> 16U;
-        h *= 0x7feb352dU;
-        h ^= h >> 15U;
-        h *= 0x846ca68bU;
-        h ^= h >> 16U;
-        return static_cast<float>(h & 0xffffU) / 65535.0F;
-    };
-    const float fu = std::floor(u);
-    const float fv = std::floor(v);
-    const auto cu = static_cast<std::int64_t>(fu);
-    const auto cv = static_cast<std::int64_t>(fv);
-    const float tu = (u - fu) * (u - fu) * (3.0F - 2.0F * (u - fu));  // smoothstep: no creases
-    const float tv = (v - fv) * (v - fv) * (3.0F - 2.0F * (v - fv));
-    return mix(mix(corner(cu, cv), corner(cu + 1, cv), tu), mix(corner(cu, cv + 1), corner(cu + 1, cv + 1), tu), tv);
 }
 
 /// How much snow lies at the world pixel (x, y) of zoom level `zoom` on a dock, 0 .. 1: a thin, even
@@ -822,6 +825,37 @@ bool snowy(std::span<const std::uint8_t> rgba, std::size_t p) noexcept {
     return rgba[p * 4 + 3] != 0 && c.v >= 0.6F && c.s <= 0.15F && c.h >= 190.0F && c.h <= 230.0F;
 }
 
+/// How much of each pixel of `ground` (drawn, 0 .. 1) lies under the meadow's snow: the shaded grass
+/// the seasons leave green and the dark pixels among it. A wall's few greenish pixels stay.
+std::vector<float> shaded_grass(std::vector<float> ground, std::span<const std::uint8_t> rgba, std::uint32_t width,
+                                std::uint32_t height) {
+    std::vector<Hsv> colour(ground.size());
+    std::vector<float> green(ground.size(), 0.0F);
+    std::vector<float> sure(ground.size(), 0.0F);
+    for (std::size_t p = 0; p < ground.size(); ++p) {
+        const Hsv c = to_hsv({rgba[p * 4], rgba[p * 4 + 1], rgba[p * 4 + 2], 255});
+        const bool drawn = ground[p] >= 0.25F && rgba[p * 4 + 3] != 0;
+        const bool lush = c.h >= 85.0F && c.h <= 170.0F && c.s >= 0.45F && c.v >= 0.15F;
+        const bool dull = c.h >= 65.0F && c.h <= 170.0F && c.s >= 0.3F && c.v <= 0.5F;
+        green[p] = drawn && (lush || dull) ? 1.0F : 0.0F;
+        sure[p] = drawn && lush ? 1.0F : 0.0F;
+        colour[p] = c;
+    }
+    const std::vector<float> near = around(green, rgba, width, height, 2U);
+    for (std::size_t p = 0; p < ground.size(); ++p) {
+        const Hsv& c = colour[p];
+        const bool wood = c.h <= 45.0F && c.s >= 0.4F && c.v >= 0.3F;
+        const bool grass = green[p] > 0.0F || (ground[p] >= 0.25F && c.v <= 0.45F && !wood);
+        ground[p] = std::max(sure[p], grass ? std::clamp((near[p] - 0.1F) / 0.15F, 0.0F, 1.0F) : 0.0F);
+    }
+    return ground;
+}
+
+/// The meadow's snow in the shade: bluish as in the light, whatever ground lies under it, and little darker.
+Hsv shaded_snow(const Hsv& c) noexcept {
+    return Hsv{210.0F, 0.11F, 0.65F + 0.28F * c.v};
+}
+
 /// The colour of a roof's pixel under snow `thick` (0 .. 1), its light and shade kept.
 assets::Rgba under_snow(assets::Rgba c, float thick) noexcept {
     return mix_rgb(c, to_rgba(snow(Hsv{0.0F, 0.0F, to_hsv(c).v}), 255), 0.9F * thick);
@@ -845,7 +879,7 @@ void snow_on_roofs(std::span<std::uint8_t> rgba, std::uint32_t width, std::uint3
 SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vector<bool> nature,
                            const std::vector<bool>& ground, std::vector<bool> forest, std::uint32_t zoom,
                            std::vector<bool> bare, std::vector<bool> walls, std::vector<std::uint8_t> tones,
-                           std::vector<std::vector<TileSprite>> pictures)
+                           std::vector<BuildingPicture> pictures)
     : m_source(source),
       m_season(season),
       m_zoom(zoom),
@@ -859,15 +893,15 @@ SeasonSource::SeasonSource(const SpriteSource& source, Season season, std::vecto
     const auto flag = [](const std::vector<bool>& f, std::uint32_t i) { return i < f.size() && f[i]; };
     if (season == Season::Winter) {
         m_picture_of.assign(source.count(), -1);
-        for (std::vector<TileSprite>& picture : pictures) {
+        for (BuildingPicture& picture : pictures) {
             const bool takes =
-                !picture.empty() && std::all_of(picture.begin(), picture.end(), [&](const TileSprite& t) {
+                !picture.sprites.empty() && std::ranges::all_of(picture.sprites, [&](const TileSprite& t) {
                     return t.sprite < source.count() && !flag(m_nature, t.sprite) && !flag(m_bare, t.sprite);
                 });
             if (!takes) {
                 continue;
             }
-            for (const TileSprite& t : picture) {
+            for (const TileSprite& t : picture.sprites) {
                 m_picture_of[t.sprite] = static_cast<std::int32_t>(m_pictures.size());
             }
             m_pictures.push_back(std::move(picture));
@@ -922,7 +956,7 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
         lock.lock();
         bool found = false;
         for (std::size_t k = 0; k < made.size(); ++k) {
-            const std::uint32_t sprite = m_pictures[p][k].sprite;
+            const std::uint32_t sprite = m_pictures[p].sprites[k].sprite;
             if (sprite == i) {
                 rgba = std::move(made[k]);
                 found = !rgba.empty();
@@ -952,8 +986,10 @@ bool SeasonSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) cons
 }
 
 std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p) const {
-    const std::vector<TileSprite>& picture = m_pictures[p];
+    const std::vector<TileSprite>& picture = m_pictures[p].sprites;
+    const std::span<const SnowShape> drawn = m_pictures[p].snow;
     std::vector<std::vector<std::uint8_t>> out(picture.size());
+    std::vector<std::vector<std::uint8_t>> plain(picture.size());  // before its grass was coloured
     // Each sprite where the map draws it: its left edge at its tile's, its foot at the tile's bottom.
     const auto tw = static_cast<std::int32_t>(64U >> std::min(m_zoom, 2U));
     const std::int32_t th = tw / 2;
@@ -976,6 +1012,7 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
             out[k].clear();
             continue;
         }
+        plain[k] = out[k];
         colour_grass(t.sprite, out[k]);
         at.left = (t.x - t.y) * (tw / 2);
         at.top = (t.x + t.y) * (th / 2) + th - 1 - static_cast<std::int32_t>(at.height);
@@ -1030,7 +1067,12 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
     const std::vector<std::uint8_t> still = frames > 1 ? still_picture(shown) : shown.front();
     const std::uint32_t first = picture.front().sprite;
     const std::vector<float> thick =
-        roof_snow(still, width, height, m_zoom, first < m_walls.size() && m_walls[first], foot);
+        drawn.empty() ? roof_snow(still, width, height, m_zoom, first < m_walls.size() && m_walls[first], foot)
+                      : snow_cover(drawn, SnowShape::Kind::Area, min_x, min_y, width, height, m_zoom);
+    const std::vector<float> ground =
+        drawn.empty() ? std::vector<float>(n, 0.0F)
+                      : shaded_grass(snow_cover(drawn, SnowShape::Kind::Ground, min_x, min_y, width, height, m_zoom),
+                                     still, width, height);
     for (std::uint32_t f = 0; f < frames; ++f) {
         const std::vector<bool> before =
             frames > 1 ? moving_pixels(shown[f], still, width, height) : std::vector<bool>(n);
@@ -1041,7 +1083,7 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
             }
             // Grass in a passing shadow, too dark for colour_grass: the still picture knows its snow.
             const bool shaded = frames > 1 && snowy(still, q) && !snowy(shown[f], q);
-            if (!shaded && (thick[q] <= 0.0F || before[q])) {
+            if (!shaded && ((thick[q] == 0.0F && ground[q] == 0.0F) || before[q])) {
                 continue;
             }
             const auto k = static_cast<std::size_t>(owner[f][q]);
@@ -1049,7 +1091,12 @@ std::vector<std::vector<std::uint8_t>> SeasonSource::snow_picture(std::size_t p)
             const std::size_t x = q % width - static_cast<std::size_t>(at.left - min_x);
             const std::size_t y = q / width - static_cast<std::size_t>(at.top - min_y);
             const std::size_t to = (y * at.width + x) * 4;
-            const assets::Rgba bare{out[k][to], out[k][to + 1], out[k][to + 2], 255};
+            if (thick[q] < 0.0F) {  // drawn bare
+                std::copy_n(&plain[k][to], 3, &out[k][to]);
+                continue;
+            }
+            const assets::Rgba grass{out[k][to], out[k][to + 1], out[k][to + 2], 255};
+            const assets::Rgba bare = mix_rgb(grass, to_rgba(shaded_snow(to_hsv(grass)), 255), ground[q]);
             const assets::Rgba c = shaded ? season_colour(bare, Season::Winter) : under_snow(bare, thick[q]);
             out[k][to] = c.r;
             out[k][to + 1] = c.g;
@@ -1363,6 +1410,22 @@ bool SouthWinterSource::pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba)
         }
     }
     return true;
+}
+
+ChangedSource::ChangedSource(const SpriteSource& source, const SpriteSource& other, const std::vector<bool>& candidates)
+    : m_source(source), m_changed(source.count(), false) {
+    std::vector<std::uint8_t> a;
+    std::vector<std::uint8_t> b;
+    for (std::uint32_t i = 0; i < m_changed.size() && i < candidates.size(); ++i) {
+        m_changed[i] = candidates[i] && source.pixels(i, a) && other.pixels(i, b) && a != b;
+    }
+}
+
+void ChangedSource::size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const {
+    width = height = 0;
+    if (i < m_changed.size() && m_changed[i]) {
+        m_source.size(i, width, height);
+    }
 }
 
 void dock_snow_commands(std::span<DrawCommand> map, const DockSnowTable& table) {
