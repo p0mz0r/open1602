@@ -2454,7 +2454,7 @@ private:
         const IslandMap& map = island_of(scans.island).map;
         const std::uint32_t across = map.blocks_x();
         const std::size_t blocks = std::size_t{across} * map.blocks_y();
-        constexpr std::uint32_t kSide = IslandMap::kBlockSide;
+        const std::uint32_t side = IslandMap::kBlockSide;
         if (scans.block_revisions.size() != blocks) {
             scans.block_revisions.assign(blocks, 0);
             scans.block_holds.assign(blocks, 0);
@@ -2464,23 +2464,23 @@ private:
                 continue;
             }
             scans.block_revisions[b] = map.block_revision(b);
-            const auto x0 = static_cast<std::uint32_t>(b % across) * kSide;
-            const auto y0 = static_cast<std::uint32_t>(b / across) * kSide;
+            const auto x0 = static_cast<std::uint32_t>(b % across) * side;
+            const auto y0 = static_cast<std::uint32_t>(b / across) * side;
             bool holds = false;
-            for (std::uint32_t y = y0; y < std::min(y0 + kSide, map.height()) && !holds; ++y) {
-                for (std::uint32_t x = x0; x < std::min(x0 + kSide, map.width()) && !holds; ++x) {
+            for (std::uint32_t y = y0; y < std::min(y0 + side, map.height()) && !holds; ++y) {
+                for (std::uint32_t x = x0; x < std::min(x0 + side, map.width()) && !holds; ++x) {
                     holds = map.top(x, y).city == scans.city;
                 }
             }
             scans.block_holds[b] = holds ? 1 : 0;
         }
         for (std::uint32_t y = 0; y < map.height(); ++y) {
-            const std::size_t first = std::size_t{y / kSide} * across;
+            const std::size_t first = std::size_t{y / side} * across;
             for (std::uint32_t b = 0; b < across; ++b) {
                 if (scans.block_holds[first + b] == 0) {
                     continue;
                 }
-                for (std::uint32_t x = b * kSide; x < std::min((b + 1) * kSide, map.width()); ++x) {
+                for (std::uint32_t x = b * side; x < std::min((b + 1) * side, map.width()); ++x) {
                     if (map.top(x, y).city == scans.city) {
                         visit(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
                     }
