@@ -1319,7 +1319,8 @@ void MapViewer::update(std::uint32_t delta_ms) {
         m_soldiers.sync(m_state->world, m_buildings, m_figures, m_tick_fraction, m_drawn_tiles);
         m_soldiers.advance(static_cast<std::uint32_t>(delta_ms), m_figures);
         m_walkers.update(m_state->simulation.logistics(), m_state->world, m_buildings, m_figures,
-                         static_cast<std::uint32_t>(delta_ms) * m_state->simulation.speed(), m_tick_fraction);
+                         static_cast<std::uint32_t>(delta_ms) * m_state->simulation.speed(), m_tick_fraction,
+                         m_drawn_tiles);
         m_carts.update(m_state->world, m_buildings, m_figures, m_ship_trail,
                        static_cast<std::uint32_t>(delta_ms) * m_state->simulation.speed());
         m_combat.frame(m_state->world, m_figures, m_tick_fraction);
@@ -1712,6 +1713,11 @@ void MapViewer::render() {
 
     auto& graphics = m_graphics[static_cast<std::size_t>(m_camera.view().zoom)];
     if (graphics) {
+        // The camera moves while the game is paused too. Before the build preview changes the map.
+        if (const render::TileBox drawn = drawn_tiles(); drawn != m_drawn_tiles) {
+            m_drawn_tiles = drawn;
+            m_walkers.show(m_state->world, m_buildings, m_drawn_tiles);
+        }
         render::WorldLayers layers = world_layers(*graphics);
         collect_effects();
         layers.effects = &m_effects;
@@ -2337,6 +2343,25 @@ void MapViewer::collect_effects() {
     m_effects.insert(m_effects.end(), ambient.begin(), ambient.end());
 }
 
+render::TileBox MapViewer::drawn_tiles() const {
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    m_window->output_size(w, h);
+    constexpr double kMargin = 6.0;
+    double x0 = std::numeric_limits<double>::infinity();
+    double y0 = x0;
+    double x1 = -x0;
+    double y1 = -x0;
+    for (const auto& [u, v] : {std::pair{0.0, 0.0}, std::pair{1.0, 0.0}, std::pair{0.0, 1.0}, std::pair{1.0, 1.0}}) {
+        const auto [px, py] = m_camera.point_at_screen(u * w, v * h);
+        x0 = std::min(x0, px);
+        y0 = std::min(y0, py);
+        x1 = std::max(x1, px);
+        y1 = std::max(y1, py);
+    }
+    return render::TileBox{x0 - kMargin, y0 - kMargin, x1 + kMargin, y1 + kMargin};
+}
+
 void MapViewer::update_ambient() {
     // Decided tick by tick through the simulation's observer; here only the pictures and sounds.
     std::int32_t w = 0;
@@ -2361,25 +2386,8 @@ void MapViewer::update_ambient() {
             }
         }
     }
-    // What is drawn: the box of the screen's corners in world tiles (also beyond the map's edge),
-    // widened by a few tiles for tall pictures and high ground.
-    {
-        constexpr double kMargin = 6.0;
-        double bx0 = std::numeric_limits<double>::infinity();
-        double by0 = bx0;
-        double bx1 = -bx0;
-        double by1 = -bx0;
-        for (const auto& [u, v] :
-             {std::pair{0.0, 0.0}, std::pair{1.0, 0.0}, std::pair{0.0, 1.0}, std::pair{1.0, 1.0}}) {
-            const auto [px, py] = m_camera.point_at_screen(u * w, v * h);
-            bx0 = std::min(bx0, px);
-            by0 = std::min(by0, py);
-            bx1 = std::max(bx1, px);
-            by1 = std::max(by1, py);
-        }
-        view.drawn = render::TileBox{bx0 - kMargin, by0 - kMargin, bx1 + kMargin, by1 + kMargin};
-        m_drawn_tiles = view.drawn;
-    }
+    view.drawn = drawn_tiles();
+    m_drawn_tiles = view.drawn;
     view.islands.assign(m_state->world.islands().size(), false);
     for (std::size_t i = 0; i < m_state->world.islands().size(); ++i) {
         const sim::WorldIsland& island = m_state->world.islands()[i];

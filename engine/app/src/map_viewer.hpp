@@ -827,6 +827,9 @@ private:
     void draw_stock_notes();
     /// Volcano fire and lava of the current game time (m_effects).
     void collect_effects();
+    /// What is drawn: the box of the screen's corners in world tiles (also beyond the map's edge),
+    /// widened by a few tiles for tall pictures and high ground.
+    [[nodiscard]] render::TileBox drawn_tiles() const;
     /// Townsfolk, sea creatures and jugglers of the game time since the last frame.
     void update_ambient();
 
@@ -1208,7 +1211,7 @@ private:
     /// The status line under the mouse, worked out when the mouse moves or 10 times a second
     /// (FB-1: it picks the unit under the mouse).
     std::string m_tile_status;
-    render::TileBox m_drawn_tiles;  ///< what may be on screen, from update_ambient (FB-9, FB-10)
+    render::TileBox m_drawn_tiles;  ///< drawn_tiles() of the last frame (FB-9, FB-10)
     std::uint64_t m_tile_status_ms = 0;
     std::pair<double, double> m_tile_status_mouse{-1.0, -1.0};
     /// The videos (after the window and the sound); plays none without videos.
