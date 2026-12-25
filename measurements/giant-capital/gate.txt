@@ -1,0 +1,16 @@
+industrialist-0300 | food 1760/1539 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 463 cloth 15  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+industrialist-0480 | food 1989/2032 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 77 cloth 94  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+industrialist-0600 | food 2075/2135 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 0 cloth 173  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+industrialist-0660 | food 2022/2194 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 0 cloth 0  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+industrialist-0720 | food 2039/2310 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 404 cloth 0  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+industrialist-0780 | food 2483/2873 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 687 cloth 483  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+industrialist-0900 | food 2648/3244 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 815 cloth 737  |  14:128 15:128 16:81 17:86 18:128 19:85 20:128 21:128
+industrialist-1020 | food 3104/3363 food  content 128/121/124/122/128 food  short (1/32 t a min): alcohol 1140 cloth 405  |  14:128 15:124 16:84 17:92 18:89 19:106 20:128 21:128
+industrialist-1200 | food 3083/3352 food  content 128/128/127/128/128 food  short (1/32 t a min): alcohol 642 cloth 615  |  14:128 15:128 16:118 17:106 18:128 19:94 20:128 21:128
+settler-0600 | food 1849/1964 food  content 128/128/128/128/115 food  short (1/32 t a min): alcohol 526 cloth 653  |  14:128 15:89 16:128 17:128 18:105 19:106 20:0 21:128
+settler-0720 | food 2108/2334 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 1027 cloth 90  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+settler-0780 | food 2711/2506 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 1686 cloth 498  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+settler-0900 | food 2574/2731 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 1570 cloth 1323  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+settler-0960 | food 2604/2826 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 1535 cloth 1262  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+settler-1080 | food 2938/3125 food  content 128/128/128/128/128 food  short (1/32 t a min): alcohol 1978 cloth 855  |  14:128 15:128 16:128 17:128 18:128 19:128 20:128 21:128
+settler-1200 | food 3111/3428 food  content 128/126/128/128/128 food  short (1/32 t a min): alcohol 2651 cloth 1284  |  14:128 15:122 16:96 17:128 18:100 19:128 20:128 21:128
