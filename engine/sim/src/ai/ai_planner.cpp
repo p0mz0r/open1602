@@ -618,7 +618,8 @@ bool Engine::half_crop_planted(std::uint32_t fertility, std::uint32_t other) noe
 Engine::WareSet Engine::needed_wares(const AiPlayer& p, bool soon, bool sales) const {
     // The wares the computer needs: building material and food, what its inhabitants want and
     // what its own buildings work into such a ware, down the chain, and the weapons while it arms
-    // or is at war. With `soon` also what the next class of each of its cities will want. With
+    // or is at war. With `soon` also what the next class of each of its cities will want, and ore
+    // and iron: the ore mine comes before the smelter that needs it, and was torn down again. With
     // `sales` also what its cities sold in the last hour (Open1602): in debt a ware that sells
     // earns the gold it lacks (gate f25, g4-202 P1 tore down 18 cocoa plantations of a ware it
     // sold until five minutes before).
@@ -626,6 +627,9 @@ Engine::WareSet Engine::needed_wares(const AiPlayer& p, bool soon, bool sales) c
     const auto& m = m_buildings.materials();
     for (const std::uint8_t w : {m.wood, m.tools, m.bricks, m_buildings.food_ware()}) {
         needed[w] = true;
+    }
+    if (soon) {
+        needed[ware::kOre] = needed[ware::kIron] = true;
     }
     const auto& classes = m_buildings.resident_classes();
     for (const City* own_o : view(p).own_cities()) {
@@ -828,9 +832,12 @@ void Engine::production_switches(AiPlayer& p, City& c) {
     // Saving for its army or in debt it also switches off what none of its cities needs now
     // (needed_wares), until it can afford them again.
     const bool saving = saving_costs(p);
-    // Not what sold lately: that keeps a producer from being torn down (shed_producers), not
-    // running at a loss (gate f26, l2 404-p5: P13 at 38 gold and -74 a minute kept 8 running).
-    const WareSet needed = saving ? needed_wares(p, false, false) : WareSet{};
+    // While its gold only runs out (heading_for_debt) what the next class wants and what sold lately
+    // keeps running: taxes less costs leave the sales out, and tobacco that paid for the growth went
+    // off. In debt the sales keep a producer from being torn down (shed_producers), not running at a
+    // loss (gate f26, l2 404-p5: P13 at 38 gold and -74 a minute kept 8 running).
+    const bool early = player(p).money >= kLeanMoney && heading_for_debt(p);
+    const WareSet needed = saving ? needed_wares(p, early, early) : WareSet{};
     std::uint32_t saved = 0;
     std::uint32_t idled = 0;
     // Open1602: the food of the city and what its producers work into food (cattle, grain, flour)

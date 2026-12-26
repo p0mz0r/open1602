@@ -848,13 +848,14 @@ While it is at its army's budget arming or at war, or its gold runs out (it lose
 rate would be in debt within an hour), it switches off the producers of
 what none of its cities needs now (no inhabitants want it, nothing of its own works it into a
 wanted good, no building material, no weapons while it arms or fights) until it can afford them
-again.
+again. While its gold only runs out, before it is 1000 in debt, what the next class of one of its cities will
+want, ore and iron, and what its cities sold in the last hour stay on.
 
 More than 1000 gold in debt with a falling purse, an improved computer cuts its running costs: it
 disbands soldiers beyond half the army its inhabitants allow (not at war or under threat), and
 switches off every producer with 10 t of its ware in stock until the stock is down to 4 t.
 While its gold runs out, it also weighs switching off against tearing down:
-a producer whose ware the next class of one of its cities will want, or a weapon at war, only goes
+a producer whose ware the next class of one of its cities will want, ore, iron, or a weapon at war, only goes
 off; another is torn down where the idle costs it would go on costing and what the game refunds
 for it (the demolish refund rule) outweigh building it again, a few per visit of a city. A workshop
 goes too when it stands idle and none of its cities makes its raw material (a butcher without
