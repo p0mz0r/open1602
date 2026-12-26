@@ -23,9 +23,9 @@ Each numbered step is a separate review and measurement boundary. Split independ
 
 ## Continuation (2026-12-26)
 
-**Start here.** No worker or game is running. `origin/main` is merged locally (`32c7a539`), **not pushed**: in games with Industrialists it costs residents and brings more collapses ([upstream merge](upstream-merge.md)). Next, in this order:
+**Start here.** No worker or game is running. `origin/main` is merged locally (`32c7a539`), **not pushed**: alone it costs residents and brings more collapses. The cause is found and a fix written and measured, waiting for the owner's OK ([upstream merge](upstream-merge.md)). Next, in this order:
 
-1. **Find out how upstream's cost cutting hurts the Industrialist.** With that rule (#1051, `heading_for_debt`) off, its collapses go from 12 to 3 of 32 seats. Log a few of those games on seeds 17 and 19, then propose a fix to the owner. Rerun both arms on four seeds before merging it. Push the merge once this is settled, or earlier if the owner says so.
+1. **Decide on the cost cutting fix.** Upstream's rule (#1051) tore down ore mines before their smelter came and switched off tobacco the city sold. With the fix for all Improved computers the Industrialist's collapses go from 12 to 2 of 32 seats; without Industrialists it may cost some residents (-291 ± 292). Limited to the Industrialist it fails (9). After an OK: commit, both AI checks, push, tell upstream.
 2. **Let the giant capital grow past minute 840.** `district_growth_allowed` most likely refuses growth while any good of the residents is short, and the step that would order more processing and crops comes after that check. First log which check refuses, then let the capital order what is missing while housing waits. Also consider letting the second city grow when the capital is held by goods. Evidence and open points: [giant capital](giant-capital.md).
 3. **Still deferred:** cutting costs in the home and largest city, and emergency recruiting over budget.
 

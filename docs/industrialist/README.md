@@ -7,6 +7,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | Start here | What it contains |
 |---|---|
 | [Decision guide](playbook.md) | The eleven interview rounds condensed into decisions, exceptions and examples |
+| [Your own games](human-games.md) | How to play the bench maps in the Industrialist's seat and keep the saves |
 | [Evidence](evidence.md) | Three saves, taxes, trade, production comparisons, the war with Blue and limits of inference |
 | [AI audit and experiments](audit.md) | Existing code, gaps, test cases and a suggested first experiment |
 | [Implementation plan](implementation-plan.md) | Shared AI upgrades, Industrialist decisions, save compatibility and release checks, with the status of each step |
