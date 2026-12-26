@@ -1238,6 +1238,11 @@ bool Fleet::finds_way(const Ship& ship, const Target& target) const {
     r.radius = kPlanRadius;
     r.aim_x = aim->first;
     r.aim_y = aim->second;
+    // For open water only the exact tile counts. A leg to the window edge never reaches it.
+    if (target.kind == Target::Kind::Position && m_sea.sailable(r.aim_x, r.aim_y) &&
+        (std::abs(r.aim_x - r.start_x) > r.radius || std::abs(r.aim_y - r.start_y) > r.radius)) {
+        return false;
+    }
     r.guided = true;
     r.goal = goal_of(*m_world, *m_buildings, m_sea, target);
     const SeaCourse course = m_probe.plan(m_sea, r);
