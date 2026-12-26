@@ -14,6 +14,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Capital supply](capital-supply.md) | Why the giant capital stopped growing, and the change that lets it order what is missing |
 | [Second merge](merge-2820.md) | Merge at `2820bfde`, measured on equal maps; seeds give other maps since #1063 |
 | [Wood colony](wood-colony.md) | A second island for wood at the start: measured with 5 and 3 foresters, not merged |
+| [Main stage exit and raids](main-gate.md) | Leaving the main stage earlier: not merged. The base's 6 of 32 was luck (17 of 64), sudden collapses are small raids |
 | [Decisions plan](decisions.md) | Where the Industrialist still decides as Settler, and the next strategy changes in order |
 | [Fresh games](step7.md) | Eligibility, save compatibility and the matched character draws. Final qualification remains open. |
 | [Residential atlas](residential-atlas/index.html) · [Centre comparison](residential-atlas/cores.png) | Six districts, 1,182 houses and 71 complete eight-house blocks |

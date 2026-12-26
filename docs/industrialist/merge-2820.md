@@ -7,6 +7,9 @@ maps it is better than the branch before it, for the Industrialist and for every
 (`fix-costs.csv`, `capital-supply.csv` and older) are from other maps and must not be compared with newer ones. The
 first comparison made that mistake: it showed 2 → 6 collapsed Industrialists. The new base is `merge-2820.csv`.
 
+**Correction, later the same day:** the 6 collapsed Industrialists are a lucky draw. The same build has 11 of 32 with other
+start phases ([report](main-gate.md)), so part of the fall from 14 is chance. The residents hold: 890 against 930.
+
 ## Results
 
 32 games per cell, seeds 17–20 with 8 start phases, 5 computers, 1,200 minutes. "Before" is `2c7b5338` with only #1063

@@ -3,6 +3,9 @@
 **Not merged.** The Industrialist grows faster for its first half hour and has lost that lead by minute 60. More of its
 cities collapse than the rule allows (6 of 32). The code is only on the local branch `p0mz0r/wood-colony` (`36f2b4de`).
 
+**Correction, later the same day:** the base has 11 of 32 with other start phases, 17 of 64 together
+([report](main-gate.md)). The extra collapses are therefore mostly unproven; the missing gain stands.
+
 **The idea** comes from the [player's game](human-games.md): the ship that founded the home goes on at once and founds a
 second Kontor on a near wooded island. That island only has foresters. The home builds none of its own while the wood
 is on its way, and after ten minutes only when it has too little wood for a house.
