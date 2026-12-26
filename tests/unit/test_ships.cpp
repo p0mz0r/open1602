@@ -166,6 +166,14 @@ TEST_CASE("ships: rebuilding the grid forgets moved and removed ships even acros
     sim::FleetGridTest::check(fleet, 1);
 }
 
+TEST_CASE("ships: the course probe reaches the edge of its window but not water beyond it") {
+    Sea sea;
+    const sim::Ship& ship = sea.add(10, 10);
+    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
+    CHECK(fleet.finds_way(ship, sim::Target::position(90, 10)));
+    CHECK(!fleet.finds_way(ship, sim::Target::position(91, 10)));
+}
+
 TEST_CASE("ships: a course over open sea runs in steps of one or two tiles") {
     Sea sea;
     sim::SeaMap map;
