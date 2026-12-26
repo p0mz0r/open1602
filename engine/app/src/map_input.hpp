@@ -174,6 +174,8 @@ public:
     void set_original_mouse(bool on) noexcept { m_original_mouse = on; }
     /// The right button held still on the map opens the quick build menu (DisplaySettings::quick_build).
     void set_quick_build_hold(bool on) noexcept { m_quick_build_hold = on; }
+    /// The map zooms freely (DisplaySettings::free_zoom), not by the original's levels.
+    void set_free_zoom(bool on) noexcept { m_free_zoom = on; }
     /// Every frame: the right button held still long enough opens the quick build menu.
     void quick_build_frame(std::uint32_t delta_ms);
     /// The controller's build menu button held (`down`) opens the quick build menu at the pointer;
@@ -190,6 +192,31 @@ public:
     /// A menu, a question or a window over the map takes the input (the D-pad moves between its
     /// buttons).
     [[nodiscard]] bool window_takes_input() const noexcept;
+    /// What the controller works on now.
+    [[nodiscard]] PadPlace pad_place() const noexcept;
+    /// The menu or window open (Hud::window_id), and where the pointer starts in one that opened.
+    [[nodiscard]] std::uint32_t pad_window() const noexcept { return m_hud != nullptr ? m_hud->window_id() : 0; }
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_first_target() const {
+        return m_hud != nullptr ? m_hud->pad_first_target() : std::nullopt;
+    }
+    /// Whether (x, y) on the screen is the map, not a window or the panel over it.
+    [[nodiscard]] bool over_map(double x, double y) const;
+    /// Every frame: the controller moved the pointer last, not a mouse. Then clicks are less exact
+    /// (click_unit_at), what a click would pick shows, and A also orders.
+    void set_pad_points(bool on) noexcept;
+    /// What A would pick on the map now, for the map to show: a unit, or a building's tile (its origin).
+    struct PadHover {
+        std::optional<ui::UnitRef> unit;
+        std::optional<BuildTool::Spot> building;
+    };
+    [[nodiscard]] PadHover pad_hover() const;
+    /// The controller's D-pad while building: where the pointer goes to be on the middle of the next
+    /// tile, in screen pixels: up is the tile up and to the right on the screen, right the one down
+    /// and to the right, and so on round. Near the view's edge the map scrolls along. Nothing off the map.
+    [[nodiscard]] std::optional<std::pair<double, double>> pad_tile_step(PadDirection direction);
+    /// Every frame: the controller zooms by notches of the mouse wheel (negative: in; 0: no zoom
+    /// button is held). The original's zoom levels change once per step of a zoom key.
+    void pad_zoom(double notches);
     /// Where the game is for the keys now (building, units selected, the editor or else).
     [[nodiscard]] ui::KeyContext key_context() const;
     [[nodiscard]] const ui::KeyBindings& keys() const noexcept { return m_keys; }
@@ -271,10 +298,16 @@ public:
     /// Map tile a building to place aims at under the mouse: every island tile counts as a flat
     /// meadow, the open sea as sea. None while a window takes all of the mouse.
     [[nodiscard]] std::optional<render::TilePos> build_tile_at_mouse() const;
+    /// How high the tool in hand sees a tile: a building to place on flat ground, else as it is drawn.
+    [[nodiscard]] std::int32_t tool_elevation(render::TilePos tile) const;
     /// The editor's right button draws a stroke (the brush shown in the colour of erasing).
     [[nodiscard]] bool right_stroke() const noexcept { return m_right_stroke; }
     /// Island tile under the mouse, nullopt over the sea and where the player has not explored the map.
     [[nodiscard]] std::optional<BuildTool::Spot> spot_at_mouse() const;
+    /// What the pipette takes at `spot`, as the player can order it (a grown house as the first
+    /// house, a road crossing as a road, a ripe field sown); in the fog of war the building the
+    /// player last saw there. nullptr if there is nothing to build.
+    [[nodiscard]] const assets::BuildingType* pipette_at(const BuildTool::Spot& spot) const;
     /// The ship or land unit under the mouse, as a click would pick it.
     [[nodiscard]] std::optional<ui::UnitRef> unit_at_mouse() const;
     [[nodiscard]] double mouse_x() const noexcept { return m_mouse_x; }
@@ -301,7 +334,8 @@ private:
     [[nodiscard]] static ui::KeyBindings default_keys();
     /// Writes the key settings file: the defaults as comments, what differs from them as lines.
     void save_key_settings() const;
-    void handle_key(int key, int scancode, std::uint16_t mod);
+    /// `pad`: the action of a controller's button, which sent the key (nothing: a keyboard's key).
+    void handle_key(int key, int scancode, std::uint16_t mod, std::optional<ui::KeyAction> pad);
     void run_action(const ui::KeyBinding& binding);
     /// Switches the panel to a mode (and what that asks of the viewer).
     void set_mode(std::int32_t mode);
@@ -315,6 +349,8 @@ private:
     bool open_blueprint_at_mouse();
     /// G: closes the local player's gates to foreign soldiers, or opens them again.
     void toggle_gates();
+    /// The pipette: the building at `spot` becomes the order; nothing changes if there is none.
+    void pick_building(const BuildTool::Spot& spot);
     /// Closes the open pop-up of a build category, else lays the building in hand away (the
     /// original's right click). False if there was neither.
     bool cancel_build_step();
@@ -348,6 +384,9 @@ private:
     /// The unit under a screen point: the one whose visible pixel is there, unless a map tile is
     /// drawn over it; zoomed out, else a small one near it, the local player's first.
     [[nodiscard]] std::optional<ui::UnitRef> unit_at(double sx, double sy) const;
+    /// The unit a click at (sx, sy) selects: the one there; with the controller, over nothing else to
+    /// click, also the nearest close by.
+    [[nodiscard]] std::optional<ui::UnitRef> click_unit_at(double sx, double sy) const;
     /// The sunk ship whose wreck lies under a screen point (one the local player sees), by Ship::id.
     [[nodiscard]] std::optional<std::uint32_t> wreck_at(double sx, double sy) const;
     /// The editor's map clicked at the mouse: a unit, a building, an island or the sea.
@@ -390,6 +429,8 @@ private:
     bool m_right_hold = false;        ///< the right button went down on the map: held still, the quick build menu opens
     bool m_quick_build_held = false;  ///< the quick build menu opened by the right button, still held
     bool m_quick_build_pad = false;   ///< the quick build menu opened by the controller
+    bool m_free_zoom = true;          ///< set_free_zoom
+    double m_pad_zoom_rest = 0.0;     ///< pad_zoom: notches of a step not full yet
     std::filesystem::path m_keys_file;
     std::filesystem::path m_keys_path;  ///< the key settings file read (or written) at the start
 
@@ -398,9 +439,10 @@ private:
     std::vector<PadBinding> m_pad = default_pad_bindings();
     std::uint32_t m_pad_revision = 0;
     PadStyle m_pad_style = PadStyle::Xbox;
-    bool m_pad_used = false;   ///< a controller's button came after the keyboard's last key
-    PadWheel m_pad_wheel;      ///< the right stick over a menu or a window
-    bool m_pad_click = false;  ///< the controller clicked while its keyboard on the screen was hidden
+    bool m_pad_points = false;  ///< set_pad_points
+    bool m_pad_used = false;    ///< a controller's button came after the keyboard's last key
+    PadWheel m_pad_wheel;       ///< the right stick over a menu or a window
+    bool m_pad_click = false;   ///< the controller clicked while its keyboard on the screen was hidden
     void save_pad_settings() const;
     ui::UnitSelection m_units;  ///< the selected ships or land units
     CheatConsole m_cheats;

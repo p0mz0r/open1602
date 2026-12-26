@@ -210,3 +210,9 @@ kHouseTiles | engine/sim/src/ai/ai_planner.cpp | derived from: a 2 by 2 resident
 kDistrictTiles | engine/sim/src/ai/ai_planner.cpp | derived from: kDistrictHouses lots of kHouseTiles tiles, one district core of difference before changing the stable map ID preference
 kFirstSiteBand | engine/sim/src/ai/ai_settle.cpp | derived from: the user's decision (2026-12-22) to break ties within a band of the most free land, starting at 80 %; unmeasured, tune from the mechanism run
 80 | engine/sim/src/ai/ai_settle.cpp | derived from: kFirstSiteBand, the user's starting band of 80 % of the most free land for the Industrialist's first site; unmeasured, tune from the mechanism run
+ai_alliance_trust | engine/sim/include/o1602/sim/balance.hpp | derived from: the trust of an ally, one point per minute at peace with trade: about the 20 minutes a first trade treaty takes to show it holds (issue #1110); measured over 16 games of 300 minutes, no fewer alliances
+ai_alliance_trust_level | engine/sim/include/o1602/sim/balance.hpp | derived from: half of ai_alliance_trust more per difficulty level, so that the hardest asks for 50 of 100 points; measured with ai_alliance_trust
+20 | engine/sim/include/o1602/sim/balance.hpp | derived from: ai_alliance_trust
+kBalanceWithTrust | engine/sim/include/o1602/sim/balance.hpp | derived from: the name of the next BALA version, which saves ai_alliance_trust and ai_alliance_trust_level
+100 | engine/sim/include/o1602/sim/balance.hpp | derived from: the full scale of trust (kTrustMax / kTrustPoint), the upper bound of both values
+91 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, two entries more

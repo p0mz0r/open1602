@@ -69,6 +69,22 @@ struct Relation {
     std::uint32_t tribute = 0;     ///< tribute received from b, scaled; decays
     std::uint32_t trade_mood = 0;  ///< trade (and plunder) with b; decays
     std::uint32_t damage = 0;      ///< damage received from b (1/32 HP); decays
+    /// Open1602: how far computer a trusts b as an ally, in kTrustPoint per point, 0 .. kTrustMax. Time
+    /// at peace with trade earns it (Diplomacy::grow_trust), broken treaties cost it; gold buys none.
+    std::uint32_t trust = 0;
+};
+inline constexpr std::uint32_t kTrustPoint = 12;  ///< a point a minute: one step per 5 s
+inline constexpr std::uint32_t kTrustMax = 100 * kTrustPoint;
+/// The trust of allies in a game saved before trust.
+inline constexpr std::uint32_t kTrustOfOldAllies = 50 * kTrustPoint;
+
+/// Why a computer refuses a player's alliance offer.
+enum class AllianceRefusal : std::uint8_t {
+    Trust,   ///< it does not know the player well enough
+    Gold,    ///< only tribute lifts its mood
+    Mood,    ///< it does not like the player well enough
+    Enemy,   ///< an ally asked it for help against the player
+    Allies,  ///< it has as many allies as it wants
 };
 
 /// Messages for the players.
@@ -92,14 +108,17 @@ struct DiplomacyNotice {
         HelpAsked,
         /// `from` gave `to` tribute (Open1602; the original says nothing).
         TributeReceived,
+        /// Computer `from` refuses the alliance `to` offered (`refusal`).
+        AllianceRefused,
     };
     Kind kind = Kind::PeaceOffered;
     PlayerId to = kNoPlayer;    ///< the player who gets the message
     PlayerId from = kNoPlayer;  ///< the player who acted
     std::uint16_t island = 0;   ///< the founding answers: the computer's city on the island
     std::uint8_t city = 0;
-    PlayerId against = kNoPlayer;  ///< HelpAsked: the enemy
-    std::uint32_t gold = 0;        ///< TributeReceived: the amount
+    PlayerId against = kNoPlayer;                      ///< HelpAsked: the enemy
+    std::uint32_t gold = 0;                            ///< TributeReceived: the amount
+    AllianceRefusal refusal = AllianceRefusal::Trust;  ///< AllianceRefused: why
 };
 
 class Diplomacy {
@@ -145,9 +164,6 @@ public:
     bool set_alliance(const World& world, PlayerId a, PlayerId b, Treaty v, std::uint64_t now_ms);
     /// Adds an event to a's memory about b.
     void add_event(PlayerId a, PlayerId b, DiplomacyEventType type, std::uint64_t now_ms);
-    /// Open1602: as add_event, but an event of that type a already holds about b is only renewed,
-    /// not added a second time.
-    void renew_event(PlayerId a, PlayerId b, DiplomacyEventType type, std::uint64_t now_ms);
     /// Damage player `victim` received from `attacker` (hits on ships, soldiers, buildings).
     void add_damage(PlayerId victim, PlayerId attacker, std::uint32_t damage) noexcept;
     /// Kontor trade worth `gold` between them: friendlier both ways.
@@ -156,11 +172,15 @@ public:
     /// How a feels about b: events, damage, territory, the attitude a
     /// scenario gives a (Player::scenario), tribute and trade. `extra` is tribute being offered
     /// (scaled like the counter). Without `trade` the trade's share is left out (the aggressor's
-    /// targets: trade alone does not spare a rival, tribute and gifts do).
+    /// targets: trade alone does not spare a rival, tribute and gifts do); without `tribute` the
+    /// tribute's (alliances: gold buys none).
     [[nodiscard]] std::int32_t mood(const World& world, PlayerId a, PlayerId b, std::uint32_t extra,
-                                    std::uint64_t now_ms, bool trade = true) const;
+                                    std::uint64_t now_ms, bool trade = true, bool tribute = true) const;
     /// The 5-second decay of the counters of player a: x 255/256.
     void decay(PlayerId a) noexcept;
+    /// Open1602, every 5 seconds: the computers trust the settlers a little more whom they are at
+    /// peace and have lately traded with.
+    void grow_trust(const World& world) noexcept;
 
     [[nodiscard]] std::vector<DiplomacyNotice> take_notices() { return m_notices.take(); }
     /// The messages not taken yet (for the scripts: EventBuffer::since()).
@@ -220,6 +240,9 @@ void pirates_reconsider(World& world);
 /// Carries out a diplomatic action if the panel would allow it: only towards human and computer
 /// players, and only the steps the treaty state offers. Returns whether it was carried out.
 bool apply_diplomacy(World& world, const DiplomacyOrder& order);
+
+/// Open1602: the trust (Relation::trust) a computer wants of an ally, by the game's difficulty.
+[[nodiscard]] std::uint32_t alliance_trust(const World& world) noexcept;
 
 /// Current weight of an event of this type and age.
 [[nodiscard]] std::int32_t diplomacy_event_value(DiplomacyEventType type, std::uint64_t age_ms) noexcept;

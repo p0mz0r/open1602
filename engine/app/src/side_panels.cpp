@@ -143,6 +143,11 @@ bool BuildPanel::moving() const noexcept {
     return c != nullptr && c->demolish && m_tool == Tool::Move;
 }
 
+bool BuildPanel::pipette() const noexcept {
+    const ui::BuildCategory* c = m_menu->category(m_category);
+    return c != nullptr && c->demolish && m_tool == Tool::Pipette;
+}
+
 void BuildPanel::show_tool(Tool tool) {
     for (const ui::BuildCategory& c : m_menu->categories) {
         if (c.demolish) {
@@ -175,8 +180,9 @@ ui::BuildCategory BuildPanel::tools_category(std::int32_t button) const {
     tools.rows.push_back({demolish, tool(Tool::Copy, "open1602:copy", "build.tool.copy"),
                           tool(Tool::Blueprint, "open1602:blueprint", "build.tool.blueprint"),
                           tool(Tool::Move, "open1602:move", "build.tool.move")});
-    // A row holds four icons: the templates above the tools.
-    tools.rows.push_back({tool(Tool::Templates, "open1602:templates", "build.tool.templates")});
+    // A row holds four icons: the templates and the pipette above the tools.
+    tools.rows.push_back({tool(Tool::Templates, "open1602:templates", "build.tool.templates"),
+                          tool(Tool::Pipette, "open1602:pipette", "build.tool.pipette")});
     return tools;
 }
 
@@ -208,6 +214,9 @@ BuildPanel::Action BuildPanel::shown_action(const Available& available) {
     }
     if (moving()) {
         return Action{Action::Kind::Move, 0, 0};
+    }
+    if (pipette()) {
+        return Action{Action::Kind::Pipette, 0, 0};
     }
     if (const auto id = current(available)) {
         return Action{Action::Kind::Pick, *id, 0};
@@ -338,6 +347,18 @@ std::optional<BuildPanel::LastBuilding> BuildPanel::last_building(const Availabl
     return LastBuilding{*id, b->sprite(m_gfx_bauhaus), name_of(*c, at->second)};
 }
 
+std::optional<ui::Rect> BuildPanel::popup_start() const {
+    if (!m_popup) {
+        return std::nullopt;
+    }
+    std::int32_t slot = ui::kPopupSlot;
+    if (const auto picked = m_picked.find(m_popup_category); picked != m_picked.end()) {
+        slot += static_cast<std::int32_t>(picked->second);
+    }
+    const auto r = m_popup->rect_of(slot);
+    return r ? r : m_popup->rect_of(ui::kPopupSlot);
+}
+
 std::optional<std::string> BuildPanel::category_name(std::int32_t button, const std::vector<std::string>& leiste) {
     if (const auto line = bau_help(button, false); line && *line < leiste.size()) {
         return leiste[*line];
@@ -362,6 +383,7 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
                 const auto index = static_cast<std::size_t>(e.id - ui::kPopupSlot);
                 if (c != nullptr && c->demolish) {
                     // The tools' pop-up: the tool picked.
+                    m_picked[m_popup_category] = index;
                     if (const auto tool = m_tools.at(index); tool && static_cast<Tool>(*tool) == Tool::Blueprint) {
                         // A switch: the menu goes back to what is in hand, the copy tool or the
                         // building shown last.
@@ -388,9 +410,10 @@ std::optional<BuildPanel::Action> BuildPanel::mouse(std::int32_t x, std::int32_t
                         action = Action{Action::Kind::Templates, 0, 0};
                     } else if (tool && (static_cast<Tool>(*tool) != Tool::Move || m_moving)) {
                         m_tool = static_cast<Tool>(*tool);
-                        const auto kind = m_tool == Tool::Copy   ? Action::Kind::Copy
-                                          : m_tool == Tool::Move ? Action::Kind::Move
-                                                                 : Action::Kind::Demolish;
+                        const auto kind = m_tool == Tool::Copy      ? Action::Kind::Copy
+                                          : m_tool == Tool::Move    ? Action::Kind::Move
+                                          : m_tool == Tool::Pipette ? Action::Kind::Pipette
+                                                                    : Action::Kind::Demolish;
                         action = Action{kind, 0, 0};
                     }
                 } else if (c != nullptr) {

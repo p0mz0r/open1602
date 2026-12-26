@@ -34,6 +34,38 @@ bool multi_kind(const assets::BuildingType& b) noexcept {
     return b.prod_kind == sim::prod::kHouse || b.kind == sim::kind::kPier;
 }
 
+/// The bridge a dragged road gets over a river: stone for the paved road once the player may build
+/// it, else wood. nullptr if the game's data has none.
+const assets::BuildingType* bridge_for(const assets::BuildingTable& buildings, const assets::BuildingType& road,
+                                       const sim::Player* player) noexcept {
+    if (road.id == sim::id::kRoadStone) {
+        const assets::BuildingType* stone = buildings.by_id(sim::id::kBridgeStone);
+        if (stone != nullptr && (player == nullptr || player->unlocked(stone->infra))) {
+            return stone;
+        }
+    }
+    return buildings.by_id(sim::id::kBridgeWood);
+}
+
+/// The rotation `bridge` gets where a dragged road's step passes, nullopt where the road takes none:
+/// on open straight river it lies across the road, a wooden bridge gives way to a stone one as it lies.
+std::optional<std::uint8_t> bridge_rotation(const sim::IslandMap& map, const assets::BuildingTable& buildings,
+                                            const assets::BuildingType& bridge, const sim::DragStep& step) {
+    if (!map.contains(step.x, step.y)) {
+        return std::nullopt;
+    }
+    const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(step.x), static_cast<std::uint32_t>(step.y));
+    const assets::BuildingType* on = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+    if (on != nullptr && on->kind == sim::kind::kRiver) {
+        return static_cast<std::uint8_t>((step.rotation + 1) & 3);
+    }
+    if (on != nullptr && on->kind == sim::kind::kBridge && on->build_cost.bricks == 0 &&
+        bridge.build_cost.bricks != 0) {
+        return cell.rotation;
+    }
+    return std::nullopt;
+}
+
 /// A well mixed number for a tile (splitmix64 finaliser): the same tile and seed always give the
 /// same number, so a tree keeps its look while the drag is shown.
 std::uint32_t tile_hash(std::uint32_t seed, std::uint16_t island, std::int32_t x, std::int32_t y) noexcept {
@@ -306,9 +338,22 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
     };
     if (const auto line = line_kind(*b); m_drag_start && line) {
         // The original's path search from the drag start to the cursor.
-        for (const sim::DragStep& step : sim::drag_path(world, *m_buildings, spot.island, *line, {start.x, start.y},
-                                                        {spot.x, spot.y}, m_rotation)) {
-            if (order.items.size() < kMaxItems) {
+        const std::vector<sim::DragStep> path =
+            sim::drag_path(world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation);
+        // Open1602: a dragged road gets bridges over rivers. A click has no direction to lay one in.
+        const assets::BuildingType* bridge = *line == sim::DragLine::Road && path.size() > 1
+                                                 ? bridge_for(*m_buildings, *b, world.player(player))
+                                                 : nullptr;
+        for (const sim::DragStep& step : path) {
+            if (order.items.size() >= kMaxItems) {
+                break;
+            }
+            const auto turned = bridge != nullptr
+                                    ? bridge_rotation(world.islands()[spot.island].map, *m_buildings, *bridge, step)
+                                    : std::nullopt;
+            if (turned) {
+                order.items.push_back(sim::BuildItem{bridge->id, step.x, step.y, *turned, 0});
+            } else {
                 order.items.push_back(sim::BuildItem{b->id, step.x, step.y, step.rotation, 0});
             }
         }
@@ -639,6 +684,9 @@ std::optional<sim::MoveOrder> BuildTool::move_order(sim::PlayerId player, const 
 }
 
 std::string BuildTool::describe() const {
+    if (m_mode == Mode::Pipette) {
+        return "pipette (click a building)";
+    }
     if (m_mode == Mode::Move) {
         return m_move ? "move (building " + std::to_string(m_move->type != nullptr ? m_move->type->id : 0) +
                             " in hand, rotation " + std::to_string(m_rotation) + ")"

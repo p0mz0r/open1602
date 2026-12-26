@@ -282,6 +282,7 @@ ui::Panel& OptionsPanel::panel() {
 
 void OptionsPanel::opened() noexcept {
     m_page = Page::Root;
+    m_then_quit = false;
     stop_editing();
     m_renamed = false;
 }
@@ -292,6 +293,7 @@ bool OptionsPanel::back() {
     }
     stop_editing();
     m_renamed = false;
+    m_then_quit = false;
     m_page = Page::Root;
     return true;
 }
@@ -507,13 +509,15 @@ std::vector<OptionsEvent> OptionsPanel::mouse(std::int32_t x, std::int32_t y, bo
                     const std::string name = m_renamed ? m_name : model.slot_names[m_slot];
                     stop_editing();
                     m_renamed = false;
-                    out.push_back(OptionsEvent{OptionsEvent::Kind::Save, m_slot, name});
+                    out.push_back(OptionsEvent{OptionsEvent::Kind::Save, m_slot, name, m_then_quit});
                 } else if (e.id == kLoad) {
                     stop_editing();
                     m_renamed = false;  // the name typed is not kept without saving (U-037)
+                    m_then_quit = false;
                     out.push_back(OptionsEvent{OptionsEvent::Kind::Load, m_slot});
                 } else if (e.id == kQuit) {
                     stop_editing();
+                    m_then_quit = false;
                     out.push_back(OptionsEvent{OptionsEvent::Kind::Quit});
                 }
                 break;
@@ -608,6 +612,15 @@ bool OptionsPanel::wheel(std::int32_t notches, const OptionsModel& model) {
 
 std::optional<std::string> OptionsPanel::help(const std::vector<std::string>& leiste, const OptionsModel& model) {
     const auto id = panel().hovered();
+    if (m_then_quit && m_page == Page::Disk) {
+        // As long as saving ends the game the status bar says so; only what a savegame holds goes first.
+        const std::size_t slot = id && *id >= kSlotFrame && *id < kSlotFrame + 12
+                                     ? m_slot_first + static_cast<std::size_t>(*id - kSlotFrame)
+                                     : model.slot_details.size();
+        if (slot >= model.slot_details.size() || model.slot_details[slot].empty()) {
+            return ui::tr("notice.save_then_quit");
+        }
+    }
     if (!id) {
         return std::nullopt;
     }
@@ -719,7 +732,7 @@ std::optional<OptionsEvent> OptionsPanel::key(int key) {
         if (m_new_slot && !m_name.empty()) {
             // Open1602: a new savegame is saved with its name; a renamed one waits for "Sichern".
             m_renamed = false;
-            return OptionsEvent{OptionsEvent::Kind::Save, m_slot, m_name};
+            return OptionsEvent{OptionsEvent::Kind::Save, m_slot, m_name, m_then_quit};
         }
     } else if (key == 27) {
         m_editing = false;  // the name typed is dropped

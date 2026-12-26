@@ -2,8 +2,8 @@
 //
 // Building and demolishing with the mouse: holds the building the build menu (or the keys) picked
 // and its rotation, and turns a click or a drag into a build or demolish order of the local
-// player. Roads and walls are dragged along a line, fields and squares
-// over a rectangle, houses in rows and blocks and piers along a line (the History
+// player. Roads and walls are dragged along a line, roads with bridges over rivers (Open1602),
+// fields and squares over a rectangle, houses in rows and blocks and piers along a line (the History
 // Edition's „Mehrfachplatzierung“), everything else is placed where the mouse is let go.
 //
 // The copy tool (Open1602, as in later Anno games) takes a piece of the player's own city as a
@@ -14,6 +14,8 @@
 // The move tool (Open1602, as in later Anno games; sim::Rules::moving) picks up one building of the
 // player with a click; it then hangs at the mouse by its middle, turns with the building keys and
 // goes where the next click puts it (sim::MoveOrder).
+//
+// The pipette (Open1602) waits for a click on a building, which the build tool then holds.
 #pragma once
 
 #include <cstdint>
@@ -37,7 +39,7 @@ namespace o1602::app {
 
 class BuildTool {
 public:
-    enum class Mode : std::uint8_t { Off, Build, Demolish, Copy, Move };
+    enum class Mode : std::uint8_t { Off, Build, Demolish, Copy, Move, Pipette };
 
     explicit BuildTool(const assets::BuildingTable& buildings);
 

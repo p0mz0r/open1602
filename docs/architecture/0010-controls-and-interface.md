@@ -131,6 +131,9 @@ more. Each template is a small text file in the folder "templates" of the user's
 players can pass them on; they are never part of a savegame or a multiplayer game. Buildings the
 game does not know (a mod not loaded) are left out when a template is taken.
 
+The sixth entry, beside the templates in the row above the tools, is the pipette of the key C: the
+building under the mouse is tinted, and a click on it puts it in hand to be built again.
+
 **Settings dialogs** (start dialog of a game, window „Einstellungen“)
 
 | Key | Function |
@@ -286,29 +289,46 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 - **LB held is Shift** (keep building, add to the selection, append orders, faster scrolling) and
   picks a button's second meaning. LB tapped alone (let go within half a second, no other button
   meanwhile) has an action of its own: the view, or the building, the other way round.
-- The other buttons press the key of an action, as `keys.cfg` binds it now:
+- The other buttons run an action, whether or not `keys.cfg` binds a key to it:
 
 | Button | Action |
 |---|---|
-| B | cancel, back (Escape) |
-| Y | build menu |
+| B | cancel, back (as Escape, but with nothing to undo it opens no menu: Start does); from the settings in the side panel to the player status |
+| Y / LB+Y | the quick build menu (see below) / the build menu |
 | RB / LB tapped alone or LB+RB | rotate view right / left; while building: rotate building / the other way |
-| LT / RT | zoom out / in, on while held (a step every 200 ms) |
-| D-pad up / down / left / right | goods balance / military mode / ship list / city list |
+| RB / LB tapped in a window with tabs | the next / previous tab |
+| LT / RT | zoom out / in evenly while held; let go at once, by the step of a zoom key |
+| D-pad up / down / left / right | goods balance / military mode / ship list / city list; while building the pointer to the next tile up right / down left / up left / down right, again and again while held |
 | LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
-| Y held | the quick build menu: the left stick points, letting go picks (see below) |
-| Start | game menu |
+| Start | the window "Einstellungen" with save, load and quit, and back |
 | Back / LB+Back | pause / the key overview (F1) |
 | Left stick press / right stick press | jump to the last message / centre on the selection |
 
-The build menu's button (Y by default, wherever the player put `mode_build`) answers its release
-instead of its press, outside of a menu: let go within a quarter of a second it opens the build menu
-as before, held longer it opens the quick build menu (below) at the pointer. While that is open the
-pointer stays and the left stick points at a category (tilted less than half way: the middle);
-letting go of the button picks it (`GamepadMapper`, `PadMotion::quick_build`).
+The quick build menu's button (Y by default, wherever the player put `quick_build`) opens it at the
+pointer at once. While it is open the pointer stays and the left stick points at a category (tilted
+less than half way: the middle). Letting go of the button picks it; only tapped, the menu stays open,
+keeps what the stick pointed at last, and A or the button again picks (also in the pop-up), B closes (`GamepadMapper`,
+`PadPlace::Ring`). The build menu's button (`mode_build`) answers its release outside of a menu: let
+go within a quarter of a second it opens the build menu, held longer the quick build menu.
 
-The D-pad's next button is the nearest clickable widget of a `ui::Form` or `ui::Panel` in that
-direction (sideways counting twice); the windows tell where theirs are when they see the mouse
+In windows, menus and the pop-up of a category the left stick, once back in its middle, steps from
+button to button as the D-pad does (`PadMotion::step`), again and again while tilted. With A held it
+moves the pointer freely, so that a slider's knob can be dragged; its step target is the knob. A
+window without buttons leaves the stick the pointer.
+
+While the controller steps, the button it is on has a yellow frame and the pointer is hidden; a move
+of the mouse brings the pointer back. A window opens on its button at the top left (the tab shown,
+where that is a tab), a question on "Nein", the pop-up of a category on the building picked there last; back in a window
+left before, the pointer goes back to its button there (`app::PadTrail`, `Hud::window_id`).
+
+On the map the controller shows what A would select: yellow corners around a unit, a building's tiles
+tinted. A stick is less exact than a mouse, so a unit close by counts too where there is nothing else to
+click. With own units selected A orders where there is nothing to select, as X does everywhere; B
+deselects.
+
+The D-pad's next button is the next clickable widget of a `ui::Form` or `ui::Panel` in that direction:
+up and down the nearest row, then the button least to the side; left and right the same row first.
+The windows tell where theirs are when they see the mouse
 (`ui::pointer_targets`), so every window has it without code of its own. On the Steam Deck SDL opens
 Steam's keyboard while a name or a chat line is typed.
 

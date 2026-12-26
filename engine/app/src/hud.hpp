@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -72,6 +73,7 @@ public:
             Move,          ///< build mode, the move tool (Open1602)
             Blueprint,     ///< blueprint mode on or off (Open1602)
             Templates,     ///< build mode, the copy tool, and the templates' list (Open1602)
+            Pipette,       ///< build mode, the pipette (Open1602)
             TurnBuilding,  ///< the building to place by `step` quarters
             ToolOff,       ///< another mode: no building tool
             OrientToRoad,  ///< buildings with a door turn to the road (`step` 1) or not (0)
@@ -155,7 +157,11 @@ public:
         }
     }
     /// Text of the status line when the mouse is on no gadget (the build tool's report).
-    void set_status(std::string text) { m_status = std::move(text); }
+    /// `notice`: a message shown for a few seconds, not what lies under the mouse.
+    void set_status(std::string text, bool notice = false) {
+        m_status = std::move(text);
+        m_status_notice = notice;
+    }
     /// The texts of Text.cod the windows show, null before they are loaded.
     [[nodiscard]] const assets::TextTable* texts() const noexcept { return m_texts ? &*m_texts : nullptr; }
     /// The view rotation for the compass, 0..3.
@@ -325,6 +331,10 @@ public:
     bool open_quick_build(std::int32_t x, std::int32_t y);
     [[nodiscard]] bool quick_build_open() const noexcept { return m_quick.is_open(); }
     void close_quick_build() noexcept { m_quick.close(); }
+    /// The pop-up of a category picked in the quick build menu is open.
+    [[nodiscard]] bool quick_build_popup() const noexcept {
+        return !m_editing && m_mode == kModeBuild && m_build && m_build->popup_floating();
+    }
     /// Aims in the open menu: at the mouse's place, or at a part (QuickBuildRing::part_of_stick).
     void quick_build_aim_at(std::int32_t x, std::int32_t y) { m_quick.aim_at(x, y); }
     void quick_build_aim(std::int32_t part) { m_quick.aim(part); }
@@ -346,6 +356,7 @@ public:
     /// answer comes as Action::Answer from mouse() or answer().
     void ask(std::string question) {
         m_question = std::move(question);
+        ++m_question_number;
         m_choices.clear();
         m_modal_press = ModalPress::None;
     }
@@ -362,14 +373,20 @@ public:
         std::optional<sim::BannerId> banner;
     };
     /// A question over the map with one button per option; the answer comes as Action::Answer with
-    /// `step` the index of the option (Enter and Escape choose the first).
-    void ask_choice(std::string question, std::vector<ChoiceOption> options) {
+    /// `step` the index of the option (Enter chooses the first, Escape the option `escape`).
+    void ask_choice(std::string question, std::vector<ChoiceOption> options, std::size_t escape = 0) {
         m_question = std::move(question);
+        ++m_question_number;
         m_choices = std::move(options);
+        m_escape_choice = escape;
         m_modal_press = ModalPress::None;
     }
     [[nodiscard]] bool choosing() const noexcept { return m_question.has_value() && !m_choices.empty(); }
     [[nodiscard]] std::size_t choice_count() const noexcept { return m_choices.size(); }
+    [[nodiscard]] std::size_t escape_choice() const noexcept { return m_escape_choice; }
+    /// The savegames of the side panel's settings, where a game is saved and loaded; with
+    /// `then_quit` the next game saved there ends the game.
+    std::optional<Action> open_savegames(bool then_quit = false);
     /// The key overview over the map (F1, ADR 0010) in pages with tabs, as in the History Edition.
     /// A click on a tab turns to its page, any other click closes it.
     void show_help(std::array<KeyHelpPage, kKeyHelpPages> pages) {
@@ -387,6 +404,17 @@ public:
     [[nodiscard]] bool modal() const noexcept {
         return m_question.has_value() || m_help.has_value() || m_display_open || m_goods_open || m_relations_open;
     }
+    /// The menu or window the controller works on, as a number of its own (each screen of the menus
+    /// has one); 0: the map.
+    [[nodiscard]] std::uint32_t window_id() const noexcept;
+    /// The middle of the button a window that opened starts with for the controller: of a question
+    /// "Nein" (it may mean war), else the one at the top left.
+    [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_first_target();
+    /// The controller steps from button to button: the one it is on gets a frame, in place of the
+    /// pointer. `on` every frame.
+    void set_pad_steps(bool on) noexcept { m_pad_steps = on; }
+    /// The button with the frame now.
+    [[nodiscard]] std::optional<ui::Rect> pad_target() const;
     /// The window "Warenbilanz" over the map (goods_window.hpp): opened, or closed when open.
     void toggle_goods() noexcept {
         m_goods_open = !m_goods_open && m_goods != nullptr;
@@ -503,6 +531,10 @@ public:
         }
         return m_display_model.settings;
     }
+    /// The row of the installation or the language clicked in the window "Einstellungen" since the last call.
+    [[nodiscard]] std::optional<DisplayMenu::Item> take_installation_request() noexcept {
+        return std::exchange(m_installation_request, std::nullopt);
+    }
     void close_help() noexcept { m_help.reset(); }
     /// Closes the build menu's pop-up of a category (public buildings ...); false if none was open.
     bool close_build_popup() noexcept {
@@ -518,6 +550,12 @@ public:
     void release_textures() { m_renderer->release_textures(); }
     /// The packages' icons changed (ui::set_package_icons()): their pictures are read again.
     void forget_package_icons() { m_renderer->forget_package_icons(); }
+    /// What draws the sprites of sheet ui::kMadePictures (the fields on a farm's button).
+    void set_pictures(std::function<render::IconPixels(std::int32_t gfx)> pictures) {
+        m_renderer->set_pictures(std::move(pictures));
+    }
+    /// The key that plants a farm's fields, for its button's help line (PanelContext::plant_key).
+    void set_plant_key(std::function<std::string()> key) { m_plant_key = std::move(key); }
     /// The render device was lost and the renderer made again: the frame draws with the new one
     /// (release_textures() went before the old one did).
     void set_renderer(SDL_Renderer* renderer) noexcept {
@@ -769,11 +807,13 @@ private:
     std::vector<std::string> m_meldung;  ///< Text.cod [MELDUNG]
     const MessageTable* m_messages = &MessageTable::original();
     std::string m_status;
+    bool m_status_notice = false;  ///< m_status is a message (set_status)
     std::uint8_t m_rotation = 0;
     std::uint8_t m_building_rotation = 0;
     std::int32_t m_mode = kModeInfo;  ///< the original starts in the info mode
     std::unique_ptr<BuildPanel> m_build;
     QuickBuildRing m_quick;
+    bool m_pad_steps = false;  ///< set_pad_steps
     std::unique_ptr<InfoPanel> m_info;
     BuildPanel::Available m_available;
     Resources m_resources;
@@ -840,6 +880,7 @@ private:
     DisplayModel m_display_model;
     bool m_display_open = false;
     bool m_display_changed = false;
+    std::optional<DisplayMenu::Item> m_installation_request;
     /// Top left of the window "Einstellungen" on the screen (centred on the map).
     [[nodiscard]] ui::Rect display_rect() const;
     [[nodiscard]] ui::Rect keys_rect() const;
@@ -893,6 +934,7 @@ private:
     std::vector<std::uint8_t> m_goods_parchment;  ///< its ground, RGBA (parchment.hpp)
     std::uint8_t m_goods_shadow = 0;
     bool m_goods_trend = true;
+    std::function<std::string()> m_plant_key;
     /// The window "Warenbilanz" on the screen (centred on the map).
     [[nodiscard]] ui::Rect goods_rect() const;
     std::unique_ptr<RelationsWindow> m_relations;
@@ -914,6 +956,7 @@ private:
     std::int32_t m_tutor_arrows_x = 0;  ///< TUTOR.GAD: the scroll arrows' left edge
     std::int32_t m_tutor_line = 0;      ///< first line of its text shown
     std::optional<std::string> m_question;
+    std::uint32_t m_question_number = 0;  ///< counts the questions asked (window_id: each is a window of its own)
     std::optional<std::array<KeyHelpPage, kKeyHelpPages>> m_help;
     std::size_t m_help_page = 0;
     /// Where the left button went down while the question or the key overview was shown: they
@@ -921,6 +964,7 @@ private:
     enum class ModalPress : std::uint8_t { None, Yes, No, Elsewhere };
     ModalPress m_modal_press = ModalPress::None;
     std::vector<ChoiceOption> m_choices;  ///< the options of ask_choice(), empty for yes and no
+    std::size_t m_escape_choice = 0;      ///< the option Escape takes
     /// The window of the question (ask, ask_choice), built as Open1602's other windows (the
     /// settings of a game): a heading, a button per answer, a field of a banner's colour beside it.
     ui::Form m_question_form;
@@ -935,6 +979,7 @@ private:
     void draw_mission(const sim::World& world);
     /// The quick build menu over the map, if open.
     void draw_quick_build(const BuildPanel::Available& available);
+    void draw_pad_target();
     void draw_help();
     /// The key overview's window and the tab of page `page` in it, for drawing and clicks.
     [[nodiscard]] ui::Rect help_box() const;

@@ -23,6 +23,7 @@
 #include "catchment_view.hpp"
 #include "command_sink.hpp"
 #include "event_presenter.hpp"
+#include "game_folder_dialog.hpp"
 #include "game_sound.hpp"
 #include "game_state.hpp"
 #include "gamepad_input.hpp"
@@ -118,7 +119,8 @@ public:
     /// made if it is missing.
     [[nodiscard]] static std::filesystem::path own_scenario_folder();
 
-    /// What starts the new version once run() has returned: "Restart now" after an update.
+    /// What starts the program again once run() has returned: "Restart now" after an update or a
+    /// change of the installation.
     struct Restart {
         std::filesystem::path program;
         std::vector<std::string> arguments;
@@ -214,6 +216,13 @@ private:
     /// Saves the game into a slot of the savegame list and names it there (slots.cfg, the panel,
     /// the menu).
     annokit::core::Status save_slot(std::size_t slot, std::string name);
+    /// The answers to "Ende", in the order of the question's buttons.
+    enum class QuitChoice : std::uint8_t { KeepAsLastGame, SaveInSlot, Discard, Stay };
+    void answer_quit_game(QuitChoice choice);
+    /// Keeps the game as lastgame; if that fails, says so in the status bar and returns false.
+    bool keep_last_game();
+    /// The end of the game without saving: its score sheet, then the menu (or the program ends).
+    void leave_game();
     /// Names a slot whose file was just written: slots.cfg, the panel and the menu.
     void remember_slot(std::size_t slot, std::string name, std::uint8_t humans);
     /// Human players in the game now (the savegame list shows them).
@@ -316,6 +325,16 @@ private:
     void handle_update(MainMenu& menu, UpdateMenu::Event::Kind action);
     /// The answer to one of the updates' questions; false if no such question was asked.
     bool answer_update_question(std::int32_t step);
+    /// Whether the settings may change the installation now: from the main menu alone, because
+    /// Open1602 starts again with it (viewer_installation.cpp).
+    [[nodiscard]] bool installation_changeable() const;
+    /// What the settings' rows "Anno 1602 folder" and "Language" asked for, and the folder dialog's
+    /// answer (each frame of the main menu).
+    void apply_installation();
+    /// The answer to a question of these rows; false if no such question was asked.
+    bool answer_installation_question(std::int32_t step);
+    /// Ends this run and starts the program again, as `why` says in the log.
+    void restart_program(const char* why);
     /// The end screen of a decided game, when it is due (EventPresenter::end_screen_due). Called
     /// every frame the game runs.
     void check_end_screen(std::uint64_t now);
@@ -330,6 +349,8 @@ private:
     /// The window of the templates: what was asked in it, saved, renamed, deleted or taken into
     /// the copy tool's hand.
     void update_template_window();
+    /// The pipette: tints the building a click at `spot` would take.
+    void preview_pipette(const BuildTool::Spot& spot);
     /// The move tool at `spot`: the building it would pick up, or the one in hand drawn where it
     /// would go and taken off its old place, with the status line. Every tile changed in the map
     /// goes to `keep` first, which puts it back after drawing.
@@ -815,6 +836,9 @@ private:
     void draw_stock_notes();
     /// Volcano fire and lava of the current game time (m_effects).
     void collect_effects();
+    /// What is drawn: the box of the screen's corners in world tiles (also beyond the map's edge),
+    /// widened by a few tiles for tall pictures and high ground.
+    [[nodiscard]] render::TileBox drawn_tiles() const;
     /// Townsfolk, sea creatures and jugglers of the game time since the last frame.
     void update_ambient();
 
@@ -1132,11 +1156,18 @@ private:
     bool m_update_offered = false;  ///< the newer version found at the start was offered once
     std::string m_update_notice;    ///< what the last action of the screen "Updates" did
     std::optional<Restart> m_restart;
-    AppSettings m_app_settings;              ///< settings.cfg in the user's data folder
-    SaveSlots m_slots;                       ///< names of the savegames of the panel DISK
-    std::uint64_t m_slots_revision = 0;      ///< counts the changes of m_slots
-    std::uint64_t m_slots_shown = 0;         ///< the revision the menu has
-    const MainMenu* m_slots_menu = nullptr;  ///< the menu that has it
+    /// Which question about the installation waits for its answer.
+    enum class InstallationQuestion : std::uint8_t { None, UseFolder, ChooseAgain, Language };
+    InstallationQuestion m_installation_question = InstallationQuestion::None;
+    std::shared_ptr<FolderPick> m_folder_pick;                ///< the folder dialog while it is open
+    std::filesystem::path m_folder_tried;                     ///< where the folder dialog starts again
+    std::optional<assets::GameDirectory> m_new_installation;  ///< waits for "Restart now"
+    std::vector<std::string> m_language_options;              ///< of the question for the language
+    AppSettings m_app_settings;                               ///< settings.cfg in the user's data folder
+    SaveSlots m_slots;                                        ///< names of the savegames of the panel DISK
+    std::uint64_t m_slots_revision = 0;                       ///< counts the changes of m_slots
+    std::uint64_t m_slots_shown = 0;                          ///< the revision the menu has
+    const MainMenu* m_slots_menu = nullptr;                   ///< the menu that has it
     std::size_t m_sprites_drawn = 0;
     std::size_t m_batches_drawn = 0;  ///< draw calls of the map's sprites in the last frame (FB-7)
     BuildTool m_tool;
@@ -1189,7 +1220,7 @@ private:
     /// The status line under the mouse, worked out when the mouse moves or 10 times a second
     /// (FB-1: it picks the unit under the mouse).
     std::string m_tile_status;
-    render::TileBox m_drawn_tiles;  ///< what may be on screen, from update_ambient (FB-9, FB-10)
+    render::TileBox m_drawn_tiles;  ///< drawn_tiles() of the last frame (FB-9, FB-10)
     std::uint64_t m_tile_status_ms = 0;
     std::pair<double, double> m_tile_status_mouse{-1.0, -1.0};
     /// The videos (after the window and the sound); plays none without videos.

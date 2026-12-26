@@ -328,6 +328,43 @@ TEST_CASE("money: taxes and running costs") {
     CHECK(sim::running_cost(town.world, town.buildings, city) == 10);
     const sim::City stranger = city;
     CHECK(sim::running_cost(town.world, town.buildings, stranger) == 0);
+    // One player's cities alone: the same for the owner, nothing for anybody else.
+    CHECK(sim::running_costs(town.world, town.buildings, city.owner)[0] == 10);
+    CHECK(sim::running_costs(town.world, town.buildings, static_cast<sim::PlayerId>(city.owner + 1))[0] == 0);
+}
+
+TEST_CASE("world: the production entries of an island follow adding, removing and replacing") {
+    sim::World world;
+    const auto entry = [](std::uint16_t island, std::uint16_t x) {
+        sim::Production p;
+        p.island = island;
+        p.x = x;
+        return p;
+    };
+    // The columns of the island's entries, in the order of their index.
+    const auto columns = [&](std::uint16_t island) {
+        std::vector<int> xs;
+        for (const std::uint64_t slot : world.island_productions(island)) {
+            const sim::Production& p = world.productions()[slot & 0xFFFF'FFFFU];
+            CHECK(p.used);
+            CHECK(p.island == island);
+            xs.push_back(p.x);
+        }
+        return xs;
+    };
+    world.set_productions({entry(2, 5), entry(0, 1), entry(2, 6)}, {});
+    CHECK((columns(0) == std::vector<int>{1}));
+    CHECK(columns(1).empty());
+    CHECK((columns(2) == std::vector<int>{5, 6}));
+    world.set_production(entry(2, 6));  // replaced, not added
+    world.set_production(entry(1, 9));
+    CHECK((columns(2) == std::vector<int>{5, 6}));
+    CHECK((columns(1) == std::vector<int>{9}));
+    CHECK(world.remove_production(2, 5, 0).has_value());
+    CHECK((columns(2) == std::vector<int>{6}));
+    world.set_production(entry(1, 7));  // takes the freed slot 0, before the entry in slot 3
+    CHECK((columns(1) == std::vector<int>{7, 9}));
+    CHECK((columns(2) == std::vector<int>{6}));
 }
 
 TEST_CASE("world: cities are found by island and number after adding, removing and replacing (TB-21)") {

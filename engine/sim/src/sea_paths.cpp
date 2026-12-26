@@ -274,24 +274,36 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
     }
     const std::int32_t x0 = r.start_x - r.radius + r.shift_x;
     const std::int32_t y0 = r.start_y - r.radius + r.shift_y;
-    const auto cells = static_cast<std::size_t>(size) * static_cast<std::size_t>(size);
+    // A border of blocked cells goes round the window, so the search needs no bounds checks.
+    const std::int32_t stride = size + 2;
+    const auto cells = static_cast<std::size_t>(stride) * static_cast<std::size_t>(stride);
     m_cost.assign(cells, kInfinite);
-    m_state.assign(cells, 0);
+    m_state.assign(cells, kBlocked);
     m_class.assign(cells, 0);
     const auto inside = [&](std::int32_t x, std::int32_t y) {
         return x >= x0 && y >= y0 && x < x0 + size && y < y0 + size;
     };
     const auto at = [&](std::int32_t x, std::int32_t y) {
-        return static_cast<std::size_t>(y - y0) * static_cast<std::size_t>(size) + static_cast<std::size_t>(x - x0);
+        return static_cast<std::size_t>(y - y0 + 1) * static_cast<std::size_t>(stride) +
+               static_cast<std::size_t>(x - x0 + 1);
+    };
+    const auto column = [&](std::size_t cell) {
+        return static_cast<std::int32_t>(static_cast<std::uint32_t>(cell) % static_cast<std::uint32_t>(stride)) - 1 +
+               x0;
+    };
+    const auto row = [&](std::size_t cell) {
+        return static_cast<std::int32_t>(static_cast<std::uint32_t>(cell) / static_cast<std::uint32_t>(stride)) - 1 +
+               y0;
     };
     if (!inside(r.start_x, r.start_y)) {
         return course;
     }
-    for (std::int32_t y = y0; y < y0 + size; ++y) {
-        for (std::int32_t x = x0; x < x0 + size; ++x) {
-            if (!sea.sailable(x, y)) {
-                m_state[at(x, y)] = kBlocked;
-            }
+    const std::int32_t world_x1 = std::min(x0 + size, static_cast<std::int32_t>(sea.width()));
+    const std::int32_t world_y1 = std::min(y0 + size, static_cast<std::int32_t>(sea.height()));
+    for (std::int32_t y = std::max(y0, 0); y < world_y1; ++y) {
+        const std::uint8_t* water = sea.row(static_cast<std::uint32_t>(y));
+        for (std::int32_t x = std::max(x0, 0); x < world_x1; ++x) {
+            m_state[at(x, y)] = water[x] != 0 ? std::uint8_t{0} : kBlocked;
         }
     }
     // Water near hostile towers first; the ships close by are marked over it.
@@ -367,8 +379,8 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
             continue;
         }
         m_state[n.cell] |= kVisited;
-        const auto cx = static_cast<std::int32_t>(n.cell % static_cast<std::size_t>(size)) + x0;
-        const auto cy = static_cast<std::int32_t>(n.cell / static_cast<std::size_t>(size)) + y0;
+        const std::int32_t cx = column(n.cell);
+        const std::int32_t cy = row(n.cell);
         if (n.cell != start && r.goal && r.goal(cx, cy)) {
             goal = n.cell;
             break;
@@ -381,12 +393,7 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
             }
         }
         for (const std::uint8_t dir : kOrder) {
-            const std::int32_t nx = cx + step_x(dir);
-            const std::int32_t ny = cy + step_y(dir);
-            if (!inside(nx, ny)) {
-                continue;
-            }
-            const std::size_t nc = at(nx, ny);
+            const std::size_t nc = at(cx + step_x(dir), cy + step_y(dir));
             if ((m_state[nc] & (kBlocked | kVisited)) != 0) {
                 continue;
             }
@@ -456,9 +463,7 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
         }
         const auto dir = static_cast<std::uint8_t>(from - 1U);
         dirs.push_back(dir);
-        const auto cx = static_cast<std::int32_t>(cell % static_cast<std::size_t>(size)) + x0;
-        const auto cy = static_cast<std::int32_t>(cell / static_cast<std::size_t>(size)) + y0;
-        cell = at(cx - step_x(dir), cy - step_y(dir));
+        cell = at(column(cell) - step_x(dir), row(cell) - step_y(dir));
     }
     std::reverse(dirs.begin(), dirs.end());
     std::int32_t x = r.start_x;

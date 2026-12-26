@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -883,6 +884,9 @@ public:
     /// Index into productions() of that building.
     [[nodiscard]] std::optional<std::uint32_t> production_index(std::uint16_t island, std::uint16_t x,
                                                                 std::uint16_t y) const;
+    /// The used entries of productions() on that island in the order of their index, which is in the
+    /// low 32 bits of each value.
+    [[nodiscard]] std::span<const std::uint64_t> island_productions(std::uint16_t island) const noexcept;
     /// Adds or replaces the state of the building at (p.island, p.x, p.y). A new entry takes a
     /// free slot if there is one.
     void set_production(const Production& p);
@@ -980,6 +984,7 @@ private:
     std::vector<CostBuilding> m_cost_buildings;
     std::unordered_map<std::uint64_t, std::uint32_t> m_house_index;       ///< key: island, y, x
     std::unordered_map<std::uint64_t, std::uint32_t> m_production_index;  ///< key: island, y, x
+    std::vector<std::uint64_t> m_island_productions;                      ///< island << 32 | index, sorted
     std::vector<std::uint32_t> m_free_productions;                        ///< free slots, reused last first
     std::vector<Cell> m_cells;
     std::vector<Mission> m_missions;

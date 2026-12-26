@@ -7,6 +7,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <utility>
 #include <vector>
 
 #include "o1602/ui/panel.hpp"
@@ -17,7 +19,28 @@ namespace o1602::ui {
 void begin_pointer_targets(std::int32_t screen_x, std::int32_t screen_y) noexcept;
 /// A clickable part `rect` of a window that sees the mouse at (x, y), both in its region's pixels.
 void add_pointer_target(std::int32_t x, std::int32_t y, const Rect& rect);
+/// Something lies over `rect` of the screen: targets added after this with their middle there are
+/// left out, until the next begin_pointer_targets().
+void cover_pointer_targets(const Rect& rect) noexcept;
 /// The targets since the last begin_pointer_targets(), each once.
 [[nodiscard]] const std::vector<Rect>& pointer_targets() noexcept;
+
+/// The target at (x, y): the smallest of those there (a button on a row).
+[[nodiscard]] std::optional<Rect> pointer_target_at(std::int32_t x, std::int32_t y,
+                                                    const std::vector<Rect>& targets) noexcept;
+
+/// A tab of a window, from left to right: a target the controller's shoulder buttons click too.
+struct PointerTab {
+    Rect rect;
+    bool selected = false;  ///< its page is shown
+};
+/// As add_pointer_target(), for a tab.
+void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool selected);
+/// The middle of the tab after (`forward`) or before the one shown, round at the ends; nothing
+/// without tabs since the last begin_pointer_targets().
+[[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> next_pointer_tab(bool forward) noexcept;
+/// The middle of the target a window opens with for the controller: the one at its top left, of its
+/// tabs the one shown.
+[[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> first_pointer_target() noexcept;
 
 }  // namespace o1602::ui

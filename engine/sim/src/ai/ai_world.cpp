@@ -132,8 +132,10 @@ std::uint32_t Engine::supply(const City& c, std::uint8_t ware) const {
     }
     const IslandMap& map = island_of(c.island).map;
     std::uint64_t sum = 0;
-    for (const Production& pr : m_world.productions()) {
-        if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+    // ai::View answers for a rival's city before it comes here.
+    for (const std::uint64_t slot : m_world.island_productions(c.island)) {  // ai-view: eigen: the city's workshops
+        const Production& pr = m_world.productions()[static_cast<std::uint32_t>(slot)];
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);

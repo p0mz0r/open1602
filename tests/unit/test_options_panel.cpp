@@ -11,6 +11,7 @@
 
 #include "o1602/assets/gad.hpp"
 #include "o1602/assets/text_table.hpp"
+#include "o1602/ui/localization.hpp"
 #include "o1602/ui/text_caret.hpp"
 
 using namespace o1602;
@@ -327,6 +328,79 @@ TEST_CASE("options panel: the last game in the first slot loads but is never nam
     REQUIRE(events.size() == 1);
     CHECK(events[0].kind == OptionsEvent::Kind::Save);
     CHECK(events[0].value == 1);
+}
+
+TEST_CASE("options panel: only a game saved right after \"Ende\" quits") {
+    Options o;
+    OptionsModel model;
+    model.slot_names = {"lastgame", "Mine", ""};
+    model.reserved_slots = 1;
+    const auto save = [&] {
+        o.panel.refresh(model);
+        o.click(48062, model);
+        o.panel.refresh(model);
+        const auto events = o.click(48011, model);  // "Sichern"
+        REQUIRE(events.size() == 1);
+        CHECK(events[0].kind == OptionsEvent::Kind::Save);
+        return events[0].then_quit;
+    };
+    o.panel.opened();
+    o.panel.open_savegames(true);
+    CHECK(save());
+
+    // A new savegame, saved with Enter.
+    o.panel.refresh(model);
+    o.click(48063, model);
+    o.panel.type("New");
+    const auto entered = o.panel.key(13);
+    REQUIRE(entered.has_value());
+    CHECK(entered->then_quit);
+
+    // Escape, the mode entered again, "Laden" and "Ende" call it off.
+    CHECK(o.panel.back());
+    o.panel.open_savegames();
+    CHECK(!save());
+    o.panel.open_savegames(true);
+    o.panel.opened();
+    o.panel.open_savegames();
+    CHECK(!save());
+    for (const std::int32_t button : {48012, 48013}) {
+        o.panel.open_savegames(true);
+        o.panel.refresh(model);
+        CHECK(o.click(button, model).size() == 1);
+        CHECK(!save());
+    }
+}
+
+TEST_CASE("options panel: the status bar says that saving quits only as long as it does") {
+    Options o;
+    OptionsModel model;
+    model.slot_names = {"lastgame", "Mine", ""};
+    model.slot_details = {"", "Anna, 1:00", ""};
+    model.reserved_slots = 1;
+    const std::string hint = ui::tr("notice.save_then_quit");
+    const std::vector<std::string> leiste(256, "line");
+    o.panel.opened();
+    o.panel.open_savegames(true);
+    o.panel.refresh(model);
+    CHECK(o.panel.help(leiste, model) == hint);  // the mouse elsewhere
+    CHECK(o.answers(48063, model));
+    CHECK(o.panel.help(leiste, model) == hint);  // a free slot
+    CHECK(o.answers(48062, model));
+    CHECK(o.panel.help(leiste, model) == "Anna, 1:00");
+
+    // Back by Escape, the right mouse button or B, then the savegames as usual.
+    CHECK(o.panel.back());
+    CHECK(o.panel.help(leiste, model) != hint);
+    o.panel.open_savegames();
+    o.panel.refresh(model);
+    CHECK(o.answers(48063, model));
+    CHECK(o.panel.help(leiste, model) == "line");
+
+    // Another mode and the settings again.
+    o.panel.open_savegames(true);
+    o.panel.opened();
+    CHECK(o.panel.help(leiste, model) != hint);
 }
 
 TEST_CASE("options panel: voice messages and videos per kind") {

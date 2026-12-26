@@ -65,7 +65,7 @@ double ms_since(Clock::time_point start) {
 /// core do not inflate (BT-4); nothing where it is not available or too coarse (Windows counts
 /// thread time in scheduler quanta).
 std::optional<double> thread_cpu_us() {
-#if defined(CLOCK_THREAD_CPUTIME_ID)
+#if !defined(_WIN32) && defined(CLOCK_THREAD_CPUTIME_ID)
     timespec t{};
     if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) == 0) {
         return static_cast<double>(t.tv_sec) * 1e6 + static_cast<double>(t.tv_nsec) / 1e3;
