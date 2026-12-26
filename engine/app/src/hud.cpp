@@ -1038,6 +1038,14 @@ std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
     return mode == kModeBuild ? build_tool_action() : std::optional<Action>(Action{Action::Kind::ToolOff});
 }
 
+std::optional<Hud::Action> Hud::open_savegames(bool then_quit) {
+    auto a = set_mode(kModeOptions);
+    if (m_options) {
+        m_options->open_savegames(then_quit);
+    }
+    return a;
+}
+
 ui::Rect Hud::layout(std::int32_t width, std::int32_t height, double ui_scale) {
     // The menus fill the window as far as they fit: the smaller of the two scales (the original:
     // width / 1024). The frame around the map takes the interface's scale, never larger.
@@ -1963,15 +1971,9 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
                 m_display_open = false;
                 break;
             case DisplayMenu::Result::Save:
-            case DisplayMenu::Result::Load: {
-                // The savegames of the side panel's settings, where a game is saved and loaded.
+            case DisplayMenu::Result::Load:
                 m_display_open = false;
-                auto a = set_mode(kModeOptions);
-                if (m_options) {
-                    m_options->open_savegames();
-                }
-                return a;
-            }
+                return open_savegames();
             case DisplayMenu::Result::Quit:
                 m_display_open = false;
                 m_option_events.push_back(OptionsEvent{OptionsEvent::Kind::Quit});
@@ -2741,7 +2743,8 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_options->refresh(m_options_model);
         m_renderer->draw(m_options->panel().draw(m_renderer->fonts(s)), m_regions.side_panel.x, m_regions.side_panel.y,
                          s);
-        if (const auto text = m_options->help(m_leiste, m_options_model)) {
+        // A message ("Saving failed") goes before the help of the row still under the mouse.
+        if (const auto text = m_options->help(m_leiste, m_options_model); text && !m_status_notice) {
             status = *text;
         }
     }
