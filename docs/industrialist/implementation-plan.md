@@ -23,10 +23,10 @@ Each numbered step is a separate review and measurement boundary. Split independ
 
 ## Continuation (2026-12-26)
 
-**Start here.** No worker or game is running. `origin/main` is merged locally (`32c7a539`), **not pushed**: alone it costs residents and brings more collapses. The cause is found and a fix written and measured, waiting for the owner's OK ([upstream merge](upstream-merge.md)). Next, in this order:
+**Start here.** No worker or game is running. The merge of `origin/main` (`32c7a539`) and the cost cutting fix are pushed to the fork ([upstream merge](upstream-merge.md)). Upstream took the same fix (issue #1117, PR #1118, merged). Next, in this order:
 
-1. **Decide on the cost cutting fix.** Upstream's rule (#1051) tore down ore mines before their smelter came and switched off tobacco the city sold. With the fix for all Improved computers the Industrialist's collapses go from 12 to 2 of 32 seats; without Industrialists it may cost some residents (-291 ± 292). Limited to the Industrialist it fails (9). After an OK: commit, both AI checks, push, tell upstream.
-2. **Let the giant capital grow past minute 840.** `district_growth_allowed` most likely refuses growth while any good of the residents is short, and the step that would order more processing and crops comes after that check. First log which check refuses, then let the capital order what is missing while housing waits. Also consider letting the second city grow when the capital is held by goods. Evidence and open points: [giant capital](giant-capital.md).
+1. **Commit the capital supply change**, after the owner's OK. It ends the giant capital's growth stop: 619 houses instead of 436 at minute 1,200, no visible harm on normal maps ([capital supply](capital-supply.md)). It is in the working tree with its test.
+2. **Weapon workshop loop.** Improved computers order a cannon foundry or musket maker and the cost cutting tears it down minutes later: 3,805 times in 32 upstream games. Point 3 of issue #1117, waits for the maintainer's view.
 3. **Still deferred:** cutting costs in the home and largest city, and emergency recruiting over budget.
 
 Wood hold is closed: both versions archived, only the report merged ([wood hold](wood-hold.md)).

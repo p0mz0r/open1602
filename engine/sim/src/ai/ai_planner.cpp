@@ -2921,6 +2921,9 @@ bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
             return false;
         }
     }
+    if (growth == Growth::Supply) {
+        return industrialist && here == capital;
+    }
     const auto& classes = m_buildings.resident_classes();
     for (std::size_t k = 0; k < classes.size() && k < capital->inhabitants.size(); ++k) {
         if (capital->inhabitants[k] == 0) {
@@ -2976,7 +2979,13 @@ bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
     const auto smiths = r.slots[kSlotToolsmith].count;
     const auto visit = visit_budget(p);
     const bool home = &c == home_city(p);
-    if (p.budget < visit / 2 || food_short(c) || !district_growth_allowed(p)) {
+    if (p.budget < visit / 2 || food_short(c)) {
+        return false;
+    }
+    // Goods its people lack hold the houses, not the producers of those goods: behind the same
+    // check a capital short of cloth never ordered more and stopped growing for good.
+    const bool grows = district_growth_allowed(p);
+    if (!grows && !district_growth_allowed(p, Growth::Supply)) {
         return false;
     }
     Budget budget = gold_budget(p);
@@ -3096,7 +3105,7 @@ bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
     }
     // A rolling target independent of the last stage's order. Bound the number
     // still waiting to rise, and check satisfaction and goods before every house.
-    const bool ready = fed && pioneers < batch && pioneers * 8 <= houses && residents_ready(c);
+    const bool ready = grows && fed && pioneers < batch && pioneers * 8 <= houses && residents_ready(c);
     if (ready) {
         (void)need_houses(p, houses + batch);
     }

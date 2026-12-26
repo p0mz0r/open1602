@@ -4,8 +4,8 @@
 
 **Verdict.** The merge alone costs residents and brings more collapses in games with Industrialists. The cause is
 upstream's cost cutting before debt (`0c518115`, #1051), and a small fix removes it: the Industrialist's collapses go
-from 12 to 2 of 32 seats, and residents are back at the old rules' level. The merge is a local commit, not pushed. The
-fix waits for the owner's decision.
+from 12 to 2 of 32 seats, and residents are back at the old rules' level. Both are pushed to
+the fork, and upstream took the fix (#1117, #1118).
 
 ## The cause and the fix
 
@@ -81,9 +81,12 @@ rules were tried, so one standing out is partly expected; the trace above settle
 games on that map were simply unlucky. The games without Industrialists were not run per rule, so it
 is not known what switching a rule off costs there.
 
-## Next
+## Upstream without the Industrialist
 
-The owner decides on the fix. If it goes in, the merge can be pushed, and upstream should hear of both faults.
+32 logged games per build on `1307ea9a`: ore mines torn down before debt 125 → 0, switch-offs 34,888 → 5,270, but
+residents +60 ± 290 and collapses +0.12 ± 0.23 per game, so no measurable gain there. The logs also show cannon
+foundries and musket makers ordered and torn down in a loop, 3,805 times without the fix and more with it. Not fixed;
+point 3 of #1117. Runs: `C:\tmp\up-base`, `C:\tmp\up-fix`.
 
 ## Data and commands
 

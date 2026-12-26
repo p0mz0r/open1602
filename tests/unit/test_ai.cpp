@@ -1367,6 +1367,21 @@ TEST_CASE("ai: Industrialist concentrates districts until the capital runs out o
     g.world.set_production(workshop);
     g.buildings.by_id(20990)->running_cost = 100;
     CHECK(!allowed(1));
+    // A good its people lack holds the capital's houses, not the producers of that good.
+    const auto supply = [&](std::uint8_t city) {
+        p.city = city;
+        return engine.district_growth_allowed(p, Engine::Growth::Supply);
+    };
+    g.buildings.by_id(20990)->running_cost = 0;
+    CHECK(allowed(0));
+    std::vector<assets::ResidentClass> classes(1);
+    classes[0].needs = {{assets::ware::kCloth, 100}};
+    g.buildings.set_resident_classes(std::move(classes));
+    CHECK(!allowed(0));
+    CHECK(supply(0));
+    CHECK(!supply(1));
+    p.strategy.character = character::kSettler;
+    CHECK(!supply(0));
 }
 
 TEST_CASE("ai: district growth pauses for lost capital coverage and excludes other characters") {

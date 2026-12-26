@@ -580,8 +580,9 @@ public:
     /// town style; nothing of `p` is written. The reference stays valid until the island's tiles
     /// change and land_use() is asked again for the city (the scans themselves stay in place).
     [[nodiscard]] const LandUse& land_use(const AiPlayer& p);
-    /// Scope of housing beyond basic stage orders in the current city.
-    enum class Growth { District, Frontier, ScaledOrder };
+    /// Scope of housing beyond basic stage orders in the current city. Supply: no houses, but the
+    /// Industrialist's capital may order what its people lack.
+    enum class Growth { District, Frontier, ScaledOrder, Supply };
     [[nodiscard]] bool district_growth_allowed(AiPlayer& p, Growth growth = Growth::District);
     /// Improved Industrialist: the own city that opens the iron mine for a growth capital whose
     /// island has no vein while it buys tools and its tool chain waits on ore (tool_link): the one

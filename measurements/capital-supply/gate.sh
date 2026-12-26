@@ -1,0 +1,1 @@
+for s in base-1020 base-1200 cand-1020 cand-1080 cand-1140 cand-1200; do ( e=${s%-*}; O1602_AI_LOG=1 ./cand.exe bench C:/tmp/grow/runs/$s.o1602 --minutes 6 --period 6 --ai-phase 0 --out C:/tmp/grow/g-$s.o1602 >/dev/null 2> g-$s.err ) & done; wait
