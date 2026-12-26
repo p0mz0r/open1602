@@ -490,7 +490,7 @@ void Vision::update(const World& world, const assets::FigureTable* figures, cons
             }
         }
         if (fog) {
-            remember(world, layer);
+            remember(world, layer, m_before, buildings);
         }
         learn(world, layer, party, rows);
     }
@@ -582,7 +582,43 @@ void Vision::whole_buildings(const World& world, const assets::BuildingTable& bu
     }
 }
 
-void Vision::remember(const World& world, Layer& layer) const {
+namespace {
+
+/// Whether every tile of the building `seen` holds at (x, y) is still there, on an island `width` tiles wide; true
+/// for a single tile.
+bool remembered_whole(const std::vector<MapCell>& seen, std::uint32_t width, const assets::BuildingTable& buildings,
+                      std::uint32_t x, std::uint32_t y) {
+    const MapCell& cell = seen[std::size_t{y} * width + x];
+    const SubTile sub = IslandMap::sub_tile_of(cell, buildings, x, y);
+    if (sub.building == nullptr || sub.building->tile_count() <= 1) {
+        return true;
+    }
+    if (sub.origin_x < 0 || sub.origin_y < 0) {
+        return false;
+    }
+    std::uint32_t w = 0;
+    std::uint32_t h = 0;
+    rotated_size(*sub.building, cell.rotation, w, h);
+    const auto ox = static_cast<std::uint32_t>(sub.origin_x);
+    const auto oy = static_cast<std::uint32_t>(sub.origin_y);
+    if (ox + w > width || std::size_t{oy + h} * width > seen.size()) {
+        return false;
+    }
+    for (std::uint32_t ty = oy; ty < oy + h; ++ty) {
+        for (std::uint32_t tx = ox; tx < ox + w; ++tx) {
+            const SubTile other = IslandMap::sub_tile_of(seen[std::size_t{ty} * width + tx], buildings, tx, ty);
+            if (other.building != sub.building || other.origin_x != sub.origin_x || other.origin_y != sub.origin_y) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+void Vision::remember(const World& world, Layer& layer, const Bits& before,
+                      const assets::BuildingTable* buildings) const {
     layer.seen.resize(world.islands().size());
     layer.revisions.resize(world.islands().size());
     for (std::size_t i = 0; i < world.islands().size(); ++i) {
@@ -598,8 +634,11 @@ void Vision::remember(const World& world, Layer& layer) const {
             }
             continue;
         }
+        // What the player never saw of an island they do not know yet stays as it is: so it
+        // shows as it is once they come to know the island.
         const bool known = i < layer.known.size() && layer.known[i];
         constexpr auto side = IslandMap::kBlockSide;
+        bool checked = false;
         std::size_t k = 0;
         for (std::uint32_t y0 = 0; y0 < map.height(); y0 += side) {
             for (std::uint32_t x0 = 0; x0 < map.width(); x0 += side, ++k) {
@@ -619,13 +658,27 @@ void Vision::remember(const World& world, Layer& layer) const {
                     for (auto x = x0; x < std::min(map.width(), x0 + side); ++x) {
                         MapCell& memory = seen[std::size_t{y} * map.width() + x];
                         const MapCell& top = map.top(x, y);
-                        if (bit(layer.visible, isl.x + x, isl.y + y) ||
+                        if (bit(layer.visible, isl.x + x, isl.y + y) || bit(before, isl.x + x, isl.y + y) ||
                             (!known && !bit(layer.explored, isl.x + x, isl.y + y))) {
                             memory = top;
                         }
                     }
                 }
                 revisions[k] = map.block_revision(k);
+                checked = true;
+            }
+        }
+        if (buildings == nullptr || !checked) {
+            continue;
+        }
+        // No half of a building stays in the fog when the player saw the other half gone.
+        for (std::uint32_t ly = 0; ly < isl.map.height(); ++ly) {
+            for (std::uint32_t lx = 0; lx < isl.map.width(); ++lx) {
+                MapCell& cell = seen[std::size_t{ly} * isl.map.width() + lx];
+                const MapCell& now = isl.map.top(lx, ly);
+                if (!same_cell(cell, now) && !remembered_whole(seen, isl.map.width(), *buildings, lx, ly)) {
+                    cell = now;
+                }
             }
         }
     }
@@ -780,7 +833,8 @@ annokit::core::Status Vision::load(annokit::core::ByteReader& in, std::uint16_t 
         // A savegame without remembered tiles (version 1): the discovered islands as they are.
         for (std::size_t p = 0; p < m_layers.size(); ++p) {
             if (!m_layers[p].explored.empty()) {
-                remember(world, m_layers[p]);
+                remember(world, m_layers[p], m_layers[p].visible, nullptr);
+                m_layers[p].revisions.clear();  // the next update looks for half buildings everywhere
             }
         }
     }
