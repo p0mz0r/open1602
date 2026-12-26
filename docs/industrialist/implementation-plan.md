@@ -25,13 +25,13 @@ Each numbered step is a separate review and measurement boundary. Split independ
 
 **Start here.** No worker or game is running. The merge of `origin/main` (`32c7a539`) and the cost cutting fix are pushed to the fork ([upstream merge](upstream-merge.md)). Upstream took the same fix (issue #1117, PR #1118, merged). Next, in this order:
 
-1. **Commit the capital supply change**, after the owner's OK. It ends the giant capital's growth stop: 619 houses instead of 436 at minute 1,200, no visible harm on normal maps ([capital supply](capital-supply.md)). It is in the working tree with its test.
-2. **Weapon workshop loop.** Improved computers order a cannon foundry or musket maker and the cost cutting tears it down minutes later: 3,805 times in 32 upstream games. Point 3 of issue #1117, waits for the maintainer's view.
+1. **Capital supply change: done** (`20fa042c`, pushed). It ends the giant capital's growth stop: 619 houses instead of 436 at minute 1,200, no visible harm on normal maps ([capital supply](capital-supply.md)). 
+2. **Merge the newer `origin/main`** (≥ `77e462ac`). It holds the weapon workshop fix (PR #1121): over 32 upstream games it cut the demolitions of musket makers and cannon foundries from 5,223 to 1,677, collapses from 63 to 41 of 160 seats, and raised residents by 818 ± 230 per game ([seats before](../../measurements/bench/weapon-workshops-before.csv), [after](../../measurements/bench/weapon-workshops-after.csv)). The rest of the loop likely comes from income swinging around the one hour limit; a margin or a pause after a demolition is untested. Then run the 32-game bench again.
 3. **Still deferred:** cutting costs in the home and largest city, and emergency recruiting over budget.
 
 Wood hold is closed: both versions archived, only the report merged ([wood hold](wood-hold.md)).
 
-The fork's `p0mz0r/industrialist` is at `ae4787a1`, last merged with `origin/main` at `b006e24c`; everything after it is local. Build, test and bench commands are in [final](final.md) (Release, warnings as errors, clang 18 format/tidy, `tools/check_ai_view.py` and `tools/check_ai_constants.py` against `origin/main` after committing). The local suite has 8 known failures (7 `data:`, 1 `history edition:`).
+Build, test and bench commands are in [final](final.md) (Release, warnings as errors, clang 18 format/tidy, `tools/check_ai_view.py` and `tools/check_ai_constants.py` against `origin/main` after committing). The local suite has 8 known failures (7 `data:`, 1 `history edition:`).
 
 Round of 2026-12-23: [supply hold](supply-hold.md) and [colony garrison](colony-garrison.md) merged, [surplus shutdown](surplus-shutdown.md) archived (no benefit, code only on `p0mz0r/surplus-shutdown-3`), [garrison trace](garrison-trace.md) (chaos, rule kept), [toolmaker cap](toolmaker-cap.md) merged (118 → 3 smiths on 9 Gigantes).
 
