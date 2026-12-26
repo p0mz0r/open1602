@@ -3397,6 +3397,48 @@ TEST_CASE("ai: gallows nobody uses go before the gold runs out, not while there 
     CHECK(stands(1'000, false, true));    // the original's computers: as before
 }
 
+TEST_CASE("ai: an ore mine without a smelter yet and a ware that sells stay while the gold runs out") {
+    // A growing city's ore mine was torn down before its smelter came, up to eight times a game, and
+    // the tobacco it sold went off: neither had a use the computer saw.
+    const auto producer = [](const char* ware, std::int32_t money, bool sold) {
+        Game g(true, 50'000);
+        g.buildings = make_buildings(std::string("  @Nummer: 13\n  Id: 20999\n  Kind: 14\n  Gfx: 100\n  Size: 1, 1\n"
+                                                 "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: ") +
+                                     ware +
+                                     "\n    Kosten: 40, 40\n  EndObj\n"
+                                     "  Objekt: HAUS_BAUKOST\n    Money: 100\n  EndObj\n");
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules{});
+        found_city(g, s);
+        sim::City* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::BuildOrder order;
+        order.player = kComputer;
+        order.island = city->island;
+        order.items = {{20999, 40, 18, 0, 0}};
+        REQUIRE(sim::execute_build(g.world, g.buildings, order, {}, nullptr).placed == 1);
+        const sim::Production* made = g.world.production(city->island, 40, 18);
+        REQUIRE(made != nullptr);
+        const std::uint8_t w = g.buildings.by_id(20999)->ware;
+        g.world.player(kComputer)->money = money;
+        if (sold) {
+            city->ledger.add(w, sim::GoodsFlow::Sold, 32);
+            city->ledger.close_minute(city->goods);
+        }
+        bool on = true;
+        for (int k = 0; k < 6; ++k) {
+            city->inhabitants = {10};
+            run(s, 10'000);
+            made = g.world.production(city->island, 40, 18);
+            on = on && made != nullptr && made->enabled;
+        }
+        return on;
+    };
+    CHECK(producer("2", 1'000, false));    // ore: the smelter comes later
+    CHECK(!producer("17", 1'000, false));  // cocoa: nobody needs it
+    CHECK(producer("17", 1'000, true));    // it earns gold
+    CHECK(!producer("17", -1'500, true));  // in debt it goes off all the same
+}
+
 TEST_CASE("ai: a wall the city grew past is demolished") {
     Game g(true, 50'000);
     g.buildings = make_buildings(kWallRecords);
