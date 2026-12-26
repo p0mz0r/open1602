@@ -12,6 +12,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [AI audit and experiments](audit.md) | Existing code, gaps, test cases and a suggested first experiment |
 | [Implementation plan](implementation-plan.md) | Shared AI upgrades, Industrialist decisions, save compatibility and release checks, with the status of each step |
 | [Capital supply](capital-supply.md) | Why the giant capital stopped growing, and the change that lets it order what is missing |
+| [Second merge](merge-2820.md) | Merge at `2820bfde`, measured on equal maps; seeds give other maps since #1063 |
 | [Decisions plan](decisions.md) | Where the Industrialist still decides as Settler, and the next strategy changes in order |
 | [Fresh games](step7.md) | Eligibility, save compatibility and the matched character draws. Final qualification remains open. |
 | [Residential atlas](residential-atlas/index.html) · [Centre comparison](residential-atlas/cores.png) | Six districts, 1,182 houses and 71 complete eight-house blocks |
