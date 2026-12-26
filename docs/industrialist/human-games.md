@@ -55,5 +55,5 @@ One human game against the Industrialist of the bench on the same seat (8 start 
 * Citizens waited until there was gold and a stock of the goods they want. The aim is full satisfaction, and then taxes
   as high as they go.
 
-**To test:** a wood colony with five foresters right at the start (also in the [playbook](playbook.md)), and tools early
-enough to sell some. One game on one map is no proof.
+**To test:** tools early enough to sell some. A wood colony right at the start was tested and not merged
+([report](wood-colony.md)). One game on one map is no proof.

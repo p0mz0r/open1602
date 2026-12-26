@@ -27,7 +27,8 @@ Each numbered step is a separate review and measurement boundary. Split independ
 
 1. **Capital supply change: done** (`20fa042c`, pushed). It ends the giant capital's growth stop: 619 houses instead of 436 at minute 1,200, no visible harm on normal maps ([capital supply](capital-supply.md)). 
 2. **Merge of `origin/main` at `2820bfde`: done and measured** ([report](merge-2820.md)). On the same maps the collapsed Industrialists fall from 14 to 6 of 32 and its residents rise from 570 to 930, nearly all from the weapon workshop fix (PR #1121). **Seeds 17–20 give other maps since #1063: compare only with `merge-2820.csv` or newer.** Next: trace the Industrialist's collapses on seed 20 (4 of its 8 games).
-3. **Still deferred:** cutting costs in the home and largest city, and emergency recruiting over budget.
+3. **Wood colony at the start: measured, not merged** ([report](wood-colony.md)). 11 (five foresters) and 13 (three) of 32 Industrialists collapse against 6; the lead of the first half hour is gone by minute 60. Next: find what holds the city at 130 to 190 residents between minutes 60 and 180.
+4. **Still deferred:** cutting costs in the home and largest city, and emergency recruiting over budget.
 
 Wood hold is closed: both versions archived, only the report merged ([wood hold](wood-hold.md)).
 
