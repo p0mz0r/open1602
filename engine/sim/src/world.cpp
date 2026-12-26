@@ -577,16 +577,26 @@ void World::set_productions(std::vector<Production> productions, std::vector<std
     m_productions = std::move(productions);
     m_free_productions = std::move(free);
     m_production_index.clear();
+    m_island_productions.clear();
     for (std::uint32_t i = 0; i < m_productions.size(); ++i) {
         if (m_productions[i].used) {
             m_production_index[production_key(m_productions[i].island, m_productions[i].x, m_productions[i].y)] = i;
+            m_island_productions.push_back(std::uint64_t{m_productions[i].island} << 32 | i);
         }
     }
+    std::sort(m_island_productions.begin(), m_island_productions.end());
 }
 
 std::optional<std::uint32_t> World::production_index(std::uint16_t island, std::uint16_t x, std::uint16_t y) const {
     const auto it = m_production_index.find(production_key(island, x, y));
     return it == m_production_index.end() ? std::nullopt : std::optional<std::uint32_t>(it->second);
+}
+
+std::span<const std::uint64_t> World::island_productions(std::uint16_t island) const noexcept {
+    const auto first =
+        std::lower_bound(m_island_productions.begin(), m_island_productions.end(), std::uint64_t{island} << 32);
+    const auto last = std::lower_bound(first, m_island_productions.end(), (std::uint64_t{island} + 1) << 32);
+    return {first, last};
 }
 
 void World::set_production(const Production& p) {
@@ -606,6 +616,8 @@ void World::set_production(const Production& p) {
     }
     m_productions[index].used = true;
     m_production_index.emplace(key, index);
+    const std::uint64_t slot = std::uint64_t{p.island} << 32 | index;
+    m_island_productions.insert(std::lower_bound(m_island_productions.begin(), m_island_productions.end(), slot), slot);
 }
 
 std::optional<std::uint32_t> World::remove_production(std::uint16_t island, std::uint16_t x, std::uint16_t y) {
@@ -615,6 +627,8 @@ std::optional<std::uint32_t> World::remove_production(std::uint16_t island, std:
     }
     const std::uint32_t index = it->second;
     m_production_index.erase(it);
+    const std::uint64_t slot = std::uint64_t{island} << 32 | index;
+    m_island_productions.erase(std::lower_bound(m_island_productions.begin(), m_island_productions.end(), slot));
     Production free;
     free.island = island;
     free.x = x;

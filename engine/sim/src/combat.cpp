@@ -402,11 +402,11 @@ void Combat::update() {
         m_groups.back().end = static_cast<std::uint32_t>(k + 1);
         m_cells.back().end_group = static_cast<std::uint32_t>(m_groups.size());
     }
-    const auto cell_at = [&](std::int32_t bx, std::int32_t by) -> const Cell* {
-        const auto it = std::lower_bound(
+    // The first bucket in use of row `by` from column `bx` on (or one of a later row).
+    const auto cell_from = [&](std::int32_t bx, std::int32_t by) {
+        return std::lower_bound(
             m_cells.begin(), m_cells.end(), std::pair{by, bx},
             [](const Cell& c, const std::pair<std::int32_t, std::int32_t>& k) { return std::pair{c.by, c.bx} < k; });
-        return it != m_cells.end() && it->by == by && it->bx == bx ? &*it : nullptr;
     };
 
     // Fix S-114: each list holds the nearest hostile figures (ties by the order of the figures),
@@ -423,11 +423,8 @@ void Combat::update() {
         const std::int32_t abx = bucket_of(a.x8);
         const std::int32_t aby = bucket_of(a.y8);
         for (std::int32_t dy = -1; dy <= 1; ++dy) {
-            for (std::int32_t dx = -1; dx <= 1; ++dx) {
-                const Cell* cell = cell_at(abx + dx, aby + dy);
-                if (cell == nullptr) {
-                    continue;
-                }
+            for (auto cell = cell_from(abx - 1, aby + dy);
+                 cell != m_cells.end() && cell->by == aby + dy && cell->bx <= abx + 1; ++cell) {
                 for (std::uint32_t g = cell->first_group; g < cell->end_group; ++g) {
                     const Group& group = m_groups[g];
                     if (!hostile(a.owner, group.owner)) {

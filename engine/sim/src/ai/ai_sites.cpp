@@ -267,12 +267,7 @@ void Engine::build_segments(AiPlayer& p) {
     const auto w = static_cast<std::int32_t>(map.width());
     const auto h = static_cast<std::int32_t>(map.height());
     // Road piece of the current city: 0 straight, 1 curve, 2 T, 3 cross; -1 no road.
-    const auto piece = [&](std::int32_t x, std::int32_t y) -> std::int32_t {
-        // Most of the island is not the city's: its tiles are passed over without decoding them.
-        if (!map.contains(x, y) ||
-            map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city != p.city) {
-            return -1;
-        }
+    const auto read_piece = [&](std::int32_t x, std::int32_t y) -> std::int32_t {
         const Tile t = tile(island, x, y);
         if (!t.valid() || t.city != p.city || (t.kind != kind::kRoad && t.kind != kind::kBridge)) {
             return -1;
@@ -282,6 +277,29 @@ void Engine::build_segments(AiPlayer& p) {
         }
         const auto v = static_cast<std::int32_t>(t.type->record) - t.type->kreuz_base;
         return v >= 0 && v <= 3 ? v : 0;
+    };
+    // The pieces once for both passes, and the rectangle they lie in: a line without any has no segment.
+    std::vector<std::int8_t> pieces(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), -1);
+    const auto at = [w](std::int32_t x, std::int32_t y) {
+        return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+    };
+    std::int32_t x_min = w;
+    std::int32_t x_max = -1;
+    std::int32_t y_min = h;
+    std::int32_t y_max = -1;
+    for_city_tiles(known, [&](std::int32_t x, std::int32_t y) {
+        const std::int32_t v = read_piece(x, y);
+        if (v < 0) {
+            return;
+        }
+        pieces[at(x, y)] = static_cast<std::int8_t>(v);
+        x_min = std::min(x_min, x);
+        x_max = std::max(x_max, x);
+        y_min = std::min(y_min, y);
+        y_max = std::max(y_max, y);
+    });
+    const auto piece = [&](std::int32_t x, std::int32_t y) -> std::int32_t {
+        return map.contains(x, y) ? pieces[at(x, y)] : -1;
     };
     const auto add = [&](Segment s) {
         if (s.length <= 1) {
@@ -303,12 +321,12 @@ void Engine::build_segments(AiPlayer& p) {
     // Rows (dir 0 / 2), then columns (dir 1 / 3).
     for (std::int32_t pass = 0; pass < 2; ++pass) {
         const bool rows = pass == 0;
-        const std::int32_t outer = rows ? h : w;
-        const std::int32_t inner = rows ? w : h;
-        for (std::int32_t o = 0; o < outer; ++o) {
+        const std::int32_t outer = rows ? y_max : x_max;
+        const std::int32_t inner = (rows ? x_max : y_max) + 1;
+        for (std::int32_t o = rows ? y_min : x_min; o <= outer; ++o) {
             std::int32_t start = -1;
             bool open = true;
-            for (std::int32_t i = 0; i <= inner; ++i) {
+            for (std::int32_t i = rows ? x_min : y_min; i <= inner; ++i) {
                 const std::int32_t x = rows ? i : o;
                 const std::int32_t y = rows ? o : i;
                 const std::int32_t v = i < inner ? piece(x, y) : -1;
@@ -458,25 +476,20 @@ const TownZone& Engine::plan_zone(const AiPlayer& p, AiPlayer* draw) {
     std::int32_t mx = kx;
     std::int32_t my = ky;
     std::int64_t nearest = -1;
-    for (std::int32_t y = 0; y < h; ++y) {
-        for (std::int32_t x = 0; x < w; ++x) {
-            if (map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city != p.city) {
-                continue;
-            }
-            const Tile t = tile(p.island, x, y);
-            if (!t.origin || t.prod != prod::kMarket || t.type->destroyed) {
-                continue;
-            }
-            const std::int32_t cx = x + static_cast<std::int32_t>(t.type->size_x) / 2;
-            const std::int32_t cy = y + static_cast<std::int32_t>(t.type->size_y) / 2;
-            const std::int64_t d = std::int64_t{cx - kx} * (cx - kx) + std::int64_t{cy - ky} * (cy - ky);
-            if (nearest < 0 || d < nearest) {
-                nearest = d;
-                mx = cx;
-                my = cy;
-            }
+    for_city_tiles(known, [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(p.island, x, y);
+        if (!t.origin || t.prod != prod::kMarket || t.type->destroyed) {
+            return;
         }
-    }
+        const std::int32_t cx = x + static_cast<std::int32_t>(t.type->size_x) / 2;
+        const std::int32_t cy = y + static_cast<std::int32_t>(t.type->size_y) / 2;
+        const std::int64_t d = std::int64_t{cx - kx} * (cx - kx) + std::int64_t{cy - ky} * (cy - ky);
+        if (nearest < 0 || d < nearest) {
+            nearest = d;
+            mx = cx;
+            my = cy;
+        }
+    });
     const TownStyle style = draw != nullptr ? town_style_of(*draw) : town_style(p.town_seed, p.island, p.city);
     // Some towns lie a little further inland from the Kontor than others.
     if (style.shift != 0 && (mx != kx || my != ky)) {
@@ -1279,7 +1292,17 @@ DepositAccess Engine::deposit_access(const AiPlayer& p, const assets::IslandHead
     std::int32_t best = 0;
     for (std::int32_t y = d.y; y < d.y + kMountain; ++y) {
         for (std::int32_t x = d.x; x < d.x + kMountain; ++x) {
-            const Tile rock = tile(p.island, x, y);
+            // The kind first: decoding the many tiles that are no rock cost most of this search.
+            if (!inside(p.island, x, y)) {
+                continue;
+            }
+            const MapCell& cell =
+                island_of(p.island).map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+            const assets::BuildingType* type = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+            if (type == nullptr || type->kind != kind::kRock) {
+                continue;
+            }
+            const Tile rock = tile_of(cell, x, y);
             if (!rock.valid() || rock.kind != kind::kRock || rock.ox != d.x || rock.oy != d.y) {
                 continue;
             }

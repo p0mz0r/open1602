@@ -1835,11 +1835,13 @@ void Engine::task_survey(AiPlayer& p) {
         p.castles.clear();
         p.castle_island.reset();
     }
-    const IslandMap& map = island_of(p.island).map;
     const bool cotton_island = view(p).fertility(p.island, ware::kCottonField).value_or(0) == 128;
     const assets::BuildingType* weberei = by_id(id::kWeberei);
     const bool weberei_ok = weberei != nullptr && unlocked(p, *weberei);
     SurveyFinds finds;
+    finds.own_public = std::ranges::any_of(slots(), [](const ComputerSlot& k) {
+        return k.number > kOwnPublicSlot - kMaxOwnPublic && k.kind == ComputerSlot::Kind::Public;
+    });
     // Only the tiles of the city's buildings count. While no tile of the island changed, they are
     // where the last survey found them; the rest of the island is skipped (TB-11).
     const std::uint64_t revision = island_revision(p.island);
@@ -1851,14 +1853,11 @@ void Engine::task_survey(AiPlayer& p) {
     } else {
         known.survey_revision = revision;
         known.survey_tiles.clear();
-        for (std::uint32_t y = 0; y < map.height(); ++y) {
-            for (std::uint32_t x = 0; x < map.width(); ++x) {
-                // Only the city's tiles count: the rest are passed over without decoding them.
-                if (map.top(x, y).city == p.city && survey_tile(p, *c, *r, x, y, finds)) {
-                    known.survey_tiles.emplace_back(static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y));
-                }
+        for_city_tiles(known, [&](std::int32_t x, std::int32_t y) {
+            if (survey_tile(p, *c, *r, static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), finds)) {
+                known.survey_tiles.emplace_back(static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y));
             }
-        }
+        });
     }
     r->slots[kSlotKontor].count = static_cast<std::uint16_t>(kontor_level(*c));
     if (!classic()) {
@@ -1956,11 +1955,13 @@ bool Engine::survey_tile(AiPlayer& p, const City& c, CityPlan& r, std::uint32_t 
     const std::uint8_t w = t.ware;
     const std::uint8_t raw = t.raw;
     // A public building of a kind of its own (slots.toml) before the kind of the building it copies.
-    for (const ComputerSlot& k : slots()) {
-        if (k.number > kOwnPublicSlot - kMaxOwnPublic && k.kind == ComputerSlot::Kind::Public &&
-            k.building == t.type->id) {
-            count(k.number);
-            return true;
+    if (finds.own_public) {
+        for (const ComputerSlot& k : slots()) {
+            if (k.number > kOwnPublicSlot - kMaxOwnPublic && k.kind == ComputerSlot::Kind::Public &&
+                k.building == t.type->id) {
+                count(k.number);
+                return true;
+            }
         }
     }
     switch (t.prod) {

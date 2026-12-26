@@ -202,7 +202,7 @@ void Engine::track(const AiPlayer& p) const {
         military_cost(p), static_cast<long long>(kontors), static_cast<long long>(trade_balance(player(p)) - kontors),
         static_cast<long long>(young_colonies_gap(p)), static_cast<unsigned long long>(sold),
         static_cast<unsigned long long>(bought));
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings);
+    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
     for (std::size_t index = 0; index < m_world.cities().size(); ++index) {
         const City& c = m_world.cities()[index];
         if (c.owner != p.player) {
@@ -1427,7 +1427,7 @@ void Engine::report(AiPlayer& p) {
     log(p, "report: gold %d, civil %d, net %d, earned %d, stage %u, last need kind %d slot %d", player(p).money,
         civil_income(p), net_income(p), earned_income(p), unsigned{p.max_stage}, need < 0 ? -1 : need >> 8,
         need < 0 ? -1 : need & 0xFF);
-    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings);
+    const std::vector<std::int32_t> costs = running_costs(m_world, m_buildings, p.player);
     for (const CityPlan& r : p.plans) {
         const City* c = city(r.island, r.city);
         if (c == nullptr || c->owner != p.player) {

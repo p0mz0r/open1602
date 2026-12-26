@@ -124,6 +124,8 @@ struct NeedDef;     // ai_tables.hpp
 struct PublicTask;  // ai_tables.hpp
 
 struct SurveyFinds {
+    /// Whether any computer slot is a package's public building of its own kind.
+    bool own_public = false;
     std::vector<std::pair<std::int32_t, std::int32_t>> starved_mines;
     /// Open1602 (F15): the other mines of an improved computer, with their slot and whether a
     /// cart of the city reaches them.
@@ -2439,8 +2441,53 @@ private:
         std::uint64_t land_revision = 0;
         bool land_seeded = false;
         LandUse land;
+        /// for_city_tiles(): per block its revision when looked through and whether it holds a tile
+        /// of the city.
+        std::vector<std::uint64_t> block_revisions;
+        std::vector<std::uint8_t> block_holds;
     };
     CityScans& city_scans(std::uint16_t island, std::uint8_t city);
+    /// Calls `visit(x, y)` for every tile of the city on its island, row by row. Only the blocks of
+    /// 16 x 16 tiles that hold one are walked; a block is looked through again after it changed.
+    template <typename Visit>
+    void for_city_tiles(CityScans& scans, Visit&& visit) {
+        const IslandMap& map = island_of(scans.island).map;
+        const std::uint32_t across = map.blocks_x();
+        const std::size_t blocks = std::size_t{across} * map.blocks_y();
+        const std::uint32_t side = IslandMap::kBlockSide;
+        if (scans.block_revisions.size() != blocks) {
+            scans.block_revisions.assign(blocks, 0);
+            scans.block_holds.assign(blocks, 0);
+        }
+        for (std::size_t b = 0; b < blocks; ++b) {
+            if (scans.block_revisions[b] == map.block_revision(b)) {
+                continue;
+            }
+            scans.block_revisions[b] = map.block_revision(b);
+            const auto x0 = static_cast<std::uint32_t>(b % across) * side;
+            const auto y0 = static_cast<std::uint32_t>(b / across) * side;
+            bool holds = false;
+            for (std::uint32_t y = y0; y < std::min(y0 + side, map.height()) && !holds; ++y) {
+                for (std::uint32_t x = x0; x < std::min(x0 + side, map.width()) && !holds; ++x) {
+                    holds = map.top(x, y).city == scans.city;
+                }
+            }
+            scans.block_holds[b] = holds ? 1 : 0;
+        }
+        for (std::uint32_t y = 0; y < map.height(); ++y) {
+            const std::size_t first = std::size_t{y / side} * across;
+            for (std::uint32_t b = 0; b < across; ++b) {
+                if (scans.block_holds[first + b] == 0) {
+                    continue;
+                }
+                for (std::uint32_t x = b * side; x < std::min((b + 1) * side, map.width()); ++x) {
+                    if (map.top(x, y).city == scans.city) {
+                        visit(static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
+                    }
+                }
+            }
+        }
+    }
     /// A deque: the references town_zone() and land_use() hand out stay valid when another city's
     /// scans are added.
     std::deque<CityScans> m_city_scans;
