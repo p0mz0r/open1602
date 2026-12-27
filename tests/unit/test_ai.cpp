@@ -3769,6 +3769,33 @@ TEST_CASE("ai: a rich computer buys peace from the pirates, a poor one does not"
     }
 }
 
+TEST_CASE("ai: an improved computer pays the pirates once, not at peace; the original's pays every time") {
+    const auto paid = [](bool classic, bool peace) {
+        Game g;
+        add_pirates(g);
+        constexpr sim::PlayerId kPirates = 4;
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        found_city(g, s);
+        std::uint32_t times = 0;
+        for (std::uint32_t k = 0; k < 5; ++k) {
+            sim::Relation& r = g.world.diplomacy().relation(kPirates, kComputer);
+            r.damage = peace ? 0 : 1'000;  // angry again
+            r.tribute = peace ? 500 : 0;   // a mood of about 30: they keep the peace, and it has a price
+            r.peace = peace ? sim::Treaty::Signed : sim::Treaty::None;
+            g.world.player(kComputer)->money = 100'000;
+            // A payment is above 1,000 gold; nothing else costs that much here.
+            times += run_until(s, 6'500, [&] { return g.world.player(kComputer)->money < 99'000; }) ? 1U : 0U;
+        }
+        return times;
+    };
+    CHECK(paid(false, false) == 1);
+    CHECK(paid(true, false) > 1);
+    CHECK(paid(false, true) == 0);
+    CHECK(paid(true, true) > 0);
+}
+
 namespace {
 
 struct FreightGame : Game {

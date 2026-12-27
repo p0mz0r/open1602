@@ -1331,11 +1331,24 @@ void Engine::buy_pirate_peace(AiPlayer& p) {
     if (pirates == kNoPlayer) {
         return;
     }
+    if (rivals()) {
+        // Open1602: the original's pays every 6 s while it has the gold, also at peace. A payment only
+        // renews the last one, so an improved computer waits until that no longer counts.
+        const Diplomacy& d = m_world.diplomacy();
+        if (d.relation(pirates, p.player).peace == Treaty::Signed ||
+            std::ranges::any_of(d.events(pirates), [&](const DiplomacyEvent& e) {
+                return e.type == DiplomacyEventType::PeaceBought && e.partner == p.player &&
+                       diplomacy_event_value(e.type, now_ms() - e.time_ms) > 0;
+            })) {
+            return;
+        }
+    }
     const std::uint32_t price = pirate_peace_price(m_world, pirates, p.player);
     Player& pl = player(p);
     if (price > 1000 && static_cast<std::int64_t>(price) < std::int64_t{pl.money} - 9000) {
         m_world.diplomacy().add_event(pirates, p.player, DiplomacyEventType::PeaceBought, now_ms());
         pl.money = money_plus(pl.money, -std::int64_t{price});
+        log(p, "buys peace of the pirates for %u (gold left %d)", price, pl.money);
     }
 }
 
