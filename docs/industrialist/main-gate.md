@@ -93,7 +93,25 @@ smith; the Aggressor keeps its 2,000 gold in reserve.
 
 The castles are no longer empty, but no fewer cities fall. Of the 14 fallen seats seven had no castle, one an empty castle and six had
 6 to 25 soldiers at the sample before (the base: two of 11 with soldiers). So a few early soldiers are not shown to protect a
-city. These falls are not traced; whether all are raids is open. Not merged, no 64-game bench.
+city. Not merged, no 64-game bench.
+
+**The six falls with soldiers, traced.** The games were run again with the log. Half are raids, half are cities that ran out of
+goods.
+
+| Game | Player | Cause | What happened |
+|---|---|---|---|
+| Seed 19, phase 0, minute 511 | Industrialist | raid | 4 soldiers land on its second city, which has none; 493 → 101 residents in about 20 minutes. Its 8 soldiers were not on that island |
+| Seed 19, phase 450, minute 287 | Aggressor | war plan of the Industrialist | 6 land against 5; two more were on a raid of its own, and four had been disbanded as over budget one to two minutes before |
+| Seed 20, phase 750, minute 273 | Settler | raid | 4 land against 3 on the island; 557 → 63 residents within 20 minutes |
+| Seed 17, phase 0, minutes 500 to 540 | Aggressor | goods, after a war | the Conqueror takes a city defended by 4; the player drops from four cities to one, tobacco goods and spices stop coming, 881 → 309 |
+| Seed 17, phase 0, minutes 540 to 600 | Settler | goods | no enemy landing in the hour before; tobacco goods and spices far below demand in both cities from minute 480 on, 1,494 → 585 |
+| Seed 20, phase 0, minutes 560 to 600 | Settler | goods | no enemy landing; tobacco goods missing from minute 500 on, cloth and in the end spices too, 650 → 282 |
+
+* In the three falls from missing goods the shrinking city makes no spices and at most a little tobacco goods itself. It lives on what is shipped
+  in or bought, and that is often zero to a third of what its people ask for. Debt and disbanding come after the residents leave.
+* In the three raids the attacker always met fewer soldiers than it landed. The army's total did not help: it was elsewhere or
+  just cut.
+* Why the goods stop coming (too few plantations, ships, or sellers) is not traced.
 
 Seats: `measurements/bench/main-gate.csv`, `merge-2820-phases75.csv`. Runs: `C:\tmp\gate1`, `C:\tmp\base-b`, logged games in
 `C:\tmp\crash`.
