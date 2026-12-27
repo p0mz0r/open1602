@@ -216,3 +216,7 @@ ai_alliance_trust_level | engine/sim/include/o1602/sim/balance.hpp | derived fro
 kBalanceWithTrust | engine/sim/include/o1602/sim/balance.hpp | derived from: the name of the next BALA version, which saves ai_alliance_trust and ai_alliance_trust_level
 100 | engine/sim/include/o1602/sim/balance.hpp | derived from: the full scale of trust (kTrustMax / kTrustPoint), the upper bound of both values
 91 | engine/sim/include/o1602/sim/balance.hpp | derived from: the size of kBalanceFields, two entries more
+kRaidTowers | engine/sim/src/ai/ai_military.cpp | derived from: the four cannons of the first trade ship over the two a stone tower costs
+kRaidTowerPeople | engine/sim/src/ai/ai_military.cpp | derived from: 25 houses of pioneers, two in each
+kRaidTowerBeyond | engine/sim/src/ai/ai_military.cpp | derived from: a little less than a stone tower's range of 8, so that soldiers coming nearer walk into it
+9 | engine/sim/src/ai/ai_military.cpp | derived from: the 3 x 3 tiles around a raid tower
