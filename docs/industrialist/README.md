@@ -18,6 +18,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Own goods first](own-goods.md) | Holding ascents until the computer makes its citizens' goods: not merged, 40 % fewer residents. In the base 10 of 11 sudden falls have an enemy landing |
 | [Towers against raiders](raid-towers.md) | Stone towers against soldiers in a city, paid with the ships' cannons: 68 to 47 of 320 seats collapse, early sudden falls 51 to 20. Merged |
 | [The 13 collapses left](collapses-13.md) | Eight run out of goods and gold, four are lost to landings, one pays its gold to the pirates. Computers pay pirates again and again, half of the time while at peace |
+| [Paying the pirates once](pirate-payments.md) | The repeated payments are fixed: computers end richer, collapses do not change (47 to 50 of 320 seats). Not merged yet |
 | [Decisions plan](decisions.md) | Where the Industrialist still decides as Settler, and the next strategy changes in order |
 | [Fresh games](step7.md) | Eligibility, save compatibility and the matched character draws. Final qualification remains open. |
 | [Residential atlas](residential-atlas/index.html) · [Centre comparison](residential-atlas/cores.png) | Six districts, 1,182 houses and 71 complete eight-house blocks |
