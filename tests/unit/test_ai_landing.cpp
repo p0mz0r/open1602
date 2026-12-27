@@ -3440,7 +3440,7 @@ TEST_CASE("ai defense: soldiers in a city without any meet a tower paid with the
         a.world.add_ship(ship);
         if (raid) {
             REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
-            a.add(kHuman, 2 * (10 + 18), 2 * (10 + 10), 0);
+            a.add(kHuman, 2 * (10 + 13), 2 * (10 + 6), 0);  // the game refuses a tower within 10 tiles
         }
         sim::Rules rules;
         rules.bugs.classic_ai = classic;

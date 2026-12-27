@@ -56,6 +56,8 @@ constexpr std::uint8_t kFleetHold = 24;
 /// trade ship pay for; none for a colony with fewer people than 25 houses of pioneers.
 constexpr std::int32_t kRaidTowers = 2;
 constexpr std::uint32_t kRaidTowerPeople = 50;
+/// How far past the distance the game demands from enemy soldiers a raid tower may stand, in tiles.
+constexpr std::int32_t kRaidTowerBeyond = 6;
 
 /// Whether a ship lies within `ring` (16) tiles of the island's rectangle: farther out it reaches no
 /// beach tile of it (landing_beach's danger, and the ships off the island the landing log follows).
@@ -895,7 +897,9 @@ void Engine::raid_towers(AiPlayer& p) {
     }
     const auto& m = m_buildings.materials();
     const auto& cost = tower->build_cost;
-    const auto radius = static_cast<std::int32_t>(tower->radius);
+    // The game refuses a tower with an enemy soldier within its range and kTowerGraceTiles
+    // (OriginalBugs::towers_near_enemies), so it stands just beyond, inside the city the soldiers walk into.
+    const std::int32_t reach = std::int32_t{tower->radius} + kTowerGraceTiles + kRaidTowerBeyond;
     for (const City& own : m_world.cities()) {
         if (own.owner != p.player || population(own) < kRaidTowerPeople) {
             continue;
@@ -922,7 +926,7 @@ void Engine::raid_towers(AiPlayer& p) {
         const std::int32_t ry = raider->cell_y() / 2 - static_cast<std::int32_t>(isl.y);
         const auto near = std::ranges::count_if(m_world.towers(), [&](const Tower& t) {  // ai-view: eigen: own towers
             return t.owner == p.player && t.island == c.island &&
-                   std::max(std::abs(std::int32_t{t.x} - rx), std::abs(std::int32_t{t.y} - ry)) < radius;
+                   std::max(std::abs(std::int32_t{t.x} - rx), std::abs(std::int32_t{t.y} - ry)) <= reach;
         });
         // The gold in hand, not the building budget: the city is lost without it.
         if (std::cmp_greater_equal(near, kRaidTowers) || player(p).money < std::int64_t{cost.money} ||
@@ -941,12 +945,13 @@ void Engine::raid_towers(AiPlayer& p) {
         std::int32_t best = -1;
         std::int32_t bx = 0;
         std::int32_t by = 0;
-        rings(p, RingFilter::Own, rx, ry, rx, ry, radius - 1,
+        rings(p, RingFilter::Own, rx, ry, rx, ry, reach,
               [&](const Tile&, std::int32_t x, std::int32_t y, std::int32_t d) {
                   if (d < 2) {
                       return;  // out of the first blow's reach
                   }
-                  std::int32_t score = 0;
+                  // The nearest first; what stands around it decides between sites about as near.
+                  std::int32_t score = 4 * (reach - d);
                   for (std::int32_t dy = -1; dy <= 1; ++dy) {
                       for (std::int32_t dx = -1; dx <= 1; ++dx) {
                           // Twice for the side the soldiers stand on.
@@ -973,7 +978,7 @@ void Engine::raid_towers(AiPlayer& p) {
                     trees += build(p, {BuildItem{tree->id, x, y, 0, 0}}, false);
                 }
             }
-            log(p, "raid tower at %d,%d in city %u/%u against soldiers at %d,%d (cover %d, %zu trees)", bx, by,
+            log(p, "raid tower at %d,%d in city %u/%u against soldiers at %d,%d (score %d, %zu trees)", bx, by,
                 unsigned{c.island}, unsigned{c.index}, rx, ry, best, trees);
         }
         std::tie(p.has_city, p.island, p.city) = saved;

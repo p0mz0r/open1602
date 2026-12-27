@@ -187,12 +187,13 @@ void Engine::stop_ship(AiPlayer& p, Ship& s) {
 
 std::uint32_t Engine::cannons_kept(AiPlayer& p, const City& c) {
     // What a stone tower or castle costs in cannons, while the city may still build one: the tower
-    // and the castle wait until the city holds their cost (affordable), and ships took it first.
+    // and the castle wait until the city holds their cost (affordable), and ships took it first. The
+    // tower's stay however often its site search failed: raid_towers builds it against soldiers.
     const CityPlan& r = plan_of(p, c.island, c.index);
     std::uint32_t keep = 0;
     const auto add = [&](std::uint32_t id, std::uint8_t slot) {
         const assets::BuildingType* b = by_id(id);
-        if (b != nullptr && unlocked(p, *b) && r.slots[slot].attempts < 2) {
+        if (b != nullptr && unlocked(p, *b) && (slot == kSlotStoneTower || r.slots[slot].attempts < 2)) {
             keep = std::max(keep, b->build_cost.cannons);
         }
     };
