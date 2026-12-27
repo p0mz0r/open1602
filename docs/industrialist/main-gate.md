@@ -69,5 +69,16 @@ Only five games were traced, so raids as the cause of the other falls are likely
 with a full set (castle, smith, foundry, tower) and failed on debt; a smaller one (castle and two or three soldiers once
 the city can pay for them) is not tested.
 
+**Small guard, first try (27 December 2026, unproven, local branch `p0mz0r/small-guard`).** Every improved computer's home builds
+its first castle from the settler stage at 350 residents, with 500 gold in reserve instead of 2,000. Twelve games
+of 600 minutes, 60 seats, six of them picked because they had collapsed: castles at minute 240 rise from 13 to 42 seats, seats with soldiers from 9 to 38,
+but sudden falls stay at 12 (11 before). Eight of the 12 fallen seats had no soldier, four of those an empty castle.
+
+**Why the castles stay empty:** a unit needs swords, and swords come only from the own chain: ore mine, smelter, smith (450 gold).
+The computers never buy swords (`Engine::buy_settings` has no entry for them). The first soldier comes a median of 30 minutes after the first castle,
+for a quarter of the seats 60 minutes or more (samples every 30 minutes); in the base there is no gap, because the castle comes late.
+Buying swords is no way out: no computer offers them (`Engine::sell_settings`), and the free trader only resells what it bought.
+Next to try: plan smelter and smith together with the castle, and build the castle only once iron is made or can be bought.
+
 Seats: `measurements/bench/main-gate.csv`, `merge-2820-phases75.csv`. Runs: `C:\tmp\gate1`, `C:\tmp\base-b`, logged games in
 `C:\tmp\crash`.
