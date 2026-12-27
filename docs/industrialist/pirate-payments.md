@@ -1,6 +1,6 @@
 # Computers pay the pirates once (27 December 2026)
 
-**Verdict: the fault is fixed, but it saves no city. Not merged yet.** Collapses stay the same within chance (47 to 50 of 320 seats, Industrialist 13 to 15 of 64).
+**Verdict: the fault is fixed, but it saves no city. Merged as a plain fault.** Collapses stay the same within chance (47 to 50 of 320 seats, Industrialist 13 to 15 of 64).
 Computers end richer; residents do not change.
 
 **The fault.** `Engine::buy_pirate_peace` paid every six seconds as long as the gold allowed it, half of the time while at peace

@@ -238,3 +238,5 @@ Five more autosaves (`20261227-222359` to `-223400`), read the same way. The pla
 
 **Rule to try, added to those above:** before letting houses rise, compare what they will use with what is made, food included. Even the player's city missed this for
 25 minutes; the stock hid it.
+
+**What the player says about it:** the falling food went unnoticed. The answer would have been much more production on the grain island, but wood was a bottleneck as well.
