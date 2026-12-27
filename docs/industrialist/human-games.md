@@ -178,8 +178,8 @@ AI log's clock puts them 300 game seconds apart, from second 13,841 to 16,841. T
 * The building material was locked so that houses would not rise, use more and suddenly run the city out of food or alcohol. A short lock
   also kept the material for the large shipyard.
 * One merchant ship was sunk by its owner, as the large warship replaced it. For the player that is the best ship: large hold, 14
-  cannons, fast. (Open1602's rule `large_ship_holds`, on by default, gives it 6 holds and the large merchant ship 8; the original the
-  other way round.)
+  cannons, fast. It has 8 holds in this game, the original's value. A normal new game gives it 6 and the large merchant ship 8
+  (`Rules::large_ship_holds`), but these starts come from `o1602-tool bench`, which sets the rule without applying its values.
 * The gold is not saved for anything. It piles up while the economy is kept in balance.
 
 **Rules to try:**
