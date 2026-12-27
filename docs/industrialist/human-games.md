@@ -1,6 +1,6 @@
 # Playing the bench maps yourself
 
-Prepared 26 December 2026; seed 17 played to minute 150 the same day, seed 19 to about minute 230 by 27 December. The [interview](playbook.md) and the three late saves show the player's goal
+Prepared 26 December 2026; seed 17 played to minute 150 the same day, seed 19 to minute 281 by 27 December. The [interview](playbook.md) and the three late saves show the player's goal
 and finished cities, not the way there. Two early games on bench maps would show it on the same land the Industrialist gets.
 
 **Play.** `powershell -ExecutionPolicy Bypass -File measurements\bench\play.ps1 -Seed 17` (or `19`); add `-Resume` to go on
@@ -95,3 +95,100 @@ start phases. Taxes and costs are from running single saves on for three minutes
 * The cannon foundry (minute 210) armed a merchant ship against a pirate; there was no fight.
 
 **To test:** offers of surplus goods at the own Kontor just below the usual buying price; buying less by making more.
+
+## Seed 19, minutes 231 to 281
+
+Same game, seat 3 (`aggressor` lists seats 0, 1, 2 and 7 as computers). Ten new autosaves (`20261227-195133` to `-214014`) and the last old one. The
+AI log's clock puts them 300 game seconds apart, from second 13,841 to 16,841. Taxes, costs and purchases: first minute of a run without orders.
+
+| Minute | Residents (citizens / merchants) | Houses, of them merchants | Gold | Taxes | Running costs | Built or changed since the last save |
+|---|---|---|---|---|---|---|
+| 231 | 989 (959 / 0, 30 settlers) | 70, 0 | 39,372 | 2,428 | 1,740 | |
+| 236 | 1,028 (1,019 / 0, 9 settlers) | 70, 0 | 43,328 | 2,525 | 1,895 | one more tavern, school and doctor; cocoa on the ship route |
+| 241 | 1,050 (1,050 / 0) | 70, 0 | 48,478 | 2,570 | 1,895 | nothing |
+| 246 | 1,050 | 70, 0 | 50,417 | 2,570 | 2,030 | third cocoa farm, two tobacco farms, a tobacco workshop, a market; offers withdrawn |
+| 251 | 1,050 | 70, 0 | 51,285 | 2,570 | 2,145 | three vineyards, a market |
+| 256 | 1,088 (975 / 113) | 70, 5 | 54,471 | 2,703 | 2,205 | **bathhouse** |
+| 261 | 1,175 (855 / 320) | 70, 13 | 54,578 | 2,918 | 2,285 | largest Kontor, third deep ore mine, a vineyard |
+| 266 | 1,241 (750 / 491) | 70, 20 | 56,666 | 3,099 | 2,355 | two tobacco farms, a tobacco workshop, a palisade |
+| 271 | 1,250 (750 / 500) | 70, 20 | 57,175 | 3,100 | 2,505 | building material locked; large shipyard for the small one; first large warship |
+| 276 | 1,250 (750 / 500) | 70, 20 | 60,235 | 3,100 | 2,385 | second large warship |
+| 281 | 1,260 (701 / 559) | 70, 23 | 63,319 | 3,201 | 2,385 | material unlocked; two more large warships |
+
+* **Two stops.** 1,050 from 241 to 251: every house full of citizens, only the bathhouse missing. 1,250 from 271 to 276: the city's material lock is on.
+* **No new house and no new city.** Still five cities, and all residents live on the capital. Four islands without houses cost 1,615 of the 2,385.
+
+| Player | Residents 231 / 256 / 281 | Gold 231 / 256 / 281 | Cities 231 / 281 | At 281: taxes / costs / purchases |
+|---|---|---|---|---|
+| **Human (3)** | 989 / 1,088 / 1,260 | 39,372 / 54,471 / 63,319 | 5 / 5 | 3,201 / 2,385 / 0 |
+| Trader (0) | 335 / 429 / 513 | 1,142 / 1,224 / 1,481 | 1 / 2 | 1,233 / 854 / 280 |
+| Aggressor (1) | 436 / 562 / 756 | 2,115 / 920 / 1,086 | 2 / 3 | 1,477 / 1,225 / 245 |
+| Conqueror (2) | 378 / 435 / 519 | 919 / 2,675 / 4,772 | 1 / 1 | 1,226 / 824 / 316 |
+| Industrialist (7) | 527 / 577 / 561 | 2,559 / 1,355 / 1,173 | 1 / 3 | 1,152 / 714 / 415 |
+
+**Goods.** Tons made on all islands / used by residents in the last ten minutes, then the capital's stock:
+
+| Good | 231 | 251 (before the bathhouse) | 256 (first merchants) | 281 |
+|---|---|---|---|---|
+| Cocoa | 0 / 0, 0 t | 33 / 1, **30 t** | 40 / 1, **49 t** | 41 / 32, 94 t |
+| Spices | 31 / 38, 39 t | 66 / 44, 58 t | 66 / 44, 69 t | 67 / 59, 104 t |
+| Tobacco goods | 38 / 38, 123 t | 38 / 44, 51 t | 46 / 44, 51 t | 76 / 59, 74 t |
+| Alcohol | 54 / 52, 48 t | 53 / 58, 44 t | 60 / 58, 39 t | 94 / 72, 90 t |
+| Cloth | 96 / 59, 131 t | 74 / 65, 117 t | 65 / 65, 118 t | 95 / 79, 155 t |
+| Food | 133 / 112, 124 t | 132 / 123, 119 t | 129 / 123, 120 t | 132 / 146, 141 t |
+
+* **To citizens:** a fourth tavern, school and doctor (231 to 236); the last five settler houses had moved up by 241.
+* **To merchants:** church, taverns, schools, doctors and full supply were there; only cocoa and the bathhouse were missing. While the houses rose, bricks
+  fell to 3 t (261) and tools to 1 t (266). Under the lock both recovered (140 t and 33 t at 276).
+* **Trade:** purchases 0 throughout. Offers at the own Kontor until 241: tobacco goods at 65 (keep 30 t), spices at 40 (keep 50), alcohol at 40, then 54
+  (keep 50, then 75). Almost only tobacco goods sold, 41 to 54 t in ten minutes. From 246 there is no offer. Sales, worked back from the game's
+  fading counter: about 5,300 gold between 231 and 256, 1,800 of it after 251 for bricks and wood the player sold to the Industrialist; none after 256.
+* **Reserve:** 39,000 to 63,000 gold, 23 to 27 minutes of running costs. No sample falls. Near zero only early: 180 at minute 60 and 274 at 100;
+  never below 3,000 from 125 on.
+
+**The capital against the collapsed ones** (gold a minute, all cities; smaller human sizes from older saves, run on for three minutes):
+
+| | Residents | Taxes | Costs | Costs per tax | Costs / taxes per resident | Purchases | Gold |
+|---|---|---|---|---|---|---|---|
+| Collapsed Industrialist (collapses-13) | 467 | 1,101 | 1,144 | 1.04 | 2.45 / 2.36 | one to three goods | about 1,000 |
+| Human, minute 126 to 136 | 473 | 1,062 | 865–890 | 0.81–0.84 | 1.83–1.88 / 2.25 | 20–40 | 3,700–5,100 |
+| Human, minute 146 | 543 | 1,252 | 970 | 0.77 | 1.79 / 2.31 | 10 | 6,600 |
+| Human, minute 281 | 1,287 | 3,201 | 2,385 | 0.75 | 1.85 / 2.49 | 0 | 64,000 |
+
+**Defence.** No soldier, castle or tower in any save; one palisade on the tobacco island. No landing seen: no building lost, no damage from a computer. Peace and trade treaties with all four computers.
+* The cannon foundry runs on: 19 t in store at 231, 43 t at 266, 0 at 281, when four large warships carry 14 cannons each.
+* The pirates declared war on this seat about every eleven minutes (232, 242, 253, 265). Peace came back each time after some player's ship had
+  surrendered; the saves hold no sign of a payment. At 271 this seat opened war on them; by 281 all
+  their ships were gone (six sunk). Two of its own merchant ships went between 266 and 281; the player sank one of them itself, because a
+  warship had taken over its route.
+
+**Conclusions**
+
+* **The gain is per house, not per head.** A merchant pays about as much as a citizen (2.53 against 2.45), but a house holds 25 instead of 15.
+* **It has barely paid so far.** From 241 to 281 taxes rose by 631 and running costs by 490, and about 300 gold a minute of sales ended. 47 houses can still rise.
+* **At the collapsed ones' size the margin was small too.** The difference is about 0.6 gold less cost per resident, hardly any purchases and a few thousand gold.
+* **The Industrialist (7) lived on this seller.** It makes no tobacco goods. Its ships brought 48 t (236) and 40 t (241) in ten minutes, 10 t after the
+  offers ended, then none; its stock went from 48 t to 0 by 266. It also makes only 9 of the 30 t of alcohol it uses and was out by 251, with 3,466 gold in
+  hand, so sellers were missing, not gold. Its capital's taxes fell from 1,328 to 938. That its ships loaded at this seat fits time and amount; the log does not name the seller.
+
+**What the player says about it:**
+
+* The offers were withdrawn to save the goods for the coming merchants.
+* The bricks and wood were sold to the Industrialist out of kindness, not for the gold.
+* The building material was locked so that houses would not rise, use more and suddenly run the city out of food or alcohol. A short lock
+  also kept the material for the large shipyard.
+* One merchant ship was sunk by its owner, as the large warship replaced it. For the player that is the best ship: large hold, 14
+  cannons, fast. (Open1602's rule `large_ship_holds`, on by default, gives it 6 holds and the large merchant ship 8; the original the
+  other way round.)
+* The gold is not saved for anything. It piles up while the economy is kept in balance.
+
+**Rules to try:**
+
+| Rule | Evidence | How sure |
+|---|---|---|
+| 1. A good that is bought gets its own production, before the gold goes elsewhere; gold alone does not help when the seller stops | the Industrialist (7) ran out of alcohol with 3,466 gold in hand | high for this game, untested as a cure for collapses |
+| 2. The next class's good first, its public building last | cocoa from about 236, 30 t in store before the bathhouse; the offers withdrawn for it on purpose | medium |
+| 3. Lock the rise while a good is short or its stock falls, and open it again with a surplus | the player's own reason for the lock at 268 | medium; a stricter form, all goods from home first, [cost 40 % of the residents](own-goods.md) |
+| 4. A large warship on a supply route needs no escort | the player's practice; computers' supply ships often wait because they do not outgun a danger | low, not measured |
+
+**Not determined:** who bought what at which price; what was built and torn down between two saves. One game is an example, not proof.
