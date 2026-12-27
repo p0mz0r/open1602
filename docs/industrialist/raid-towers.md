@@ -1,6 +1,6 @@
 # Towers against raiders (27 December 2026)
 
-**Verdict: recommended for merging.** Fewer cities fall to small raids, for every character. Over 64 games of 1,200 minutes the
+**Verdict: merged.** Fewer cities fall to small raids, for every character. Over 64 games of 1,200 minutes the
 collapsed seats drop from 68 to 47 of 320 and the seats in debt from 51 to 34. The Industrialist alone goes from 17 to 13 of 64,
 which by itself is within chance.
 
