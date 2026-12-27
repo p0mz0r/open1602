@@ -25,18 +25,24 @@ annokit::core::Error damaged(const std::string& what) {
 /// The bits as runs of equal bits, the first one of zeros (0 long when the first bit is set).
 void write_runs(annokit::core::ByteWriter& out, const std::vector<std::uint64_t>& bits, std::size_t tiles) {
     std::vector<std::uint32_t> runs;
-    bool value = false;
-    std::uint32_t run = 0;
-    for (std::size_t i = 0; i < tiles; ++i) {
-        const bool set = (bits[i / 64] >> (i % 64) & 1U) != 0;
-        if (set != value) {
-            runs.push_back(run);
-            value = !value;
-            run = 0;
+    std::uint64_t previous = 0;
+    std::size_t start = 0;
+    for (std::size_t k = 0; k < bits.size(); ++k) {
+        const auto word = bits[k];
+        // Each set bit in the XOR starts a new run, including across word boundaries.
+        auto changes = word ^ ((word << 1) | previous);
+        previous = word >> 63;
+        while (changes != 0) {
+            const auto next = k * 64 + static_cast<std::size_t>(std::countr_zero(changes));
+            if (next >= tiles) {
+                break;
+            }
+            runs.push_back(static_cast<std::uint32_t>(next - start));
+            start = next;
+            changes &= changes - 1;
         }
-        ++run;
     }
-    runs.push_back(run);
+    runs.push_back(static_cast<std::uint32_t>(tiles - start));
     out.u32(static_cast<std::uint32_t>(runs.size()));
     out.u32s(runs);
 }
@@ -584,6 +590,43 @@ void Vision::whole_buildings(const World& world, const assets::BuildingTable& bu
 
 namespace {
 
+// Keep row order for both building repairs and the simulation fingerprint. Between
+// updates a map edit invalidates all rows of the block, even before sight changes.
+template <class Visit>
+void differing_tiles(const IslandMap& map, const std::vector<MapCell>& seen,
+                     const std::vector<std::uint64_t>& revisions, const std::vector<std::uint16_t>& rows, Visit visit) {
+    constexpr auto side = IslandMap::kBlockSide;
+    static_assert(side <= 16);
+    std::vector<std::pair<std::uint32_t, std::uint16_t>> columns;
+    for (std::uint32_t by = 0; by < map.blocks_y(); ++by) {
+        columns.clear();
+        for (std::uint32_t bx = 0; bx < map.blocks_x(); ++bx) {
+            const auto k = std::size_t{by} * map.blocks_x() + bx;
+            const auto mask = k < revisions.size() && revisions[k] == map.block_revision(k) ? rows[k] : 0xffffU;
+            if (mask != 0) {
+                columns.emplace_back(bx * side, static_cast<std::uint16_t>(mask));
+            }
+        }
+        if (columns.empty()) {
+            continue;
+        }
+        for (auto y = by * side; y < std::min(map.height(), (by + 1) * side); ++y) {
+            for (const auto& [x0, mask] : columns) {
+                if ((mask & (1U << (y % side))) == 0) {
+                    continue;
+                }
+                for (auto x = x0; x < std::min(map.width(), x0 + side); ++x) {
+                    const auto k = std::size_t{y} * map.width() + x;
+                    const auto& now = map.top(x, y);
+                    if (!same_cell(seen[k], now)) {
+                        visit(k, x, y, now);
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Whether every tile of the building `seen` holds at (x, y) is still there, on an island `width` tiles wide; true
 /// for a single tile.
 bool remembered_whole(const std::vector<MapCell>& seen, std::uint32_t width, const assets::BuildingTable& buildings,
@@ -621,12 +664,15 @@ void Vision::remember(const World& world, Layer& layer, const Bits& before,
                       const assets::BuildingTable* buildings) const {
     layer.seen.resize(world.islands().size());
     layer.revisions.resize(world.islands().size());
+    layer.differing_rows.resize(world.islands().size());
     for (std::size_t i = 0; i < world.islands().size(); ++i) {
         const WorldIsland& isl = world.islands()[i];
         std::vector<MapCell>& seen = layer.seen[i];
         const IslandMap& map = isl.map;
         auto& revisions = layer.revisions[i];
         revisions.resize(std::size_t{map.blocks_x()} * map.blocks_y());
+        auto& rows = layer.differing_rows[i];
+        rows.resize(revisions.size());
         if (seen.empty()) {
             seen = top_cells(map);
             for (std::size_t k = 0; k < revisions.size(); ++k) {
@@ -654,6 +700,7 @@ void Vision::remember(const World& world, Layer& layer, const Bits& before,
                         continue;
                     }
                 }
+                rows[k] = 0;
                 for (auto y = y0; y < std::min(map.height(), y0 + side); ++y) {
                     for (auto x = x0; x < std::min(map.width(), x0 + side); ++x) {
                         MapCell& memory = seen[std::size_t{y} * map.width() + x];
@@ -661,6 +708,8 @@ void Vision::remember(const World& world, Layer& layer, const Bits& before,
                         if (bit(layer.visible, isl.x + x, isl.y + y) || bit(before, isl.x + x, isl.y + y) ||
                             (!known && !bit(layer.explored, isl.x + x, isl.y + y))) {
                             memory = top;
+                        } else if (!same_cell(memory, top)) {
+                            rows[k] |= static_cast<std::uint16_t>(1U << (y - y0));
                         }
                     }
                 }
@@ -672,15 +721,11 @@ void Vision::remember(const World& world, Layer& layer, const Bits& before,
             continue;
         }
         // No half of a building stays in the fog when the player saw the other half gone.
-        for (std::uint32_t ly = 0; ly < isl.map.height(); ++ly) {
-            for (std::uint32_t lx = 0; lx < isl.map.width(); ++lx) {
-                MapCell& cell = seen[std::size_t{ly} * isl.map.width() + lx];
-                const MapCell& now = isl.map.top(lx, ly);
-                if (!same_cell(cell, now) && !remembered_whole(seen, isl.map.width(), *buildings, lx, ly)) {
-                    cell = now;
-                }
+        differing_tiles(map, seen, revisions, rows, [&](std::size_t pos, auto x, auto y, const MapCell& now) {
+            if (!remembered_whole(seen, map.width(), *buildings, x, y)) {
+                seen[pos] = now;
             }
-        }
+        });
     }
 }
 
@@ -731,11 +776,13 @@ void Vision::save(annokit::core::ByteWriter& out, const World& world, const asse
                 }
                 const IslandMap& map = world.islands()[i].map;
                 std::vector<std::uint32_t> differ;
-                for (std::size_t k = 0; k < seen.size(); ++k) {
-                    if (!same_cell(seen[k], map.top(static_cast<std::uint32_t>(k % map.width()),
-                                                    static_cast<std::uint32_t>(k / map.width())))) {
-                        differ.push_back(static_cast<std::uint32_t>(k));
-                    }
+                const auto record = [&](std::size_t k, auto, auto, const MapCell&) {
+                    differ.push_back(static_cast<std::uint32_t>(k));
+                };
+                if (i < layer.revisions.size()) {
+                    differing_tiles(map, seen, layer.revisions[i], layer.differing_rows[i], record);
+                } else {
+                    differing_tiles(map, seen, {}, {}, record);
                 }
                 out.u32(static_cast<std::uint32_t>(differ.size()));
                 for (const std::uint32_t k : differ) {

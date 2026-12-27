@@ -142,6 +142,8 @@ private:
         std::vector<std::vector<MapCell>> seen;
         /// Last revision checked for each block, by island. Rebuilt after loading.
         std::vector<std::vector<std::uint64_t>> revisions;
+        /// Rows where a remembered tile differed at the last update, by island and block.
+        std::vector<std::vector<std::uint16_t>> differing_rows;
         std::vector<bool> known;  ///< by island: known as a whole
     };
     [[nodiscard]] static annokit::core::Result<std::vector<Layer>> read_layers(annokit::core::ByteReader& in,
