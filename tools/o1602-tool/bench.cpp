@@ -538,11 +538,6 @@ int cmd_bench(const Args& args) {
             }
             world = std::move(again);
         }
-        // The game's values, classes and levels in the tables, as the game sets them when it starts.
-        sim::apply_building_values(*buildings, original_buildings, world->balance());
-        sim::apply_resident_classes(*buildings, original_buildings, world->resident_classes());
-        sim::apply_infra_levels(*buildings, original_buildings, world->infra_levels());
-        sim::apply_figure_values(*figures, original_figures, world->balance());
         // A new world runs Open1602's rules; --computer-cities original keeps the computers to the
         // original's four cities, to compare.
         // --ai classic plays the original's computers, to compare. --reveal and --reveal-resources
@@ -586,8 +581,18 @@ int cmd_bench(const Args& args) {
             if (const auto industrialists = args.number("--industrialists")) {
                 r.industrialists = *industrialists != 0 && !r.bugs.classic_ai;
             }
+            // The rule's values under the mods', as in the game (MapViewer::make_state).
+            sim::Balance balance = world->balance();
+            sim::add_building_values(balance, sim::rule_building_values(r));
+            sim::add_figure_values(balance, sim::rule_figure_values(r));
+            world->set_balance(balance);
             world->set_saved_rules(r);
         }
+        // The game's values, classes and levels in the tables, as the game sets them when it starts.
+        sim::apply_building_values(*buildings, original_buildings, world->balance());
+        sim::apply_resident_classes(*buildings, original_buildings, world->resident_classes());
+        sim::apply_infra_levels(*buildings, original_buildings, world->infra_levels());
+        sim::apply_figure_values(*figures, original_figures, world->balance());
         simulation.emplace(*world, *buildings, *figures);
         // Resume before even --reload-at 0, without advancing the simulation by a tick.
         if (simulation->paused()) {
