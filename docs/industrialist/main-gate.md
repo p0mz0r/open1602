@@ -70,7 +70,7 @@ with a full set (castle, smith, foundry, tower) and failed on debt; a smaller on
 the city can pay for them) is not tested.
 
 **Small guard, first try (27 December 2026, unproven, local branch `p0mz0r/small-guard`).** Every improved computer's home builds
-its first castle from the settler stage at 350 residents, with 500 gold in reserve instead of 2,000. Twelve games
+its first castle from the settler stage (without the usual 350 residents), with 500 gold in reserve instead of 2,000. Twelve games
 of 600 minutes, 60 seats, six of them picked because they had collapsed: castles at minute 240 rise from 13 to 42 seats, seats with soldiers from 9 to 38,
 but sudden falls stay at 12 (11 before). Eight of the 12 fallen seats had no soldier, four of those an empty castle.
 
@@ -78,7 +78,22 @@ but sudden falls stay at 12 (11 before). Eight of the 12 fallen seats had no sol
 The computers never buy swords (`Engine::buy_settings` has no entry for them). The first soldier comes a median of 30 minutes after the first castle,
 for a quarter of the seats 60 minutes or more (samples every 30 minutes); in the base there is no gap, because the castle comes late.
 Buying swords is no way out: no computer offers them (`Engine::sell_settings`), and the free trader only resells what it bought.
-Next to try: plan smelter and smith together with the castle, and build the castle only once iron is made or can be bought.
+
+**Second try, the same twelve games (`6ffa39fc` on the same branch).** Smelter first, the castle only once iron is there or being made, then the
+smith; the Aggressor keeps its 2,000 gold in reserve.
+
+| 60 seats, minutes 0 to 600 | Base | First try | Second try |
+|---|---|---|---|
+| Seats with a castle at minute 240 | 13 | 42 | 34 |
+| Seats with soldiers at minute 240 | 9 | 38 | 29 |
+| Median minutes from castle to first soldier | 0 | 30 | 0 |
+| Sudden falls | 11 | 12 | 14 |
+| In debt at minute 600 | 12 | 7 | 14 |
+| Residents per game at minute 600 | 4,655 | 4,642 | 4,420 |
+
+The castles are no longer empty, but no fewer cities fall. Of the 14 fallen seats seven had no castle, one an empty castle and six had
+6 to 25 soldiers at the sample before (the base: two of 11 with soldiers). So a few early soldiers are not shown to protect a
+city. These falls are not traced; whether all are raids is open. Not merged, no 64-game bench.
 
 Seats: `measurements/bench/main-gate.csv`, `merge-2820-phases75.csv`. Runs: `C:\tmp\gate1`, `C:\tmp\base-b`, logged games in
 `C:\tmp\crash`.

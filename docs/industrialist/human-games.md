@@ -77,7 +77,7 @@ start phases. Taxes and costs are from running single saves on for three minutes
 * **Few houses, moved up.** 60 houses from minute 90 to 165 while the residents go from 324 to 626; 70 from minute 175 on.
 * **The same start as on seed 17.** Two islands by minute 5, five foresters on the second one and never more. Cloth by 20,
   quarry and stonemason by 25, wine by 30, ore mine by 45, smelter and toolmaker by 50, tobacco from 80, spices from 90, grain from 135.
-* **No castle and no soldier.** All four computers had a castle at the end.
+* **No castle and no soldier.** The computers' first castles: Conqueror by minute 135, Industrialist by 185, Trader by 200, Aggressor by 225.
 
 **What the player says about it:**
 
