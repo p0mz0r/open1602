@@ -192,3 +192,49 @@ AI log's clock puts them 300 game seconds apart, from second 13,841 to 16,841. T
 | 4. A large warship on a supply route needs no escort | the player's practice; computers' supply ships often wait because they do not outgun a danger | low, not measured |
 
 **Not determined:** who bought what at which price; what was built and torn down between two saves. One game is an example, not proof.
+
+## Seed 19, minutes 281 to 306 (end of the game)
+
+Five more autosaves (`20261227-222359` to `-223400`), read the same way. The player ended the game after the last one.
+
+| Minute | Residents (citizens / merchants) | Houses, of them merchants | Gold | Taxes | Running costs | Food made / used in ten minutes, stock |
+|---|---|---|---|---|---|---|
+| 281 | 1,260 (701 / 559) | 70, 23 | 63,319 | 3,201 | 2,385 | 132 / 146, 141 t |
+| 286 | 1,395 (508 / 887) | 70, 36 | 61,244 | 3,526 | 2,380 | 131 / 149, 134 t |
+| 291 | 1,460 (435 / 1,025) | 70, 41 | 66,186 | 3,659 | 2,535 | 130 / 159, 115 t |
+| 296 | 1,491 (375 / 1,116) | 70, 45 | 71,967 | 3,758 | 2,550 | 126 / 169, 71 t |
+| 301 | 1,504 (345 / 1,159) | 70, 47 | 78,268 | 3,812 | 2,430 | 129 / 173, 46 t |
+| 306 | 1,560 (285 / 1,275) | 70, 51 | 85,102 | 3,933 | 2,430 | 130 / 177, 27 t |
+
+* **Growth from the same 70 houses.** 28 more became merchants. Taxes rose by 732, running costs by 45: this is where the merchants paid off,
+  after the first 23 had barely covered their preparation (section above).
+* **Built:** a fourth cocoa farm (by 291), paved roads in the capital, a fifth large warship. No house, no new island, no purchase, no offer.
+* **Food was running out.** Production stood still at about 130 t while use rose to 177 t. The stock lost about 4 t a minute at the end, so it would have
+  been empty about six minutes after the last save. Cocoa (56 made, 73 used, 47 t left) and spices (67 / 79, 75 t) were also short, but with more time.
+  The game ran with the original's values for grain farms and bakeries (1 t instead of the rule's 2), because of the bench tool; a normal new game makes more bread.
+* **Wood was at 0 to 4 t** in the capital from 286 on; the houses kept rising, but more slowly.
+* **Pirates:** the player's peace was bought at minute 284 and war was back at 293. Two more pirate ships sunk, no further ship lost.
+
+**All players at minute 306:**
+
+| Player | Residents 281 / 306 | Gold 281 / 306 | Taxes / running costs / purchases at 306 |
+|---|---|---|---|
+| **Human (3)** | 1,260 / 1,560 | 63,319 / 85,102 | 3,933 / 2,430 / 0 |
+| Trader (0) | 513 / 595 | 1,481 / 1,221 | 1,228 / 829 / 453 |
+| Aggressor (1) | 756 / 914 | 1,086 / 146 | 1,926 / 1,704 / 205 |
+| Conqueror (2) | 519 / 591 | 4,772 / 3,331 | 1,413 / 934 / 530 |
+| Industrialist (7) | 561 / 619 | 1,173 / 3,172 | 1,272 / 1,009 / 371 |
+
+**The Industrialist's three islands at 306** (the reason for its small capital is still open, the second city is a gap in the "one capital first" rule):
+
+| Island | Houses | Residents 281 / 306 | Taxes / costs at 281 | Taxes / costs at 306 | Tobacco goods, alcohol |
+|---|---|---|---|---|---|
+| 9, capital | 40, "wanted 40" | 459 / 463 | 938 / 434 | 948 / 444 | no tobacco goods made; 8 t of alcohol in ten minutes, all used; none of either in stock |
+| 11, second city | 24, then 32 | 102 / 156 | 212 / 130 | 325 / 410 | none made |
+| 6, spices and cotton | 0 | 0 | 0 / 150 | 0 / 150 | none made |
+
+* The capital rose to 533 when a little tobacco arrived (286) and fell back without it.
+* The second city went from a gain of 82 to a loss of 85 a minute, and its new production is food, cloth, tools and cocoa. The capital lacks tobacco goods and has too little alcohol.
+
+**Rule to try, added to those above:** before letting houses rise, compare what they will use with what is made, food included. Even the player's city missed this for
+25 minutes; the stock hid it.
