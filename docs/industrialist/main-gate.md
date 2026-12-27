@@ -120,6 +120,8 @@ goods.
     do not outgun a danger on the way; one is down to 1 of 128 health.
   * **Lost with a war (seed 17, Aggressor).** The Conqueror's war costs it the city that made all its spices, and the tobacco island goes too.
 
+Holding ascents for this was tried and [not merged](own-goods.md): in the base only 1 of 11 sudden falls has no enemy landing.
+
 **How often attacks succeed.** In the five logged games 12 attacks hit a city of 100 or more residents and could be followed for 20 minutes: 11 cut it by 40 %
 or more. Nine of the 12 met no soldier at all, the other three met fewer than landed. The five games were picked because they had falls,
 so the share is too high for games in general; the lack of any defence in most attacks is the finding.
