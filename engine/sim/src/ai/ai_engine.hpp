@@ -690,6 +690,7 @@ public:
     void war_plan_for(AiPlayer& p) { war_plan(p, false); }
     /// One recruitment step for tests.
     void recruit_for(AiPlayer& p) { recruit(p); }
+    void raid_towers_for(AiPlayer& p) { raid_towers(p); }
     /// Loading a colony ship from city `c` for tests (load_colony_ship).
     void load_colony_ship_for(AiPlayer& p, City& c, Ship& ship, bool food) { load_colony_ship(p, c, ship, food, 0); }
     /// The diplomacy step for tests (diplomacy).
@@ -1966,6 +1967,10 @@ private:
     bool guard_post(AiPlayer& p, City& c, CityPlan& r, std::int32_t& x, std::int32_t& y, bool& at_yard);
     void guard(AiPlayer& p, City& c, std::int32_t x, std::int32_t y, std::uint32_t n, bool castle_island);
     bool market_tower(AiPlayer& p, City& c, std::int32_t mx, std::int32_t my);
+    /// Open1602: towers against enemy soldiers inside its cities, as a player builds them on the spot.
+    void raid_towers(AiPlayer& p);
+    /// Takes `want` (1/32 t) of cannons for `c` from the ships that lie at its Kontor; each keeps `leave`.
+    void unload_cannons(AiPlayer& p, City& c, std::uint32_t want, std::uint8_t leave);
     void recruit(AiPlayer& p);
     void buy_pirate_peace(AiPlayer& p);
     void ship_send(AiPlayer& p, Ship& s, const Target& t, std::uint8_t mission, std::uint32_t param);

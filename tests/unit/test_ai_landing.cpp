@@ -3416,6 +3416,64 @@ TEST_CASE("ai defense: a supplier chosen as home can spend its last two tons on 
     CHECK(!builds(true, 20'000));
 }
 
+TEST_CASE("ai defense: soldiers in a city without any meet a tower paid with the trade ship's cannons") {
+    struct Result {
+        std::size_t towers = 0;
+        std::uint32_t ship = 0;
+        std::uint32_t stock = 0;
+    };
+    const auto after = [](bool classic, bool raid) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        auto& c = *a.world.city(0, 0);
+        c.inhabitants = {300};
+        a.buildings.by_id(20305)->radius = 8;
+        for (std::int32_t y = 5; y < 13; ++y) {  // the city's land
+            for (std::int32_t x = 12; x < 25; ++x) {
+                REQUIRE(a.world.island(0).map.place(*a.buildings.by_id(20102), x, y, 0, 0, kComputer, 0).ok());
+            }
+        }
+        a.world.player(kComputer)->money = 1000;
+        auto ship = sim::make_ship("Trader", 10 + 30, 10 + 14, kShipFigure, kComputer, 2);
+        ship.cannons = 4;
+        a.world.add_ship(ship);
+        if (raid) {
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+            a.add(kHuman, 2 * (10 + 18), 2 * (10 + 10), 0);
+        }
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        engine.raid_towers_for(p);
+        Result r;
+        const auto& map = a.world.island(0).map;
+        for (std::uint32_t y = 0; y < map.height(); ++y) {
+            for (std::uint32_t x = 0; x < map.width(); ++x) {
+                const auto* b = a.buildings.by_sprite(map.top(x, y).sprite);
+                r.towers += b != nullptr && b->id == 20305 ? 1U : 0U;
+            }
+        }
+        r.ship = a.world.ships().front().cannons;
+        r.stock = a.world.city(0, 0)->stock(a.buildings.materials().cannons);
+        return r;
+    };
+    const Result calm = after(false, false);  // one tower's cannons ashore, the rest for the pirates
+    CHECK(calm.towers == 0);
+    CHECK(calm.ship == 2);
+    CHECK(calm.stock == 64);
+    const Result raid = after(false, true);
+    CHECK(raid.towers == 1);
+    CHECK(raid.ship == 0);
+    CHECK(raid.stock == 64);  // for the second one
+    CHECK(after(true, true).towers == 0);
+    CHECK(after(true, true).ship == 4);
+}
+
 TEST_CASE("ai defense: a computer in debt disbands soldiers, not a scenario's fixed army") {
     const auto left = [](bool fixed) {
         Coast a;

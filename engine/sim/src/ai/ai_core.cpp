@@ -767,6 +767,7 @@ void Engine::tick(std::uint32_t dt_ms) {
         if (p.has_plan && p.t_6s < 0) {
             if (!tutorial()) {  // the tutorial's computers neither buy peace nor recruit
                 buy_pirate_peace(p);
+                raid_towers(p);
                 recruit(p);
             }
             p.t_6s = 6'000;  // absolute: the period is 6 s plus the wait

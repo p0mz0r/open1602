@@ -52,6 +52,10 @@ constexpr std::int32_t kFleetGoneRing = kNearIsland + kNearIsland / 2;
 /// Kontor before they go back to work or meet a fleet again. Naval bench (fleet fixes, s5/g11):
 /// the chased ship came back 10 to 250 s after a clear, 18 of 20 times within 240 s.
 constexpr std::uint8_t kFleetHold = 24;
+/// Open1602 (raid_towers): two towers at the soldiers at most, what the four cannons of the first
+/// trade ship pay for; none for a colony with fewer people than 25 houses of pioneers.
+constexpr std::int32_t kRaidTowers = 2;
+constexpr std::uint32_t kRaidTowerPeople = 50;
 
 /// Whether a ship lies within `ring` (16) tiles of the island's rectangle: farther out it reaches no
 /// beach tile of it (landing_beach's danger, and the ships off the island the landing log follows).
@@ -858,6 +862,122 @@ bool Engine::market_tower(AiPlayer& p, City& c, std::int32_t mx, std::int32_t my
         return false;
     }
     return build(p, {BuildItem{tower->id, bx, by, 0, 0}}, false) != 0;
+}
+
+void Engine::unload_cannons(AiPlayer& p, City& c, std::uint32_t want, std::uint8_t leave) {
+    const std::uint8_t cannons = m_buildings.materials().cannons;
+    for (Ship* s : own_ships(p)) {
+        if (s->sinking || ship_moving(*s) || !ship_at_city(*s, c)) {
+            continue;
+        }
+        const std::uint32_t before = s->cannons;
+        while (c.stock(cannons) < want && s->cannons > leave && c.free_space(cannons) >= kTon) {
+            c.ensure_ware(cannons);
+            --s->cannons;
+            c.goods[cannons] += kTon;
+            c.book(cannons, GoodsFlow::Returned, kTon);
+        }
+        if (s->cannons != before) {
+            log(p, "ship %u leaves %u cannons at city %u/%u for a tower (keeps %u)", s->id, before - s->cannons,
+                unsigned{c.island}, unsigned{c.index}, unsigned{s->cannons});
+        }
+    }
+}
+
+void Engine::raid_towers(AiPlayer& p) {
+    // Two to four soldiers razed cities that had none (docs/industrialist/main-gate.md). A player
+    // keeps no army for that: a stone tower stands at once, near the soldiers, with buildings between, and
+    // trees around it that infantry must cut under its fire. Its cannons come from the trade ship.
+    const assets::BuildingType* tower = by_id(id::kStoneTower);
+    if (!rivals() || p.pirates || tower == nullptr || !unlocked(p, *tower) ||
+        (m_world.game_settings().flags & World::GameSettings::kNoMilitary) != 0) {
+        return;
+    }
+    const auto& m = m_buildings.materials();
+    const auto& cost = tower->build_cost;
+    const auto radius = static_cast<std::int32_t>(tower->radius);
+    for (const City& own : m_world.cities()) {
+        if (own.owner != p.player || population(own) < kRaidTowerPeople) {
+            continue;
+        }
+        City& c = *m_world.city(own.island, own.index);
+        const std::vector<PlayerId> enemies = island_enemies(p, c.island);
+        const Soldier* raider = nullptr;
+        bool infantry = true;                          // swordsmen and cavalry: they must reach the tower
+        for (const Soldier& s : m_world.soldiers()) {  // ai-view: gesehen: enemy soldiers inside its own city
+            if (s.island == c.island && !s.away() && !s.dying() &&
+                std::ranges::find(enemies, s.owner) != enemies.end() && in_city_of(p.player, s)) {
+                raider = raider == nullptr ? &s : raider;
+                infantry = infantry && family_index(m_sim.m_figures, s.figure) < 2;
+            }
+        }
+        // One tower's cannons ahead of a raid, while the ship keeps as many for the pirates.
+        unload_cannons(p, c, cost.cannons * (raider != nullptr ? std::uint32_t{kRaidTowers} : 1U),
+                       raider != nullptr ? std::uint8_t{0} : static_cast<std::uint8_t>(cost.cannons / kTon));
+        if (raider == nullptr) {
+            continue;
+        }
+        const WorldIsland& isl = island_of(c.island);
+        const std::int32_t rx = raider->cell_x() / 2 - static_cast<std::int32_t>(isl.x);
+        const std::int32_t ry = raider->cell_y() / 2 - static_cast<std::int32_t>(isl.y);
+        const auto near = std::ranges::count_if(m_world.towers(), [&](const Tower& t) {  // ai-view: eigen: own towers
+            return t.owner == p.player && t.island == c.island &&
+                   std::max(std::abs(std::int32_t{t.x} - rx), std::abs(std::int32_t{t.y} - ry)) < radius;
+        });
+        // The gold in hand, not the building budget: the city is lost without it.
+        if (std::cmp_greater_equal(near, kRaidTowers) || player(p).money < std::int64_t{cost.money} ||
+            c.stock(m.cannons) < cost.cannons || c.stock(m.bricks) < cost.bricks || c.stock(m.tools) < cost.tools ||
+            c.stock(m.wood) < cost.wood) {
+            continue;
+        }
+        const auto saved = std::tuple{p.has_city, p.island, p.city};
+        std::tie(p.has_city, p.island, p.city) = std::tuple{true, c.island, c.index};
+        // ponytail: closed neighbour tiles stand in for the line of fire; trace it per soldier if
+        // musketeers still shoot the towers down.
+        const auto closed = [&](std::int32_t x, std::int32_t y) {
+            const Tile t = tile(c.island, x, y);
+            return !t.valid() || t.type->blocks_shots;
+        };
+        std::int32_t best = -1;
+        std::int32_t bx = 0;
+        std::int32_t by = 0;
+        rings(p, RingFilter::Own, rx, ry, rx, ry, radius - 1,
+              [&](const Tile&, std::int32_t x, std::int32_t y, std::int32_t d) {
+                  if (d < 2) {
+                      return;  // out of the first blow's reach
+                  }
+                  std::int32_t score = 0;
+                  for (std::int32_t dy = -1; dy <= 1; ++dy) {
+                      for (std::int32_t dx = -1; dx <= 1; ++dx) {
+                          // Twice for the side the soldiers stand on.
+                          const bool facing = dx * (rx - x) + dy * (ry - y) > 0;
+                          score += (dx != 0 || dy != 0) && closed(x + dx, y + dy) ? (facing ? 2 : 1) : 0;
+                      }
+                  }
+                  if (score > best && can_place(p, *tower, x, y, 1, 1)) {
+                      best = score;
+                      bx = x;
+                      by = y;
+                  }
+              });
+        if (best >= 0 && build(p, {BuildItem{tower->id, bx, by, 0, 0}}, false) != 0) {
+            std::size_t trees = 0;
+            const assets::BuildingType* tree =
+                by_id(isl.header.climate == 0 ? id::kNorthForestFirst : id::island_shape::kForestSouth.front() - 1);
+            for (std::int32_t k = 0; infantry && tree != nullptr && k < 9; ++k) {
+                const std::int32_t x = bx + k % 3 - 1;
+                const std::int32_t y = by + k / 3 - 1;
+                const Tile t = tile(c.island, x, y);
+                if (t.valid() && (t.kind == kind::kGround || t.kind == kind::kRuin) &&
+                    can_place(p, *tree, x, y, 1, 1)) {
+                    trees += build(p, {BuildItem{tree->id, x, y, 0, 0}}, false);
+                }
+            }
+            log(p, "raid tower at %d,%d in city %u/%u against soldiers at %d,%d (cover %d, %zu trees)", bx, by,
+                unsigned{c.island}, unsigned{c.index}, rx, ry, best, trees);
+        }
+        std::tie(p.has_city, p.island, p.city) = saved;
+    }
 }
 
 void Engine::recruit(AiPlayer& p) {
