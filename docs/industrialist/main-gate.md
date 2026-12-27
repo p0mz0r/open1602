@@ -111,7 +111,21 @@ goods.
   in or bought, and that is often zero to a third of what its people ask for. Debt and disbanding come after the residents leave.
 * In the three raids the attacker always met fewer soldiers than it landed. The army's total did not help: it was elsewhere or
   just cut.
-* Why the goods stop coming (too few plantations, ships, or sellers) is not traced.
+* Why the goods stop coming, from the logs of the same games:
+  * **Too little made (seed 17, Settler).** At minute 460 the player's cities use 2,130 units of tobacco goods per log interval and its own workshops make 528,
+    a quarter. At minute 400 it was about half. Its residents grew from about 1,100 to 1,600 in that hour. Its spice island is
+    gone from the log after minute 400, and no spices are made until minute 570.
+  * **Too little made and not fetched (seed 20, Settler).** The colony makes about half to two thirds of the tobacco goods the capital needs and keeps
+    320 to 440 units in store while the capital has none. Around minute 580 it even sells some. The two supply ships wait because they
+    do not outgun a danger on the way; one is down to 1 of 128 health.
+  * **Lost with a war (seed 17, Aggressor).** The Conqueror's war costs it the city that made all its spices, and the tobacco island goes too.
+
+**How often attacks succeed.** In the five logged games 12 attacks hit a city of 100 or more residents and could be followed for 20 minutes: 11 cut it by 40 %
+or more. Nine of the 12 met no soldier at all, the other three met fewer than landed. The five games were picked because they had falls,
+so the share is too high for games in general; the lack of any defence in most attacks is the finding.
+
+**What to count from now on.** Losing to a stronger attacker is part of the game and no fault of the computer. Two things are faults: a city
+that two to four soldiers erase without meeting anyone, and a city that collapses without an enemy. The sudden falls above mix all three.
 
 Seats: `measurements/bench/main-gate.csv`, `merge-2820-phases75.csv`. Runs: `C:\tmp\gate1`, `C:\tmp\base-b`, logged games in
 `C:\tmp\crash`.
