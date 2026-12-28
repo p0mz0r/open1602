@@ -1115,6 +1115,19 @@ struct SupplyTest {
     static std::vector<std::uint16_t> first_sites(Engine& engine, AiPlayer& p) {
         return engine.first_site_order(p, false);
     }
+    /// What `from` gives the supply runs of `w`, and whether a run brings it to `to` from there.
+    static std::uint32_t spare(Engine& engine, AiPlayer& p, const City& from, std::uint8_t w) {
+        return engine.city_spare(p, from, w, Engine::kMaterialReserve, Engine::kMinSupplyRun);
+    }
+    static std::optional<std::size_t> source(Engine& engine, AiPlayer& p, const City& to, std::uint8_t w) {
+        std::uint32_t pickup = 0;
+        return engine.supply_source(p, to, w, &pickup);
+    }
+    static std::int32_t fleet(Engine& engine, AiPlayer& p) {
+        p.fleet_target = 0;
+        engine.update_fleet_target(p);
+        return p.fleet_target;
+    }
     static bool scouts(Engine& engine, AiPlayer& p) { return engine.scouts_first_site(p); }
     static bool takes(Engine& engine, AiPlayer& p, std::uint16_t island, std::uint8_t crop) {
         return engine.colony_island(p, island, crop, kColonyFloor, false);
@@ -1291,6 +1304,61 @@ TEST_CASE("ai: the industrialist's search without a crop takes only land for a t
     CHECK(!takes(character::kIndustrialist, false, false));
     CHECK(takes(character::kIndustrialist, true, false));
     CHECK(takes(character::kIndustrialist, false, true));
+}
+
+TEST_CASE("ai: the supply runs take a timber outpost's wood down to nothing, a colony's only beyond its reserve") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t capital = 1;
+    const auto wooded = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(capital, 45, 200);
+    g.food_port(wooded, 45, 0);
+    const auto wood = g.buildings.materials().wood;
+    const auto tools = g.buildings.materials().tools;
+    sim::City& outpost = *g.world.city(wooded, 0);
+    for (const std::uint8_t w : {wood, tools}) {
+        outpost.ensure_ware(w);
+        outpost.goods[w] = 12 * kTon;
+    }
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.home_valid = true;
+    p.home_island = capital;
+    p.cities = 2;
+    p.strategy.character = character::kIndustrialist;
+    for (const auto island : {capital, wooded}) {
+        p.plans.emplace_back().island = island;
+    }
+    const sim::City& home = *g.world.city(capital, 0);
+    const auto is_outpost = [&](std::optional<std::size_t> i) { return i && &g.world.cities()[*i] == &outpost; };
+
+    p.plans[1].stage = stage::kColony;
+    const std::int32_t guarded = SupplyTest::fleet(engine, p);
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 0);
+    CHECK(!SupplyTest::source(engine, p, home, wood));
+
+    p.plans[1].stage = stage::kTimber;
+    CHECK(SupplyTest::fleet(engine, p) == guarded);  // no guard for it, but a ship for its wood
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 12 * kTon);
+    CHECK(is_outpost(SupplyTest::source(engine, p, home, wood)));
+    CHECK(SupplyTest::spare(engine, p, outpost, tools) == 0);  // its tools as any city's
+    outpost.goods[wood] = 9 * kTon;                            // less than the least run
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 0);
+    outpost.goods[wood] = 12 * kTon;
+    outpost.reserved.resize(wood + 1U);
+    outpost.reserved[wood] = 11 * kTon;  // committed
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == kTon);
+    outpost.reserved.clear();
+    p.strategy.character = character::kSettler;
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 0);
+    p.strategy.character = character::kIndustrialist;
+    p.plans[1].stage = stage::kColony;  // it took a crop: the reserve again
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 0);
+    outpost.goods[wood] = 40 * kTon;
+    CHECK(SupplyTest::spare(engine, p, outpost, wood) == 12 * kTon);
 }
 
 TEST_CASE("ai: only the industrialist's first ship looks on while no island it knows has ore and a quarry") {

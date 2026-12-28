@@ -1475,7 +1475,11 @@ std::vector<std::uint8_t> Engine::routed_wares(AiPlayer& p, std::uint32_t ship, 
 std::uint32_t Engine::city_spare(AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t reserve,
                                  std::uint32_t min_run) {
     const auto& m = m_buildings.materials();
-    const auto spare = own_spare(c, w, reserve, is_home(p, c), min_run);
+    // Open1602: the industrialist's timber outpost builds nothing more with its wood, and its small
+    // Kontor never held the reserve and a run beyond it. As a colony (colony_plan) it keeps both again.
+    const CityPlan* outpost = w == m.wood ? timber_outpost(p) : nullptr;
+    const bool timber = outpost != nullptr && outpost->island == c.island && outpost->city == c.index;
+    const auto spare = own_spare(c, w, timber ? 0U : reserve, is_home(p, c), min_run);
     if (spare == 0 || !rivals() || p.pirates || (w != m.wood && w != m.tools && w != m.bricks)) {
         return spare;
     }
@@ -2089,7 +2093,9 @@ void Engine::update_fleet_target(AiPlayer& p) {
     const auto n = static_cast<std::int32_t>(p.cities);
     p.ships_per_city = n > 1 ? std::max(1, ships / n + 1) : ships;
     // At most four as in the original, or as many as the computer may found (Rules::computer_cities).
-    std::int32_t t = std::min(n, static_cast<std::int32_t>(city_limit(aggressor(p))));
+    // No guard for a timber outpost.
+    std::int32_t t =
+        std::min(static_cast<std::int32_t>(settled_cities(p)), static_cast<std::int32_t>(city_limit(aggressor(p))));
     std::int32_t supply = 0;
     if (rivals()) {
         // Open1602: an improved computer keeps one ship to guard each city and as many more as its
