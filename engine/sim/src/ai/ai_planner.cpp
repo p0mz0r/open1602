@@ -557,8 +557,8 @@ bool Engine::tax_broke(const AiPlayer& p) const {
     return player(p).money < 0 && net_income(p) < 0;
 }
 
-std::uint8_t Engine::chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money,
-                                std::uint8_t given) const {
+std::uint8_t Engine::chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money, std::uint8_t given,
+                                std::uint8_t gone) const {
     // As high as class `k` stays fully content, as a player sets it while the face still smiles:
     // growth goes on, and the next step would stop it. The step is the player's (+/- in the city
     // window); the rate is looked at again on every plan, so a falling supply lowers it at once.
@@ -570,6 +570,9 @@ std::uint8_t Engine::chosen_tax(const City& c, std::size_t k, bool broke, std::i
     const assets::ResidentClass& resident_class = m_buildings.resident_classes()[k];
     std::uint64_t goods = 0;
     for (const assets::ResidentClass::Need& n : resident_class.needs) {
+        if (gone != 0 && n.ware == gone) {
+            continue;
+        }
         goods += (given != 0 && n.ware == given) || n.ware >= c.supply.size() ? kFullSupply : c.supply[n.ware].ratio;
     }
     const auto content = [&](std::uint32_t rate) {
@@ -890,6 +893,9 @@ void Engine::shed_public(AiPlayer& p, City& c) {
             continue;
         }
         const std::size_t g = user_class(def);
+        if ((def.number == kSlotWirt || def.number == kSlotSchule) && rise_pays(p, c)) {
+            continue;  // first_rise's: gone again within seconds, before a house could rise
+        }
         if (g >= kLockFromClass && !lives_from(c, g) && !houses_depend(c, def) &&
             (far || def.service == house_service::kGalgen || !ascent_ready(p, c, g))) {
             unused.push_back(def.building);
@@ -1623,6 +1629,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     }
     // Open1602: a colony makes the food and cloth its home city has no room left to make.
     if (r.stage != stage::kFounded && r.stage != stage::kPioneers && &c != home_city(p) && grow_for_home(p, c, r)) {
+        return;
+    }
+    if (first_rise(p, c, r)) {
         return;
     }
     if ((r.stage == stage::kColony || (&c == home_city(p) && r.stage >= stage::kSettlers)) && gain_crop(p)) {
@@ -4261,7 +4270,7 @@ bool Engine::gain_crop(AiPlayer& p) {
     }
     const std::vector<LuxuryCrop> crops = luxury_crops(p);
     for (const LuxuryCrop& crop : crops) {
-        const std::int64_t gain = crop.eligible ? tax_gain(p, crop.good) : 0;
+        const std::int64_t gain = crop.eligible ? tax_gain(p, crop.good, true) : 0;
         if (gain <= 0 || view(p).fertility(c->island, crop.field).value_or(0) != kFullSupply) {
             continue;
         }
@@ -4276,7 +4285,8 @@ bool Engine::gain_crop(AiPlayer& p) {
                                                               : std::uint8_t{0};
         const std::uint32_t shops = shop != 0 ? r->slots[shop].count : 0;
         const std::optional<Commitment> rest = first_chain(p, crop.field, r->slots[crop.slot].count, shops);
-        if (grown || !rest || rest->cost == 0 || !gain_carries(gain, rest->upkeep, net_income(p))) {
+        if (grown || !rest || rest->cost == 0 ||
+            !gain_carries(gain, rest->upkeep, net_income(p) - (gain - tax_gain(p, crop.good)))) {
             continue;
         }
         const std::size_t before = p.stack.size();
@@ -4292,6 +4302,69 @@ bool Engine::gain_crop(AiPlayer& p) {
         }
     }
     return false;
+}
+
+bool Engine::rise_pays(const AiPlayer& p, const City& c) const {
+    if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist || !is_home(p, c) ||
+        lives_from(c, kLockFromClass) || c.satisfaction.size() <= kLockFromClass ||
+        c.satisfaction[kLockFromClass] < kFullSupply) {
+        return false;
+    }
+    std::int64_t upkeep = 0;
+    for (const std::uint8_t slot : {std::uint8_t{kSlotWirt}, std::uint8_t{kSlotSchule}}) {
+        const ComputerSlot* def = computer_slot(slots(), slot);
+        const assets::BuildingType* b = def != nullptr ? by_id(def->building) : nullptr;
+        if (b == nullptr) {
+            return false;
+        }
+        upkeep += b->running_cost;
+    }
+    return rise_gain(p, c) > upkeep;
+}
+
+bool Engine::first_rise(AiPlayer& p, const City& c, const CityPlan& r) {
+    // The stages order the tavern and the school only with 2,000 gold and 170 settlers, or 3,750 gold.
+    // The Industrialist stood at about 1,000 for 35 to 140 minutes with the citizens' goods in store,
+    // and its income rose only with them (docs/industrialist/first-citizens.md).
+    if (r.stage < stage::kSettlers || !rise_pays(p, c)) {
+        return false;
+    }
+    // Weighed together: neither lifts a house without the other.
+    Commitment both;
+    const ComputerSlot* next = nullptr;
+    for (const std::uint8_t slot : {std::uint8_t{kSlotWirt}, std::uint8_t{kSlotSchule}}) {
+        const ComputerSlot* def = computer_slot(slots(), slot);
+        const assets::BuildingType* b = def != nullptr ? by_id(def->building) : nullptr;
+        if (r.slots[slot].count != 0) {
+            continue;
+        }
+        if (b == nullptr || !unlocked(p, *b) || r.slots[slot].attempts >= 2) {
+            return false;
+        }
+        both.cost += b->build_cost.money;
+        both.upkeep += b->running_cost;
+        next = next == nullptr ? def : next;
+    }
+    // With the tavern there, the school waits no longer for goods that only run a little lower.
+    if (next == nullptr || (next->number == kSlotWirt && !ascent_ready(p, c, kLockFromClass))) {
+        return false;
+    }
+    const assets::BuildingType& b = *by_id(next->building);
+    both.value = rise_gain(p, c);
+    both.delay = kRiseDelay;
+    const auto& m = m_buildings.materials();
+    if (c.stock(m.wood) < b.build_cost.wood || c.stock(m.bricks) < b.build_cost.bricks ||
+        c.stock(m.tools) < b.build_cost.tools || !can_commit(p, both, Spend::Building)) {
+        return false;
+    }
+    if (!plan_building(p, next->task, b, next->number, false)) {
+        return false;
+    }
+    reserve(p, b);
+    log(p, "city %u/%u: public %u for the first citizens (gain %lld a minute, upkeep %lld, net %d, cash %d)", c.island,
+        c.index, unsigned{next->number}, static_cast<long long>(both.value), static_cast<long long>(both.upkeep),
+        net_income(p), player(p).money);
+    return true;
 }
 
 bool Engine::tailor_for_cloth(AiPlayer& p, const City& c, const CityPlan& r) {

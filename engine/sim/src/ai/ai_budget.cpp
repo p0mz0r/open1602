@@ -288,7 +288,7 @@ std::int64_t Engine::gate_value(const AiPlayer& p, std::uint8_t good) const {
     return value;
 }
 
-std::int64_t Engine::tax_gain(const AiPlayer& p, std::uint8_t good) const {
+std::int64_t Engine::tax_gain(const AiPlayer& p, std::uint8_t good, bool lasting) const {
     // A player's reason for early alcohol (docs/industrialist/human-games.md, seed 20): settlers with
     // it pay 45 % instead of 33 %, which carries the plantation and keeps the balance above zero.
     if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist || !p.home_valid || good == 0) {
@@ -299,12 +299,47 @@ std::int64_t Engine::tax_gain(const AiPlayer& p, std::uint8_t good) const {
         return 0;
     }
     const auto& classes = m_buildings.resident_classes();
+    // A good only bought lasts as long as others have it to spare.
+    const bool bought = lasting && std::ranges::none_of(m_world.cities(), [&](const City& o) {
+                            return o.owner == p.player && supply(o, good) != 0;
+                        });
     std::int64_t gain = 0;
     for (std::size_t k = 0; k < classes.size() && k < home->inhabitants.size(); ++k) {
         if (std::ranges::any_of(classes[k].needs, [&](const auto& n) { return n.ware == good; })) {
             gain += m_sheet.tax(k, home->inhabitants[k], chosen_tax(*home, k, false, 0, good)) -
-                    m_sheet.tax(k, home->inhabitants[k], chosen_tax(*home, k, false, 0));
+                    m_sheet.tax(k, home->inhabitants[k],
+                                chosen_tax(*home, k, false, 0, 0, bought ? good : std::uint8_t{0}));
         }
+    }
+    return gain;
+}
+
+std::int64_t Engine::rise_gain(const AiPlayer& p, const City& c) const {
+    constexpr std::size_t kCitizenClass = 2;
+    const auto& classes = m_buildings.resident_classes();
+    if (classes.size() <= kCitizenClass || c.inhabitants.size() < kCitizenClass) {
+        return 0;
+    }
+    // Their houses take more people as citizens, which is most of the gain.
+    const std::uint64_t risers = c.inhabitants[kCitizenClass - 1] / 2;
+    const std::uint64_t citizens = risers * m_sheet.max_per_house(kCitizenClass) /
+                                   std::max<std::uint64_t>(1, m_sheet.max_per_house(kCitizenClass - 1));
+    std::int64_t gain = m_sheet.tax(kCitizenClass, citizens, chosen_tax(c, kCitizenClass, false, 0)) -
+                        class_taxes(c, kCitizenClass - 1, risers);
+    for (const assets::ResidentClass::Need& n : classes[kCitizenClass].needs) {
+        // What its cities do not make of the good, bought.
+        std::uint64_t used = Sheet::per_minute(citizens * m_sheet.need_amount(kCitizenClass, n.ware));
+        std::uint64_t made = Sheet::per_minute(risers * m_sheet.need_amount(kCitizenClass - 1, n.ware));
+        const std::uint64_t more = used - std::min(used, made);
+        used = more;
+        made = 0;
+        for (const City& o : m_world.cities()) {
+            if (o.owner == p.player) {
+                used += demand(o, n.ware);
+                made += supply(o, n.ware);
+            }
+        }
+        gain -= price_paid(p, n.ware, std::min(more, used - std::min(used, made)));
     }
     return gain;
 }
@@ -367,7 +402,7 @@ std::optional<Commitment> Engine::gain_colony(const AiPlayer& p, std::uint8_t cr
     if (p.cities != 1 || good == 0) {
         return std::nullopt;
     }
-    const std::int64_t gain = tax_gain(p, good);
+    const std::int64_t gain = tax_gain(p, good, true);
     if (gain <= 0 || std::ranges::any_of(luxury_crops(p), [&](const LuxuryCrop& l) {
             return l.good == good && view(p).grows(p.home_island, l.field);
         })) {
@@ -381,7 +416,8 @@ std::optional<Commitment> Engine::gain_colony(const AiPlayer& p, std::uint8_t cr
         c->cost += b->build_cost.money;
         c->upkeep += b->running_cost;
     }
-    if (!gain_carries(gain, c->upkeep, earned_income(p))) {
+    // The balance now has the taxes of the bought good already.
+    if (!gain_carries(gain, c->upkeep, earned_income(p) - (gain - tax_gain(p, good)))) {
         return std::nullopt;
     }
     c->value = gain;

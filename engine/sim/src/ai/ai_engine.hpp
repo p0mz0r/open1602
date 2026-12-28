@@ -700,7 +700,10 @@ public:
     [[nodiscard]] bool room_colony_for(AiPlayer& p) {
         return room_hold(p) == nullptr && want_colony(p, 0, false, colony_load_in_stock(p, true));
     }
-    [[nodiscard]] std::int64_t tax_gain_for(const AiPlayer& p, std::uint8_t good) const { return tax_gain(p, good); }
+    [[nodiscard]] std::int64_t tax_gain_for(const AiPlayer& p, std::uint8_t good, bool lasting = false) const {
+        return tax_gain(p, good, lasting);
+    }
+    [[nodiscard]] std::int64_t rise_gain_for(const AiPlayer& p, const City& c) const { return rise_gain(p, c); }
     [[nodiscard]] static bool gain_carries_for(std::int64_t gain, std::int64_t upkeep, std::int64_t net) noexcept {
         return gain_carries(gain, upkeep, net);
     }
@@ -1362,9 +1365,10 @@ private:
     /// Whether `p` is in debt and losing money, so that tax_rates taxes up to just content.
     [[nodiscard]] bool tax_broke(const AiPlayer& p) const;
     /// The rate tax_rates sets for class `k` of city `c` (an improved computer's), with `money` gold;
-    /// with `given` (a ware the class wants) as if that ware were fully supplied.
+    /// with `given` (a ware the class wants) as if that ware were fully supplied, with `gone` as if
+    /// there were none of it.
     [[nodiscard]] std::uint8_t chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money,
-                                          std::uint8_t given = 0) const;
+                                          std::uint8_t given = 0, std::uint8_t gone = 0) const;
     /// Open1602: an improved computer keeps its houses from rising while the city lacks food or a
     /// good its upper classes want, as a player would.
     void material_lock(AiPlayer& p, City& c);
@@ -1851,7 +1855,17 @@ private:
     [[nodiscard]] std::int64_t gate_value(const AiPlayer& p, std::uint8_t good) const;
     /// Industrialist: what the home city's people pay more a minute once `good`, which they want, is
     /// fully supplied: content with more goods they bear a higher rate (chosen_tax). 0 for the others.
-    [[nodiscard]] std::int64_t tax_gain(const AiPlayer& p, std::uint8_t good) const;
+    /// `lasting`: a good none of its cities makes counts as missing even while bought stock covers it.
+    [[nodiscard]] std::int64_t tax_gain(const AiPlayer& p, std::uint8_t good, bool lasting = false) const;
+    /// What `c` gains a minute once half its settlers are citizens: their higher taxes, less the
+    /// citizens' goods the computer then has to buy.
+    [[nodiscard]] std::int64_t rise_gain(const AiPlayer& p, const City& c) const;
+    /// Industrialist: whether its home city, without citizens yet, has their goods and gains more by the
+    /// first ones (rise_gain) than the tavern and the school cost a minute.
+    [[nodiscard]] bool rise_pays(const AiPlayer& p, const City& c) const;
+    /// Industrialist: the tavern and the school for its home city's first citizens as soon as their
+    /// goods are ready (ascent_ready), bought ones included, without the gold the stages wait for.
+    bool first_rise(AiPlayer& p, const City& c, const CityPlan& r);
     /// Whether a producer or colony of that upkeep pays for itself by tax_gain and leaves the balance
     /// `net` above zero.
     [[nodiscard]] static bool gain_carries(std::int64_t gain, std::int64_t upkeep, std::int64_t net) noexcept;
@@ -1917,7 +1931,8 @@ private:
     static constexpr std::uint32_t kMinSupplyRun = 10 * kTon;     ///< the least a supply run loads
     static constexpr std::uint32_t kEmergencyRun = 3 * kTon;      ///< the least a run for tools_critical loads
     static constexpr std::uint32_t kGainLoad = 10 * kTon;  ///< of each material: Kontor and vineyard (gain_colony)
-    static constexpr std::uint32_t kGainDelay = 5;  ///< minutes from the founding to the first crop (gain_colony)
+    static constexpr std::uint32_t kRiseDelay = 10;  ///< minutes until half the settlers are citizens (first_rise)
+    static constexpr std::uint32_t kGainDelay = 5;   ///< minutes from the founding to the first crop (gain_colony)
     static constexpr std::uint32_t kStarterRun = 8 * kTon;  ///< a plantation's bricks (awaits_first_farm)
     static constexpr std::uint64_t kNoUrgency = std::numeric_limits<std::uint64_t>::max();
     /// The wares a supply run brings to `home`, and how much of each it keeps (`target`).

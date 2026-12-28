@@ -2400,11 +2400,66 @@ TEST_CASE("ai colony plan: an industrialist weighs the taxes a good adds, and fo
     CHECK(weigh(ai::character::kSettler, 0, true).crop == 0);
     const Result supplied = weigh(ai::character::kIndustrialist, 128, true);
     CHECK(supplied.gain == 0);
-    CHECK(supplied.crop == 0);
+    CHECK(supplied.crop == sim::ware::kWineField);                    // only bought, which lasts as long as others sell
     CHECK(weigh(ai::character::kIndustrialist, 0, false).crop == 0);  // no island known to grow it
     CHECK(ai::Engine::gain_carries_for(60, 50, 0));
     CHECK(!ai::Engine::gain_carries_for(50, 50, 100));  // earns nothing
     CHECK(!ai::Engine::gain_carries_for(60, 50, -10));  // the balance stays at a loss
+}
+
+TEST_CASE("ai stage: an industrialist weighs its first citizens by the people their houses take, and what they buy") {
+    // docs/industrialist/first-citizens.md: half the settlers risen fill larger houses, whose taxes
+    // pay for the tavern and the school; a bought good counts as one that can run out.
+    namespace ai = sim::ai;
+    struct Result {
+        std::int64_t rise;
+        std::int64_t now;
+        std::int64_t lasting;
+    };
+    const auto weigh = [](std::uint32_t citizens_house, std::uint32_t spices) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        assets::ResidentClass c;
+        c.share = 128 * 90 / 100;
+        c.max_per_house = 2;
+        c.tax = 16;
+        std::vector<assets::ResidentClass> classes{c};
+        c.max_per_house = 8;
+        c.tax = 32;
+        c.needs = {{assets::ware::kCloth, 10}, {assets::ware::kAlcohol, 10}};
+        classes.push_back(c);
+        c.max_per_house = citizens_house;
+        if (spices != 0) {
+            c.needs.push_back({assets::ware::kSpices, spices});
+        }
+        classes.push_back(c);
+        a.buildings.set_resident_classes(classes);
+        sim::City& home = *a.world.city(0, 0);
+        home.inhabitants = {0, 400, 0};
+        home.supply.resize(256);
+        for (const std::uint8_t w : {assets::ware::kCloth, assets::ware::kAlcohol, assets::ware::kSpices}) {
+            home.supply[w].ratio = 128;
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.strategy.character = ai::character::kIndustrialist;
+        return Result{engine.rise_gain_for(p, home), engine.tax_gain_for(p, assets::ware::kAlcohol),
+                      engine.tax_gain_for(p, assets::ware::kAlcohol, true)};
+    };
+    const Result usual = weigh(15, 0);
+    CHECK(usual.rise > 0);
+    CHECK(usual.rise > weigh(8, 0).rise);      // no larger houses, no more people
+    CHECK(usual.rise > weigh(15, 1000).rise);  // spices to buy
+    CHECK(usual.now == 0);                     // the bought alcohol is there
+    CHECK(usual.lasting > 0);                  // but none of its cities makes it
 }
 
 TEST_CASE("ai colony plan: a home short of the load's wood orders a woodcutter for a colony whose crop it wants") {
