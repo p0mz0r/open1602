@@ -2190,7 +2190,8 @@ TEST_CASE("ai war plan: below the hardest level an industrialist arms against a 
     // industrialist only when that rival holds an island growing a crop it lacks (holds_wanted_crop),
     // or on the hardest level, as every computer.
     namespace ai = sim::ai;
-    const auto arms = [](std::uint8_t character, bool wants_spices, std::uint8_t level = 2) {
+    const auto arms = [](std::uint8_t character, bool wants_spices, std::uint8_t level = 2,
+                         std::uint8_t home_stage = sim::ai::stage::kMain) {
         Coast a;
         sim::World::GameSettings settings = a.world.game_settings();
         settings.difficulty = level;
@@ -2217,6 +2218,7 @@ TEST_CASE("ai war plan: below the hardest level an industrialist arms against a 
         p.home_city = 0;
         p.cities = 1;
         p.max_stage = ai::stage::kMain;
+        p.plans.emplace_back().stage = home_stage;
         p.strategy.character = character;
         p.strategy.stances.resize(a.world.players().size());
         p.strategy.stances[kHuman] = ai::stance::kPressure;
@@ -2228,6 +2230,9 @@ TEST_CASE("ai war plan: below the hardest level an industrialist arms against a 
     CHECK(arms(ai::character::kSettler, true));
     CHECK(arms(ai::character::kIndustrialist, true));
     CHECK(arms(ai::character::kIndustrialist, false, 3));  // the hardest level: as every computer
+    // With a new capital still to be built up after the old one fell, no revenge.
+    CHECK(!arms(ai::character::kIndustrialist, true, 3, ai::stage::kSettlers));
+    CHECK(arms(ai::character::kSettler, true, 3, ai::stage::kSettlers));
 }
 
 TEST_CASE("ai strategy: an industrialist counts a trade treaty as partnership, as the trader does") {

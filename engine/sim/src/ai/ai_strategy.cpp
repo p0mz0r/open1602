@@ -942,6 +942,11 @@ const char* Engine::war_supply_gap(AiPlayer& p, bool raid) {
     if (home == nullptr) {
         return "home missing";
     }
+    // Open1602 (docs/industrialist/playbook.md): the industrialist rebuilds a lost capital first,
+    // then takes revenge.
+    if (industrialist(p) && plan_of(p, home->island, home->index).stage < stage::kMain) {
+        return "home not rebuilt";
+    }
     // Open1602 (lever S): a shortfall of alcohol or cloth the cities' stock covers for a war's
     // shortest span (kPartyRunwayMinutes, its kWarFails looks) does not hold the war back; each
     // look weighs it anew. Of the long passive stretches in gate f32, every one was held back here

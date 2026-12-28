@@ -33,6 +33,15 @@ constexpr std::int64_t kLeanMoney = -1000;      // improved computers below this
 constexpr std::size_t kShedPerVisit = 4;        // producers nobody needs torn down per visit of a city
 constexpr std::int64_t kShedFarMoney = -10000;  // below this whatever they refund
 
+/// The classes up to the highest that lives in the city.
+std::size_t living_classes(const City& c, std::size_t classes) {
+    std::size_t top = std::min(classes, c.inhabitants.size());
+    while (top != 0 && c.inhabitants[top - 1] == 0) {
+        --top;
+    }
+    return top;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------
@@ -135,6 +144,12 @@ void Engine::log_disasters(const AiPlayer& p, const City& c) {
 }
 
 void Engine::refresh_city(AiPlayer& p) {
+    // Open1602: an Industrialist that lost its capital takes the best city left at once; the next
+    // new start (kReinitMs) is up to an hour away. Before current_plan: it may add plans.
+    if (industrialist(p) && home_city(p) == nullptr && current_city(p) != nullptr) {
+        choose_home(p);
+        log(p, "its capital is gone: city %u/%u takes its place", p.home_island, p.home_city);
+    }
     City* c = current_city(p);
     CityPlan* r = current_plan(p);
     if (c != nullptr && r != nullptr) {
@@ -257,8 +272,12 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
         }
     };
     // Luxury goods by demand: ten minutes' worth, at least 21 t (below 20 t it is raised, as in the original).
+    // Open1602: the Industrialist, while its gold lasts, by what its next rise will use.
+    const bool plans_rise =
+        industrialist(p) && living_classes(c, c.inhabitants.size()) > kLockFromClass && !heading_for_debt(p);
+    const auto use = [&](std::uint8_t w) { return plans_rise ? rise_use(c, w) : demand(c, w); };
     const auto lux = [&](std::uint8_t w, std::uint32_t factor) {
-        std::uint32_t t = factor * demand(c, w);
+        std::uint32_t t = factor * use(w);
         if (t < 20 * kTon) {
             t = 21 * kTon;
         }
@@ -268,7 +287,7 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
     const auto& m = m_buildings.materials();
     const std::uint32_t civ = civ_level(p);
     if (r.stage != stage::kColony) {
-        want(food, std::max(8 * demand(c, food), std::uint32_t{8 * kTon}));
+        want(food, std::max(8 * use(food), std::uint32_t{8 * kTon}));
     }
     const auto wood = r.slots[kSlotSmelter].count < 2 ? 20U * kTon : 0U;
     const auto bricks = r.slots[kSlotStonemason].count < 2 ? (civ + 1) * 10 * kTon : 0U;
@@ -303,7 +322,7 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
         std::vector<Lack> lacks;
         for (const std::uint8_t w :
              {ware::kAlcohol, ware::kTobaccoGoods, ware::kSpices, ware::kCocoa, ware::kClothes}) {
-            const std::uint32_t used = demand(c, w);
+            const std::uint32_t used = use(w);
             if (used != 0 && supply(c, w) < used) {
                 lacks.push_back({w, std::uint64_t{c.stock(w)} * 256 / used});
             }
@@ -463,7 +482,7 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
     // Open1602: an improved rival keeps also what its houses will use once they rise (demand_ahead),
     // the store ascent_ready waits for.
     const auto by_demand = [&](std::uint8_t w) {
-        return std::max(15 * (rivals() ? demand_ahead(c, w) : demand(c, w)), std::uint32_t{17 * kTon});
+        return std::max(15 * (rivals() ? planned_use(p, c, w) : demand(c, w)), std::uint32_t{17 * kTon});
     };
     const std::uint32_t civ = civ_level(p);
     struct Lux {
@@ -604,7 +623,8 @@ void Engine::material_lock(AiPlayer& p, City& c) {
     // or above) has gone short of a good for a quarter of an hour that ships rather than its own
     // workshops bring. Every city, not only the growth capital: at phase 900 the capital by land
     // was the colony while the home's merchants ran out of cloth (supply-hold.md). Restored
-    // deliveries free it.
+    // deliveries free it. So too, before anybody goes short, while the next rise would run out of
+    // food or a good (rise_unsupplied).
     if (supply_hold(p, c)) {
         if (!c.material_lock) {
             set_material_lock(p, c, true);
@@ -642,14 +662,11 @@ void Engine::material_lock(AiPlayer& p, City& c) {
 }
 
 bool Engine::supply_hold(const AiPlayer& p, const City& c) const {
-    if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist) {
+    if (!industrialist(p)) {
         return false;
     }
     const auto& classes = m_buildings.resident_classes();
-    std::size_t top = std::min(classes.size(), c.inhabitants.size());
-    while (top != 0 && c.inhabitants[top - 1] == 0) {
-        --top;
-    }
+    const std::size_t top = living_classes(c, classes.size());
     // From the citizens on, as the debt lock: below, the stages that build the city's first
     // workshops wait for the very ascents a hold would stop (phase 0 stalled at six settlers).
     if (top <= kLockFromClass) {
@@ -671,7 +688,133 @@ bool Engine::supply_hold(const AiPlayer& p, const City& c) const {
             return true;
         }
     }
+    return rise_unsupplied(p, c);
+}
+
+std::size_t Engine::rising_classes(const City& c) const {
+    const auto& classes = m_buildings.resident_classes();
+    const std::size_t top = living_classes(c, classes.size());
+    if (top == 0 || top >= classes.size()) {
+        return top;
+    }
+    const auto& homes = m_world.houses();  // ai-view: eigen: only the current city's houses
+    const bool open = std::ranges::any_of(homes, [&](const House& h) {
+        return h.island == c.island && h.city == c.index && std::size_t{h.resident_class} + 1 == top &&
+               has_services(h, m_buildings, static_cast<std::uint8_t>(top));
+    });
+    return open ? top + 1 : top;
+}
+
+std::uint32_t Engine::rise_use(const City& c, std::uint8_t w) const {
+    const bool food = w == m_buildings.food_ware();
+    const auto need = [&](std::size_t k) { return food ? m_sheet.food_need() : m_sheet.need_amount(k, w); };
+    const std::size_t n = rising_classes(c);
+    std::uint64_t more = 0;
+    for (std::size_t k = 1; k < n; ++k) {
+        const std::uint64_t before = m_sheet.max_per_house(k - 1);
+        const std::uint64_t after = m_sheet.max_per_house(k);
+        const std::uint64_t risers = k - 1 < c.inhabitants.size() ? c.inhabitants[k - 1] / 2 : 0;
+        const std::uint64_t filled = before != 0 && after > before ? risers * after / before : risers;
+        const std::uint64_t used = risers * need(k - 1);
+        more += std::max(filled * need(k), used) - used;
+    }
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(std::uint64_t{demand(c, w)} + Sheet::per_minute(more),
+                                                              std::numeric_limits<std::uint32_t>::max()));
+}
+
+std::uint32_t Engine::planned_use(const AiPlayer& p, const City& c, std::uint8_t w) const {
+    const std::uint32_t ahead = demand_ahead(c, w);
+    return industrialist(p) && living_classes(c, c.inhabitants.size()) > kLockFromClass
+               ? std::max(ahead, rise_use(c, w))
+               : ahead;
+}
+
+std::uint64_t Engine::reliable_imports(const City& c, std::uint8_t w) {
+    // The lower of the last half hour's and the last hour's average: one lucky delivery counts for
+    // little, and a seller or a route that stopped for nothing after half an hour.
+    const auto rate = [&](std::uint32_t minutes) -> std::uint64_t {
+        const FlowTotals t = c.ledger.totals(w, minutes);
+        return t.minutes != 0 ? (t.of(GoodsFlow::Bought) + t.of(GoodsFlow::ShippedIn)) / t.minutes : 0;
+    };
+    return std::min(rate(kFoodAheadMinutes), rate(GoodsLedger::kMinutes));
+}
+
+bool Engine::rise_unsupplied(const AiPlayer& p, const City& c) const {
+    // Open1602 (docs/industrialist/human-games.md, seed 19 from minute 281): 28 houses rose to
+    // merchants on the same lots, food use went from 146 to 177 t in ten minutes against 130 made,
+    // and only the stock hid it. So the forecast of the next rise is held against what the city
+    // makes and what reliably arrives. The rise stops while the stock, not growing, carries the
+    // difference for less than a quarter of an hour (at most a quarter of the Kontor, as in
+    // ascent_ready), and goes on once covered, at that stock while it grows, or at twice that.
+    if (c.ledger.minutes_closed() < GoodsLedger::kQuarterMinutes) {
+        return false;
+    }
+    const auto& classes = m_buildings.resident_classes();
+    const std::uint8_t food = m_buildings.food_ware();
+    const auto runs_out = [&](std::uint8_t w) {
+        const std::uint64_t made = supply(c, w);
+        // A good that nothing made or brought within the hour is no supply to protect: a first
+        // citizen house without spices held a city until it was lost (supply-hold.md). ascent_ready
+        // asks for it before the class's first public building.
+        if (w != food && made == 0 && c.ledger.totals(w, GoodsLedger::kMinutes).in() == 0) {
+            return false;
+        }
+        const std::uint64_t use = rise_use(c, w);
+        const std::uint64_t comes = made + reliable_imports(c, w);
+        if (comes >= use) {
+            return false;
+        }
+        const std::uint64_t enough =
+            std::min<std::uint64_t>((use - comes) * GoodsLedger::kQuarterMinutes, c.capacity / 4);
+        const bool grows = stock_change(c, w, GoodsLedger::kQuarterMinutes) > 0;
+        if (!c.material_lock) {
+            return c.stock(w) < enough && !grows;
+        }
+        // A good nobody uses yet does not drain while the rise waits, and its runs bring no more:
+        // 49 t of cocoa held a city for two hours.
+        return c.stock(w) < (grows || demand(c, w) == 0 ? enough : 2 * enough);
+    };
+    const auto held = [&](std::uint8_t w) {
+        if (!c.material_lock) {
+            log(p, "city %u/%u: its next rise would run out of ware %u (use %u, made %u, brought %llu, stock %u)",
+                c.island, c.index, unsigned{w}, rise_use(c, w), supply(c, w),
+                static_cast<unsigned long long>(reliable_imports(c, w)), c.stock(w));
+        }
+        return true;
+    };
+    if (runs_out(food)) {
+        return held(food);
+    }
+    // Goods as in ascent_ready: one the class is content without, at the normal tax, holds nothing.
+    // Held for tobacco alone, a content capital stood at fifty merchants for five hours.
+    const std::size_t n = rising_classes(c);
+    for (std::size_t k = std::min(n, living_classes(c, classes.size())); k != 0 && k <= n; ++k) {
+        std::size_t missing = 0;
+        std::uint8_t last = 0;
+        for (const assets::ResidentClass::Need& need : classes[k - 1].needs) {
+            if (need.ware != food && runs_out(need.ware)) {
+                ++missing;
+                last = need.ware;
+            }
+        }
+        if (missing != 0 && !content_at(c, classes[k - 1], missing, kFullSupply)) {
+            return held(last);
+        }
+    }
     return false;
+}
+
+bool Engine::rise_food_behind(const AiPlayer& p, const City& c) const {
+    // food_behind for the people the next rise brings: the farms come before them, while the city's
+    // gold and income carry them.
+    if (!industrialist(p) || living_classes(c, c.inhabitants.size()) <= kLockFromClass || player(p).money < 0 ||
+        net_income(p) <= 0) {
+        return false;
+    }
+    const std::uint8_t food = m_buildings.food_ware();
+    const std::uint64_t made = supply(c, food);
+    const std::uint64_t use = rise_use(c, food);
+    return made < use && c.stock(food) < (use - made) * kFoodAheadMinutes;
 }
 
 void Engine::set_material_lock(AiPlayer& p, City& c, bool on) {
@@ -916,6 +1059,27 @@ void Engine::shed_public(AiPlayer& p, City& c) {
     }
 }
 
+Engine::WareSet Engine::spare_materials(const AiPlayer& p) const {
+    WareSet spare{};
+    if (!industrialist(p) || !heading_for_debt(p)) {
+        return spare;
+    }
+    const WareSet sold = sold_wares(m_world, p.player);
+    const auto& m = m_buildings.materials();
+    spare[m.bricks] = !sold[m.bricks];
+    spare[m.tools] = !sold[m.tools];
+    for (bool more = true; more;) {
+        more = false;
+        for (const ComputerSlot& k : slots()) {
+            if (k.kind == ComputerSlot::Kind::Producer && k.raw != 0 && spare[k.ware] && !spare[k.raw] &&
+                !sold[k.raw]) {
+                spare[k.raw] = more = true;
+            }
+        }
+    }
+    return spare;
+}
+
 void Engine::production_switches(AiPlayer& p, City& c) {
     // Every producer of the current city, by the ware it makes. Each check looks at the
     // building's switch first: one that is on can only go off, one that is off only on.
@@ -936,6 +1100,8 @@ void Engine::production_switches(AiPlayer& p, City& c) {
     // off. In debt the sales only keep a producer from being torn down (shed_producers), not running.
     const bool early = player(p).money >= kLeanMoney && heading_for_debt(p);
     const WareSet needed = saving ? needed_wares(p, early, early) : WareSet{};
+    // The Industrialist stops its bricks and tools at the same stocks before it is in debt.
+    const WareSet spare = spare_materials(p);
     std::uint32_t saved = 0;
     std::uint32_t idled = 0;
     // Open1602: the food of the city and what its producers work into food (cattle, grain, flour)
@@ -983,7 +1149,8 @@ void Engine::production_switches(AiPlayer& p, City& c) {
         // carry the stock to where it is missing.
         const bool short_of = rivals() && b->ware != 0 && (feeds[b->ware] || goods_short(p.player, b->ware) != 0);
         const bool idle = saving && b->ware != 0 && !needed[b->ware];
-        const bool hold = (lean && !short_of && c.stock(b->ware) >= 4 * kTon) || idle;
+        const bool sheds = (lean && !short_of) || spare[b->ware];
+        const bool hold = (sheds && c.stock(b->ware) >= 4 * kTon) || idle;
         const auto set = [&](bool on) {
             if (on && hold) {
                 return;
@@ -1041,7 +1208,7 @@ void Engine::production_switches(AiPlayer& p, City& c) {
         } else {
             raw();  // farms, pastures, mines, hunters, fishers and the workshops without a raw ware
         }
-        if (lean && !short_of && enabled && c.stock(w) >= 10 * kTon) {
+        if (sheds && enabled && c.stock(w) >= 10 * kTon) {
             set(false);
             ++saved;
         } else if (idle && enabled) {
@@ -1050,7 +1217,8 @@ void Engine::production_switches(AiPlayer& p, City& c) {
         }
     }
     if (saved != 0) {
-        log(p, "city %u/%u: switches %u full producers off in debt", c.island, c.index, saved);
+        log(p, "city %u/%u: switches %u full producers off %s", c.island, c.index, saved,
+            lean ? "in debt" : "before it is in debt");
     }
     if (idled != 0) {
         log(p, "city %u/%u: switches %u producers off nobody needs now (gold %d, income %d)", c.island, c.index, idled,
@@ -1091,6 +1259,14 @@ void Engine::set_stage(AiPlayer& p, CityPlan& r, std::uint8_t s) {
                                : s >= stage::kSettlers  ? 1
                                                         : 0;
     p.score = std::max(p.score, score);
+}
+
+bool Engine::resettles(AiPlayer& p, const City& c, const CityPlan& r) {
+    // Open1602: a colony never builds houses (kColony is terminal), so an Industrialist left with
+    // colonies alone had no taxes for good. Its home among them takes settlers, land permitting.
+    return industrialist(p) && r.stage == stage::kColony && &c == home_city(p) &&
+           r.land >= m_world.balance().ai_colony_below_land &&
+           std::ranges::none_of(view(p).own_cities(), [&](const City* o) { return population(*o) != 0; });
 }
 
 void Engine::nothing_to_do(AiPlayer& p) {
@@ -1585,6 +1761,10 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     if (wood_first(p, c, r)) {
         return;
     }
+    if (resettles(p, c, r)) {
+        set_stage(p, r, stage::kPioneers);
+        return;
+    }
     // Open1602: a city that cannot feed its inhabitants builds food producers first. A founded city
     // and the pioneers follow their orders (the fisher before the houses); need_houses asks for
     // food there.
@@ -1593,7 +1773,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     // carried a home city of 2200 for hours while its fields and pastures, with land and gold for
     // more, stayed as they were, until it starved. Not merely below the margin: the growing cities
     // then built food at every look and their stages stood still (no shipyard in three hours).
-    if (r.stage != stage::kFounded && r.stage != stage::kPioneers && more_food(p, c, r, rivals() && food_behind(c))) {
+    // The Industrialist's also for the people its next rise brings (rise_food_behind).
+    if (r.stage != stage::kFounded && r.stage != stage::kPioneers &&
+        more_food(p, c, r, rivals() && (food_behind(c) || rise_food_behind(p, c)))) {
         return;
     }
     if (settling_district(p, r)) {
@@ -2423,8 +2605,11 @@ bool Engine::ascent_ready(AiPlayer& p, const City& c, std::size_t k) {
 }
 
 bool Engine::content_without(const City& c, const assets::ResidentClass& rc, std::size_t k, std::size_t missing) {
+    return content_at(c, rc, missing, k < c.tax_rate.size() ? c.tax_rate[k] : std::uint8_t{kFullSupply});
+}
+
+bool Engine::content_at(const City& c, const assets::ResidentClass& rc, std::size_t missing, std::uint8_t rate) {
     const std::uint64_t goods = std::uint64_t{kFullSupply} * (rc.needs.size() - std::min(missing, rc.needs.size()));
-    const std::uint8_t rate = k < c.tax_rate.size() ? c.tax_rate[k] : kFullSupply;
     return satisfaction_for(goods, c, rc, rate) >= kFullSupply;
 }
 
@@ -3009,7 +3194,7 @@ bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
         // Count the incoming families as settlers, plus upgrades in existing homes.
         const std::uint64_t people = batch * m_sheet.max_per_house(1);
         const auto amount = ware == food ? m_sheet.food_need() : m_sheet.need_amount(1, ware);
-        return demand_ahead(c, ware) + Sheet::per_minute(people * amount);
+        return planned_use(p, c, ware) + Sheet::per_minute(people * amount);
     };
     const auto made = supply(c, food);
     const auto eat = forecast(food);

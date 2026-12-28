@@ -574,6 +574,10 @@ bool Engine::aggressor(const AiPlayer& p) const {
     return rivals() && p.strategy.character == character::kAggressor;
 }
 
+bool Engine::industrialist(const AiPlayer& p) const {
+    return rivals() && !p.pirates && p.strategy.character == character::kIndustrialist;
+}
+
 bool Engine::built_in(const Player& pl) const {
     // A scripted faction's players are its scripts' (Faction::scripted).
     return (pl.role == PlayerRole::Computer || m_world.behaviour(pl) == FactionBehaviour::Pirates) &&
