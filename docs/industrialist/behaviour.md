@@ -29,6 +29,8 @@ Map settings, decorative exceptions, speed controls and opponent selection are p
 
 ## Integration evidence
 
+**[Diplomacy](diplomatic-behaviour.md), through 53b1192e.** Even on the hardest level, a weaker neighbour alone is insufficient reason for war. Test the same threat with a missing crop and after loss of the capital. The Industrialist must rebuild before starting an offensive. Retaliation stops at the last known city unless another motive remains. Allied requests still use shared rules.
+
 **[Economy and recovery](next-rise.md), through 6aa7ac15.** Forecasts include food for the larger population after upgrades. The existing shortage check still runs first and held one seed 19 city for 260 minutes. A pause alone does not dispatch freight. Tests cover resuming growth, production costs and recovery from capital loss. A timber outpost chosen as the new home returns to the founding stage. A sufficiently large ordinary colony can start housing directly.
 
 **[Town plan](town-plan.md), through e2f6b3b8.** The capital reserves its centre after the chapel. Reserving at founding delayed the chapel on two of three maps. Open-land tests show a church using the plot. A cramped capital may release it. Demolition requires replacement coverage for services and recent deliveries for local industry. The first version lost every settlement on seeds 15 and 18. The final placement rule still needs a game showing actual use.

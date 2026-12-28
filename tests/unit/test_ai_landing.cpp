@@ -2185,10 +2185,10 @@ TEST_CASE("ai strategy: an industrialist seeks land only with gold to spare and 
     CHECK(goal_of(ai::character::kIndustrialist, 8000, 2) == ai::goal::kLand);
 }
 
-TEST_CASE("ai war plan: below the hardest level an industrialist arms against a pressed rival only for a crop") {
+TEST_CASE("ai war plan: an industrialist arms against a pressed rival only for a reason, on any level") {
     // Slice A2: the settler arms from the third level on against a weaker rival it presses; the
     // industrialist only when that rival holds an island growing a crop it lacks (holds_wanted_crop),
-    // or on the hardest level, as every computer.
+    // on the hardest level too (docs/industrialist/diplomatic-behaviour.md).
     namespace ai = sim::ai;
     const auto arms = [](std::uint8_t character, bool wants_spices, std::uint8_t level = 2,
                          std::uint8_t home_stage = sim::ai::stage::kMain) {
@@ -2229,7 +2229,9 @@ TEST_CASE("ai war plan: below the hardest level an industrialist arms against a 
     CHECK(!arms(ai::character::kIndustrialist, false));
     CHECK(arms(ai::character::kSettler, true));
     CHECK(arms(ai::character::kIndustrialist, true));
-    CHECK(arms(ai::character::kIndustrialist, false, 3));  // the hardest level: as every computer
+    CHECK(arms(ai::character::kSettler, false, 3));
+    CHECK(!arms(ai::character::kIndustrialist, false, 3));
+    CHECK(arms(ai::character::kIndustrialist, true, 3));
     // With a new capital still to be built up after the old one fell, no revenge.
     CHECK(!arms(ai::character::kIndustrialist, true, 3, ai::stage::kSettlers));
     CHECK(arms(ai::character::kSettler, true, 3, ai::stage::kSettlers));
@@ -2612,7 +2614,8 @@ TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the ri
     // war goes on, and so does the industrialist's while the motive holds, or when the rival declared
     // the war on it and it took the war up (it fights when attacked).
     namespace ai = sim::ai;
-    const auto war_left = [](std::uint8_t character, bool wants_spices, bool rival_declared = false) {
+    const auto war_left = [](std::uint8_t character, bool wants_spices, bool rival_declared = false,
+                             bool second_city = false) {
         Coast a;
         sim::World::GameSettings settings = a.world.game_settings();
         settings.difficulty = 2;
@@ -2627,6 +2630,10 @@ TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the ri
         a.world.island(1).explore(kComputer);
         a.build(kKontor, 28, 14, kComputer, 0);
         a.build(kKontor, 4, 14, kHuman, 1);
+        if (second_city) {
+            a.world.island(1).discover(kComputer);
+            a.build(kKontor, 4, 22, kHuman, 1, 2);
+        }
         a.world.city(0, 0)->inhabitants.assign(1, 400);
         // set_peace(a, b, None): a declares war on b.
         const sim::PlayerId by = rival_declared ? kHuman : kComputer;
@@ -2653,7 +2660,227 @@ TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the ri
     CHECK(!war_left(ai::character::kIndustrialist, false));
     CHECK(war_left(ai::character::kSettler, false));
     CHECK(war_left(ai::character::kSettler, true));
-    CHECK(war_left(ai::character::kIndustrialist, false, true));  // declared on it, taken up: goes on
+    CHECK(war_left(ai::character::kIndustrialist, false, true, true));    // declared on it, taken up: goes on
+    CHECK(!war_left(ai::character::kIndustrialist, false, false, true));  // its own war, no reason left
+    CHECK(!war_left(ai::character::kIndustrialist, false, true));         // the rival keeps its last city
+    CHECK(war_left(ai::character::kSettler, false, true));
+}
+
+namespace {
+
+/// A computer at home on island 0 and a human on island 1, for the industrialist's treaties and wars
+/// (docs/industrialist/diplomatic-behaviour.md).
+struct Treaties : Coast {
+    sim::ai::AiPlayer p;
+
+    explicit Treaties(std::uint8_t character, std::uint8_t level = 2) {
+        sim::World::GameSettings settings = world.game_settings();
+        settings.difficulty = level;
+        world.set_game_settings(settings);
+        world.island(0).discover(kComputer);
+        world.island(1).discover(kComputer);
+        world.island(1).explore(kComputer);
+        build(kKontor, 28, 14, kComputer, 0);
+        build(kKontor, 4, 14, kHuman, 1);
+        world.city(0, 0)->inhabitants.assign(1, 400);
+        add(kComputer, 40, 28, 0);  // stronger than the rival, short of a war's army
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kMain;
+        p.strategy.character = character;
+        p.strategy.stances.resize(world.players().size());
+        sim::ai::CityPlan plan;
+        plan.island = 0;
+        plan.city = 0;
+        p.plans.push_back(plan);
+    }
+
+    template <typename F>
+    void run(F&& f) {
+        sim::Simulation s(world, buildings, figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        f(engine);
+    }
+
+    void war(sim::PlayerId by, sim::PlayerId on) {
+        REQUIRE(world.diplomacy().set_peace(world, by, on, sim::Treaty::None, world.time_ms()));
+    }
+
+    void trade() {
+        REQUIRE(world.diplomacy().set_trade(world, kHuman, kComputer, sim::Treaty::Signed, world.time_ms()));
+    }
+
+    [[nodiscard]] const sim::Relation& towards_human() { return world.diplomacy().relation(kComputer, kHuman); }
+
+    /// Water over the west of island 0, so that too little land is free for another city.
+    void fill_home() {
+        for (std::int32_t y = 0; y < 30; ++y) {
+            for (std::int32_t x = 0; x < 22; ++x) {
+                if (world.island(0).map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city ==
+                    sim::MapCell::kNoCity) {
+                    REQUIRE(world.island(0).map.place(*buildings.by_id(kWater), x, y, 0, 0).ok());
+                }
+            }
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai war plan: an industrialist answers a declared war, on any level, but leaves a rival its last city") {
+    namespace ai = sim::ai;
+    struct Case {
+        std::uint8_t character = ai::character::kIndustrialist;
+        sim::PlayerId by = kHuman;   // who declared the war
+        std::uint32_t cities = 2;    // the rival's
+        std::uint64_t ended_ms = 0;  // its last war
+        std::int32_t money = 20'000;
+        std::uint8_t level = 1;
+    };
+    const auto arms = [](const Case& c) {
+        Treaties a(c.character, c.level);
+        a.world.player(kComputer)->money = c.money;
+        if (c.cities > 1) {
+            a.build(kKontor, 4, 22, kHuman, 1, 2);
+        }
+        a.war(c.by, c.by == kHuman ? kComputer : kHuman);
+        a.p.strategy.war_ended_ms = c.ended_ms;
+        a.run([&](ai::Engine& engine) { engine.war_plan_for(a.p); });
+        return a.p.strategy.war_arming;
+    };
+    CHECK(arms({}));
+    CHECK(!arms({.character = ai::character::kSettler}));
+    CHECK(!arms({.by = kComputer}));  // its own war is no attack on it
+    CHECK(!arms({.cities = 1}));      // no rival is wiped out in revenge
+    CHECK(!arms({.ended_ms = 1}));    // answered before: the war ended after the declaration
+    CHECK(!arms({.money = 0}));       // solvent first
+    CHECK(!arms({.level = 0}));       // the easiest level spares a human, as for every computer
+}
+
+TEST_CASE("ai war plan: an industrialist lets an attacker off that offers peace, however angry it is") {
+    namespace ai = sim::ai;
+    const auto peace = [](std::uint8_t character) {
+        Treaties a(character);
+        a.build(kKontor, 4, 22, kHuman, 1, 2);
+        a.war(kHuman, kComputer);
+        a.world.diplomacy().relation(kComputer, kHuman).damage = 400;  // a mood below -100
+        a.p.strategy.war_target = kHuman;
+        a.p.strategy.war_check_ms = ~std::uint64_t{0};  // no look due
+        a.run([&](ai::Engine& engine) {
+            engine.war_plan_for(a.p);
+            CHECK(a.p.strategy.war_target == kHuman);  // no offer yet
+            REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Offered, 0));
+            engine.war_plan_for(a.p);
+            engine.diplomacy_for(a.p);
+            engine.diplomacy_for(a.p);  // and no new war from the mood that is left
+        });
+        return a.towards_human().peace;
+    };
+    CHECK(peace(ai::character::kIndustrialist) == sim::Treaty::Signed);
+    CHECK(peace(ai::character::kSettler) == sim::Treaty::Received);
+}
+
+TEST_CASE("ai diplomacy: an industrialist declares no war from its mood and keeps its trade") {
+    namespace ai = sim::ai;
+    const auto after = [](std::uint8_t character) {
+        Treaties a(character);
+        a.trade();
+        a.world.diplomacy().relation(kComputer, kHuman).damage = 400;
+        a.run([&](ai::Engine& engine) { engine.diplomacy_for(a.p); });
+        return std::pair{a.towards_human().peace, a.towards_human().trade};
+    };
+    CHECK(after(ai::character::kIndustrialist) == std::pair(sim::Treaty::Signed, sim::Treaty::Signed));
+    CHECK(after(ai::character::kSettler) == std::pair(sim::Treaty::None, sim::Treaty::None));
+}
+
+TEST_CASE("ai diplomacy: an industrialist reopens trade once peace is signed, not after a cancelled treaty") {
+    namespace ai = sim::ai;
+    enum class Ended : std::uint8_t { Never, ByWar, ByPartner };
+    const auto trade = [](std::uint8_t character, Ended ended) {
+        Treaties a(character);
+        a.world.city(1, 1)->inhabitants.assign(1, 20);  // too small a partner for the other computers
+        sim::Diplomacy& d = a.world.diplomacy();
+        if (ended != Ended::Never) {
+            a.trade();
+        }
+        if (ended == Ended::ByWar) {
+            a.war(kHuman, kComputer);
+            REQUIRE(d.set_peace(a.world, kHuman, kComputer, sim::Treaty::Offered, 0));
+            REQUIRE(d.set_peace(a.world, kComputer, kHuman, sim::Treaty::Signed, 0));
+        } else if (ended == Ended::ByPartner) {
+            REQUIRE(d.set_trade(a.world, kHuman, kComputer, sim::Treaty::None, 0));
+        }
+        a.run([&](ai::Engine& engine) { engine.diplomacy_for(a.p); });
+        return a.towards_human().trade;
+    };
+    CHECK(trade(ai::character::kIndustrialist, Ended::Never) == sim::Treaty::Offered);
+    CHECK(trade(ai::character::kIndustrialist, Ended::ByWar) == sim::Treaty::Offered);
+    CHECK(trade(ai::character::kIndustrialist, Ended::ByPartner) == sim::Treaty::None);
+    CHECK(trade(ai::character::kSettler, Ended::Never) == sim::Treaty::None);
+    CHECK(trade(ai::character::kSettler, Ended::ByWar) == sim::Treaty::None);
+}
+
+TEST_CASE("ai strategy: an industrialist shares its island with a trading partner while there is room") {
+    namespace ai = sim::ai;
+    struct Case {
+        std::uint8_t character = ai::character::kIndustrialist;
+        bool trade = true;
+        bool full = false;
+        bool attacked = false;
+    };
+    struct Result {
+        std::uint8_t stance;
+        bool arms;
+        sim::DiplomacyNotice::Kind answer;
+    };
+    const auto look = [](const Case& c) {
+        Treaties a(c.character);
+        a.build(kKontor, 28, 22, kHuman, 0, 1);  // a second city on the small home island
+        sim::Diplomacy& d = a.world.diplomacy();
+        if (c.attacked) {
+            a.war(kHuman, kComputer);
+            REQUIRE(d.set_peace(a.world, kHuman, kComputer, sim::Treaty::Offered, 0));
+            REQUIRE(d.set_peace(a.world, kComputer, kHuman, sim::Treaty::Signed, 0));
+        }
+        if (c.trade) {
+            a.trade();
+        }
+        if (c.full) {
+            a.fill_home();
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        state.players.push_back(a.p);
+        ai::Engine engine(s, state);
+        const std::uint64_t before = d.notices().total();
+        engine.founding_query(kHuman, 0);
+        const auto notices = d.notices().since(before);
+        REQUIRE(notices.size() == 1);
+        engine.plan_strategy_for(a.p);
+        return Result{a.p.strategy.stances[kHuman], a.p.strategy.war_arming, notices.front().kind};
+    };
+    using Kind = sim::DiplomacyNotice::Kind;
+    const Result partner = look({});
+    CHECK(partner.stance == ai::stance::kPartner);
+    CHECK(!partner.arms);
+    CHECK(partner.answer == Kind::FoundingTolerated);
+    const Result stranger = look({.trade = false});
+    CHECK(stranger.stance == ai::stance::kHostile);
+    CHECK(!stranger.arms);  // room is left: no reason for a war
+    CHECK(stranger.answer == Kind::FoundingProtest);
+    CHECK(look({.attacked = true}).answer == Kind::FoundingProtest);  // it remembers the attack
+    const Result crowded = look({.full = true});
+    CHECK(crowded.stance == ai::stance::kHostile);
+    CHECK(crowded.arms);  // its capital needs the land
+    CHECK(crowded.answer == Kind::FoundingProtest);
+    const Result settler = look({.character = ai::character::kSettler});
+    CHECK(settler.stance == ai::stance::kHostile);
+    CHECK(settler.answer == Kind::FoundingProtest);
+    CHECK(!look({.character = ai::character::kSettler, .full = true}).arms);
 }
 
 TEST_CASE("ai war plan: an aggressor whose home was taken ends its war at the next look") {

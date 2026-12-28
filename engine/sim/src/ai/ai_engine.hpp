@@ -1368,6 +1368,22 @@ private:
     [[nodiscard]] bool holds_wanted_crop(const AiPlayer& p, PlayerId b) const;
     /// Whether `x` declared war on `a` at `since` or later (up to now) and the war goes on.
     [[nodiscard]] bool war_declared_on(PlayerId a, PlayerId x, std::uint64_t since) const;
+    /// Industrialist (docs/industrialist/diplomatic-behaviour.md): its reason to fight `b`, for the
+    /// log; nullptr without one. Retaliation for a war `b` declared since its own last war, land for
+    /// a crop it lacks, or land `b` holds on the capital's full island.
+    [[nodiscard]] const char* war_motive(const AiPlayer& p, PlayerId b) const;
+    /// Whether `b` declared war on it since its last war, the war is open and `b` has more than one
+    /// city it knows of: retaliation leaves a rival its last one.
+    [[nodiscard]] bool retaliates(const AiPlayer& p, PlayerId b) const;
+    /// Whether an industrialist tolerates `b` on `island`: an ally or a partner in trade that did not
+    /// declare war on it lately, while the island has room for another city (room_beside).
+    [[nodiscard]] bool welcomes(const AiPlayer& p, PlayerId b, std::uint16_t island) const;
+    /// Whether `b` ended a trade treaty with `p` lately (while its mood remembers it), other than by a
+    /// declaration of war: the peace settles that.
+    [[nodiscard]] bool ended_trade(const AiPlayer& p, PlayerId b) const;
+    /// How `p` feels about `b` (Diplomacy::mood); the industrialist's does not mind the cities of a
+    /// `b` it welcomes on every island they share.
+    [[nodiscard]] std::int32_t regard(const AiPlayer& p, PlayerId b, bool tribute = true) const;
     /// The taxes a minute of `people` of class k in `city`, at its tax rate (consumption.hpp, tax_income).
     [[nodiscard]] std::int64_t class_taxes(const City& city, std::size_t k, std::uint64_t people) const;
     bool prepare_colony_ship(AiPlayer& p, std::uint8_t crop, bool food);

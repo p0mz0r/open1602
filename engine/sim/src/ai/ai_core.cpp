@@ -1238,7 +1238,7 @@ void Engine::city_founded(std::uint16_t island, std::uint8_t index) {
             continue;
         }
         // Open1602: an ally shares the islands.
-        if (m_world.diplomacy().allied(p.player, founder)) {
+        if (m_world.diplomacy().allied(p.player, founder) || welcomes(p, founder, island)) {
             continue;
         }
         for (const City& c : m_world.cities()) {
@@ -1331,7 +1331,9 @@ void Engine::founding_query(PlayerId asker, std::uint16_t island) {
     answer.from = first->owner;
     answer.island = island;
     answer.city = first->index;
-    if (!it->home_valid || it->home_island == island) {
+    if (welcomes(*it, asker, island)) {
+        answer.kind = DiplomacyNotice::Kind::FoundingTolerated;
+    } else if (!it->home_valid || it->home_island == island) {
         answer.kind = DiplomacyNotice::Kind::FoundingProtest;
     } else if (it->max_stage > 0x28 && population(*first) < 10) {
         answer.kind = DiplomacyNotice::Kind::FoundingTolerated;
