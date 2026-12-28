@@ -34,3 +34,19 @@ Mechanism runs, not a measurement: seeds 17, 18 and 19, 8 player slots with 5 co
 * This is the archived wood colony's pattern again: ahead for the first half hour or hour, behind later. Three games cannot tell the size. **Do not merge the outpost without a 64-game run against `colony-load.csv`.**
 
 No outpost became a crop colony in these games; that rule is covered by unit tests only.
+
+## Characters dealt before the first island
+
+The first island rules never ran in a normal new game: a computer got its character with its first strategy, after its first city. Now an improved computer that starts with a ship and has no character gets it before its first search, by the same draw (`deal_character`). This happens only with Industrialists in the game's pool; otherwise the character comes with the first strategy as before. Characters already set stay. The strategy keeps its times.
+
+The seats of a new game therefore get other characters than before, and **new games are not comparable with earlier CSVs seat by seat**. Base and new assignments with the settings above (seat: character):
+
+| Seed | Before | Now | The Industrialist's first island now |
+|---|---|---|---|
+| 17 | 0 conqueror, 1 aggressor, 2 trader, 3 Industrialist, 7 settler | 0 Industrialist, 1 trader, 2 aggressor, 3 settler, 7 conqueror | 19 at 213 s, first of its ranking |
+| 18 | 0 Industrialist, 1 aggressor, 2 trader, 3 settler, 7 conqueror | 0 settler, 1 conqueror, 2 aggressor, 3 trader, 7 Industrialist | 15 at 44 s, first of its ranking |
+| 19 | 0 aggressor, 1 conqueror, 2 settler, 3 Industrialist, 7 trader | 0 aggressor, 1 trader, 2 conqueror, 3 settler, 7 Industrialist | 9 at 832 s, tenth of its ranking |
+
+In seed 19 the ship explored for five minutes, found nothing with land, ore and a quarry, and then lowered its demands trip by trip as every computer does. Another computer had meanwhile settled island 13. Whether scouting pays is not measured.
+
+The outpost table above was measured before this change, with the old seats on both sides.

@@ -1086,6 +1086,12 @@ void Engine::root(AiPlayer& p) {
         if (p.settle.active) {
             return;  // the ship is under way
         }
+        // Open1602: a computer that starts with a ship gets its character before it looks for its first
+        // island, not with its first strategy (plan_strategy): the industrialist chooses that island
+        // by its own rules (ranks_first_site), and never did in a new game.
+        if (rivals() && !p.pirates && m_sim.rules().industrialists && p.strategy.character == character::kNone) {
+            deal_character(p);
+        }
         if (!p.settle.failed) {
             // Colonise: the island cursor starts at a random island of the first sixteen (the
             // original takes the clock, GetTickCount() & 15, S-095).

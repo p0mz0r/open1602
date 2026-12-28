@@ -2228,6 +2228,8 @@ private:
     // Strategy (ai_strategy.cpp), improved computers only.
     /// Draws the character once, then looks at every rival: the stances and the goal.
     void plan_strategy(AiPlayer& p);
+    /// Draws the character of a computer without one.
+    void deal_character(AiPlayer& p);
     /// The war plan: starts a war on a rival it presses, looks every ten minutes whether it gets
     /// anywhere and makes peace when it does not.
     void war_plan(AiPlayer& p, bool broke);

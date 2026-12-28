@@ -304,6 +304,9 @@ void Engine::pick_island(AiPlayer& p) {
         if (!colony_island(p, i, crop, s.need, for_goal) || (timber && !timber_near(p, i))) {
             continue;
         }
+        if (ranks_first_site(p)) {
+            log(p, "first island: looks at %u, place %u of its ranking", unsigned{i}, unsigned{s.cursor} + 1U);
+        }
         s.island = i;
         push(p, kSettleArea, true);
         return;

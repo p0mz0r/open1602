@@ -552,11 +552,21 @@ TEST_CASE("ai: a first island chosen that cannot take a city, or drawn at random
 
 namespace {
 
+/// A new game nobody gave its computer a character in, and what it was dealt before its first city.
+struct FreshStart {
+    std::uint64_t seed = 0;
+    bool industrialists = true;
+    std::uint8_t dealt = 0;
+    bool reloads = false;  // its state goes through a save with the character, before the city
+};
+
 /// The island the computer of `character` founds its first city on from its ship, in a world of
 /// 200 x 120 tiles of sea with two coast islands 100 rows high at (10, 10) and (100, 10), `widths`
 /// wide. Each has two mountains (3 x 3 rock, three slopes south of it) a quarry takes; `ore` puts
 /// an ore vein into the first mountain of the island with that index.
-std::uint16_t first_city_island(std::uint8_t character, std::array<std::int32_t, 2> widths, std::uint16_t ore) {
+/// With `fresh` the game deals the character itself.
+std::uint16_t first_city_island(std::uint8_t character, std::array<std::int32_t, 2> widths, std::uint16_t ore,
+                                FreshStart* fresh = nullptr) {
     Game g;
     g.buildings = make_buildings(
         "  @Nummer: 13\n  Id: 22201\n  Kind: 15\n  Gfx: 40\n  Size: 3, 3\n"
@@ -586,9 +596,38 @@ std::uint16_t first_city_island(std::uint8_t character, std::array<std::int32_t,
     sim::Rules rules;
     rules.bugs.classic_ai = false;
     rules.reveal_resources = true;
+    if (fresh != nullptr) {
+        rules.industrialists = fresh->industrialists;
+        g.world.reseed(fresh->seed);
+    }
     sim::Simulation s(g.world, g.buildings, g.figures, rules);
-    REQUIRE(s.computers().set_character(kComputer, character));
+    const auto dealt = [&] {
+        for (const auto& v : s.computers().view()) {
+            if (v.player == kComputer) {
+                return v.character;
+            }
+        }
+        return std::uint8_t{0};
+    };
+    if (fresh == nullptr) {
+        REQUIRE(s.computers().set_character(kComputer, character));
+    } else if (run_until(s, 600'000, [&] { return dealt() != 0 || g.cities_of(kComputer) != 0; }) &&
+               g.cities_of(kComputer) == 0) {
+        fresh->dealt = dealt();
+        annokit::core::ByteWriter w;
+        s.computers().save(w);
+        const std::vector<std::uint8_t> bytes = w.take();
+        sim::ComputerPlayers copy(s);
+        annokit::core::ByteReader in(bytes);
+        REQUIRE(copy.load(in, s.computers().state_version()).ok());
+        annokit::core::ByteWriter again;
+        copy.save(again);
+        fresh->reloads = again.take() == bytes;
+    }
     REQUIRE(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
+    if (fresh != nullptr && fresh->dealt != 0) {
+        CHECK(dealt() == fresh->dealt);  // dealt once
+    }
     for (const sim::City& c : g.world.cities()) {
         if (c.owner == kComputer) {
             return c.island;
@@ -611,6 +650,35 @@ TEST_CASE("ai: the industrialist's first city from a ship leaves a much smaller 
     // the search's order reaches it first.
     CHECK(first_city_island(sim::ai::character::kSettler, {30, 38}, 0) == 0);
     CHECK(first_city_island(sim::ai::character::kIndustrialist, {30, 38}, 0) == 1);
+}
+
+TEST_CASE("ai: a new game deals the characters before the first island, so the industrialist ranks it") {
+    using namespace sim::ai;
+    // Equal land, the vein on island 1, which only the industrialist's ranking puts first.
+    unsigned industrialists = 0;
+    unsigned others = 0;
+    for (std::uint64_t seed = 1; seed <= 24; ++seed) {
+        FreshStart fresh{seed};
+        const std::uint16_t island = first_city_island(character::kNone, {30, 30}, 1, &fresh);
+        REQUIRE(fresh.dealt != character::kNone);
+        CHECK(fresh.reloads);
+        FreshStart again{seed};
+        CHECK(first_city_island(character::kNone, {30, 30}, 1, &again) == island);
+        CHECK(again.dealt == fresh.dealt);
+        if (fresh.dealt == character::kIndustrialist) {
+            ++industrialists;
+            CHECK(island == 1);
+            CHECK(first_city_island(character::kIndustrialist, {30, 30}, 1) == island);
+        } else {
+            ++others;
+        }
+        // Without Industrialists in the game the character comes with the first strategy, as before.
+        FreshStart without{seed, false};
+        (void)first_city_island(character::kNone, {30, 30}, 1, &without);
+        CHECK(without.dealt == character::kNone);
+    }
+    CHECK(industrialists != 0);
+    CHECK(others != 0);
 }
 
 namespace {
