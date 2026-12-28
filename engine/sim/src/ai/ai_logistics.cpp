@@ -35,15 +35,6 @@ constexpr std::uint8_t kCartHold = 15;
 /// for ships.
 constexpr std::uint8_t kShipHold = kCartHold;
 
-bool carries_goods(const Ship& s) {
-    for (const CargoSlot& c : s.cargo) {
-        if (assets::is_good_number(c.ware) && c.amount != 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /// Goods on board the home city has room for. What does not fit stays on board (S-097), and a ship
 /// carrying only that is free for the next supply run; otherwise it would lie at home until room
 /// came up.
@@ -507,7 +498,7 @@ Ship* Engine::raid_transport(AiPlayer& p, std::uint32_t ready) {
     std::tuple<bool, bool, bool, bool, std::uint32_t, std::uint32_t> most{};
     for (Ship* s : own_ships(p)) {
         if (s->held || s->repairing || s->for_sale || !healthy(*s) || s->id == p.settle.ship ||
-            s->id == p.settle.plan_ship || carries_goods(*s)) {
+            s->id == p.settle.plan_ship || has_goods(*s)) {
             continue;
         }
         const auto it = std::ranges::find(p.ships, s->id, &ShipNote::id);
@@ -546,7 +537,7 @@ void Engine::guard_idle_ship(AiPlayer& p, bool healthy) {
         const ShipNote& n = note(p, s->id);
         // Open1602: only a warship guards; an idle trade ship waits for the next supply run, as a
         // guard on the home patrol it lay on the Kontor's berth and kept the trade ships out of reach.
-        if (ship_idle(p, *s) && n.cooldown == 0 && !s->for_sale && !carries_goods(*s) &&
+        if (ship_idle(p, *s) && n.cooldown == 0 && !s->for_sale && !has_goods(*s) &&
             (!healthy || health128(*s) > kHealthy) && warship(s->figure)) {
             log(p, "ship %u has no job: guards island %u", s->id, home->island);
             patrol_route(p, *s, home->island);
@@ -568,7 +559,7 @@ void Engine::scout(AiPlayer& p) {
     Ship* ship = nullptr;
     for (Ship* s : ships) {
         // Not with goods on board: the founding goods of a new city would sail away with it.
-        if (ship_idle(p, *s) && note(p, s->id).cooldown == 0 && health128(*s) > kHealthy && !carries_goods(*s)) {
+        if (ship_idle(p, *s) && note(p, s->id).cooldown == 0 && health128(*s) > kHealthy && !has_goods(*s)) {
             ship = s;
             break;
         }
@@ -864,7 +855,7 @@ Ship* Engine::pick_patrol_ship(AiPlayer& p, bool healthy) {
         if (worn && !classic()) {
             continue;  // Open1602: it would be called back at the next look; it waits for the yard
         }
-        if (ships.size() == 1 && (home == nullptr ? carries_goods(*s) : carries_goods_for(*s, *home))) {
+        if (ships.size() == 1 && (home == nullptr ? has_goods(*s) : carries_goods_for(*s, *home))) {
             continue;
         }
         // Open1602: an improved computer sends its warships on patrol first, by type.
@@ -1625,7 +1616,7 @@ Ship* Engine::relief_ship(AiPlayer& p, const Ship& than, const City& to) {
         const ShipNote& n = note(p, s->id);
         const std::uint32_t strength = ship_strength(health128(*s), s->cannons);
         if (strength <= most || n.cooldown != 0 || s->held || s->for_sale || !healthy(*s) || free_holds(*s) == 0 ||
-            carries_goods(*s)) {
+            has_goods(*s)) {
             continue;
         }
         // A guard stays while there is something to guard against.
@@ -1664,7 +1655,7 @@ void Engine::relay_cargo(AiPlayer& p) {
         return;
     }
     for (Ship* s : own_ships(p)) {
-        if (note(p, s->id).cooldown == 0 || !carries_goods(*s) || !ship_idle(p, *s)) {
+        if (note(p, s->id).cooldown == 0 || !has_goods(*s) || !ship_idle(p, *s)) {
             continue;
         }
         // The last city its run was to unload at.
@@ -2394,10 +2385,11 @@ bool Engine::landing_ship_missing(AiPlayer& p) {
         !landing_ships(p).empty()) {
         return false;
     }
-    // One away on the attack or waiting for the yard, or its cannons, comes back to it.
+    // One away on the attack, fighting a fleet or waiting for the yard, or its cannons, comes back to it.
     return std::ranges::none_of(own_ships(p), [&](const Ship* s) {
         const auto n = std::ranges::find(p.ships, s->id, &ShipNote::id);
-        const bool attacks = n != p.ships.end() && n->mission >= 5 && n->mission <= 9;
+        const bool attacks =
+            n != p.ships.end() && ((n->mission >= 5 && n->mission <= 9) || n->mission == kMissionDefend);
         return attacks || (s->id != p.settle.ship && warship(s->figure) && (!healthy(*s) || s->cannons == 0));
     });
 }

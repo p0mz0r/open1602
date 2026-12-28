@@ -6853,6 +6853,56 @@ TEST_CASE("ai: an Industrialist's ship serves the next needy city when the most 
     CHECK(sails(character::kSettler, true, false, true) == To::Capital);      // sails and turns
 }
 
+TEST_CASE("ai: an Industrialist's attack still at home gives its ship to food that finds no other") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    struct Case {
+        std::uint8_t who = character::kIndustrialist;
+        std::uint8_t mission = 5;
+        std::uint32_t held = 25;
+        bool ashore = false;
+        bool second = false;  // a free ship lies idle
+    };
+    const auto after = [&](const Case& c) {
+        ReliefGame g(c.who, 100);
+        if (c.second) {
+            g.add_ship(kComputer, 29, 40);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        g.at(1).goods[food] = c.held * kTon;
+        if (c.ashore) {
+            sim::Soldier u;
+            u.figure = 1;
+            u.owner = kComputer;
+            u.island = 1;
+            g.world.add_soldier(u);
+        }
+        // On its way home to board: only a call back changes its mission.
+        sim::Ship& ship = g.world.ships().front();
+        ship.order = sim::Target::city_of(g.west, 0);
+        ship.motion.phase = sim::ShipMotion::Phase::Run;
+        const std::uint32_t id = ship.id;
+        ShipNote& n = g.p.ships.emplace_back();
+        n.id = id;
+        n.mission = c.mission;
+        n.param = 1U << 8;  // the city the attack is on: any but home
+        n.counter = 40;
+        CHECK(engine.frees_for_freight_for(g.p, n) ==
+              (c.who == character::kIndustrialist && c.held != 0 && !c.ashore && !c.second));
+        engine.missions_for(g.p);
+        return g.p.ships.front().mission;
+    };
+    CHECK(after({}) == 2);              // home, free for the food after that
+    CHECK(after({.mission = 6}) == 2);  // aboard, not sailed yet
+    CHECK(after({.held = 0}) == 5);     // nothing to carry
+    CHECK(after({.second = true}) == 5);
+    CHECK(after({.ashore = true}) == 5);  // its party waits for it
+    CHECK(after({.who = character::kSettler}) == 5);
+}
+
 TEST_CASE("ai: the diagnosis of waiting cargo leaves the game as it is") {
     using namespace sim::ai;
     constexpr auto food = assets::ware::kFood;

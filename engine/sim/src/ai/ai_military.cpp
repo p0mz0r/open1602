@@ -52,6 +52,14 @@ constexpr std::int32_t kFleetGoneRing = kNearIsland + kNearIsland / 2;
 /// Kontor before they go back to work or meet a fleet again. Naval bench (fleet fixes, s5/g11):
 /// the chased ship came back 10 to 250 s after a clear, 18 of 20 times within 240 s.
 constexpr std::uint8_t kFleetHold = 24;
+/// Industrialist (docs/industrialist/playbook.md, fleet): at most eight ships go against a fleet, two
+/// or three lie off a yard.
+constexpr std::size_t kSweepShips = 8;
+constexpr std::size_t kYardShips = 3;
+constexpr std::size_t kYardShipsLeast = 2;
+/// Industrialist (awaits_defenders): its cannoneers hold for one minute of every two at most. A
+/// defender walks from twice their range to their range in about 25 s.
+constexpr std::uint64_t kHoldFireMs = 60'000;
 /// Open1602 (raid_towers): none for a colony with fewer people than 25 houses of pioneers.
 constexpr std::uint32_t kRaidTowerPeople = 50;
 /// How far past the distance the game demands from enemy soldiers a raid tower may stand, in tiles.
@@ -1632,7 +1640,15 @@ void Engine::missions(AiPlayer& p) {
                 continue;
             }
         }
-        if (s->held || s->repairing || ship_moving(*s)) {
+        if (s->held || s->repairing) {
+            continue;
+        }
+        if (industrialist(p) && (n.mission == 5 || n.mission == 6) && frees_for_freight(p, n)) {
+            log(p, "ship %u leaves the attack: goods its people run out of wait for a ship", s->id);
+            mission_end(p, *s, n);
+            continue;
+        }
+        if (ship_moving(*s)) {
             continue;
         }
         const Target target = s->order;
@@ -2738,8 +2754,8 @@ std::vector<Ship*> Engine::free_warships(AiPlayer& p) {
             continue;
         }
         const ShipNote& on = *on_it;
-        if (o->id == p.settle.ship || o->held || on.mission != 0 || on.supply || o->cannons == 0 ||
-            soldiers_aboard(*o) != 0 || !healthy(*o)) {
+        if (o->id == p.settle.ship || o->held || (on.mission != 0 && !stands_by(p, *o, on)) || on.supply ||
+            o->cannons == 0 || soldiers_aboard(*o) != 0 || !healthy(*o) || (industrialist(p) && has_goods(*o))) {
             continue;
         }
         found.emplace_back(ship_strength(health128(*o), o->cannons), o);
@@ -2753,7 +2769,7 @@ std::vector<Ship*> Engine::free_warships(AiPlayer& p) {
 }
 
 std::pair<std::uint32_t, const Ship*> Engine::hostile_fleet(const AiPlayer& p, std::uint16_t island, std::int32_t ring,
-                                                            bool pirates) const {
+                                                            bool pirates, bool open_sea) const {
     std::uint32_t war_mounted = 0;
     std::uint32_t war_most = 0;
     std::uint32_t merchant_mounted = 0;
@@ -2791,6 +2807,12 @@ std::pair<std::uint32_t, const Ship*> Engine::hostile_fleet(const AiPlayer& p, s
             continue;
         }
         strength += ship_strength(health128(o), cannons);
+        // A ship in its towers' cover counts, but its attackers would stand in their fire: they shoot
+        // from as far as its own cannons reach.
+        if (open_sea && under_tower(p, island, 2 * std::int32_t{o.x} + 1, 2 * std::int32_t{o.y} + 1,
+                                    static_cast<std::int32_t>(type->combat.range8))) {
+            continue;
+        }
         // The one nearest the island's middle comes first.
         const std::int64_t d = std::max(std::abs(2 * std::int64_t{o.x} - 2 * isl.x - isl.map.width()),
                                         std::abs(2 * std::int64_t{o.y} - 2 * isl.y - isl.map.height()));
@@ -2940,6 +2962,9 @@ void Engine::fleet_defense(AiPlayer& p) {
         for (const City* c : view(p).own_cities()) {
             port = port == nullptr && c->island == n.param ? c : port;
         }
+        if (industrialist(p) && port == nullptr) {
+            continue;  // off an enemy's island: fleet_sweep
+        }
         if (fights_on(p, *s) && clear && !holding && port != nullptr) {
             log(p, "ship %u holds at the Kontor of island %u", s->id, n.param);
             n.counter = kFleetHold;
@@ -2962,6 +2987,9 @@ void Engine::fleet_defense(AiPlayer& p) {
                 stop_ship(p, *s);
             }
         }
+    }
+    if (industrialist(p)) {
+        fleet_sweep(p, !threats.empty());
     }
     std::vector<Ship*> free = free_warships(p);
     // Nor a ship with goods aboard: the logistics sent it home with them (send_to_city), without a
@@ -3136,24 +3164,233 @@ bool Engine::shells_kontor(const AiPlayer& p, const Ship& s, const City& t) cons
         return false;
     }
     const Target w = water_near(t.island, *t.warehouse_x, *t.warehouse_y);
-    const auto& towers = m_world.towers();  // ai-view: gesehen: towers of the city it is about to shell
-    return std::ranges::none_of(towers, [&](const Tower& tw) {
-        if (tw.island != t.island || !m_world.diplomacy().hostile(p.player, tw.owner)) {
+    return !under_tower(p, t.island, 2 * static_cast<std::int32_t>(w.x) + 1, 2 * static_cast<std::int32_t>(w.y) + 1);
+}
+
+bool Engine::under_tower(const AiPlayer& p, std::uint16_t island, std::int32_t cx, std::int32_t cy,
+                         std::int32_t beyond8) const {
+    const auto& towers = m_world.towers();  // ai-view: gesehen: towers on an island it knows
+    return std::ranges::any_of(towers, [&](const Tower& tw) {
+        if (tw.island != island || !m_world.diplomacy().hostile(p.player, tw.owner)) {
             return false;
         }
         const auto f = m_sim.combat().fighter(Target::building(tw.island, tw.x, tw.y));
-        return f && f->cells.distance(2 * static_cast<std::int32_t>(w.x) + 1, 2 * static_cast<std::int32_t>(w.y) + 1) <=
-                        f->range8 / 4;
+        return f && f->cells.distance(cx, cy) <= (f->range8 + beyond8) / 4;
     });
 }
 
-bool Engine::freight_waits(const AiPlayer& p) {
+bool Engine::has_goods(const Ship& s) {
+    return std::ranges::any_of(s.cargo,
+                               [](const CargoSlot& h) { return assets::is_good_number(h.ware) && h.amount != 0; });
+}
+
+bool Engine::sweeps(const AiPlayer& p, const ShipNote& n) const {
+    return industrialist(p) && n.mission == kMissionDefend &&
+           std::ranges::none_of(view(p).own_cities(), [&](const City* c) { return c->island == n.param; });
+}
+
+bool Engine::stands_by(const AiPlayer& p, const Ship& s, const ShipNote& n) const {
+    return sweeps(p, n) && s.order.kind != Target::Kind::Ship;
+}
+
+bool Engine::frees_for_freight(AiPlayer& p, const ShipNote& n) {
+    // An attack whose ships all lie at home still waits for the food; one with a party ashore or on
+    // its way goes on, or that party would be left alone.
+    const City* t = param_city(n.param);
+    return t != nullptr && soldiers_on_island(p.player, t->island) == 0 &&
+           std::ranges::none_of(p.ships,
+                                [](const ShipNote& o) { return o.mission >= kMissionLanding && o.mission <= 9; }) &&
+           freight_waits(p, true);
+}
+
+std::optional<Target> Engine::yard_station(const AiPlayer& p, std::uint16_t island, PlayerId foe) const {
+    // The open water nearest to a yard of `foe` there that no hostile tower reaches, within the ring
+    // of water hostile_fleet looks at.
+    const WorldIsland& isl = island_of(island);
+    const SeaMap& sea = m_sim.fleet().sea();
+    for (const CostBuilding& b : m_world.cost_buildings()) {  // ai-view: gesehen: a yard on an island it knows
+        if (b.kind != CostBuilding::Kind::Shipyard || b.island != island || isl.map.top(b.x, b.y).owner != foe) {
+            continue;
+        }
+        const Target w = water_near(island, b.x, b.y);
+        const auto wx = static_cast<std::int32_t>(w.x);
+        const auto wy = static_cast<std::int32_t>(w.y);
+        std::optional<Target> best;
+        std::int32_t best_d = 0;
+        for (std::int32_t y = wy - kNearIsland; y <= wy + kNearIsland; ++y) {
+            for (std::int32_t x = wx - kNearIsland; x <= wx + kNearIsland; ++x) {
+                const std::int32_t d = (x - wx) * (x - wx) + (y - wy) * (y - wy);
+                if ((!best || d < best_d) && sea.sailable(x, y) && !under_tower(p, island, 2 * x + 1, 2 * y + 1)) {
+                    best = Target::position(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+                    best_d = d;
+                }
+            }
+        }
+        if (best) {
+            return best;
+        }
+    }
+    return std::nullopt;
+}
+
+void Engine::fleet_sweep(AiPlayer& p, bool threatened) {
+    // docs/industrialist/playbook.md, fleet: in its war the Industrialist gathers its free warships at
+    // home and sends them together against ships of its enemy out of their towers' reach, the biggest
+    // warship first, or two or three to the water off a yard, to meet what it launches. They have the
+    // mission of the fleet defense, with an island where it has no city; `threatened`: an own island
+    // needs them (fleet_defense).
+    std::vector<Ship*> mine;
+    for (const ShipNote& n : p.ships) {
+        Ship* s = sweeps(p, n) ? m_world.ship(n.id) : nullptr;  // ai-view: eigen: its own ship
+        if (s != nullptr) {
+            mine.push_back(s);
+        }
+    }
+    const auto release = [&](Ship* s, const char* why) {
+        log(p, "ship %u leaves the enemy's waters: %s", s->id, why);
+        if (s->repairing) {
+            note(p, s->id).mission = 0;
+        } else {
+            stop_ship(p, *s);
+        }
+    };
+    std::erase_if(mine, [&](Ship* s) {
+        const bool out = s->repairing || !fights_on(p, *s);
+        if (out) {
+            release(s, "damaged");
+        }
+        return out;
+    });
+    const PlayerId foe = p.strategy.war_target;
+    const City* home = home_city(p);
+    const char* why = foe == kNoPlayer || m_world.diplomacy().relation(p.player, foe).peace != Treaty::None
+                          ? "the war is over"
+                      : threatened || home == nullptr ? "needed at home"
+                      // Once under way they turn only for cargo that finds no ship without them.
+                      : freight_waits(p, !mine.empty()) ? "needed for freight"
+                                                        : nullptr;
+    if (why != nullptr) {
+        for (Ship* s : mine) {
+            release(s, why);
+        }
+        return;
+    }
+    // Those under way go on without the others, who would come one by one; those at home take all.
+    const Target port = Target::city_of(home->island, home->index);
+    std::vector<Ship*> team;
+    std::ranges::copy_if(mine, std::back_inserter(team), [&](const Ship* s) { return s->order != port; });
+    const bool sailing = !team.empty();
+    if (!sailing) {
+        team = mine;
+        for (Ship* s : free_warships(p)) {
+            if (std::ranges::find(mine, s) == mine.end() && s->id != p.settle.plan_ship) {
+                team.push_back(s);
+            }
+        }
+    }
+    const auto drop = [&](const char* reason) {
+        for (Ship* s : mine) {
+            if (std::ranges::find(team, s) == team.end()) {
+                release(s, reason);
+            }
+        }
+    };
+    team.resize(std::min(team.size(), kSweepShips));
+    const auto strength = [&] {
+        std::uint32_t own = 0;
+        for (const Ship* s : team) {
+            own += ship_strength(health128(*s), s->cannons);
+        }
+        return own;
+    };
+    std::uint16_t island = 0;
+    std::optional<Target> at;
+    const auto& cities = m_world.cities();  // ai-view: gesehen: cities on islands it knows
+    for (const bool yards : {false, true}) {
+        if (yards && !at) {
+            team.resize(std::min(team.size(), kYardShips));
+        }
+        for (std::size_t k = 0; k < cities.size() && !at; ++k) {
+            const City& c = cities[k];
+            if (c.owner != foe || !knows_island(p, c.island) ||
+                std::ranges::any_of(view(p).own_cities(), [&](const City* o) { return o->island == c.island; })) {
+                continue;
+            }
+            const auto [there, prey] = hostile_fleet(p, c.island, kNearIsland, false, true);
+            if (strength() <= there + there / 4) {
+                continue;  // with a quarter to spare, as raid_strong
+            }
+            if (!yards && prey != nullptr) {
+                at = Target::other_ship(prey->id);
+            } else if (yards && team.size() >= kYardShipsLeast) {
+                at = yard_station(p, c.island, foe);
+            }
+            island = c.island;
+        }
+    }
+    if (!at) {
+        team.clear();
+        drop("nothing to meet");
+        return;
+    }
+    drop("enough ships without it");
+    // A ship that does not come home in time (kFleetHold passes) is left behind.
+    if (!sailing) {
+        const auto waits = [&](Ship* s) {
+            const ShipNote& n = note(p, s->id);
+            return !ship_at_city(*s, *home) && (n.mission != kMissionDefend || n.counter != 0);
+        };
+        if (std::ranges::any_of(team, waits)) {
+            for (Ship* s : team) {
+                ShipNote& n = note(p, s->id);
+                if (n.mission == kMissionDefend) {
+                    n.counter = n.counter != 0 ? static_cast<std::uint8_t>(n.counter - 1) : n.counter;
+                    n.param = island;
+                    continue;
+                }
+                sweep_order(p, *s, port, island);
+            }
+            return;
+        }
+        std::erase_if(team, [&](const Ship* s) { return !ship_at_city(*s, *home); });
+        drop("not at the Kontor in time");
+        if (team.empty()) {
+            return;
+        }
+        log(p, "%zu warships sail together to island %u (%s)", team.size(), island,
+            at->kind == Target::Kind::Ship ? "a fleet out of its towers' reach" : "off a yard");
+    }
+    for (Ship* s : team) {
+        if (s->order != *at || note(p, s->id).param != island) {
+            sweep_order(p, *s, *at, island);
+        }
+    }
+}
+
+void Engine::sweep_order(AiPlayer& p, Ship& s, const Target& at, std::uint16_t island) {
+    ShipOrder order;
+    order.player = p.player;
+    order.ship = s.id;
+    order.target = at;  // no attack move: it would chase a sunk ship's neighbours under their towers
+    if (!execute(order).accepted) {
+        return;
+    }
+    ShipNote& n = note(p, s.id);
+    n.mission = kMissionDefend;
+    n.param = island;
+    n.counter = kFleetHold;
+    n.patrol = false;
+    n.supply = false;
+}
+
+bool Engine::freight_waits(const AiPlayer& p, bool without_ship) {
     // Goods its people run out of lie ready or lack only a ship (cargo_wait): the ships go there first.
     for (const City* c : view(p).own_cities()) {
         std::uint32_t target = 0;
         for (const std::uint8_t w : supply_wares(p, *c, &target)) {
             const CargoWait wait = cargo_wait(p, *c, w);
-            if (wait == CargoWait::Ready || wait == CargoWait::Capacity || wait == CargoWait::Danger) {
+            if ((wait == CargoWait::Ready && !without_ship) || wait == CargoWait::Capacity ||
+                wait == CargoWait::Danger) {
                 return true;
             }
         }
@@ -3483,8 +3720,11 @@ bool Engine::takes_landing(const AiPlayer& p, const Ship& s, const ShipNote& n) 
     // Open1602: an improved computer's only when healthy. yard_service calls a badly damaged ship
     // to the yard even on a mission, and start_attack took it straight back for the next attack:
     // every 10 s, so that it never got repaired nor sailed (x3 o4-404-p0, 453 attack orders).
-    return s.id != p.settle.ship && !s.held && n.mission == 0 && !n.supply && s.cannons != 0 &&
-           free_holds(s) + soldiers_aboard(s) >= kLandingHolds && (classic() || healthy(s));
+    // The Industrialist's lie off an enemy's yard until a landing needs them, and none leaves with
+    // goods aboard.
+    return s.id != p.settle.ship && !s.held && (n.mission == 0 || stands_by(p, s, n)) && !n.supply && s.cannons != 0 &&
+           !(industrialist(p) && has_goods(s)) && free_holds(s) + soldiers_aboard(s) >= kLandingHolds &&
+           (classic() || healthy(s));
 }
 
 bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
@@ -3588,6 +3828,14 @@ Engine::Convoy Engine::plan_convoy(const AiPlayer& p, const City& t, const City&
     Convoy out;
     std::uint32_t holds = 0;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> aboard;
+    // The Industrialist's party ashore fights beside those who reinforce it.
+    if (industrialist(p)) {
+        for (const Soldier& u : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
+            if (u.owner == p.player && u.island == t.island && !u.away() && !u.dying()) {
+                aboard.emplace_back(u.figure, u.health);
+            }
+        }
+    }
     for (std::size_t k = 0; k < ships.size(); ++k) {
         holds += free_holds(*ships[k]);
         for (const CargoSlot& h : ships[k]->cargo) {
@@ -4041,10 +4289,9 @@ void Engine::raid_outpost(AiPlayer& p, const City& t) {
     std::uint32_t best_score = 8;
     for (Ship* s : own_ships(p)) {
         const ShipNote& n = note(p, s->id);
-        if (s->id == p.settle.ship || s->held || n.mission != 0 || s->cannons == 0 ||
-            (industrialist(p) && (n.supply || soldiers_aboard(*s) != 0 ||
-                                  std::ranges::any_of(s->cargo, [](const CargoSlot& h) { return h.amount != 0; }) ||
-                                  !healthy(*s) || !shells_kontor(p, *s, t)))) {
+        if (s->id == p.settle.ship || s->held || (n.mission != 0 && !stands_by(p, *s, n)) || s->cannons == 0 ||
+            (industrialist(p) &&
+             (n.supply || soldiers_aboard(*s) != 0 || has_goods(*s) || !healthy(*s) || !shells_kontor(p, *s, t)))) {
             continue;
         }
         const std::uint32_t score = ship_strength(health128(*s), s->cannons);
@@ -4399,7 +4646,19 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
             fetch_stranded(a, island, mine);
             return false;
         }
-        if (awaits_defenders(island, mine, enemies)) {
+        if ((now_ms() - a.strategy.war_since_ms) % (2 * kHoldFireMs) < kHoldFireMs &&
+            awaits_defenders(island, mine, enemies)) {
+            return false;
+        }
+        // Too few for the defenders, it waits for the ship that brings more, as long as one is at it.
+        const auto brings = [&](const ShipNote& n) {
+            const City* t = n.mission == 5 || n.mission == 6 ? param_city(n.param) : nullptr;
+            return t != nullptr ? t->island == island
+                                : n.mission == kMissionLanding &&
+                                      std::ranges::find(enemies, static_cast<PlayerId>(n.param)) != enemies.end();
+        };
+        if (!raid_strong(soldiers_on_island(a.player, island), island_threat(a, island)) &&
+            std::ranges::any_of(a.ships, brings)) {
             return false;
         }
     }
@@ -4534,6 +4793,11 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
                 break;
             }
             goals.clear();
+        }
+        if (industrialist(a) && island_threat(a, island) == 0) {
+            // docs/industrialist/playbook.md, siege: with no defender left on the island and no tower
+            // over them, the services its people live by go before their houses.
+            exposed_services(a, c, goals);
         }
         for (const House& h : m_world.houses()) {
             if (h.island == island && h.city == c.index && goals.size() < 16) {
@@ -4708,11 +4972,31 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     return ordered;
 }
 
+void Engine::exposed_services(const AiPlayer& a, const City& c,
+                              std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const {
+    const WorldIsland& isl = island_of(c.island);
+    for (const Production& pr : m_world.productions()) {  // ai-view: gesehen: a city its soldiers stand by
+        if (!pr.used || pr.island != c.island || !isl.map.contains(pr.x, pr.y)) {
+            continue;
+        }
+        const Tile t = tile(c.island, pr.x, pr.y);
+        // Those of the residents' needs: not the doctor, the gallows, the fire brigade or a palace.
+        if (t.valid() && t.city == c.index && !t.type->destroyed &&
+            ((t.prod >= prod::kWirt && t.prod <= prod::kTheater) || t.prod == prod::kSchule ||
+             t.prod == prod::kHochschule) &&
+            !under_tower(a, c.island, 2 * static_cast<std::int32_t>(isl.x + pr.x) + 1,
+                         2 * static_cast<std::int32_t>(isl.y + pr.y) + 1)) {
+            goals.emplace_back(pr.x, pr.y);
+        }
+    }
+}
+
 bool Engine::awaits_defenders(std::uint16_t island, const std::vector<std::uint32_t>& party,
                               const std::vector<PlayerId>& enemies) const {
     // Cannoneers ashore hold their fire line while an enemy soldier walks within twice their range but
     // not yet inside it. One already inside they fight by themselves, one that stands they go on past.
-    // ponytail: a patrol that circles there holds them as long as it walks; a deadline needs saved state.
+    // A patrol that circles there does not hold them for good: attack_orders asks for kHoldFireMs of
+    // every two such spans of the war's clock.
     std::int32_t range8 = 0;
     std::int64_t cx = 0;
     std::int64_t cy = 0;
