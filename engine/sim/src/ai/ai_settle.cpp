@@ -2976,11 +2976,12 @@ bool Engine::load_colony_ship(AiPlayer& p, City& c, Ship& ship, bool food, std::
     ready = load(m.tools, full * kTon, 18 * kTon, 5 * kTon) && ready;
     if (food) {
         ready = load(food_ware, colony_load(15) * kTon, 9 * kTon, 3 * kTon) && ready;
-        if (plans_bare_colony(p)) {
-            (void)load(m.bricks, full * kTon, 15 * kTon, 5 * kTon);  // what the city has; it does not wait
+    }
+    if (!food || plans_bare_colony(p)) {
+        const bool bricks = load(m.bricks, full * kTon, 15 * kTon, 5 * kTon);
+        if (!food) {
+            ready = bricks && ready;  // A food trip takes spare bricks without waiting for them.
         }
-    } else {
-        ready = load(m.bricks, full * kTon, 15 * kTon, 5 * kTon) && ready;
     }
     if (ready) {
         log(p, "colony ship %u loaded: wood %u tools %u bricks %u food %u", ship.id, ship.load(m.wood) / 32,
