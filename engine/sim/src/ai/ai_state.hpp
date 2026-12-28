@@ -455,6 +455,7 @@ struct AttackPlan {
 /// What a computer player has its ship doing: mission, parameter or cooldown, counter (saved in
 /// SHIP4 +0x24, +0x3E, +0x40).
 /// Open1602: ship missions by name where improved computers' code needs them (ShipNote::mission).
+inline constexpr std::uint8_t kMissionShell = 3;    ///< shelling a Kontor (raid_outpost)
 inline constexpr std::uint8_t kMissionLanding = 7;  ///< troops aboard, sailing to the beach
 inline constexpr std::uint8_t kMissionBreach = 11;  ///< shooting a gap into a walled coast
 inline constexpr std::uint8_t kMissionFetch = 12;   ///< fetching soldiers stranded on an island (param)

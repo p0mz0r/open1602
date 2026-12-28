@@ -1307,7 +1307,10 @@ private:
     /// gathers or lies off a yard, with no ship to fight.
     [[nodiscard]] bool sweeps(const AiPlayer& p, const ShipNote& n) const;
     [[nodiscard]] bool stands_by(const AiPlayer& p, const Ship& s, const ShipNote& n) const;
-    /// Industrialist: whether an attack that has not left home yet gives its ships to waiting goods.
+    /// Industrialist: whether the ship shells a settler player's city without a war of its own on it.
+    [[nodiscard]] bool shelling_over(const AiPlayer& p, const ShipNote& n);
+    /// Industrialist: whether an attack that has not left home yet, the shelling for it or that of a
+    /// Kontor gives its ships to waiting goods.
     [[nodiscard]] bool frees_for_freight(AiPlayer& p, const ShipNote& n);
     /// Adds the public buildings of `c` its residents need that no hostile tower reaches.
     void exposed_services(const AiPlayer& a, const City& c,
@@ -2279,7 +2282,8 @@ private:
     /// water nearest to it (water_near), within its Shotradius.
     [[nodiscard]] bool shells_from_water(const Ship& s, std::uint16_t island, std::uint32_t x, std::uint32_t y) const;
     /// Open1602: the healthy armed ships without a mission or troops, the strongest first.
-    std::vector<Ship*> free_warships(AiPlayer& p);
+    /// With `shelling` also the Industrialist's that shell a Kontor (raid_outpost), for the defence.
+    std::vector<Ship*> free_warships(AiPlayer& p, bool shelling = false);
     /// Open1602: the first of free_warships() (breach).
     Ship* free_warship(AiPlayer& p);
     /// The strongest free armed ship that takes a party; with `near_city` (step 6: troops for a

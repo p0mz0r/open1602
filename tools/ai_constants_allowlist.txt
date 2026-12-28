@@ -264,3 +264,5 @@ kYardShips | engine/sim/src/ai/ai_military.cpp | derived from: the player's two 
 3 | engine/sim/src/ai/ai_military.cpp | derived from: kYardShips, the player's two or three ships near a yard
 kYardShipsLeast | engine/sim/src/ai/ai_military.cpp | derived from: the player's two or three large warships near an enemy yard (docs/industrialist/playbook.md, fleet)
 kHoldFireMs | engine/sim/src/ai/ai_military.cpp | derived from: kLandingLogMs, one minute: over twice the 25 s a soldier (Speed 260 on open ground) walks from twice a cannoneer's range to its range
+kMissionShell | engine/sim/src/ai/ai_state.hpp | derived from: the existing ship mission 3 (shelling a Kontor) that raid_outpost sends, named
+3 | engine/sim/src/ai/ai_state.hpp | derived from: kMissionShell, the existing ship mission 3 (shelling a Kontor) that raid_outpost sends

@@ -5397,6 +5397,133 @@ TEST_CASE("ai military: the Industrialist's ship shells a Kontor it reaches in i
     CHECK(!shells(who::kSettler, true));
 }
 
+TEST_CASE("ai military: the Industrialist attacks a human or a computer only in a war of its own") {
+    struct Case {
+        std::uint8_t character = who::kIndustrialist;
+        bool own_war = false;
+        sim::Treaty peace = sim::Treaty::None;
+        std::uint8_t level = 2;
+        sim::PlayerRole role = sim::PlayerRole::Human;
+    };
+    const auto attacks = [](const Case& c) {
+        WarBoard b(c.character);
+        b.a.world.player(kHuman)->role = c.role;
+        sim::World::GameSettings settings = b.a.world.game_settings();
+        settings.difficulty = c.level;
+        b.a.world.set_game_settings(settings);
+        const std::uint32_t ship = b.ship(kComputer, 41, 15);
+        b.soldiers(kComputer, 0, 23, 18, 6);
+        b.start(c.peace);
+        b.p.strategy.war_target = c.own_war ? kHuman : sim::kNoPlayer;
+        b.p.target_cursor = 0;  // the next city is the other player's only one
+        b.engine->target_scan_for(b.p);
+        return b.note(ship).mission == 5;
+    };
+    for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
+        CHECK(attacks({.own_war = true, .role = role}));
+        CHECK(!attacks({.role = role}));  // a declaration it leaves unanswered
+        CHECK(!attacks({.peace = sim::Treaty::Offered, .role = role}));
+        CHECK(!attacks({.level = 0, .role = role}));
+    }
+    for (const auto other : {who::kSettler, sim::ai::character::kTrader, sim::ai::character::kConqueror}) {
+        CHECK(attacks({.character = other}));
+        CHECK(attacks({.character = other, .peace = sim::Treaty::Offered}));
+    }
+}
+
+TEST_CASE("ai military: the Industrialist's ships shell a city no longer than its own war on the owner") {
+    // The mission left after one look, sailing up or lying there, `war` still on or the peace on offer.
+    const auto left = [](std::uint8_t character, std::uint8_t mission, bool war, sim::Treaty peace, bool sails) {
+        WarBoard b(character);
+        const std::uint32_t ship = b.ship(kComputer, 50, 24);
+        b.start(peace);
+        b.p.strategy.war_target = war ? kHuman : sim::kNoPlayer;
+        b.note(ship).mission = mission;
+        b.note(ship).param = 1U << 8 | 1U;
+        b.note(ship).counter = 40;
+        b.a.world.ship(ship)->order = sim::Target::building(1, 0, 14);
+        if (sails) {
+            b.a.world.ship(ship)->motion.phase = sim::ShipMotion::Phase::Run;
+        }
+        b.engine->missions_for(b.p);
+        return b.note(ship).mission;
+    };
+    constexpr auto kShell = sim::ai::kMissionShell;
+    constexpr auto kBreach = sim::ai::kMissionBreach;
+    for (const bool sails : {false, true}) {
+        CHECK(left(who::kIndustrialist, kShell, true, sim::Treaty::None, sails) == kShell);
+        CHECK(left(who::kIndustrialist, kShell, false, sim::Treaty::None, sails) == 0);
+        CHECK(left(who::kIndustrialist, kShell, false, sim::Treaty::Offered, sails) == 0);
+        CHECK(left(who::kSettler, kShell, false, sim::Treaty::Offered, sails) == kShell);
+    }
+    CHECK(left(who::kIndustrialist, kBreach, true, sim::Treaty::None, true) == kBreach);
+    CHECK(left(who::kIndustrialist, kBreach, false, sim::Treaty::Offered, true) == 2);  // home
+    CHECK(left(who::kSettler, kBreach, false, sim::Treaty::Offered, true) == kBreach);
+}
+
+TEST_CASE("ai military: the Industrialist's ship leaves a Kontor it shells for its own island in danger") {
+    enum class Danger : std::uint8_t { None, Soldier, Fleet };
+    const auto after = [](std::uint8_t character, Danger danger) {
+        WarBoard b(character);
+        const std::uint32_t ship = b.ship(kComputer, 50, 24);
+        if (danger == Danger::Soldier) {
+            b.soldiers(kHuman, 0, 28, 14, 1);
+        } else if (danger == Danger::Fleet) {
+            b.ship(kHuman, 42, 28, kShipFigure, 1);
+        }
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        b.note(ship).mission = sim::ai::kMissionShell;
+        b.note(ship).param = 1U << 8 | 1U;
+        b.a.world.ship(ship)->order = sim::Target::building(1, 0, 14);
+        b.engine->logistics_for(b.p);
+        return b.note(ship).mission;
+    };
+    CHECK(after(who::kIndustrialist, Danger::None) == sim::ai::kMissionShell);
+    CHECK(after(who::kIndustrialist, Danger::Soldier) == sim::ai::kMissionDefend);
+    CHECK(after(who::kIndustrialist, Danger::Fleet) == sim::ai::kMissionDefend);
+    CHECK(after(who::kSettler, Danger::Soldier) == sim::ai::kMissionShell);
+    CHECK(after(who::kSettler, Danger::Fleet) == sim::ai::kMissionShell);
+}
+
+TEST_CASE("ai military: the Industrialist's landing counts only the soldiers that sail with it") {
+    // Two ships with four soldiers each, the wait of the first over: the other still boards, lies at
+    // the yard, or is ready with its own wait left. The missions of both after two looks.
+    enum class Other : std::uint8_t { Boards, Repairs, Ready };
+    const auto after = [](Other other, std::int32_t defenders) {
+        WarBoard b(who::kIndustrialist);
+        const std::uint32_t first = b.ship(kComputer, 42, 24);
+        const std::uint32_t second = b.ship(kComputer, 42, 27);
+        for (const std::uint32_t id : {first, second}) {
+            for (std::size_t k = 0; k < 4; ++k) {
+                b.a.world.ship(id)->cargo[k] = {sim::unit_ware(kSword), 1};
+            }
+            b.a.world.ship(id)->order = sim::Target::city_of(0, 0);
+        }
+        b.a.world.ship(second)->repairing = other == Other::Repairs;
+        b.soldiers(kHuman, 1, 14, 18, defenders);
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        for (const std::uint32_t id : {first, second}) {
+            b.note(id).mission = 6;
+            b.note(id).param = 1U << 8 | 1U;
+            b.note(id).counter = id == first ? 0 : 40;
+        }
+        if (other == Other::Boards) {
+            b.note(second).mission = 5;
+            b.a.world.ship(second)->motion.phase = sim::ShipMotion::Phase::Run;  // not there yet
+        }
+        b.engine->missions_for(b.p);
+        b.engine->missions_for(b.p);
+        return std::pair{int{b.note(first).mission}, int{b.note(second).mission}};
+    };
+    constexpr int kSails = sim::ai::kMissionLanding;
+    CHECK((after(Other::Ready, 5) == std::pair{kSails, kSails}));
+    CHECK((after(Other::Boards, 5).first == 2));
+    CHECK((after(Other::Repairs, 5) == std::pair{2, 6}));
+    CHECK((after(Other::Boards, 1) == std::pair{kSails, 5}));  // enough without the other
+}
+
 TEST_CASE("ai military: the Industrialist's war orders one ship when none can land its soldiers") {
     struct Case {
         std::uint8_t character = who::kIndustrialist;

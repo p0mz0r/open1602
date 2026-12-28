@@ -1643,10 +1643,16 @@ void Engine::missions(AiPlayer& p) {
         if (s->held || s->repairing) {
             continue;
         }
-        if (industrialist(p) && (n.mission == 5 || n.mission == 6) && frees_for_freight(p, n)) {
-            log(p, "ship %u leaves the attack: goods its people run out of wait for a ship", s->id);
-            mission_end(p, *s, n);
-            continue;
+        if (industrialist(p)) {
+            const char* why = shelling_over(p, n) ? "it wages no war on the city's owner"
+                              : frees_for_freight(p, n) && (n.mission != kMissionBreach || soldiers_aboard(*s) == 0)
+                                  ? "goods its people run out of wait for a ship"
+                                  : nullptr;
+            if (why != nullptr) {
+                log(p, "ship %u leaves the attack: %s", s->id, why);
+                mission_end(p, *s, n);
+                continue;
+            }
         }
         if (ship_moving(*s)) {
             continue;
@@ -2083,6 +2089,13 @@ bool Engine::lands_together(AiPlayer& p, Ship& s, ShipNote& n, const City& t,
     // boarded, and only with soldiers enough for those now on the island (plan_convoy counted them
     // when it began); to soldiers ashore it brings what it has.
     const std::uint32_t param = city_param(t);
+    // Those already under way of the same attack (mission_send gives them the owner as parameter): it
+    // joins them at once.
+    if (std::ranges::any_of(p.ships, [&](const ShipNote& o) {
+            return o.id != s.id && o.mission == kMissionLanding && o.param == t.owner;
+        })) {
+        return true;
+    }
     std::vector<std::pair<std::uint32_t, std::uint32_t>> party;
     bool boarding = false;
     for (const ShipNote& o : p.ships) {
@@ -2090,21 +2103,25 @@ bool Engine::lands_together(AiPlayer& p, Ship& s, ShipNote& n, const City& t,
         if (os == nullptr || os->sinking || o.param != param || (o.mission != 5 && o.mission != 6)) {
             continue;
         }
-        boarding = boarding || o.mission == 5;
+        // Only soldiers that sail now count: not those of a ship that still boards or cannot leave.
+        if (o.mission == 5) {
+            boarding = true;
+            continue;
+        }
+        if (os != &s && (os->held || os->repairing || ship_moving(*os))) {
+            continue;
+        }
         for (const CargoSlot& c : os->cargo) {
             if (is_soldier_ware(c.ware)) {
                 party.emplace_back(hold_unit(c), 0U);
             }
         }
     }
-    // Those already under way of the same attack (mission_send gives them the owner as parameter).
-    const bool sailing = std::ranges::any_of(
-        p.ships, [&](const ShipNote& o) { return o.id != s.id && o.mission == kMissionLanding && o.param == t.owner; });
     if (boarding && n.counter != 0) {
         --n.counter;
         return false;
     }
-    if (sailing || soldiers_on_island(p.player, t.island) != 0) {
+    if (soldiers_on_island(p.player, t.island) != 0) {
         return true;
     }
     const WorldIsland& isl = island_of(t.island);
@@ -2742,7 +2759,7 @@ std::vector<Ship*> Engine::attack_fleet(AiPlayer& p) {
     return fleet;
 }
 
-std::vector<Ship*> Engine::free_warships(AiPlayer& p) {
+std::vector<Ship*> Engine::free_warships(AiPlayer& p, bool shelling) {
     // The healthy ships with cannons and nothing else to do, no troops aboard: the strongest first,
     // equals in the order of the ships.
     std::vector<std::pair<std::uint32_t, Ship*>> found;
@@ -2754,7 +2771,8 @@ std::vector<Ship*> Engine::free_warships(AiPlayer& p) {
             continue;
         }
         const ShipNote& on = *on_it;
-        if (o->id == p.settle.ship || o->held || (on.mission != 0 && !stands_by(p, *o, on)) || on.supply ||
+        const bool shells = shelling && industrialist(p) && on.mission == kMissionShell;
+        if (o->id == p.settle.ship || o->held || (on.mission != 0 && !shells && !stands_by(p, *o, on)) || on.supply ||
             o->cannons == 0 || soldiers_aboard(*o) != 0 || !healthy(*o) || (industrialist(p) && has_goods(*o))) {
             continue;
         }
@@ -2917,7 +2935,7 @@ void Engine::fleet_defense(AiPlayer& p) {
             const Ship* s = m_world.ship(n.id);  // ai-view: eigen: its own ship
             own += s != nullptr ? ship_strength(health128(*s), s->cannons) : 0U;
         }
-        for (const Ship* s : free_warships(p)) {
+        for (const Ship* s : free_warships(p, true)) {
             own += ship_strength(health128(*s), s->cannons);
         }
         return own;
@@ -2991,7 +3009,8 @@ void Engine::fleet_defense(AiPlayer& p) {
     if (industrialist(p)) {
         fleet_sweep(p, !threats.empty());
     }
-    std::vector<Ship*> free = free_warships(p);
+    // A shelling of a Kontor (raid_outpost) gives its ship to an own island in danger.
+    std::vector<Ship*> free = free_warships(p, true);
     // Nor a ship with goods aboard: the logistics sent it home with them (send_to_city), without a
     // route and so without the supply mark; drafted, its food berthed only after the fight.
     std::erase_if(free, [&](const Ship* s) {
@@ -3193,7 +3212,21 @@ bool Engine::stands_by(const AiPlayer& p, const Ship& s, const ShipNote& n) cons
     return sweeps(p, n) && s.order.kind != Target::Kind::Ship;
 }
 
+bool Engine::shelling_over(const AiPlayer& p, const ShipNote& n) {
+    // A war that ended leaves the peace on offer until the other signs: no licence to shell on.
+    // The natives are no war target (war_plan).
+    const City* t = n.mission == kMissionShell || n.mission == kMissionBreach ? param_city(n.param) : nullptr;
+    return t != nullptr && is_settler(t->owner) && t->owner != p.strategy.war_target;
+}
+
 bool Engine::frees_for_freight(AiPlayer& p, const ShipNote& n) {
+    // The shelling of a Kontor supports no party (target_scan).
+    if (n.mission == kMissionShell) {
+        return freight_waits(p, true);
+    }
+    if (n.mission != 5 && n.mission != 6 && n.mission != kMissionBreach) {
+        return false;
+    }
     // An attack whose ships all lie at home still waits for the food; one with a party ashore or on
     // its way goes on, or that party would be left alone.
     const City* t = param_city(n.param);
@@ -4318,6 +4351,11 @@ void Engine::target_scan(AiPlayer& p) {
     }
     if (appeased_by(p, t.owner)) {
         return;  // Open1602: an appeased aggressor's peace offer stands (war_plan)
+    }
+    // The Industrialist attacks a settler player, a human too, only in a war of its own (war_plan): not
+    // for a declaration it leaves unanswered, nor while its peace offer waits. Its defence asks for none.
+    if (industrialist(p) && is_settler(t.owner) && p.strategy.war_target != t.owner) {
+        return;
     }
     const bool at_peace = m_world.diplomacy().relation(p.player, t.owner).peace == Treaty::Signed;
     bool ok = false;
