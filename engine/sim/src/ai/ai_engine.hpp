@@ -823,6 +823,9 @@ public:
     [[nodiscard]] static bool citizens_rise(bool citizens, bool gold, bool earning) noexcept;
     [[nodiscard]] static bool may_add_unit(bool below_core, std::int64_t money, std::int32_t next, std::int32_t civil,
                                            std::int32_t budget) noexcept;
+    /// content_without at tax rate `rate`.
+    [[nodiscard]] static bool content_at(const City& c, const assets::ResidentClass& rc, std::size_t missing,
+                                         std::uint8_t rate);
     /// Whether class `k` of `c` is fully content (satisfaction_of at its tax rate) with `missing`
     /// of its goods not supplied at all and the rest fully: a house rises only so.
     [[nodiscard]] static bool content_without(const City& c, const assets::ResidentClass& rc, std::size_t k,
@@ -1436,8 +1439,28 @@ private:
     /// good its upper classes want, as a player would.
     void material_lock(AiPlayer& p, City& c);
     void set_material_lock(AiPlayer& p, City& c, bool on);
-    /// An Industrialist city whose top class lacks an imported good (material_lock).
+    /// An Industrialist city whose top class lacks an imported good (material_lock), or whose next
+    /// rise would run out of food or a good (rise_unsupplied).
     [[nodiscard]] bool supply_hold(const AiPlayer& p, const City& c) const;
+    /// How many classes' goods the next rise of the city's houses needs: those living there, and the
+    /// one above while a full supply is all that keeps a house from it.
+    [[nodiscard]] std::size_t rising_classes(const City& c) const;
+    /// What the city uses of `w` (1/32 t a minute) once half of each class rose, the risen houses
+    /// filled up: unlike demand_ahead also the food and goods of the people who move in.
+    [[nodiscard]] std::uint32_t rise_use(const City& c, std::uint8_t w) const;
+    /// demand_ahead, for an Industrialist's city from the citizens on at least rise_use.
+    [[nodiscard]] std::uint32_t planned_use(const AiPlayer& p, const City& c, std::uint8_t w) const;
+    /// What ships and traders reliably bring of `w`, 1/32 t a minute (the lower of two averages).
+    [[nodiscard]] static std::uint64_t reliable_imports(const City& c, std::uint8_t w);
+    /// Whether own production, reliable imports and the stock do not carry the city's next rise.
+    [[nodiscard]] bool rise_unsupplied(const AiPlayer& p, const City& c) const;
+    /// Whether an Industrialist's solvent city must make more food for its next rise.
+    [[nodiscard]] bool rise_food_behind(const AiPlayer& p, const City& c) const;
+    /// Bricks and tools, and what is worked into them, that an Industrialist whose gold runs out can
+    /// stop making; not those it sold in the last hour.
+    [[nodiscard]] WareSet spare_materials(const AiPlayer& p) const;
+    /// Whether an Industrialist without inhabitants anywhere makes this colony its new capital.
+    [[nodiscard]] bool resettles(AiPlayer& p, const City& c, const CityPlan& r);
     [[nodiscard]] std::int64_t stage_gold(std::uint32_t gold) const;
     void subsidy(AiPlayer& p, std::int32_t m);
     void set_stage(AiPlayer& p, CityPlan& r, std::uint8_t s);

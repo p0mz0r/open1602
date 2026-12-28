@@ -29,6 +29,8 @@ Map settings, decorative exceptions, speed controls and opponent selection are p
 
 ## Integration evidence
 
+**[Economy and recovery](next-rise.md), through 6aa7ac15.** Forecasts include food for the larger population after upgrades. The existing shortage check still runs first and held one seed 19 city for 260 minutes. A pause alone does not dispatch freight. Tests cover resuming growth, production costs and recovery from capital loss. A timber outpost chosen as the new home returns to the founding stage. A sufficiently large ordinary colony can start housing directly.
+
 **[Town plan](town-plan.md), through e2f6b3b8.** The capital reserves its centre after the chapel. Reserving at founding delayed the chapel on two of three maps. Open-land tests show a church using the plot. A cramped capital may release it. Demolition requires replacement coverage for services and recent deliveries for local industry. The first version lost every settlement on seeds 15 and 18. The final placement rule still needs a game showing actual use.
 
 **[Timber and founding](timber-outpost.md), through c7788339.** With the original draw, three openings delivered wood but later growth lagged. The comparison includes other settlement changes. Conversion to crops has unit coverage only. The new draw enables first-island ranking and changes seats. Compare the combined candidate with the draw alone on seeds 17, 18, 19 and 21 at 16 phases each. Check seat assignments before pairing. This comparison measures the bundle and cannot isolate the cost of the outpost.
