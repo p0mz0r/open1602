@@ -4721,8 +4721,12 @@ TEST_CASE("ai: the Industrialist tells cargo that waits from goods nobody makes"
     auto& donor = g.at(1);
     const auto wait = [&] { return engine.cargo_wait(g.p, capital, food); };
     CHECK(wait() == Wait::Missing);
-    donor.goods[food] = 7 * kTon;
-    CHECK(wait() == Wait::Reserved);
+    for (const auto stock : {1U, 4U, 5U, 7U}) {  // below the 8 t of a small run beyond the reserve
+        donor.goods[food] = stock * kTon;
+        CHECK(wait() == Wait::Reserved);
+    }
+    donor.goods[food] = 8 * kTon;
+    CHECK(wait() == Wait::Ready);
     donor.goods[food] = 25 * kTon;
     CHECK(wait() == Wait::Ready);
     for (auto& ship : g.world.ships()) {
@@ -4738,13 +4742,16 @@ TEST_CASE("ai: the Industrialist tells cargo that waits from goods nobody makes"
     auto& route = g.world.ships().front().route;
     route.stops[1].target = sim::Target::city_of(g.west, 0);
     CHECK(wait() == Wait::Booked);
+    donor.goods[food] = 8 * kTon;
+    CHECK(wait() == Wait::Booked);  // a small run's worth too
+    donor.goods[food] = 25 * kTon;
     route.active = false;
     for (auto& ship : g.world.ships()) {
         ship.health = g.figures.get(kShipFigure)->ship.max_health;
     }
     g.enemies_off_capital(2);
     CHECK(wait() == Wait::Danger);
-    donor.goods[food] = 0;
+    donor.goods[food] = 4 * kTon;
     g.world.ships().front().cargo[0] = {food, 20 * kTon};
     CHECK(wait() == Wait::Aboard);
     capital.goods[food] = 300 * kTon;
@@ -4795,9 +4802,11 @@ TEST_CASE("ai: an Industrialist's ship that turned from a danger hands its cargo
         bool onward = false;       // an armed ship loads it there for the capital
         bool operator==(const Result&) const = default;
     };
-    const auto relay = [&](std::uint8_t who, unsigned enemies, unsigned people) {
+    const auto relay = [&](std::uint8_t who, unsigned enemies, unsigned people, bool elsewhere = false) {
         ReliefGame g(who, people);
-        g.add_ship(kComputer, 29, 38).cannons = 6;
+        const bool beside = !elsewhere;
+        g.add_ship(kComputer, beside ? 29 : 88, beside ? 38 : 40).cannons = 6;
+        constexpr auto wood = assets::ware::kWood;
         for (auto& ship : g.world.ships()) {
             ship.health = g.figures.get(kShipFigure)->ship.max_health;
         }
@@ -4811,6 +4820,9 @@ TEST_CASE("ai: an Industrialist's ship that turned from a danger hands its cargo
         turned.y = 40;
         REQUIRE(engine.ship_at_city_for(turned, g.at(g.west)));
         turned.cargo[0] = {food, 30 * kTon};
+        turned.cargo[1] = {wood, 12 * kTon};
+        // The armed ship lies beside this food and loads it instead.
+        g.at(1).goods[food] = (elsewhere ? 85U : 0U) * kTon;
         turned.route.stops[0].target = sim::Target::city_of(1, 0);
         turned.route.stops[0].entries[1] = {food, false, 30 * kTon};
         turned.route.stops[1].target = sim::Target::city_of(g.south, 0);
@@ -4823,16 +4835,70 @@ TEST_CASE("ai: an Industrialist's ship that turned from a danger hands its cargo
         }
         engine.logistics_for(g.p);
         const auto& strong = g.world.ships()[1].route;
+        CHECK(g.world.ships()[0].load(wood) == 12 * kTon);  // not what the capital waits for
+        CHECK(g.at(g.west).stock(wood) == 0);
+        // The port's books show what it got, nothing for cargo that stayed aboard.
+        g.at(g.west).ledger.close_minute(g.at(g.west).goods);
+        CHECK(g.at(g.west).ledger.totals(food, 1).of(sim::GoodsFlow::ShippedIn) == g.at(g.west).stock(food));
+        if (elsewhere) {
+            CHECK(strong.active);
+            CHECK(strong.stops[0].target == sim::Target::city_of(1, 0));
+        }
         return Result{g.world.ships()[0].load(food) / kTon, g.at(g.west).stock(food) / kTon,
                       strong.active && strong.stops[0].target == sim::Target::city_of(g.west, 0) &&
                           strong.stops[1].target == sim::Target::city_of(g.south, 0) &&
                           strong.stops[0].entries[1].amount == 25 * kTon};
     };
     CHECK((relay(character::kIndustrialist, 1, 0) == Result{0, 30, true}));
-    CHECK((relay(character::kIndustrialist, 2, 0) == Result{30, 0, false}));    // nobody can go on
-    CHECK((relay(character::kIndustrialist, 0, 0) == Result{30, 0, false}));    // the way is clear
-    CHECK((relay(character::kIndustrialist, 1, 800) == Result{30, 0, false}));  // the port would eat it
+    CHECK((relay(character::kIndustrialist, 2, 0) == Result{30, 0, false}));        // nobody can go on
+    CHECK((relay(character::kIndustrialist, 0, 0) == Result{30, 0, false}));        // the way is clear
+    CHECK((relay(character::kIndustrialist, 1, 800) == Result{30, 0, false}));      // the port would eat it
+    CHECK((relay(character::kIndustrialist, 1, 0, true) == Result{30, 0, false}));  // it loads elsewhere
     CHECK((relay(character::kSettler, 1, 0) == Result{30, 0, false}));
+}
+
+TEST_CASE("ai: the diagnosis of waiting cargo leaves the game as it is") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    ReliefGame g(character::kIndustrialist, 100);
+    g.add_ship(kComputer, 29, 40).cannons = 6;
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    const auto plan = [&] {
+        annokit::core::ByteWriter out;
+        Saver saver(out);
+        io(saver, g.p);
+        return out.take();
+    };
+    g.at(1).goods[food] = 25 * kTon;
+    REQUIRE(g.p.ships.empty());  // no note yet: the queries of a run would add one per ship
+    const auto before = plan();
+    const auto hash = s.state_hash();
+    CHECK(engine.cargo_wait(g.p, g.at(g.south), food) == Engine::CargoWait::Ready);
+    CHECK(g.p.ships.empty());
+    CHECK(plan() == before);
+    CHECK(s.state_hash() == hash);
+    // Half an hour of supply; the line must be the same with and without O1602_AI_LOG.
+    sim::Fleet fleet(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    constexpr auto step = sim::Simulation::kTickMs;
+    for (unsigned ms = 0; ms < 30 * 60 * 1000; ms += step) {
+        if (ms % sim::kCityTickMs == 0) {
+            for (const auto island : {std::uint16_t{1}, g.west, g.south}) {
+                sim::consume(g.at(island), g.buildings, nullptr);
+            }
+            g.at(1).goods[food] += kTon;
+            engine.logistics_for(g.p);
+        }
+        g.world.set_time_ms(ms + step);
+        fleet.tick(step);
+    }
+    std::uint64_t sum = s.state_hash();
+    for (const auto byte : plan()) {
+        sum = sum * 31 + static_cast<std::uint8_t>(byte);
+    }
+    std::printf("cargo diagnosis state=%016llx\n", static_cast<unsigned long long>(sum));
 }
 
 TEST_CASE("ai: an Industrialist's urgent cloth sails direct, and an empty ship brings none") {

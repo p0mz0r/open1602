@@ -1662,30 +1662,82 @@ void Engine::relay_cargo(AiPlayer& p) {
             if (c->island == dest->island || !ship_at_city(*s, *c)) {
                 continue;
             }
+            City* port = city(c->island, c->index);
+            City* to = city(dest->island, dest->index);
             // Only what a run can take on from here after the port has kept its own.
             const auto onward = [&](const CargoSlot& slot) {
                 return assets::is_good_number(slot.ware) && slot.amount != 0 && cargo_critical(p, *dest, slot.ware) &&
-                       relief_spare(*c, slot.ware, is_home(p, *c), std::min(slot.amount, c->free_space(slot.ware))) !=
-                           0;
+                       relief_spare(*c, slot.ware, is_home(p, *c),
+                                    std::min(s->load(slot.ware), c->free_space(slot.ware))) != 0;
             };
-            City* port = city(c->island, c->index);
-            Ship* relief =
-                port != nullptr && std::ranges::any_of(s->cargo, onward) ? relief_ship(p, *s, *dest) : nullptr;
+            Ship* relief = port != nullptr && to != nullptr && std::ranges::any_of(s->cargo, onward)
+                               ? relief_ship(p, *s, *dest)
+                               : nullptr;
             if (relief != nullptr) {
-                log(p, "relay: ship %u leaves its cargo at %u/%u, ship %u takes it on to %u/%u", s->id, c->island,
-                    c->index, relief->id, dest->island, dest->index);
-                unload_at(*port, *s, false, false);
-                home_supply_route(p, *relief, *city(dest->island, dest->index));
+                hand_over(p, *s, *port, *relief, *to, onward);
             }
             break;
         }
     }
 }
 
-Engine::CargoWait Engine::cargo_wait(AiPlayer& p, const City& to, std::uint8_t w) {
-    if (!cargo_critical(p, to, w)) {
+void Engine::hand_over(AiPlayer& p, Ship& s, City& port, Ship& relief, City& to,
+                       const std::function<bool(const CargoSlot&)>& onward) {
+    // The run is planned with the cargo in the port's store. What it does not book there goes back
+    // aboard in the same step, before anybody else sees it; only what stays is booked and logged.
+    struct Moved {
+        CargoSlot* slot;
+        std::uint32_t amount;
+        std::uint32_t free;  ///< what a run could load there without this cargo
+    };
+    std::vector<Moved> moved;
+    for (CargoSlot& slot : s.cargo) {
+        if (!onward(slot)) {
+            continue;
+        }
+        const auto same = std::ranges::find_if(moved, [&](const Moved& m) { return m.slot->ware == slot.ware; });
+        const std::uint32_t free =
+            same != moved.end()
+                ? same->free
+                : unbooked(p, port, slot.ware, relief_spare(port, slot.ware, is_home(p, port)), kEmergencyRun);
+        const std::uint32_t amount = std::min(slot.amount, port.free_space(slot.ware));
+        port.ensure_ware(slot.ware);
+        port.goods[slot.ware] += amount;
+        slot.amount -= amount;
+        moved.push_back({&slot, amount, free});
+    }
+    const bool sent = home_supply_route(p, relief, to);
+    const Target at = Target::city_of(port.island, port.index);
+    for (const Moved& m : moved) {
+        const std::uint8_t w = m.slot->ware;
+        std::uint32_t loads = 0;
+        for (const RouteStop& stop : relief.route.stops) {
+            for (const RouteEntry& e : stop.entries) {
+                loads += sent && stop.target == at && e.ware == w && !e.unload ? e.amount : 0U;
+            }
+        }
+        if (loads <= m.free) {
+            port.goods[w] -= m.amount;
+            m.slot->amount += m.amount;
+            continue;
+        }
+        port.book(w, GoodsFlow::ShippedIn, m.amount);
+        log(p, "relay: ship %u leaves %u t of ware %u at %u/%u, ship %u loads %u t there for %u/%u", s.id,
+            m.amount / kTon, unsigned{w}, port.island, port.index, relief.id, loads / kTon, to.island, to.index);
+    }
+    for (CargoSlot& slot : s.cargo) {
+        if (slot.amount == 0) {
+            slot = CargoSlot{};
+        }
+    }
+}
+
+Engine::CargoWait Engine::cargo_wait(const AiPlayer& player, const City& to, std::uint8_t w) {
+    if (!cargo_critical(player, to, w)) {
         return CargoWait::None;
     }
+    // The queries below add missing ship notes, which are saved: they get a copy.
+    AiPlayer p = player;
     if (std::ranges::count(routed_wares(p, 0, to), w) != 0) {
         return CargoWait::Sailing;
     }
@@ -1707,28 +1759,33 @@ Engine::CargoWait Engine::cargo_wait(AiPlayer& p, const City& to, std::uint8_t w
     }
     CargoWait wait = CargoWait::Missing;
     for (const City* c : view(p).own_cities()) {
-        if (c->island == to.island || c->stock(w) <= 5 * kTon) {
+        if (c->island == to.island || c->stock(w) == 0) {
             continue;
         }
-        if (relief_spare(*c, w, is_home(p, *c)) != 0) {
+        // Free for a full or a small run (supply_source), had others not booked it.
+        const auto booked = [&](std::uint32_t spare, std::uint32_t min_run) {
+            return spare != 0 && unbooked(p, *c, w, spare, min_run) == 0;
+        };
+        const bool home = is_home(p, *c);
+        if (booked(own_spare(*c, w, 5 * kTon, home), kMinSupplyRun) ||
+            booked(relief_spare(*c, w, home), kEmergencyRun)) {
             return CargoWait::Booked;
         }
         wait = CargoWait::Reserved;
     }
     // A ship that turned back still has it aboard: held up, not missing.
-    if (wait == CargoWait::Missing &&
-        std::ranges::any_of(own_ships(p), [&](const Ship* s) { return s->load(w) != 0; })) {
+    if (std::ranges::any_of(own_ships(p), [&](const Ship* s) { return s->load(w) != 0; })) {
         return CargoWait::Aboard;
     }
     return wait;
 }
 
-void Engine::cargo_wait_logged(AiPlayer& p) {
+void Engine::cargo_wait_logged(const AiPlayer& p) {
     if (!logging() || !industrialist(p)) {
         return;
     }
-    static constexpr std::array kNames{"supplied", "sailing", "not made", "needed where it lies", "booked",
-                                       "no ship",  "danger",  "ready",    "held up aboard"};
+    const std::array names{"supplied", "sailing", "none held", "kept where it lies", "booked",
+                           "no ship",  "danger",  "ready",     "held up aboard"};
     for (const City* c : view(p).own_cities()) {
         std::uint32_t target = 0;
         for (const std::uint8_t w : supply_wares(p, *c, &target)) {
@@ -1742,7 +1799,7 @@ void Engine::cargo_wait_logged(AiPlayer& p) {
             if (it->wait != wait) {
                 it->wait = wait;
                 log(p, "cargo: ware %u for city %u/%u: %s", unsigned{w}, c->island, c->index,
-                    kNames[static_cast<std::size_t>(wait)]);
+                    names[static_cast<std::size_t>(wait)]);
             }
         }
     }

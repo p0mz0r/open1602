@@ -226,3 +226,5 @@ kColonyBricksMs | engine/sim/src/ai/ai_engine.hpp | derived from: the budget's h
 kMaterialReserve | engine/sim/src/ai/ai_engine.hpp | derived from: the 28 t of wood, tools and bricks a donor kept in supply_source before, now named
 kStarterRun | engine/sim/src/ai/ai_engine.hpp | derived from: the 8 t of bricks a plantation costs in the original's data
 8 | engine/sim/src/ai/ai_engine.hpp | derived from: kStarterRun
+5 | engine/sim/src/ai/ai_logistics.cpp | derived from: the 5 t of consumer goods an own city keeps in supply_source (relief_spare, cargo_wait)
+256 | engine/sim/src/ai/ai_logistics.cpp | derived from: supply_urgency's 1/256 minutes, as in supply_destination's kHomeFirstMinutes test (cargo_critical)

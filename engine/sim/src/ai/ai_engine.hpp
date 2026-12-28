@@ -784,8 +784,8 @@ public:
     enum class CargoWait : std::uint8_t {
         None,      ///< the city is not critically short of it
         Sailing,   ///< a run brings it
-        Missing,   ///< no own city holds any and no partner sells it: it has to be made
-        Reserved,  ///< own cities hold some, but need it themselves
+        Missing,   ///< no own city or ship holds any and no partner has a run of it to sell
+        Reserved,  ///< own cities hold some, but keep it for themselves or have too little beyond that
         Booked,    ///< other runs load what is free
         Capacity,  ///< cargo is free, no ship is
         Danger,    ///< cargo and ships are free, none of these outguns a danger off the ports
@@ -793,7 +793,7 @@ public:
         Aboard,    ///< only a ship without a run to the city has some, as one that turned from a danger
     };
     /// The Industrialist's diagnosis of `ware` for `to`; changes nothing.
-    [[nodiscard]] CargoWait cargo_wait(AiPlayer& p, const City& to, std::uint8_t ware);
+    [[nodiscard]] CargoWait cargo_wait(const AiPlayer& player, const City& to, std::uint8_t ware);
     /// What a route stop still loads of a ware: its `amount` less what is `aboard`, nothing at a
     /// stop a one-way run has `passed`.
     [[nodiscard]] static std::uint32_t still_loads(std::uint32_t amount, std::uint32_t aboard, bool passed) noexcept;
@@ -1898,8 +1898,12 @@ private:
     /// The Industrialist's: a supply ship that turned for a safe port (ships_midroute) hands what its
     /// destination is critically short of to a relief_ship there.
     void relay_cargo(AiPlayer& p);
+    /// relay_cargo's transfer: the `onward` cargo of `s` into `port`'s store as far as the run of
+    /// `relief` to `to` books it there; the rest, and all other cargo, stays aboard.
+    void hand_over(AiPlayer& p, Ship& s, City& port, Ship& relief, City& to,
+                   const std::function<bool(const CargoSlot&)>& onward);
     /// Only the log: the changes of cargo_wait for each city with people.
-    void cargo_wait_logged(AiPlayer& p);
+    void cargo_wait_logged(const AiPlayer& p);
     /// Improved computers: the building materials ship `s` takes from `from` to `colony` on its way
     /// to fetch goods there, as entries to load; none for a colony with people, which gets its own runs.
     [[nodiscard]] std::vector<RouteEntry> colony_freight(AiPlayer& p, const Ship& s, const City& from,
