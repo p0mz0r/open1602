@@ -27,7 +27,7 @@ Each numbered step is a separate review and measurement boundary. Split independ
 
 **State:**
 
-* **Bar: 13 of 64 Industrialists, 50 of 320 seats, 948 residents** (`measurements/bench/base-rule-values.csv`, [report](no-second-town.md)). Older files ran with wrong bread and ship values and other characters per seat; do not compare with them.
+* **Bar: 9 of 64 Industrialists, 46 of 320 seats, 1,044 residents** (`measurements/bench/colony-load.csv`, [report](colony-materials.md)); before it 13, 50 and 948 (`base-rule-values.csv`, [report](no-second-town.md)). Older files ran with wrong bread and ship values and other characters per seat; do not compare with them.
 * Merged since 26 December: [towers against raiders](raid-towers.md), [one payment to the pirates](pirate-payments.md), the bench's rule values.
 * Archived, code only on a local branch: `p0mz0r/no-second-town`. It raises the collapses to 22 of 64.
 * The player's seed 19 game is finished and analysed to minute 306 ([human games](human-games.md)).
@@ -37,7 +37,7 @@ Each numbered step is a separate review and measurement boundary. Split independ
 1. **Make the goods the capital lacks.** Tobacco goods and alcohol run out while gold lies unused (44,000 on seed 20), and gold does not help when no one sells. Let the Industrialist's
    existing second town and colonies grow and process what the capital uses and does not make. First check in the `C:\tmp\town-log` logs and a logged base game why they do not:
    fertility, the crop chosen at the founding (`colony_rank`, `colony_crop_missing`), field limits (`colony_luxury`), or ships. Do not hold houses back for it: that [cost 40 % of the residents](own-goods.md).
-   **Status 2026-12-28:** first part measured on `p0mz0r/colony-load`, not merged yet: colonies without people get bricks for their farms ([report](colony-materials.md)). 9 of 64 Industrialists collapse against 13, 1,044 residents against 948.
+   **Status 2026-12-28:** first part merged: colonies without people get bricks for their farms ([report](colony-materials.md)). 9 of 64 Industrialists collapse against 13, 1,044 residents against 948.
    Tobacco goods are still missing in the home city; next the crop choice for tobacco goods and alcohol.
 2. **Look at use before houses rise**, food included. Even the player's city was six minutes from running out of food at the end.
 3. **Cost cuts by quantity, farms included** ([traces](collapses-13.md)).
@@ -47,7 +47,7 @@ Each numbered step is a separate review and measurement boundary. Split independ
 3,000 residents to aristocrats at scale. Make new start saves with the current tool first: the old ones in `C:\tmp\play-starts` carry the original's bread and ship values.
 
 **Running a bench:** copy `build/werror/bin/o1602-tool.exe` to `ROOT\bin`, then `python -I measurements/bench/queue.py ROOT 17,18,19,20 1 0` and the same with `1 75` (about 50 minutes together),
-`python -I measurements/industrialist-final/summarize.py ROOT/runs measurements/bench/NAME.csv`, `python -I measurements/bench/pair.py base-rule-values NAME`.
+`python -I measurements/industrialist-final/summarize.py ROOT/runs measurements/bench/NAME.csv`, `python -I measurements/bench/pair.py colony-load NAME`.
 
 ## Continuation (2026-12-26)
 

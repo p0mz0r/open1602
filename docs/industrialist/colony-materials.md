@@ -2,7 +2,7 @@
 
 2026-12-28. A colony without people (every crop colony) got no material runs: `supply_destination` and `supply_ships_wanted` skipped it. It lived on its founding load, and one that landed without bricks built nothing for about an hour. All benches: 64 games, seeds 17–20, 1,200 minutes, against `base-rule-values.csv`.
 
-## What changed (branch `p0mz0r/colony-load`)
+## What changed (merged)
 
 1. **Founding load.** The planned colony waits up to 30 minutes for its 20 t of bricks, then sails with what the home city has (`colony_awaits_bricks`).
 2. **Pickup cargo.** A ship at the home Kontor that leaves to fetch a colony's goods takes bricks, wood and tools the colony is short of (`colony_freight`).
