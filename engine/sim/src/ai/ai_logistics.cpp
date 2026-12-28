@@ -17,7 +17,10 @@ namespace o1602::sim::ai {
 
 namespace {
 
-constexpr std::uint32_t kHealthy = 0x5F;          // health * 128 / max above this: at least 75 %
+constexpr std::uint32_t kHealthy = 0x5F;  // health * 128 / max above this: at least 75 %
+/// Open1602 (Industrialist, docs/industrialist/playbook.md): it takes a ship out of a fight at 28 % of
+/// its hull, above the quarter at which the yard calls a ship from its job.
+constexpr std::uint32_t kWithdraw = 36;
 constexpr std::uint32_t kWornPatrol = 64;         // a patrol below half its health goes off duty while the yard repairs
 constexpr std::uint64_t kFleetHoldMs = 600'000;   // improved computers: a fleet target holds 10 min
 constexpr std::uint16_t kSpareShipFactor = 0x40;  // a spare ship for half its price
@@ -94,13 +97,17 @@ bool Engine::healthy(const Ship& s) const {
     return health128(s) > kHealthy;
 }
 
-std::uint32_t Engine::hull_to_spare(const Ship& s) const {
-    // Open1602 (3b): the hull (1/32) a ship can lose before it is no longer healthy() and turns for
-    // the yard, leaving a fight.
+bool Engine::fights_on(const AiPlayer& p, const Ship& s) const {
+    return health128(s) > (industrialist(p) ? kWithdraw : kHealthy);
+}
+
+std::uint32_t Engine::hull_to_spare(const AiPlayer& p, const Ship& s) const {
+    // Open1602 (3b): the hull (1/32) a ship can lose before fights_on() no longer holds and it turns
+    // for the yard, leaving a fight.
     const assets::FigureType* t = ship_type(s);
     const std::uint32_t max = t != nullptr && t->ship.max_health != 0 ? t->ship.max_health : 1U;
     const std::uint32_t health = s.health != 0 ? std::min(s.health, max) : max;
-    const std::uint32_t line = max * (kHealthy + 1) / 128U;  // the lowest health healthy() takes, about
+    const std::uint32_t line = max * ((industrialist(p) ? kWithdraw : kHealthy) + 1) / 128U;  // about
     return health > line ? health - line : 0U;
 }
 
@@ -2185,14 +2192,18 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
     const City* src2 = second ? &m_world.cities()[second->source] : nullptr;
     // Cannons for an own colony on the way out.
     const std::uint8_t cannons = m_buildings.materials().cannons;
-    if (first->own && ship_at_city(s, home) && src1.stock(cannons) < kTon && home.stock(cannons) > 2 * kTon) {
+    std::uint32_t arms = src1.stock(cannons) < kTon && home.stock(cannons) > 2 * kTon ? 2 * kTon : 0U;
+    if (first->own && ship_at_city(s, home) && industrialist(p)) {
+        arms = std::max(arms, outpost_cannons(p, home, src1));
+    }
+    if (first->own && ship_at_city(s, home) && arms != 0) {
         RouteStop out{Target::city_of(home.island, home.index), {}};
-        out.entries[0] = RouteEntry{cannons, false, 2 * kTon};
+        out.entries[0] = RouteEntry{cannons, false, arms};
         stops.push_back(out);
     }
     RouteStop load1{Target::city_of(src1.island, src1.index), {}};
     if (!stops.empty()) {
-        load1.entries[0] = RouteEntry{cannons, true, 2 * kTon};
+        load1.entries[0] = RouteEntry{cannons, true, arms};
     }
     load1.entries[1] = RouteEntry{first->ware, false, first->own && classic() ? 50U * kTon : first->amount};
     stops.push_back(load1);
@@ -2351,6 +2362,37 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
     return true;
 }
 
+bool Engine::landing_ship_missing(AiPlayer& p) {
+    const City* home =
+        industrialist(p) && p.strategy.war_target != kNoPlayer && player(p).money >= 0 ? home_city(p) : nullptr;
+    if (home == nullptr || soldiers_near(p.player, *home, 8, kExpedition).size() < kExpedition ||
+        !landing_ships(p).empty()) {
+        return false;
+    }
+    // One away on the attack or waiting for the yard, or its cannons, comes back to it.
+    return std::ranges::none_of(own_ships(p), [&](const Ship* s) {
+        const auto n = std::ranges::find(p.ships, s->id, &ShipNote::id);
+        const bool attacks = n != p.ships.end() && n->mission >= 5 && n->mission <= 9;
+        return attacks || (s->id != p.settle.ship && warship(s->figure) && (!healthy(*s) || s->cannons == 0));
+    });
+}
+
+std::uint32_t Engine::outpost_cannons(AiPlayer& p, const City& home, const City& to) {
+    const assets::BuildingType* tower = by_id(id::kStoneTower);
+    const std::uint8_t cannons = m_buildings.materials().cannons;
+    if (tower == nullptr || !unlocked(p, *tower) || tower->build_cost.cannons == 0 ||
+        std::ranges::count(routed_wares(p, 0, to), cannons) != 0) {
+        return 0;
+    }
+    const std::uint32_t cost = tower->build_cost.cannons;
+    const std::uint32_t want = cost * static_cast<std::uint32_t>(kRaidTowers);
+    const std::uint32_t keep = std::max<std::uint32_t>(cannons_kept(p, home), kTon);
+    const std::uint32_t spare = home.available(cannons) > keep ? home.available(cannons) - keep : 0U;
+    const std::uint32_t lacks = want > to.stock(cannons) ? want - to.stock(cannons) : 0U;
+    // Whole towers only: a load that pays for none is not worth a hold.
+    return std::min(lacks, spare) / cost * cost;
+}
+
 void Engine::update_fleet_target(AiPlayer& p) {
     // About one ship per city, more against strong human fleets once the computer
     // casts cannons.
@@ -2406,6 +2448,11 @@ void Engine::update_fleet_target(AiPlayer& p) {
         if (t > ships) {
             t = ships + 1;
         }
+    }
+    // The Industrialist builds a ship for an expedition (docs/industrialist/playbook.md, fleet): one
+    // above the fleet its cities need, counted anew each time, so that it never adds a second.
+    if (t == ships && landing_ship_missing(p)) {
+        ++t;
     }
     const std::uint32_t limit = m_sim.rules().max_ships_per_player;
     const std::int32_t before = p.fleet_target;
@@ -2596,7 +2643,18 @@ void Engine::order_ship(AiPlayer& p) {
     }
     if (yard->order == CostBuilding::kNoOrder && at_yard == nullptr) {
         const bool small = small_yard(p);
-        const auto type = static_cast<std::uint8_t>((rng().next() & 1U) * 2U + (small ? 0U : 1U));
+        auto type = static_cast<std::uint8_t>((rng().next() & 1U) * 2U + (small ? 0U : 1U));
+        // The Industrialist's ship is the large warship (docs/industrialist/playbook.md, supply
+        // networks): fast, armed, with holds. Where it cannot pay for one now the draw stands.
+        constexpr std::uint8_t kLargeWarship = figure::kShips.size() - 1;
+        if (const assets::FigureType* big = m_sim.m_figures->get(figure::ship_figure(kLargeWarship));
+            industrialist(p) && !small && big != nullptr) {
+            Commitment large;
+            large.cost = big->ship.price;
+            if (std::int64_t{player(p).money} > large.cost && can_commit(p, large, Spend::Ship)) {
+                type = kLargeWarship;
+            }
+        }
         // Open1602: a ship of a package of that type is built as often as the original's
         // (docs/modding/own-figures.md#ships); the original's computers know only theirs.
         std::uint32_t package_ship = 0;
