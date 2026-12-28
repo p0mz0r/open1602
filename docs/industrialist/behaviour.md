@@ -42,6 +42,19 @@ The [control CSV](../../measurements/bench/early-draw-control.csv) uses local co
 
 Across all timings the Industrialist averaged 1,002 residents and fell below 70% of its peak 17 times. The control includes four distinct starts. These figures describe outcomes only. Use decision tests and recorded orders to assess fidelity.
 
+### Earlier integrated run at `eeee439e`
+
+The [earlier candidate](../../measurements/bench/combined-eeee439e.csv) completed 64 games to minute 1,200. All 320 seats matched the control, with zero exit codes and empty error logs. This build predates the final changes to domestic tools, purchase limits, military targeting and workshop placement.
+
+| Seed | Industrialist collapses, control to candidate | Mean final residents, control to candidate |
+|---|---|---|
+| 17 | 3 to 2 | 886 to 997 |
+| 18 | 4 to 1 | 1,363 to 1,345 |
+| 19 | 4 to 2 | 935 to 848 |
+| 21 | 6 to 2 | 823 to 615 |
+
+Overall, collapses fell from 17 to 7, finishes in debt from 12 to 6 and finishes without residents from 7 to 3. Mean final residents fell from 1,002 to 951 and mean peak from 1,207 to 1,018. A lower peak also lowers the collapse threshold. The four starts give limited evidence about other maps or which decisions explain the changes.
+
 ### Integrated openings at `b1ec3c23`
 
 Two 240-minute games used the control settings at phase zero with AI logging. Both saves confirmed the expected character. Times below come from founding and priority messages in seconds and goods flows sampled every ten minutes. The first flow report with output gives an upper bound on the time production began.

@@ -13,7 +13,7 @@ The player welcomes short interviews and prepared scenarios for missing evidence
 
 ## Overnight runs
 
-Both runs were pending at handoff. Orca run `run_13f3903328c5` uses Claude
+The earlier run has been verified and committed. The final run started at 00:55 local time. Orca run `run_13f3903328c5` uses Claude
 Opus 5.6 Medium. Check task status before rerunning anything.
 
 | Output under C:/tmp | Orca task | Meaning |
