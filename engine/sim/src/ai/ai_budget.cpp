@@ -390,7 +390,8 @@ std::optional<Commitment> Engine::gain_colony(const AiPlayer& p, std::uint8_t cr
         // the goal's colony, that the gold set aside for the plan, and that this colony without end.
         return c;
     }
-    for (std::size_t i = 0; i < m_world.islands().size(); ++i) {
+    const std::size_t islands = m_world.islands().size();  // ai-view: Regel: the islands on the map
+    for (std::size_t i = 0; i < islands; ++i) {
         const auto island = static_cast<std::uint16_t>(i);
         if (island != p.home_island && island_allowed(p, island) &&
             colony_island_open(p, island, crop, kColonyFloor, false, true)) {

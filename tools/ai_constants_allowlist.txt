@@ -226,3 +226,7 @@ kColonyBricksMs | engine/sim/src/ai/ai_engine.hpp | derived from: the budget's h
 kMaterialReserve | engine/sim/src/ai/ai_engine.hpp | derived from: the 28 t of wood, tools and bricks a donor kept in supply_source before, now named
 kStarterRun | engine/sim/src/ai/ai_engine.hpp | derived from: the 8 t of bricks a plantation costs in the original's data
 8 | engine/sim/src/ai/ai_engine.hpp | derived from: kStarterRun
+kGainLoad | engine/sim/src/ai/ai_engine.hpp | derived from: the 8 t of bricks a plantation costs and the Kontor's materials
+10 | engine/sim/src/ai/ai_engine.hpp | derived from: kGainLoad
+kGainDelay | engine/sim/src/ai/ai_engine.hpp | derived from: the logged colony on seed 20, whose vineyard delivered within 11 minutes of its founding
+5 | engine/sim/src/ai/ai_engine.hpp | derived from: kGainDelay
