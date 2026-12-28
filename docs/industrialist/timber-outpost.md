@@ -1,0 +1,36 @@
+# Timber outpost, first island and supplier choice
+
+[Decision guide](playbook.md#founding-and-solvency) · [Archived wood colony](wood-colony.md) · [Archived crop choice](colony-crop.md) · [First island ranking](ship-start.md)
+
+All rules here apply to the Industrialist only. Other characters, Classic and the pirates decide as before.
+
+## Rules
+
+* **Timber outpost.** Right after founding the home city by ship, the same ship takes a Kontor and five foresters to the nearest island with a wood at its shore, at most 90 seconds of sailing away (`start_timber_trip`). The home city keeps the materials of its first order and one house. The gold budget must carry both. If one of these fails, or no such island turns up within ten minutes, the goods stay at or return to the home city and nothing is tried again.
+* **While it is an outpost** it builds foresters only, takes no other city's place, needs no guard ship and gives all its wood to the supply runs (from the least run of 10 t on). Committed materials stay. Tools and every other good keep the normal reserve.
+* **It becomes a colony** when the best planned crop grows there and the home city wants it. From then on every normal rule applies.
+* **First island.** Land counts as the largest unbroken region instead of the sum of all free tiles. For the first five minutes the ship looks for an island with land, ore and a quarry before it settles for less.
+* **Supplier for a crop.** The colony plan counts what the home city's people lack of the good (`shortage_value`), only where a known island with room grows the crop. It plans no plantation the gold could not run. Its ship takes the nearest island with room instead of the largest. The search without a crop takes only land for a town, unless the home city lacks food or cloth.
+
+The archived wood colony differs in three points: its island counted as a source of its crops, so no colony for them followed; its goods were free; and it had no limit on gold or distance.
+
+## A ship that circled its own island
+
+The first version sailed 30 minutes late. Between the founding and the city's first order the ship got a guard route round the home island, and the search waited for it. The trip now ends that route. The trip also gets its look at every order of the city, not only once a whole order is through.
+
+## Evidence
+
+Mechanism runs, not a measurement: seeds 17, 18 and 19, 8 player slots with 5 computers, 240 minutes, `--level 2 --ai-phase 0 --industrialists 1`, one run each, base 43b41e2b. The table shows the Industrialist's seat, base / new.
+
+| Seed | Outpost after founding | Residents 30 min | 60 min | 120 min | 240 min | Gold 30 min |
+|---|---|---|---|---|---|---|
+| 17 | 23 s | 59 / 96 | 144 / 136 | 184 / 144 | 662 / 603 | 2,405 / 1,064 |
+| 18 | 96 s | 46 / 80 | 89 / 116 | 154 / 132 | 264 / 168 | 2,570 / 804 |
+| 19 | 41 s | 34 / 39 | 175 / 124 | 207 / 144 | 690 / 239 | 6,082 / 4,160 |
+
+* The home city reached its main stage earlier in all three games: 1,963 s against 2,355 s, 2,487 s against 3,479 s and 2,617 s against 2,869 s.
+* After that it fell behind in all three: 132 to 144 residents from minute 90 to at least minute 120, with about 1,000 gold, short of the main stage's next step. The base waits at the same step in seeds 17 and 18. In seed 19 it had the gold to skip it.
+* The likely cause is the gold: the outpost's buildings and running costs leave 1,300 to 1,900 less at minute 30. This was not tested by itself.
+* This is the archived wood colony's pattern again: ahead for the first half hour or hour, behind later. Three games cannot tell the size. **Do not merge the outpost without a 64-game run against `colony-load.csv`.**
+
+No outpost became a crop colony in these games; that rule is covered by unit tests only.

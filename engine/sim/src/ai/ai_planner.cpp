@@ -267,6 +267,10 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
     const std::uint8_t food = m_buildings.food_ware();
     const auto& m = m_buildings.materials();
     const std::uint32_t civ = civ_level(p);
+    if (r.stage == stage::kTimber) {
+        set_buying(p, c, wanted);  // nothing: it brought what its foresters take
+        return;
+    }
     if (r.stage != stage::kColony) {
         want(food, std::max(8 * demand(c, food), std::uint32_t{8 * kTon}));
     }
@@ -1582,7 +1586,7 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
         nothing_to_do(p);
     };
 
-    if (wood_first(p, c, r)) {
+    if (start_timber_trip(p, c, r) || go_on_timber_trip(p) || wood_first(p, c, r)) {
         return;
     }
     // Open1602: a city that cannot feed its inhabitants builds food producers first. A founded city
@@ -1703,6 +1707,19 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
             give_up(at.ai_founded_abandon_seconds);
             return;
         }
+        case stage::kTimber: {
+            if (is_home(p, c) || !industrialist(p)) {
+                set_stage(p, r, stage::kFounded);  // the last city left, a new capital, or another character's
+                return;
+            }
+            if (!need(p, kSlotWoodcutter, kTimberForesters)) {
+                if (r.slots[kSlotWoodcutter].count == 0) {
+                    give_up(at.ai_founded_abandon_seconds);
+                }
+                nothing_to_do(p);
+            }
+            return;
+        }
         case stage::kColony: {
             if (needs(ComputerList::Colony)) {
                 return;
@@ -1742,7 +1759,8 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
                 // A first colony before the city grows on (the original waits for it forever if no
                 // island is found, S-097; Open1602 goes on once the search has failed). Not if the
                 // scenario forbids colonies.
-                const bool colony_first = kontor_level(c) == 1 && p.cities < 2 && (!p.colony_failed || classic()) &&
+                const bool colony_first = kontor_level(c) == 1 && settled_cities(p) < 2 &&
+                                          (!p.colony_failed || classic()) &&
                                           !player(p).scenario.has(scenario_flag::kNoColonies);
                 // Open1602: an improved computer that cannot found its first colony yet (it has not
                 // the gold) does not wait for it with its city at the settlers' houses; it moves on
@@ -1792,7 +1810,7 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
         }
         case stage::kMain: {
             if ((population(c, 1) >= at.ai_main2_settlers && has(at.ai_main2_money)) || has(at.ai_main2_rich_money)) {
-                if (kontor_level(c) < 3 && p.cities < 3 && want_colony(p, 2, false, true)) {
+                if (kontor_level(c) < 3 && settled_cities(p) < 3 && want_colony(p, 2, false, true)) {
                     return;
                 }
                 set_stage(p, r, stage::kMain2);
@@ -2045,6 +2063,9 @@ bool Engine::need(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov) {
     }
     const auto d = need_def(slots(), which, changes);
     if (!d || slot == nullptr) {
+        return false;
+    }
+    if (which == kSlotWoodcutter && is_home(p, *c) && timber_covers(p, *c, *r)) {
         return false;
     }
     SlotState& s = r->slots[which];
@@ -3602,6 +3623,10 @@ std::int64_t Engine::colony_savings(AiPlayer& p) {
     }
     // A settlement under way keeps the gold until the Kontor stands: spent meanwhile, the ship
     // arrived to find too little to found the city.
+    // The timber outpost's own costs: its materials are aboard.
+    if (timber_trip(p)) {
+        return timber_commitment().cost;
+    }
     // So too while its ship goes home to load: the gold fell from 3600 to 130 in those minutes.
     if (p.settle.active || p.settle.ship != 0) {
         return colony_money(p);

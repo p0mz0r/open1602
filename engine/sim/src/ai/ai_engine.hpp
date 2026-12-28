@@ -480,6 +480,8 @@ public:
     /// Open1602: whether `p` is an improved computer with the aggressor's character; the
     /// original's computers have no character, whatever a state says (Rules::bugs.classic_ai).
     [[nodiscard]] bool aggressor(const AiPlayer& p) const;
+    /// Improved computers: the industrialist.
+    [[nodiscard]] bool industrialist(const AiPlayer& p) const;
     /// Open1602 (o1602-tool aggressor): gives the computer of seat `player` the `character`. A
     /// computer seat without a state yet (a person's seat in a game saved after the host left) is
     /// taken on first, as the next step would. False for the original's computers, the pirates, a
@@ -700,6 +702,7 @@ public:
     [[nodiscard]] bool room_colony_for(AiPlayer& p) {
         return room_hold(p) == nullptr && want_colony(p, 0, false, colony_load_in_stock(p, true));
     }
+    [[nodiscard]] std::int64_t colony_rank_for(const AiPlayer& p, std::uint8_t crop) { return colony_rank(p, crop); }
     [[nodiscard]] bool ship_at_city_for(const Ship& s, const City& c) const { return ship_at_city(s, c); }
     [[nodiscard]] bool colony_awaits_bricks_for(AiPlayer& p) { return colony_awaits_bricks(p); }
     [[nodiscard]] const char* room_hold_for(const AiPlayer& p) const { return room_hold(p); }
@@ -1142,7 +1145,46 @@ private:
     [[nodiscard]] std::uint32_t total_population(PlayerId owner) const;
 
     // ---- ai_settle.cpp ----
+    struct TimberBill {
+        BuildBill goods;
+        std::int64_t upkeep = 0;
+        void add(const assets::BuildingType& b, std::uint32_t n = 1) {
+            for (; n != 0; --n) {
+                goods.add(b.build_cost);
+                upkeep += b.running_cost;
+            }
+        }
+    };
     void pick_island(AiPlayer& p);
+    /// Industrialist: sends the ship that founded the home city on to found the timber outpost, with
+    /// the materials of its Kontor and foresters, while the home city keeps those of its opening and
+    /// the budget carries both. True once the ship is under way.
+    bool start_timber_trip(AiPlayer& p, City& c, const CityPlan& r);
+    /// One look of the timber trip at every look of a city's order, as want_colony gives a colony's
+    /// ship; true when a task of it comes first.
+    bool go_on_timber_trip(AiPlayer& p);
+    /// The timber outpost's gold, materials and running costs: its Kontor and kTimberForesters.
+    [[nodiscard]] TimberBill timber_bill() const;
+    [[nodiscard]] Commitment timber_commitment() const;
+    /// Whether the timber outpost's ship reaches the island within kTimberSailSeconds of the home city.
+    [[nodiscard]] bool timber_near(AiPlayer& p, std::uint16_t island);
+    /// The home city builds no further forester: its timber outpost keeps it in wood.
+    [[nodiscard]] bool timber_covers(const AiPlayer& p, const City& home, const CityPlan& r) const;
+    /// The plan of the timber outpost (stage::kTimber), null without one.
+    [[nodiscard]] const CityPlan* timber_outpost(const AiPlayer& p) const;
+    /// The search for the timber outpost's island is under way (Settlement::crop is kTree).
+    [[nodiscard]] static bool timber_trip(const AiPlayer& p) { return p.settle.active && p.settle.crop == ware::kTree; }
+    /// Whether the timber outpost's island grows `crop`.
+    [[nodiscard]] bool timber_grows(const AiPlayer& p, std::uint8_t crop) const;
+    /// The cities of `p` without its timber outpost.
+    [[nodiscard]] std::uint32_t settled_cities(const AiPlayer& p) const;
+    /// Industrialist without a city: its ship looks on for a better first island than it knows.
+    [[nodiscard]] bool scouts_first_site(AiPlayer& p);
+    /// Industrialist: `island` still has room for a colony the search takes (colony_island_open).
+    [[nodiscard]] bool supplier_room(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const;
+    /// Industrialist: what the home city's people who use `good` would pay less one class down, by
+    /// the share its cities lack.
+    [[nodiscard]] std::int64_t shortage_value(const AiPlayer& p, const City& home, std::uint8_t good) const;
     /// Open1602: an improved Industrialist without a city founds from its ship by first_site_order.
     [[nodiscard]] bool ranks_first_site(AiPlayer& p);
     /// The islands in the order the Industrialist's first search tries them: land first, ore and a

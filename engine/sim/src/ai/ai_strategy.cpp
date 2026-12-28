@@ -394,7 +394,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     } else if (aristocrats_near && !p.present[kSlotGoldMine]) {
         g = goal::kGold;
     } else if (p.cities < city_room(p) &&
-               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && p.cities < 3)) &&
+               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && settled_cities(p) < 3)) &&
                p.max_stage >= stage::kMain2) {
         g = goal::kLand;
     }

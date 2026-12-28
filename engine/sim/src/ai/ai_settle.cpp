@@ -229,9 +229,17 @@ void Engine::pick_island(AiPlayer& p) {
     if (sighted && exploring(p)) {
         return;
     }
+    if (scouts_first_site(p) && explore_next(p)) {
+        log(p, "exploring for a better first island");
+        return;
+    }
     // Open1602: an improved computer with a home city looks at the islands nearest to it first, so
     // that its colonies lie within reach of its ships; the original goes by the islands' numbers.
     const bool for_goal = s.crop != 0 && s.crop == goal_crop(p);
+    // Trees grow everywhere: the timber outpost takes the nearest island with a wood at its Kontor
+    // (task_settle_site), whatever crops it grows.
+    const bool timber = timber_trip(p);
+    const std::uint8_t crop = timber ? std::uint8_t{0} : s.crop;
     std::vector<std::uint16_t> order;
     if (ranks_first_site(p)) {
         order = first_site_order(p, for_goal);
@@ -257,6 +265,17 @@ void Engine::pick_island(AiPlayer& p) {
         if (s.cursor >= n) {
             // Before island 0, so that the next search tests it first (it was passed over).
             s.cursor = std::numeric_limits<std::uint16_t>::max();
+            if (timber) {
+                if (now_ms() - s.last_ms < kTimberMinutes * 60'000 && explore_next(p)) {
+                    log(p, "exploring for a timber outpost");
+                    return;
+                }
+                // The ship and its goods are needed at home: no farther search, no second trip.
+                log(p, "timber outpost: no island near");
+                return_colony_cargo(p);
+                end_settlement(p);
+                return;
+            }
             // Nothing among the known islands: a ship sails to the next unknown one first; every
             // trip counts as a pass, so the search still ends.
             if (sighted && explore_next(p)) {
@@ -282,7 +301,7 @@ void Engine::pick_island(AiPlayer& p) {
             return;
         }
         const std::uint16_t i = order.empty() ? s.cursor : order[s.cursor];
-        if (!colony_island(p, i, s.crop, s.need, for_goal)) {
+        if (!colony_island(p, i, crop, s.need, for_goal) || (timber && !timber_near(p, i))) {
             continue;
         }
         s.island = i;
@@ -292,7 +311,180 @@ void Engine::pick_island(AiPlayer& p) {
 }
 
 bool Engine::ranks_first_site(AiPlayer& p) {
-    return rivals() && !p.pirates && p.strategy.character == character::kIndustrialist && home_city(p) == nullptr;
+    return industrialist(p) && home_city(p) == nullptr;
+}
+
+bool Engine::scouts_first_site(AiPlayer& p) {
+    // docs/industrialist/playbook.md, founding 1: while only the ship costs, the player explores
+    // before settling. Until the first event of the search (last_ms: none yet), for
+    // kFirstScoutMinutes, and only while no known island has all it asks for (first_site_order). A
+    // computer that lost its cities founds where it can at once.
+    if (!ranks_first_site(p) || p.settle.last_ms != 0 || now_ms() >= kFirstScoutMinutes * 60'000 ||
+        player(p).money <= 0) {
+        return false;
+    }
+    const std::size_t n = m_world.islands().size();  // ai-view: Regel: the islands on the map
+    for (std::size_t k = 0; k < n; ++k) {
+        const auto i = static_cast<std::uint16_t>(k);
+        if (colony_island(p, i, 0, kColonyNeed, false) && area_scan(i).total >= kColonyNeed && quarry_slope(p, i) &&
+            view(p).free_deposit(i, ware::kOre)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+Engine::TimberBill Engine::timber_bill() const {
+    TimberBill bill;
+    const assets::BuildingType* kontor = by_id(id::kKontor1);
+    const assets::BuildingType* forester = producer(m_buildings.materials().wood, ware::kTree);
+    if (kontor != nullptr && forester != nullptr) {
+        bill.add(*kontor);
+        bill.add(*forester, kTimberForesters);
+    }
+    return bill;
+}
+
+Commitment Engine::timber_commitment() const {
+    const TimberBill bill = timber_bill();
+    Commitment c;
+    c.cost = bill.goods.money;
+    c.upkeep = bill.upkeep;
+    return c;  // its wood spares purchases, but brings no gold the budget may count on
+}
+
+bool Engine::start_timber_trip(AiPlayer& p, City& c, const CityPlan& r) {
+    // docs/industrialist/playbook.md, founding 3: wood from an island of its own spares the home
+    // city's land. Only right after the home city's founding by ship (Settlement::last_ms is its
+    // time until the next settlement event, so a failed trip is not repeated), while the city still
+    // holds what the ship brought. With too little for both the home city keeps it all.
+    Settlement& s = p.settle;
+    if (!industrialist(p) || r.stage != stage::kFounded || !is_home(p, c) || p.cities != 1 || s.active || s.ship != 0 ||
+        s.last_ms != r.stage_ms || r.slots[kSlotWoodcutter].count != 0 ||
+        player(p).scenario.has(scenario_flag::kNoColonies)) {
+        return false;
+    }
+    const auto& m = m_buildings.materials();
+    const TimberBill bill = timber_bill();
+    const std::vector<Ship*> ships = own_ships(p);
+    const auto at = std::ranges::find_if(ships, [&](const Ship* o) { return ship_at_city(*o, c); });
+    if (bill.goods.tools == 0 || at == ships.end()) {
+        return false;
+    }
+    // The home city's opening: its first order without the foresters, one house for its people.
+    TimberBill opening;
+    for (const StageNeed& n : order_of(m_world.balance().computer_orders, ComputerList::Founded)) {
+        const assets::BuildingType* b = nullptr;
+        if (n.kind == StageNeed::Kind::Market) {
+            b = by_id(id::kMarket);
+        } else if (n.kind == StageNeed::Kind::Houses) {
+            b = by_id(id::kHouse);
+        } else if (n.kind == StageNeed::Kind::Building && n.slot != kSlotWoodcutter) {
+            if (const auto d = need_def(slots(), n.slot, m_world.balance().computer_producers)) {
+                b = d->fixed != 0 ? by_id(d->fixed) : producer(d->ware, d->raw);
+            }
+        }
+        if (b != nullptr) {
+            opening.add(*b);
+        }
+    }
+    Ship& ship = **at;
+    const auto lacks = [&](std::uint8_t w, std::uint32_t trip, std::uint32_t home) {
+        return c.stock(w) + ship.load(w) < trip + home;
+    };
+    Commitment both = timber_commitment();
+    both.cost += opening.goods.money;
+    both.upkeep += opening.upkeep;
+    if (lacks(m.wood, bill.goods.wood, opening.goods.wood) || lacks(m.tools, bill.goods.tools, opening.goods.tools) ||
+        gold_budget(p).refusal(both) != Refusal::None) {
+        return false;
+    }
+    // The guard round the home island it got since the founding ends here: its ship circled there for
+    // half an hour, and the search waited for it (exploring).
+    send_to_city(p, ship, c);
+    for (const auto& [ware, amount] : {std::pair{m.wood, bill.goods.wood}, std::pair{m.tools, bill.goods.tools}}) {
+        if (ship.load(ware) < amount) {
+            CargoTransfer t;
+            t.player = p.player;
+            t.ship = ship.id;
+            t.ware = ware;
+            t.to_ship = true;
+            t.amount = amount - ship.load(ware);
+            t.kontor_island = c.island;
+            t.kontor_city = c.index;
+            execute(t);
+        }
+    }
+    if (ship.load(m.wood) < bill.goods.wood || ship.load(m.tools) < bill.goods.tools) {
+        return false;  // no hold left: unload_ship takes back what came aboard
+    }
+    log(p, "timber outpost: ship %u sets out with wood %u tools %u, home keeps wood %u tools %u", ship.id,
+        ship.load(m.wood) / kTon, ship.load(m.tools) / kTon, c.stock(m.wood) / kTon, c.stock(m.tools) / kTon);
+    s.ship = ship.id;
+    s.crop = ware::kTree;
+    s.need = kColonyFloor;
+    s.floor = kColonyFloor;
+    s.cursor = std::numeric_limits<std::uint16_t>::max();
+    s.last_ms = now_ms() + 1;  // never the founding's time again, also within the same step
+    s.active = true;
+    return true;
+}
+
+bool Engine::go_on_timber_trip(AiPlayer& p) {
+    // The root task gives the settlement its look only once a city's whole order is through, which
+    // for the young home city took half an hour: the ship lay at the Kontor all that time.
+    if (!timber_trip(p)) {
+        return false;
+    }
+    const std::size_t before = p.stack.size();
+    if (!p.settle.sailing) {
+        pick_island(p);
+    } else if (const Ship* ship = settle_ship(p); ship == nullptr) {
+        end_settlement(p);
+    } else if (ship->target.empty() && ship->motion.phase != ShipMotion::Phase::Run &&
+               ship->motion.phase != ShipMotion::Phase::Turn) {
+        push(p, kSettleLand, true);
+    }
+    return p.stack.size() > before;
+}
+
+bool Engine::timber_near(AiPlayer& p, std::uint16_t island) {
+    const City* home = home_city(p);
+    return home != nullptr &&
+           sail_seconds(p, city_point(*home), island_point(island_of(island)), settle_ship(p)) <= kTimberSailSeconds;
+}
+
+const CityPlan* Engine::timber_outpost(const AiPlayer& p) const {
+    if (!industrialist(p)) {
+        return nullptr;
+    }
+    const auto plan = std::ranges::find_if(p.plans, [&](const CityPlan& r) {
+        const City* c = r.stage == stage::kTimber ? city(r.island, r.city) : nullptr;
+        return c != nullptr && c->owner == p.player;
+    });
+    return plan == p.plans.end() ? nullptr : &*plan;
+}
+
+bool Engine::timber_grows(const AiPlayer& p, std::uint8_t crop) const {
+    const CityPlan* outpost = timber_outpost(p);
+    return outpost != nullptr && crop != 0 && crop != kAnyCrop && view(p).grows(outpost->island, crop);
+}
+
+std::uint32_t Engine::settled_cities(const AiPlayer& p) const {
+    return p.cities - (p.cities != 0 && timber_outpost(p) != nullptr ? 1U : 0U);
+}
+
+bool Engine::timber_covers(const AiPlayer& p, const City& home, const CityPlan& r) const {
+    const CityPlan* outpost = timber_outpost(p);
+    const assets::BuildingType* house = by_id(id::kHouse);
+    if ((outpost == nullptr && !timber_trip(p)) || house == nullptr) {
+        return false;
+    }
+    // While it holds the wood of a house, none; short of it, one forester of its own at once, so
+    // that no late ship stops the opening, and more once the outpost had its time and still fails it.
+    return home.stock(m_buildings.materials().wood) >= house->build_cost.wood ||
+           (r.slots[kSlotWoodcutter].count != 0 &&
+            (outpost == nullptr || now_ms() - outpost->stage_ms < kTimberMinutes * 60'000));
 }
 
 std::vector<std::uint16_t> Engine::first_site_order(AiPlayer& p, bool for_goal) {
@@ -304,11 +496,15 @@ std::vector<std::uint16_t> Engine::first_site_order(AiPlayer& p, bool for_goal) 
     // them one after another, so an island refused at the landing passes to the next.
     const Settlement& s = p.settle;
     const auto n = static_cast<std::uint16_t>(m_world.islands().size());  // ai-view: Regel: the islands on the map
+    // The land is the largest stretch without a break: a city's houses and fields need one, and an
+    // island cut up by mountains counted as much as a plain.
     std::vector<std::uint32_t> land(n, 0);
     std::uint32_t most = 0;
     for (std::uint16_t i = 0; i < n; ++i) {
         if (colony_island(p, i, s.crop, s.need, for_goal) && area_scan(i).total >= s.need) {
-            land[i] = free_land(i, MapCell::kNoCity, nullptr);
+            for (const Region& r : area_scan(i).regions) {
+                land[i] = std::max(land[i], static_cast<std::uint32_t>(r.area));
+            }
             most = std::max(most, land[i]);
         }
     }
@@ -373,6 +569,14 @@ bool Engine::quarry_slope(const AiPlayer& p, std::uint16_t island) const {
 bool Engine::colony_island(AiPlayer& p, std::uint16_t i, std::uint8_t crop, std::int32_t need, bool for_goal) {
     // pick_island's test of one island, also asked by the colony plan (colony_reachable).
     if (!(island_allowed(p, i) || island_contested(p, i)) || !knows_island(p, i) || left_lately(p, i)) {
+        return false;
+    }
+    // Open1602 (docs/industrialist/colony-crop.md): the industrialist's search without its crop takes
+    // only land for a town. A colony planned for tobacco or sugar dropped it and kept sheep, which
+    // cost gold and brought nothing the home city lacked; so only when that lacks food or cloth.
+    if (crop == 0 && industrialist(p) && home_city(p) != nullptr && !timber_trip(p) &&
+        becomes_colony(p, nullptr, free_land(i, MapCell::kNoCity, nullptr), 0) &&
+        home_shortfall(p, m_buildings.food_ware()) == 0 && home_shortfall(p, ware::kCloth) == 0) {
         return false;
     }
     return colony_island_open(p, i, crop, need, for_goal, !rivals() || p.cities < city_room(p));
@@ -648,7 +852,8 @@ bool Engine::explore_next(AiPlayer& p) {
     Target goal;
     for (std::size_t i = 0; i < m_world.islands().size(); ++i) {
         const auto island = static_cast<std::uint16_t>(i);
-        if (!explore_candidate(p, island, s.crop)) {
+        if (!explore_candidate(p, island, timber_trip(p) ? std::uint8_t{0} : s.crop) ||
+            (timber_trip(p) && !timber_near(p, island))) {
             continue;
         }
         rim_goal(*ship, island, best, goal);
@@ -917,7 +1122,8 @@ void Engine::task_settle_site(AiPlayer& p) {
     // its fish, so that the new town feeds itself from the start. Where no beach of the island has
     // fish, any site will do, as in the original.
     bool fish_first = false;
-    if (!classic() && !p.pirates) {
+    const bool timber = timber_trip(p);  // nobody eats there, but its Kontor wants a wood
+    if (!classic() && !p.pirates && !timber) {
         // Every beach tile of the island is near itself.
         for (const auto& [x, y] : area_scan(island).beach) {
             if (fisher_spot(counts, x, y)) {
@@ -955,9 +1161,9 @@ void Engine::task_settle_site(AiPlayer& p) {
     } best;
     std::vector<std::uint8_t> tried(std::size_t(w) * std::size_t(h), 0);
     // A gold islet has little land behind any beach: room for one more building of the Kontor's size.
-    const std::int32_t min_depth = islet         ? static_cast<std::int32_t>(std::max(kontor->size_x, kontor->size_y))
-                                   : experienced ? 12
-                                                 : 21;
+    const std::int32_t min_depth = islet ? static_cast<std::int32_t>(std::max(kontor->size_x, kontor->size_y))
+                                   : experienced || timber ? 12
+                                                           : 21;
     // The free beach tiles around the region, row by row as the island's scan keeps them.
     const std::int32_t bx0 = std::max(region.x0 - 1, 0);
     const std::int32_t by0 = std::max(region.y0 - 1, 0);
@@ -1038,7 +1244,7 @@ void Engine::task_settle_site(AiPlayer& p) {
                 if (depth <= min_depth) {
                     continue;
                 }
-                if (!experienced && !islet && trees.count(cx - 12, cy - 12, cx + 12, cy + 12) <= 60) {
+                if ((!experienced || timber) && !islet && trees.count(cx - 12, cy - 12, cx + 12, cy + 12) <= 60) {
                     continue;
                 }
                 if (fish_first && !islet && !fisher_room(island, counts, cx, cy)) {
@@ -1072,7 +1278,9 @@ void Engine::task_settle_site(AiPlayer& p) {
         ship = ships.front();
         s.ship = ship->id;
     }
-    free_colony_cargo(p, *ship, !p.pirates);
+    if (!timber) {
+        free_colony_cargo(p, *ship, !p.pirates);  // the outpost lives on what the home city gave it
+    }
     ShipOrder order;
     order.player = p.player;
     order.ship = ship->id;
@@ -1428,6 +1636,9 @@ void Engine::task_settle_land(AiPlayer& p) {
     r.island = island;
     r.city = c->index;
     r.stage_ms = now_ms();
+    if (timber_trip(p)) {
+        r.stage = stage::kTimber;
+    }
     r.land = free_land(island, c->index, &r.land_percent);
     unload_at(*c, *ship, false, false);
     if (gifts()) {
@@ -1714,6 +1925,10 @@ bool Engine::crop_available(const AiPlayer& p, std::uint8_t crop) const {
         if (o == nullptr || o->role != PlayerRole::Computer || (rivals() && c.owner != p.player)) {
             continue;
         }
+        // Nor a timber outpost: it plants nothing, and counted, no colony for its island's crops came.
+        if (const CityPlan* t = timber_outpost(p); t != nullptr && t->island == c.island && t->city == c.index) {
+            continue;
+        }
         if (view(p).grows(c.island, crop) && !(rivals() && crop_blocked(p, c, crop))) {
             return true;
         }
@@ -1875,6 +2090,9 @@ std::optional<std::uint16_t> Engine::colony_island(const AiPlayer& p, const City
                                 [&](const City& c) { return c.island == at_island && c.owner == p.player; })) {
             continue;
         }
+        if (industrialist(p) && !supplier_room(p, at_island, crop == kAnyCrop ? std::uint8_t{0} : crop)) {
+            continue;
+        }
         const WorldIsland& w = m_world.islands()[i];
         const std::uint32_t sail = sail_seconds(p, {home_x, home_y}, island_point(w));
         if (!island || sail < nearest) {
@@ -1883,6 +2101,35 @@ std::optional<std::uint16_t> Engine::colony_island(const AiPlayer& p, const City
         }
     }
     return island;
+}
+
+bool Engine::supplier_room(const AiPlayer& p, std::uint16_t island, std::uint8_t crop) const {
+    const bool left = std::ranges::any_of(
+        p.left_islands, [&](const auto& e) { return e.first == island && now_ms() - e.second < kLeftIslandMs; });
+    return !left && colony_island_open(p, island, crop, kColonyFloor, crop != 0 && crop == goal_crop(p),
+                                       p.cities < city_room(p));
+}
+
+std::int64_t Engine::shortage_value(const AiPlayer& p, const City& home, std::uint8_t good) const {
+    const std::uint32_t used = demand(home, good);
+    if (used == 0) {
+        return 0;
+    }
+    const auto& classes = m_buildings.resident_classes();
+    std::int64_t taxes = 0;
+    std::size_t first = 0;  // the lowest class that asks for the good
+    for (std::size_t k = 1; k < classes.size() && k < home.inhabitants.size(); ++k) {
+        if (first == 0 && std::ranges::any_of(classes[k].needs, [&](const auto& n) { return n.ware == good; })) {
+            first = k;
+        }
+        if (first != 0) {
+            const std::uint64_t houses = home.inhabitants[k] / std::max<std::uint32_t>(m_sheet.max_per_house(k), 1);
+            taxes +=
+                static_cast<std::int64_t>(houses) * (class_taxes(home, k, m_sheet.max_per_house(k)) -
+                                                     class_taxes(home, first - 1, m_sheet.max_per_house(first - 1)));
+        }
+    }
+    return taxes * std::min(goods_short(p.player, good), used) / used;
 }
 
 std::int64_t Engine::colony_rank(const AiPlayer& p, std::uint8_t crop) {
@@ -1976,6 +2223,12 @@ std::int64_t Engine::colony_rank(const AiPlayer& p, std::uint8_t crop) {
         rise = static_cast<std::int64_t>(rising) * (house_tax(k) - house_tax(k - 1));
         break;
     }
+    // Open1602 (docs/industrialist/colony-crop.md): the industrialist's colony is a supplier. A good
+    // its people go without now counts too, and none where no island it could settle grows the crop.
+    if (industrialist(p) && good != 0) {
+        rise =
+            island || timber_grows(p, crop) ? rise + (crop_available(p, crop) ? 0 : shortage_value(p, *home, good)) : 0;
+    }
     return city_value - chain_upkeep(p, crop) + rise;
 }
 
@@ -2036,7 +2289,13 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
             !home_short_of_crop(p, crop) && !(crop == ware::kOre && needs_ore_colony(p))) {
             c.passes = false;
         }
-        if (c.passes && !any_island && (crop == kAnyCrop || !colony_reachable(p, crop))) {
+        // Nor a plantation it could not run (luxury_budget): founded all the same, it stood without a
+        // farm to the end and cost its Kontor.
+        if (c.passes && industrialist(p) && crop != kAnyCrop && crop != ware::kOre && crop != ware::kGold &&
+            !luxury_budget(p, net_income(p), std::int64_t{player(p).money} - colony_money(p))) {
+            c.passes = false;
+        }
+        if (c.passes && !any_island && !timber_grows(p, crop) && (crop == kAnyCrop || !colony_reachable(p, crop))) {
             c.passes = false;
             unreachable = true;
         }
@@ -2050,6 +2309,17 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     if (!best || (!asked && !plan_holds)) {
         unreachable_drop = unreachable;
         clear();
+        return;
+    }
+    // The industrialist's timber outpost becomes the supplier of a crop the home city needs and its
+    // island grows: near, its Kontor paid for.
+    if (asked && timber_grows(p, *best) && (home_wants_crop(p, *best) || *best == goal_crop(p))) {
+        clear();
+        CityPlan& outpost = plan_of(p, timber_outpost(p)->island, timber_outpost(p)->city);
+        log(p, "timber outpost %u/%u: becomes a colony for crop %u", unsigned{outpost.island}, unsigned{outpost.city},
+            unsigned{*best});
+        set_stage(p, outpost, stage::kColony);
+        s.last_ms = now_ms();  // the next colony once this one's costs show (kColonySpacingMs)
         return;
     }
     const bool load = colony_load_in_stock(p, false) || (colony_load_in_stock(p, true) && !colony_awaits_bricks(p));
@@ -2252,8 +2522,10 @@ std::uint32_t Engine::city_room(const AiPlayer& p) const {
         const Mission& ms = m_world.missions()[m];
         mission = (ms.goals & sim::goal::kCityCount) != 0 ? ms.min_cities : 0;
     }
+    // The timber outpost takes no other city's place.
     return std::max(limit, goal_city_count(static_cast<std::uint32_t>(m_world.islands().size()), v.islands_percent,
-                                           v.computers, mission));
+                                           v.computers, mission)) +
+           (timber_outpost(p) != nullptr ? 1U : 0U);
 }
 
 std::uint32_t Engine::goal_city_count(std::uint32_t islands, std::uint8_t percent, bool computers_win,
@@ -2711,6 +2983,12 @@ bool Engine::load_colony_ship(AiPlayer& p, City& c, Ship& ship, bool food, std::
         log(p, "colony ship %u loaded: wood %u tools %u bricks %u food %u", ship.id, ship.load(m.wood) / 32,
             ship.load(m.tools) / 32, ship.load(m.bricks) / 32, ship.load(food_ware) / 32);
         s.need = kColonyNeed;
+        if (industrialist(p) && crop != 0) {
+            // Fertility first, then the way, then the size (docs/industrialist/playbook.md): the
+            // nearest island with land for a city's houses or a colony's farms, not the largest.
+            s.need = std::clamp(static_cast<std::int32_t>(m_world.balance().ai_colony_below_land), kColonyFloor,
+                                kColonyNeed);
+        }
         s.floor = kColonyFloor;
         s.crop = crop;
         s.active = true;

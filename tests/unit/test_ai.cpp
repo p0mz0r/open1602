@@ -613,6 +613,131 @@ TEST_CASE("ai: the industrialist's first city from a ship leaves a much smaller 
     CHECK(first_city_island(sim::ai::character::kIndustrialist, {30, 38}, 0) == 1);
 }
 
+namespace {
+
+struct TimberStart {
+    std::uint8_t character = sim::ai::character::kIndustrialist;
+    std::uint32_t forester_tools = 2;
+    std::int32_t money = 10'000;
+    std::uint32_t second_x = 100;
+    bool forbidden = false;
+};
+
+struct TimberResult {
+    std::size_t cities = 0;
+    std::uint32_t home = 0;     // foresters
+    std::uint32_t outpost = 0;  // of the other island
+    std::uint16_t version = 0;
+    bool reloads = false;
+    bool reloads_older = false;
+};
+
+/// The first ten minutes of a computer with one ship and two wooded islands.
+TimberResult timber_start(const TimberStart& start) {
+    Game g{false, start.money};
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22001\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n    Prodmenge: 1\n"
+        "    Interval: 20\n    Radius: 3\n    Kosten: 5, 5\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: " +
+            std::to_string(start.forester_tools) +
+            "\n    Money: 50\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20605\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n    Radius: 6\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n",
+        "    Maxlager: 100\n");
+    g.buildings.by_id(kKontor)->ware = sim::ware::kAll;
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{500, 120};
+    g.world.set_players(players);
+    if (start.forbidden) {
+        g.world.player(kComputer)->scenario.flags |= sim::scenario_flag::kNoColonies;
+    }
+    g.add_ship(kComputer, 60, 60);
+    g.add_coast_island(10, 10, 40, 100);
+    g.add_coast_island(start.second_x, 10, 36, 100);  // the smaller one: the home is island 0
+    sim::Rules rules;
+    rules.bugs.classic_ai = false;
+    rules.reveal_resources = true;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    REQUIRE(s.computers().set_character(kComputer, start.character));
+    REQUIRE(run_until(s, 600'000, [&] { return g.cities_of(kComputer) != 0; }));
+    const std::uint16_t home = g.world.cities().front().island;
+    TimberResult out;
+    run(s, 480'000);
+    const auto foresters = [&](std::uint16_t island) {
+        const sim::IslandMap& map = g.world.island(island).map;
+        std::uint32_t tiles = 0;
+        for (std::uint32_t y = 0; y < map.height(); ++y) {
+            for (std::uint32_t x = 0; x < map.width(); ++x) {
+                const assets::BuildingType* b = g.buildings.by_sprite(map.top(x, y).sprite);
+                tiles += b != nullptr && b->id == 22001 ? 1U : 0U;
+            }
+        }
+        return tiles / 4;  // 2 x 2 tiles each
+    };
+    out.cities = g.cities_of(kComputer);
+    out.home = foresters(home);
+    out.outpost = foresters(static_cast<std::uint16_t>(1 - home));
+    out.version = s.computers().state_version();
+    annokit::core::ByteWriter w;
+    s.computers().save(w);
+    const std::vector<std::uint8_t> bytes = w.take();
+    const auto loads = [&](std::uint16_t version) {
+        sim::ComputerPlayers copy(s);
+        annokit::core::ByteReader in(bytes);
+        if (!copy.load(in, version).ok()) {
+            return false;
+        }
+        annokit::core::ByteWriter again;
+        copy.save(again);
+        return again.take() == bytes;
+    };
+    out.reloads = loads(out.version);
+    out.reloads_older = loads(27);
+    return out;
+}
+
+}  // namespace
+
+TEST_CASE("ai: the industrialist's first ship goes on to found a timber outpost, the settler's does not") {
+    const TimberResult r = timber_start({});
+    CHECK(r.cities == 2);
+    CHECK(r.outpost > 1);  // as many as this small island has sites for
+    CHECK(r.outpost <= sim::ai::kTimberForesters);
+    CHECK(r.home <= 1);  // one of its own at most while the outpost's wood is on its way
+    // The stage no older version knows goes through a save, and none of theirs holds it.
+    CHECK(r.version == 28);
+    CHECK(r.reloads);
+    CHECK(!r.reloads_older);
+    for (const std::uint8_t other : {sim::ai::character::kSettler, sim::ai::character::kTrader}) {
+        TimberStart start;
+        start.character = other;
+        const TimberResult o = timber_start(start);
+        CHECK(o.cities == 1);
+        CHECK(o.home != 0);
+        CHECK(o.version < 27);
+        CHECK(o.reloads);
+    }
+}
+
+TEST_CASE("ai: an industrialist without the means for two cities, or no island near, keeps its home") {
+    TimberStart scarce;
+    scarce.forester_tools = 12;  // five take more than the ship brought
+    TimberStart poor;
+    poor.money = 1000;  // the running costs of the budget's 30 minutes take more
+    TimberStart far;
+    far.second_x = 400;
+    TimberStart forbidden;
+    forbidden.forbidden = true;
+    for (const TimberStart& start : {scarce, poor, far, forbidden}) {
+        const TimberResult r = timber_start(start);
+        CHECK(r.cities == 1);
+        CHECK(r.home != 0);
+        CHECK(r.version == 27);
+    }
+}
+
 TEST_CASE("ai: an improved computer sails out to explore before it founds, the original's knows every island") {
     // Nothing is discovered at the start. The improved computer's ship sails into the rectangle of
     // an island, discovers it and explores its crops (the first city wants one); the original's
@@ -987,6 +1112,13 @@ struct SupplyTest {
         std::uint32_t target = 0;
         return std::ranges::count(engine.supply_wares(p, to, &target), assets::ware::kOre) != 0;
     }
+    static std::vector<std::uint16_t> first_sites(Engine& engine, AiPlayer& p) {
+        return engine.first_site_order(p, false);
+    }
+    static bool scouts(Engine& engine, AiPlayer& p) { return engine.scouts_first_site(p); }
+    static bool takes(Engine& engine, AiPlayer& p, std::uint16_t island, std::uint8_t crop) {
+        return engine.colony_island(p, island, crop, kColonyFloor, false);
+    }
 };
 
 }  // namespace o1602::sim::ai
@@ -1090,6 +1222,99 @@ TEST_CASE("ai: an Industrialist capital without a vein gets its iron mine from a
     g.world.player(kComputer)->money = 0;
     CHECK(engine.goal_crop(p) == 0);
 }
+
+TEST_CASE("ai: the industrialist's first site counts the largest unbroken land, not land cut up by a river") {
+    using namespace sim::ai;
+    // Island 0 has a few more free tiles than island 1, in two halves.
+    Game g;
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{200, 120};
+    g.world.set_players(players);
+    const auto split = g.add_coast_island(10, 10, 48, 100);
+    const auto whole = g.add_coast_island(100, 10, 42, 100);
+    for (std::int32_t x = 0; x <= 43; ++x) {
+        REQUIRE(g.world.island(split).map.place(*g.buildings.by_id(kSea), x, 50, 0, 0).ok());
+    }
+    g.add_ship(kComputer, 195, 60);
+    sim::Rules rules;
+    rules.reveal_resources = true;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.settle.need = kColonyNeed;
+    p.strategy.character = character::kIndustrialist;
+    for (const std::uint16_t i : {split, whole}) {
+        g.world.island(i).explore(kComputer);
+        g.world.island(i).discover(kComputer);
+    }
+    REQUIRE(engine.free_land_for(split, sim::MapCell::kNoCity, nullptr) >
+            engine.free_land_for(whole, sim::MapCell::kNoCity, nullptr));
+    CHECK(SupplyTest::first_sites(engine, p).front() == whole);
+}
+
+TEST_CASE("ai: the industrialist's search without a crop takes only land for a town, unless its home lacks cloth") {
+    using namespace sim::ai;
+    const auto takes = [](std::uint8_t character, bool town, bool bare) {
+        Game g;
+        const std::uint16_t capital = 1;
+        const auto other = g.add_coast_island(40, 72, 50, 17);
+        g.food_port(capital, 45, 200);
+        assets::ResidentClass pioneers;
+        pioneers.max_per_house = 2;
+        pioneers.needs.push_back({assets::ware::kCloth, 100});
+        g.buildings.set_resident_classes({pioneers});
+        g.world.city(capital, 0)->inhabitants.assign(1, 400);
+        sim::Balance balance = g.world.balance();
+        balance.ai_colony_below_land = town ? 0 : 1'000'000;
+        g.world.set_balance(balance);
+        g.world.island(other).explore(kComputer);
+        g.world.island(other).discover(kComputer);
+        g.world.island(other).header.template_number = 1;
+        g.world.island(other).header.template_size = 2;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = capital;
+        p.cities = 1;
+        p.strategy.character = character;
+        CityPlan& home = p.plans.emplace_back();
+        home.island = capital;
+        home.slots[kSlotSheep].fail_level = bare ? 2 : 0;  // no pasture has a site left
+        return SupplyTest::takes(engine, p, other, 0);
+    };
+    CHECK(takes(character::kSettler, false, false));
+    CHECK(!takes(character::kIndustrialist, false, false));
+    CHECK(takes(character::kIndustrialist, true, false));
+    CHECK(takes(character::kIndustrialist, false, true));
+}
+
+TEST_CASE("ai: only the industrialist's first ship looks on while no island it knows has ore and a quarry") {
+    using namespace sim::ai;
+    Game g;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.strategy.character = character::kSettler;
+    CHECK(!SupplyTest::scouts(engine, p));
+    p.strategy.character = character::kIndustrialist;
+    CHECK(SupplyTest::scouts(engine, p));
+    p.settle.last_ms = 1;  // it had a city: it founds where it can at once
+    CHECK(!SupplyTest::scouts(engine, p));
+    p.settle.last_ms = 0;
+    g.world.player(kComputer)->money = 0;
+    CHECK(!SupplyTest::scouts(engine, p));
+    g.world.player(kComputer)->money = 1000;
+    g.world.set_time_ms(kFirstScoutMinutes * 60'000);
+    CHECK(!SupplyTest::scouts(engine, p));
+}
+
 TEST_CASE("ai: a road edit across a block boundary changes the next layout") {
     LongCity g;
     for (int x = 12; x <= 20; ++x) {

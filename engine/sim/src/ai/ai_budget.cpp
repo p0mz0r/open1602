@@ -188,6 +188,9 @@ std::int64_t Engine::reserved(const AiPlayer& p) const {
     if (!rivals() || p.pirates) {
         return 0;
     }
+    if (timber_trip(p)) {
+        return timber_commitment().cost;  // its materials are aboard, the rest is the home city's
+    }
     // G4b: and from when the colony is planned (colony_plan); the aggressor's room colony while it
     // saves for it (room_saving).
     return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 || room_saving(p)

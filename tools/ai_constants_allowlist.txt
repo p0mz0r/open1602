@@ -226,3 +226,7 @@ kColonyBricksMs | engine/sim/src/ai/ai_engine.hpp | derived from: the budget's h
 kMaterialReserve | engine/sim/src/ai/ai_engine.hpp | derived from: the 28 t of wood, tools and bricks a donor kept in supply_source before, now named
 kStarterRun | engine/sim/src/ai/ai_engine.hpp | derived from: the 8 t of bricks a plantation costs in the original's data
 8 | engine/sim/src/ai/ai_engine.hpp | derived from: kStarterRun
+kTimberForesters | engine/sim/src/ai/ai_tables.hpp | derived from: the five foresters of the player's wood colony (docs/industrialist/playbook.md, founding 3); three measured no better (docs/industrialist/wood-colony.md)
+kTimberSailSeconds | engine/sim/src/ai/ai_tables.hpp | derived from: "nearby" in the playbook, a round trip of three minutes; seeds 17 to 19 found an island within it (docs/industrialist/timber-outpost.md)
+kTimberMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the ten minutes the archived wood colony's home city waited for its wood (docs/industrialist/wood-colony.md)
+kFirstScoutMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the player's second island by minute 5 (docs/industrialist/human-games.md)
