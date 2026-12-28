@@ -251,3 +251,4 @@ kFullPlantation | engine/sim/src/ai/ai_sites.cpp | derived from: the 28 tiles ar
 kCoreDistance | engine/sim/src/ai/ai_sites.cpp | derived from: a block of roads and houses (7 to 10 tiles, TownStyle::block) between the market and the centre; right beside the market the first 24 houses stood a third further out (test_ai.cpp)
 10 | engine/sim/src/ai/ai_sites.cpp | derived from: kCoreDistance
 kCloseRoom | engine/sim/src/ai/ai_sites.cpp | derived from: the 6 tiles a house of the closest town style takes (town_style, TownStyle::room)
+kCropGoods | engine/sim/src/ai/ai_strategy.cpp | derived from: the pairs of crop and good that stood in holds_wanted_crop, moved out so that good_grown and needs_island read the same table

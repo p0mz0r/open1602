@@ -65,6 +65,15 @@ constexpr std::int32_t kBrokeCash = 2000;
 // Merlin (2026-11-24, feedback 16 K5): what a war party is paid for, in minutes of its upkeep: the
 // three looks of ten minutes a war gets without progress before it ends.
 constexpr std::int64_t kPartyRunwayMinutes = 30;
+/// The crops a colony or a war is for, with the good each brings.
+constexpr auto kCropGoods = std::to_array<std::pair<std::uint8_t, std::uint8_t>>({
+    {ware::kSpiceField, ware::kSpices},
+    {ware::kTobaccoField, ware::kTobaccoGoods},
+    {ware::kWineField, ware::kAlcohol},
+    {ware::kSugarField, ware::kAlcohol},
+    {ware::kCocoaField, ware::kCocoa},
+    {ware::kCottonField, ware::kCloth},
+});
 
 const char* goal_name(std::uint8_t g) {
     switch (g) {
@@ -678,18 +687,11 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         }
         // Open1602 (docs/industrialist/diplomatic-behaviour.md): the industrialist fights only for a
         // reason (war_motive). It looks again whether one is left at each war look, and at once when
-        // the target offers peace: an attacker that asks for peace is let off. A war it joined for an
-        // ally that still fights the target goes on.
+        // the target offers peace: an attacker that asks for peace is let off. An ally's
+        // war with the target is no reason.
         if (industrialist(p) && (now_ms() >= st.war_check_ms ||
                                  m_world.diplomacy().relation(p.player, st.war_target).peace == Treaty::Received)) {
-            const Diplomacy& d = m_world.diplomacy();
-            bool ally_fights = false;
-            for (std::size_t ai = 0; ai < st.stances.size(); ++ai) {
-                const auto a = static_cast<PlayerId>(ai);
-                ally_fights = ally_fights || (a != p.player && a != st.war_target && d.allied(p.player, a) &&
-                                              d.relation(a, st.war_target).peace == Treaty::None);
-            }
-            if (!ally_fights && war_motive(p, st.war_target) == nullptr) {
+            if (war_motive(p, st.war_target) == nullptr) {
                 end_war(p, "its objective is gone");
                 return;
             }
@@ -926,6 +928,23 @@ std::int32_t Engine::regard(const AiPlayer& p, PlayerId b, bool tribute) const {
     return m_world.diplomacy().mood(m_world, p.player, b, 0, now_ms(), true, tribute, territory);
 }
 
+bool Engine::good_grown(const AiPlayer& p, std::uint8_t good) const {
+    return std::ranges::any_of(kCropGoods,
+                               [&](const auto& k) { return k.second == good && crop_available(p, k.first); });
+}
+
+bool Engine::needs_island(const AiPlayer& p, std::uint16_t island) const {
+    // Not asking for an empty store as holds_wanted_crop does: a load may arrive while the war is fought.
+    if (const std::uint8_t crop = goal_crop(p);
+        crop != 0 && knows_crops(p, island) && view(p).free_deposit(island, crop)) {
+        return true;
+    }
+    return knows_crops(p, island) && std::ranges::any_of(kCropGoods, [&](const auto& k) {
+               return view(p).grows(island, k.first) && goods_short(p.player, k.second) != 0 &&
+                      !good_grown(p, k.second);
+           });
+}
+
 bool Engine::holds_wanted_crop(const AiPlayer& p, PlayerId b) const {
     // A city of `b` stands on an island that grows fully a crop whose good p's cities lack now
     // (goods_short), while no free island grows it (fertile_island_free): what a player conquers
@@ -935,28 +954,16 @@ bool Engine::holds_wanted_crop(const AiPlayer& p, PlayerId b) const {
     // refuses the colony (gate f29b, x3 g4-404-p0: P0 razed P2's city, its budget refused the
     // colony, and a third player took the island).
     const bool room = settle_room(p);
-    const auto crops = std::to_array<std::pair<std::uint8_t, std::uint8_t>>({
-        {ware::kSpiceField, ware::kSpices},
-        {ware::kTobaccoField, ware::kTobaccoGoods},
-        {ware::kWineField, ware::kAlcohol},
-        {ware::kSugarField, ware::kAlcohol},
-        {ware::kCocoaField, ware::kCocoa},
-        {ware::kCottonField, ware::kCloth},
-    });
     // Open1602 (gate f43 read): lacking as a player sees it. Of 14 crop wars, 6 were declared for
     // crops the attacker's own islands grew already and 3 with 68 t or more of the good in store
     // (x3 o4-808-p0: P3 fell to such a war): used beyond what is made (goods_short) is not enough.
-    const auto grown = [&](std::uint8_t good) {
-        return std::ranges::any_of(crops,
-                                   [&](const auto& k) { return k.second == good && crop_available(p, k.first); });
-    };
     const auto dry = [&](std::uint8_t good) {
         return std::ranges::any_of(m_world.cities(), [&](const City& c) {
             return c.owner == p.player && demand(c, good) != 0 && c.stock(good) == 0;
         });
     };
-    for (const auto& [field, good] : crops) {
-        if (!crop_war_motive(crop_lacking(goods_short(p.player, good) != 0, grown(good), dry(good)),
+    for (const auto& [field, good] : kCropGoods) {
+        if (!crop_war_motive(crop_lacking(goods_short(p.player, good) != 0, good_grown(p, good), dry(good)),
                              room && colony_affordable(p, field), fertile_island_free(p, field))) {
             continue;
         }
@@ -1532,6 +1539,11 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
             }
             // Its ally was attacked within the last half hour: it joins that war, unless it rests
             // after a war of its own (as before a war plan).
+            // The industrialist stays neutral (docs/industrialist/playbook.md): it fights only for a
+            // reason of its own, which its war plan weighs without the ally.
+            if (industrialist(p)) {
+                continue;
+            }
             // Not on a player that appeased it while its peace offer waits.
             if (aggressor(p)) {
                 const Player* xp = m_world.player(x);  // ai-view: Regel: public role
