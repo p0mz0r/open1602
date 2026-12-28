@@ -266,3 +266,6 @@ kYardShipsLeast | engine/sim/src/ai/ai_military.cpp | derived from: the player's
 kHoldFireMs | engine/sim/src/ai/ai_military.cpp | derived from: kLandingLogMs, one minute: over twice the 25 s a soldier (Speed 260 on open ground) walks from twice a cannoneer's range to its range
 kMissionShell | engine/sim/src/ai/ai_state.hpp | derived from: the existing ship mission 3 (shelling a Kontor) that raid_outpost sends, named
 3 | engine/sim/src/ai/ai_state.hpp | derived from: kMissionShell, the existing ship mission 3 (shelling a Kontor) that raid_outpost sends
+kToolWaitMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the 20-minute forecast window for missing gold and materials in docs/industrialist/early-tools.md
+kToolGrowthMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the 40-minute stage limit on waiting for mine access or income in docs/industrialist/early-tools.md
+60000 | engine/sim/src/ai/ai_planner.cpp | derived from: milliseconds per minute for the two tool-chain waits

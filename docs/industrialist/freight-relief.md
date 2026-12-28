@@ -20,9 +20,15 @@ A good is **critical** for a city when its people use it and it lasts less than 
 
 **Tests.** `o1602_tests --no-data "Industrialist"`: eight new cases, and `"leaves the game as it is"`, with triggers, exceptions and the Settler (small runs also Trader and Aggressor) as control. The recorded freight fixtures are unchanged.
 
+## Foreign purchases
+
+The Industrialist checks the same spendable gold as the fleet before choosing a partner. The second pickup uses what remains after the first. A normal run must still pay for its minimum load. The existing smaller emergency minimum applies when appropriate. Free goods and transfers between owned cities remain available. Money and stock can change before arrival.
+
+On seed 17, phase 0, seat 0, the log recorded 16 spice orders between seconds 6,500 and 7,720 at `eeee439e`. At second 6,600 the treasury held 736 gold, below the 1,000 reserve. With only the purchase check changed (`6bdc0262`), one spice order remained in that interval. Both games reached 172 residents at minute 150. These are orders, not measured cargo deliveries.
+
 ## Left open
 
-- No game run: effect on collapses, residents, guards drawn off patrol and tick time unknown.
+- The short comparison does not establish effects on collapses, guard availability or tick time.
 - The fleet target still counts full runs only, and an idle ship too weak for a danger still stops the order of a new one.
 - A home city that is short itself but cannot be reached now lets the ship serve another city meanwhile. Built, but without a test of its own.
 - The planner does not read `cargo_wait`: it may still build a farm for a good that only waits for a ship.
