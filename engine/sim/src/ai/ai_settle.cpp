@@ -483,11 +483,13 @@ bool Engine::timber_covers(const AiPlayer& p, const City& home, const CityPlan& 
     if ((outpost == nullptr && !timber_trip(p)) || house == nullptr) {
         return false;
     }
-    // While it holds the wood of a house, none; short of it, one forester of its own at once, so
-    // that no late ship stops the opening, and more once the outpost had its time and still fails it.
-    return home.stock(m_buildings.materials().wood) >= house->build_cost.wood ||
-           (r.slots[kSlotWoodcutter].count != 0 &&
-            (outpost == nullptr || now_ms() - outpost->stage_ms < kTimberMinutes * 60'000));
+    const auto wood = m_buildings.materials().wood;
+    const bool starting = outpost == nullptr || now_ms() - outpost->stage_ms < kTimberMinutes * 60'000;
+    if (home.available(wood) < house->build_cost.wood) {
+        return starting && r.slots[kSlotWoodcutter].count != 0;
+    }
+    // Wood left from founding can cover a house but leave the next building waiting indefinitely.
+    return starting || home.ledger.totals(wood, kTimberMinutes).of(GoodsFlow::ShippedIn) != 0;
 }
 
 std::vector<std::uint16_t> Engine::first_site_order(AiPlayer& p, bool for_goal) {

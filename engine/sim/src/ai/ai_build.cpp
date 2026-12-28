@@ -2220,8 +2220,8 @@ bool Engine::demolish_surplus(AiPlayer& p, const City& c, CityPlan& r, const Til
 
 bool Engine::spares_service(const House& h, assets::ServiceBits bit) const {
     if (bit == house_service::kBrunnen) {
-        // Fires break out in the houses of pioneers and settlers alone.
-        return m_sim.rules().fires == Outbreaks::Off || plague_prone(h);
+        // Reopening the house search can put pioneers on the station's own plot.
+        return m_sim.rules().fires == Outbreaks::Off;
     }
     // In every class's needs that name the service another building it accepts is there.
     bool asked = false;
@@ -2265,8 +2265,7 @@ bool Engine::drop_replaced_service(AiPlayer& p, const City& c, CityPlan& r, cons
     if (bit == 0) {
         return false;
     }
-    // A fire leaps from house to house, so a fire station goes only once none can break out in the
-    // whole city; a chapel or a school once every house in its own reach has the better building.
+    // A chapel or school can go once every house in its own reach has the better building.
     if (!service_replaced(p, c, bit)) {
         if (bit == house_service::kBrunnen) {
             return false;

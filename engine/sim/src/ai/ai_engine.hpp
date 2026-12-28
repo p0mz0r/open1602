@@ -2742,7 +2742,7 @@ private:
     /// from every tile people walk on: the middle of a block of 3 x 3 lots keeps one side open.
     [[nodiscard]] bool shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const;
     /// Whether house `h` does without service `bit`: another building in reach stands in for it (a
-    /// church for a chapel, a college for a school), or no fire can break out in it.
+    /// church for a chapel, a college for a school), or fires are disabled.
     [[nodiscard]] bool spares_service(const House& h, assets::ServiceBits bit) const;
     /// spares_service for every house of the Industrialist's city `c` (false for a city without any).
     [[nodiscard]] bool service_replaced(const AiPlayer& p, const City& c, assets::ServiceBits bit) const;

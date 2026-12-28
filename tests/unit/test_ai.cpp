@@ -1156,6 +1156,9 @@ struct LongCity {
 namespace o1602::sim::ai {
 
 struct SupplyTest {
+    static bool timber_covers(const Engine& engine, const AiPlayer& p, const City& home) {
+        return engine.timber_covers(p, home, p.plans.front());
+    }
     static void check(Engine& engine, World& world, std::uint8_t ware) {
         const auto rate = [&] { return engine.supply(*world.city(0, 0), ware); };
         engine.m_in_tick = true;
@@ -1405,6 +1408,46 @@ TEST_CASE("ai: the industrialist's search without a crop takes only land for a t
     CHECK(!takes(character::kIndustrialist, false, false));
     CHECK(takes(character::kIndustrialist, true, false));
     CHECK(takes(character::kIndustrialist, false, true));
+}
+
+TEST_CASE("ai: a timber outpost must deliver to keep the capital from ordering foresters") {
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 14\n  Id: 20605\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Holz: 3\n  EndObj\n");
+    const auto wooded = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(1, 45, 200);
+    g.food_port(wooded, 45, 0);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.strategy.character = character::kIndustrialist;
+    p.plans.emplace_back().island = 1;
+    auto& outpost = p.plans.emplace_back();
+    outpost.island = wooded;
+    outpost.stage = stage::kTimber;
+    auto& home = *g.world.city(1, 0);
+    const auto wood = g.buildings.materials().wood;
+    home.ensure_ware(wood);
+    home.goods[wood] = 4 * kTon;
+    CHECK(SupplyTest::timber_covers(engine, p, home));
+    home.reserved.resize(wood + 1U);
+    home.reserved[wood] = 4 * kTon;
+    CHECK(!SupplyTest::timber_covers(engine, p, home));
+    home.reserved.clear();
+    g.world.set_time_ms(kTimberMinutes * 60'000);
+    CHECK(!SupplyTest::timber_covers(engine, p, home));
+    home.book(wood, sim::GoodsFlow::ShippedIn, 10 * kTon);
+    home.ledger.close_minute(home.goods);
+    CHECK(SupplyTest::timber_covers(engine, p, home));
+    for (std::size_t i = 0; i < kTimberMinutes; ++i) {
+        home.ledger.close_minute(home.goods);
+    }
+    CHECK(!SupplyTest::timber_covers(engine, p, home));
 }
 
 TEST_CASE("ai: the supply runs take a timber outpost's wood down to nothing, a colony's only beyond its reserve") {
@@ -3442,7 +3485,7 @@ TEST_CASE("ai: the Industrialist clears a chapel, a school or a fire station its
     CHECK(!drops(kInd, assets::prod::kWirt, church, church, 2, kFires));
     CHECK(!drops(kInd, assets::prod::kKirche, church, church, 2, kFires));
     // Fires start with pioneers and settlers.
-    CHECK(drops(kInd, assets::prod::kBrunnen, hs::kBrunnen, hs::kBrunnen, 2, kFires));
+    CHECK(!drops(kInd, assets::prod::kBrunnen, hs::kBrunnen, hs::kBrunnen, 2, kFires));
     CHECK(!drops(kInd, assets::prod::kBrunnen, hs::kBrunnen, hs::kBrunnen, 1, kFires));
     CHECK(drops(kInd, assets::prod::kBrunnen, hs::kBrunnen, hs::kBrunnen, 1, sim::Outbreaks::Off));
     for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
