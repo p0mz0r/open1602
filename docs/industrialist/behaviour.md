@@ -42,16 +42,29 @@ The [control CSV](../../measurements/bench/early-draw-control.csv) uses local co
 
 Across all timings the Industrialist averaged 1,002 residents and fell below 70% of its peak 17 times. The control includes four distinct starts. These figures describe outcomes only. Use decision tests and recorded orders to assess fidelity.
 
+### Integrated openings at `b1ec3c23`
+
+Two 240-minute games used the control settings at phase zero with AI logging. Both saves confirmed the expected character. Times below come from founding and priority messages in seconds and goods flows sampled every ten minutes. The first flow report with output gives an upper bound on the time production began.
+
+| Seed (seat) | Capital / outpost founded | First outpost wood shipped by | Toolsmith prioritised | First domestic tools reported by | Residents at 240 min |
+|---|---|---|---|---|---|
+| 17 (0) | 213 / 251 s | 10 min | 4,040 s | 80 min | 490 |
+| 19 (7) | 832 / 866 s | 20 min | 9,470 s | 200 min | 188 |
+
+Both outposts followed the capital within 40 seconds. On seed 19 even the first settlement came later than the player's initial pair. The [tools-only comparison](early-tools.md) does not predict the combined opening. On seed 19 the capital reserved 150 gold for the toolsmith with one gold left. Its ledger showed incoming ore by minute 170, iron production by 180 and tool production by 200. The player's chain around minute 50 remains a substantial gap. A priority order alone cannot establish production.
+
+The no-data filters passed 91 Industrialist tests and 684 tests matching `ai`, with overlap. With original data, 2,395 tests ran and 10 were skipped. The eight failing tests and 40 failed check locations matched the earlier integration log. They include save continuity, so that test gives no assurance of continuity with original data.
+
 ### Behaviour changes
 
 **[Diplomacy](diplomatic-behaviour.md), through 230c23ee.** The Industrialist stays neutral when an ally asks for help unless it has an independent reason to fight. An ally's war cannot prolong its own. Even on the hardest level, a weaker neighbour alone is insufficient reason for war. The Industrialist must rebuild before starting an offensive. Retaliation stops at the last known city unless another motive remains. Liberated land qualifies for settlement above the normal limit only for a needed crop or deposit.
 
 **[Economy and recovery](next-rise.md), through d2f4df6e.** Forecasts include food for the larger population after upgrades. The earlier shortage check held one seed 19 city for 260 minutes. A solvent city now raises bids and shipping targets for goods holding up upgrades. Emergency shipments still take priority. Tests cover resuming growth, production costs and recovery from capital loss. A timber outpost chosen as the new home returns to the founding stage. A sufficiently large ordinary colony can start housing directly.
 
-**[Town plan](town-plan.md), through e2f6b3b8.** The capital reserves its centre after the chapel. Reserving at founding delayed the chapel on two of three maps. Open-land tests show a church using the plot. A cramped capital may release it. Demolition requires replacement coverage for services and recent deliveries for local industry. The first version lost every settlement on seeds 15 and 18. The final placement rule still needs a game showing actual use.
+**[Town plan](town-plan.md), through d2c8fb5c.** The capital reserves its centre after the chapel. Reserving at founding delayed the chapel on two of three maps. Open-land tests show a church using the plot. A workshop tries other road and market sites before taking the plot. A cramped capital may release it. Demolition requires replacement coverage for services and recent deliveries for local industry. The first version lost every settlement on seeds 15 and 18. The final placement rule still needs a game showing actual use.
 
 **[Timber and founding](timber-outpost.md), through c7788339.** With the original draw, three openings delivered wood but later growth lagged. The comparison includes other settlement changes. Conversion to crops has unit coverage only. The new draw enables first-island ranking and changes seats. Compare the combined candidate with the draw alone on seeds 17, 18, 19 and 21 at 16 phases each. Check seat assignments before pairing. This comparison measures the bundle and cannot isolate the cost of the outpost.
 
-**[Emergency freight](freight-relief.md), through 68174d0b.** Tests cover small urgent loads, donor reserves, direct delivery, armed relief and transfer at a safe port. The logged and unlogged fixture ended with the same state hash. A blocked ship can hand over cargo. If a port is unreachable, the ship tries another city. Routine multi-leg routes remain unverified on long routes with parallel ships. The short fixture favoured direct delivery.
+**[Emergency freight](freight-relief.md), through 6bdc0262.** Foreign purchases respect the cash reserve across both pickups. Tests cover small urgent loads, donor reserves, direct delivery, armed relief and transfer at a safe port. The logged and unlogged fixture ended with the same state hash. A blocked ship can hand over cargo. If a port is unreachable, the ship tries another city. Routine multi-leg routes remain unverified on long routes with parallel ships. The short fixture favoured direct delivery.
 
-**[Military execution](military-behaviour.md), through 74a768a1.** Ships carrying goods stay out of offensive missions. Urgent freight can delay boarding until a ship is available. An expedition already at sea or ashore keeps its support. Tests cover fleet concentration, watching a yard outside tower range, targeting exposed services, and waiting for reinforcement. The cannoneer hold uses the war clock, so its duration depends on when defenders approach.
+**[Military execution](military-behaviour.md), through 8e951d84.** Landings and shelling require an active war objective even against a human. Only troops ready to sail count toward convoy strength. Ships carrying goods stay out of offensive missions. Urgent freight can delay boarding until a ship is available. An expedition already at sea or ashore keeps its support. Tests cover fleet concentration, watching a yard outside tower range, targeting exposed services, and waiting for reinforcement. The cannoneer hold uses the war clock, so its duration depends on when defenders approach.
