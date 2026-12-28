@@ -43,4 +43,6 @@ The strongest recurring pattern is to remove a constraint before expanding. Prep
 
 ## Continuation
 
+Resume the integrated playstyle work from the [29 December handoff](handoff-29-dec.md).
+
 Branch `p0mz0r/industrialist` starts at `22736d55`. The audit describes that committed baseline only. The [first food and freight results](food-and-freight.md) cover shared Improved AI changes. The [sprawl port results](sprawl-port.md) start with the giant-island baseline.
