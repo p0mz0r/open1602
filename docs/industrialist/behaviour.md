@@ -29,6 +29,21 @@ Map settings, decorative exceptions, speed controls and opponent selection are p
 
 ## Integration evidence
 
+### Matched control
+
+The [control CSV](../../measurements/bench/early-draw-control.csv) uses local commit `95a6f56c`, the old behaviour with the earlier draw. All 64 games ran to minute 1,200 with five computers, level 2, Industrialists enabled, reporting every 30 minutes. Each map has 16 timings from 0 to 1,125 in steps of 75. Compare the same player, seed, phase and character with `measurements/bench/pair.py`. Timings share one starting seat per map, so treat each map as one start when assessing generality.
+
+| Seed | Industrialist seat | Mean final residents | Below 70% of peak | No residents |
+|---|---|---|---|---|
+| 17 | 0 | 886 | 3 | 2 |
+| 18 | 7 | 1,363 | 4 | 1 |
+| 19 | 7 | 935 | 4 | 1 |
+| 21 | 3 | 823 | 6 | 3 |
+
+Across all timings the Industrialist averaged 1,002 residents and fell below 70% of its peak 17 times. The control includes four distinct starts. These figures describe outcomes only. Use decision tests and recorded orders to assess fidelity.
+
+### Behaviour changes
+
 **[Diplomacy](diplomatic-behaviour.md), through 53b1192e.** Even on the hardest level, a weaker neighbour alone is insufficient reason for war. Test the same threat with a missing crop and after loss of the capital. The Industrialist must rebuild before starting an offensive. Retaliation stops at the last known city unless another motive remains. Allied requests still use shared rules.
 
 **[Economy and recovery](next-rise.md), through 6aa7ac15.** Forecasts include food for the larger population after upgrades. The existing shortage check still runs first and held one seed 19 city for 260 minutes. A pause alone does not dispatch freight. Tests cover resuming growth, production costs and recovery from capital loss. A timber outpost chosen as the new home returns to the founding stage. A sufficiently large ordinary colony can start housing directly.
