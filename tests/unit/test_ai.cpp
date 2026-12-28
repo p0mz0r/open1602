@@ -4093,6 +4093,102 @@ TEST_CASE("ai: Industrialist prioritises scarce tools for a capital ascent after
     CHECK(engine.supply_destination(g.p, home) == &home);
 }
 
+TEST_CASE("ai: a ship that fetches a colony's goods brings it building materials on the way out") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    struct Trip {
+        std::uint32_t bricks = 0;  // in the colony once the ship is back, t
+        std::uint32_t left = 0;    // in the home city
+        std::uint32_t food = 0;    // brought home
+    };
+    const auto trip = [](unsigned people, std::uint32_t held, std::uint32_t spare, bool at_home) {
+        FreightGame g(800, people);
+        const auto rules = sim::Rules::open1602();
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        const auto& m = g.buildings.materials();
+        auto& home = *g.world.city(g.west, 0);
+        auto& colony = *g.world.city(g.south, 0);
+        for (auto* c : {&home, &colony}) {
+            c->capacity = 200 * kTon;
+            for (const auto w : {m.tools, m.bricks, m.wood}) {
+                c->ensure_ware(w);
+                c->goods[w] = 30 * kTon;
+            }
+        }
+        home.goods[m.bricks] = spare * kTon;
+        colony.goods[m.bricks] = held * kTon;
+        colony.goods[food] = 185 * kTon;
+        auto& ship = g.world.ships().front();
+        if (at_home) {
+            engine.send_to_city_for(g.p, ship, home);
+            for (int i = 0; i < 20'000 && !engine.ship_at_city_for(ship, home); ++i) {
+                g.world.set_time_ms(g.world.time_ms() + sim::Simulation::kTickMs);
+                fleet.tick(sim::Simulation::kTickMs);
+            }
+            REQUIRE(engine.ship_at_city_for(ship, home));
+        }
+        REQUIRE(engine.home_supply_route(g.p, ship, home));
+        for (int i = 0; i < 40'000 && ship.route.active; ++i) {
+            g.world.set_time_ms(g.world.time_ms() + sim::Simulation::kTickMs);
+            fleet.tick(sim::Simulation::kTickMs);
+        }
+        REQUIRE(!ship.route.active);
+        return Trip{colony.stock(m.bricks) / kTon, home.stock(m.bricks) / kTon, home.stock(food) / kTon};
+    };
+    const Trip out = trip(0, 1, 60, true);
+    CHECK(out.bricks == 21);
+    CHECK(out.left == 40);
+    CHECK(out.food != 0);
+    CHECK(trip(0, 15, 60, true).bricks == 15);  // it has enough
+    CHECK(trip(0, 1, 37, true).left == 37);     // the home city keeps its reserve
+    CHECK(trip(0, 1, 60, false).bricks == 1);   // no way back home first
+}
+
+TEST_CASE("ai: a colony without a farm gets the bricks for its first one") {
+    using namespace sim::ai;
+    FreightGame g(800, 0);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    State state;
+    Engine engine(s, state);
+    const auto& m = g.buildings.materials();
+    auto& home = *g.world.city(g.west, 0);
+    auto& colony = *g.world.city(g.south, 0);
+    for (auto* c : {&home, &colony, g.world.city(1, 0)}) {
+        c->capacity = 200 * kTon;
+        for (const auto w : {m.tools, m.bricks, m.wood}) {
+            c->ensure_ware(w);
+            c->goods[w] = 20 * kTon;
+        }
+    }
+    home.goods[g.buildings.food_ware()] = 190 * kTon;
+    home.goods[m.bricks] = 29 * kTon;  // less than a usual run's reserve
+    colony.goods[m.bricks] = 7 * kTon;
+    auto& plan = g.p.plans.emplace_back();
+    plan.island = g.south;
+    plan.city = 0;
+    plan.stage = stage::kColony;
+    CHECK(engine.supply_destination(g.p, home) == &colony);
+    plan.slots[kSlotTobacco].count = 1;  // ships that fetch its goods bring the rest
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    plan.slots[kSlotTobacco].count = 0;
+    colony.goods[m.bricks] = 8 * kTon;  // enough for the farm
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    colony.goods[m.bricks] = 0;
+    home.goods[m.bricks] = 27 * kTon;  // the home city keeps 20 t
+    CHECK(engine.supply_destination(g.p, home) == &home);
+    home.goods[m.bricks] = 80 * kTon;
+    REQUIRE(engine.supply_destination(g.p, home) == &colony);
+    auto& ship = g.world.ships().front();
+    REQUIRE(engine.home_supply_route(g.p, ship, colony));
+    CHECK(ship.route.stops[0].target == sim::Target::city_of(g.west, 0));
+    CHECK(ship.route.stops[0].entries[1].ware == m.bricks);
+    CHECK(ship.route.stops[0].entries[1].amount == 20 * kTon);
+    CHECK(engine.supply_destination(g.p, home) == &home);  // under way: no second one
+}
+
 TEST_CASE("ai: normal and emergency exports respect a donor's upgrade even before its survey") {
     using namespace sim::ai;
     FreightGame g(100, 0);

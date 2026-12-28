@@ -406,7 +406,7 @@ struct Settlement {
     /// Open1602 (G4b): the crop of the colony an improved computer plans (colony_plan), 0 none;
     /// kAnyCrop for one that grows food or cloth for its home city.
     std::uint8_t plan_crop = 0;
-    std::uint64_t plan_ms = 0;    ///< game time the plan was made
+    std::uint64_t plan_ms = 0;    ///< game time the plan was made; a change of crop keeps it
     std::uint32_t plan_ship = 0;  ///< the ship kept for it (no supply runs), 0 none yet
 };
 

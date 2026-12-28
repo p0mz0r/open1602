@@ -700,6 +700,8 @@ public:
     [[nodiscard]] bool room_colony_for(AiPlayer& p) {
         return room_hold(p) == nullptr && want_colony(p, 0, false, colony_load_in_stock(p, true));
     }
+    [[nodiscard]] bool ship_at_city_for(const Ship& s, const City& c) const { return ship_at_city(s, c); }
+    [[nodiscard]] bool colony_awaits_bricks_for(AiPlayer& p) { return colony_awaits_bricks(p); }
     [[nodiscard]] const char* room_hold_for(const AiPlayer& p) const { return room_hold(p); }
     /// A city's order asking for a colony (want_colony) and the logistics look's loading; for tests.
     bool want_colony_for(AiPlayer& p, std::uint8_t mode, bool food) { return want_colony(p, mode, false, food); }
@@ -1299,6 +1301,12 @@ private:
     void continue_colony_load(AiPlayer& p);
     /// Open1602: whether the current city holds a colony ship's whole load.
     [[nodiscard]] bool colony_load_in_stock(AiPlayer& p, bool food);
+    /// Improved computers: whether the planned colony will have no people (becomes_colony on the
+    /// island it is valued on, colony_island).
+    [[nodiscard]] bool plans_bare_colony(AiPlayer& p);
+    /// Improved computers: whether the planned colony, one without people, still waits for its load
+    /// of bricks, at most kColonyBricksMs from the plan on.
+    [[nodiscard]] bool colony_awaits_bricks(AiPlayer& p);
     /// Open1602: the food a city can give away and still last kFoodAheadMinutes at its shortfall.
     [[nodiscard]] std::uint32_t spare_food(const City& c) const;
     /// Open1602: whether the colony ship already holds part of its load.
@@ -1446,7 +1454,8 @@ private:
     /// Open1602: a colony of an improved rival builds food or sheep farms for its home city's
     /// shortfall (home_shortfall).
     [[nodiscard]] bool grow_for_home(AiPlayer& p, const City& c, const CityPlan& r);
-    static constexpr std::uint32_t kColonySaveFrom = 300;  ///< inhabitants of the home city
+    static constexpr std::uint64_t kColonyBricksMs = 30ULL * 60 * 1000;  ///< colony_awaits_bricks
+    static constexpr std::uint32_t kColonySaveFrom = 300;                ///< inhabitants of the home city
     static constexpr std::uint32_t kSpareKeepMinutes = 10;
     static constexpr std::uint32_t kHomeFirstMinutes = 10;  ///< supply_destination
     /// Open1602: what class `k` of the city would use more of `w` once half the class below rose
@@ -1789,6 +1798,9 @@ private:
     std::optional<std::size_t> supply_source(AiPlayer& p, const City& to, std::uint8_t ware,
                                              std::uint32_t* pickup = nullptr, const Ship* ship = nullptr,
                                              const City* previous = nullptr, std::uint32_t min_run = kMinSupplyRun);
+    /// Improved computers: whether `c` is a colony without people, without a farm yet and without the
+    /// bricks for one (kStarterRun). A supply ship brings it some, from own cities only.
+    [[nodiscard]] bool awaits_first_farm(const AiPlayer& p, const City& c) const;
     /// Improved computers: whether `c` holds less of tools `ware` than a full supply run brings.
     [[nodiscard]] bool tools_critical(const City& c, std::uint8_t ware) const;
     /// Improved computers: how soon a city runs out of a ware a supply ship brings, the lower the
@@ -1849,6 +1861,13 @@ private:
     /// Below kMinSupplyRun a donor gives only tools it is not drawing down, beyond 20 t.
     [[nodiscard]] std::uint32_t own_spare(const City& c, std::uint8_t w, std::uint32_t reserve, bool home,
                                           std::uint32_t min_run = kMinSupplyRun) const;
+    /// own_spare, for an improved computer's wood, tools and bricks less what the city needs itself.
+    [[nodiscard]] std::uint32_t city_spare(AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t reserve,
+                                           std::uint32_t min_run);
+    /// Improved computers: the building materials ship `s` takes from `from` to `colony` on its way
+    /// to fetch goods there, as entries to load; none for a colony with people, which gets its own runs.
+    [[nodiscard]] std::vector<RouteEntry> colony_freight(AiPlayer& p, const Ship& s, const City& from,
+                                                         const City& colony);
     /// Whether `c` is the computer's home city.
     [[nodiscard]] bool is_home(const AiPlayer& p, const City& c) const {
         return p.home_valid && c.owner == p.player && c.island == p.home_island && c.index == p.home_city;
@@ -1866,8 +1885,10 @@ private:
                                                  std::uint32_t seconds);
     static constexpr std::uint32_t kMaxRunsPerWare = 4;
     static constexpr std::uint32_t kMaxSupplyShips = 8;
-    static constexpr std::uint32_t kMinSupplyRun = 10 * kTon;  ///< the least a supply run loads
-    static constexpr std::uint32_t kEmergencyRun = 3 * kTon;   ///< the least a run for tools_critical loads
+    static constexpr std::uint32_t kMaterialReserve = 28 * kTon;  ///< wood, tools and bricks a donor keeps
+    static constexpr std::uint32_t kMinSupplyRun = 10 * kTon;     ///< the least a supply run loads
+    static constexpr std::uint32_t kEmergencyRun = 3 * kTon;      ///< the least a run for tools_critical loads
+    static constexpr std::uint32_t kStarterRun = 8 * kTon;        ///< a plantation's bricks (awaits_first_farm)
     static constexpr std::uint64_t kNoUrgency = std::numeric_limits<std::uint64_t>::max();
     /// The wares a supply run brings to `home`, and how much of each it keeps (`target`).
     [[nodiscard]] std::vector<std::uint8_t> supply_wares(const AiPlayer& p, const City& home,

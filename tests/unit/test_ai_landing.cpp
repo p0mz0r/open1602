@@ -1694,6 +1694,79 @@ TEST_CASE("ai settle: an improved computer's colony asked for bricks takes food 
     }
 }
 
+TEST_CASE("ai settle: a colony without people waits for its bricks, then sails with what its home has") {
+    struct Asked {
+        bool called = false;
+        std::uint32_t food = 0;    // aboard, t
+        std::uint32_t bricks = 0;  // aboard, t
+    };
+    const auto ask = [](bool bare, std::uint32_t bricks, std::uint32_t minutes) {
+        Coast a(0, -1, "1.3");
+        sim::Balance balance = a.world.balance();
+        balance.ai_colony_below_land = bare ? 1'000'000 : 0;
+        a.world.set_balance(balance);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.island(1).explore(kComputer);  // its land is known
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        const std::uint8_t food = a.buildings.food_ware();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, food}) {
+            home.ensure_ware(w);
+            home.goods[w] = 40 * 32;
+        }
+        home.goods[m.bricks] = bricks * 32;
+        home.inhabitants.assign(1, 0);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = p.has_city = true;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kCitizens;
+        p.strategy.character = sim::ai::character::kSettler;
+        Asked r;
+        r.called = engine.want_colony_for(p, 3, true);  // the order asks for food
+        if (!r.called) {
+            const std::uint64_t planned = p.settle.plan_ms;
+            REQUIRE(planned != 0);
+            p.settle.plan_crop =
+                p.settle.plan_crop == sim::ware::kWineField ? sim::ware::kSpiceField : sim::ware::kWineField;
+            a.world.set_time_ms(a.world.time_ms() + minutes * 60'000ULL);
+            r.called = engine.want_colony_for(p, 3, true);
+            CHECK(p.settle.plan_ms == planned);  // though the plan took another crop
+        }
+        sim::Ship& called = *a.world.ship(a.world.ships().front().id);
+        called.target = {};
+        called.motion = {};
+        engine.continue_colony_load_for(p);
+        r.food = called.load(food) / 32;
+        r.bricks = called.load(m.bricks) / 32;
+        return r;
+    };
+    const Asked peopled = ask(false, 5, 0);
+    CHECK(peopled.called);
+    CHECK(peopled.food != 0);
+    CHECK(peopled.bricks == 0);
+    const Asked stocked = ask(true, 40, 0);  // bricks instead of the food asked for
+    CHECK(stocked.called);
+    CHECK(stocked.food == 0);
+    CHECK(stocked.bricks == 20);
+    CHECK(!ask(true, 5, 20).called);
+    const Asked late = ask(true, 5, 31);
+    CHECK(late.called);
+    CHECK(late.food != 0);
+    CHECK(late.bricks == 5);
+}
+
 TEST_CASE("ai budget: an aggressor whose room colony waits for gold alone keeps its gold back for it") {
     // Gap B, lever 2: its houses and workshops spent the gold as it came; the room colonies were
     // refused for the gold in hand. The saved gold is the colony's own when the colony is weighed.

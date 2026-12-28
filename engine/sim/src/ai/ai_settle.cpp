@@ -2052,7 +2052,7 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
         clear();
         return;
     }
-    const bool load = colony_load_in_stock(p, false) || colony_load_in_stock(p, true);
+    const bool load = colony_load_in_stock(p, false) || (colony_load_in_stock(p, true) && !colony_awaits_bricks(p));
     if (!asked) {
         if (s.plan_ship != 0 && !load) {
             log(p, "colony plan: ship %u released (no load)", s.plan_ship);
@@ -2071,8 +2071,10 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
         if (!plan_holds) {
             s.plan_ship = 0;
         }
+        if (s.plan_crop == 0) {
+            s.plan_ms = step;  // another crop goes on with the same plan: its wait for bricks does not start over
+        }
         s.plan_crop = *best;
-        s.plan_ms = step;
         if (logging()) {
             std::vector<std::uint8_t> passing;
             for (const ColonyCandidate& w : weighed) {
@@ -2484,6 +2486,16 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
     if (!classic() && !food && !colony_load_in_stock(p, false)) {
         food = true;
     }
+    // Open1602: a colony without people needs bricks for its farms, not food: landed without any, some
+    // built nothing for hours. It waits a while for them, then sails with what the home city has.
+    if (planned && food && p.settle.ship == 0 && plans_bare_colony(p)) {
+        if (colony_awaits_bricks(p)) {
+            return refuse("cargo not ready");
+        }
+        food = !colony_load_in_stock(p, false);
+    } else if (planned && p.settle.ship != 0 && plans_bare_colony(p)) {
+        food = p.settle.load_food;  // what the ship was called for, though the bricks are aboard now
+    }
     // Open1602 (docs/industrialist/rich-colony.md): a home city short of the load's wood gets another
     // woodcutter for a crop its people want now or in their next class. The one it had fed its smelter
     // to the last ton, and its colony waited five hours with 46,000 gold in hand.
@@ -2562,6 +2574,24 @@ bool Engine::colony_load_in_stock(AiPlayer& p, bool food) {
     const std::uint32_t meals = aggressor(p) ? spare_food(*c) : c->stock(m_buildings.food_ware());
     return c->stock(m.wood) >= full && c->stock(m.tools) >= full &&
            (food ? meals >= colony_load(15) * kTon : c->stock(m.bricks) >= full);
+}
+
+bool Engine::plans_bare_colony(AiPlayer& p) {
+    const City* home = home_city(p);
+    if (!rivals() || p.pirates || home == nullptr || p.settle.plan_crop == 0) {
+        return false;
+    }
+    auto island = colony_island(p, *home, p.settle.plan_crop);
+    if (!island) {
+        island = colony_island(p, *home, 0);  // the search drops a crop no island grows
+    }
+    return island && becomes_colony(p, nullptr, free_land(*island, MapCell::kNoCity, nullptr), 0);
+}
+
+bool Engine::colony_awaits_bricks(AiPlayer& p) {
+    const City* home = home_city(p);
+    return home != nullptr && p.settle.plan_crop != 0 && now_ms() - p.settle.plan_ms < kColonyBricksMs &&
+           home->stock(m_buildings.materials().bricks) < colony_full_load() && plans_bare_colony(p);
 }
 
 std::uint32_t Engine::spare_food(const City& c) const {
@@ -2671,6 +2701,9 @@ bool Engine::load_colony_ship(AiPlayer& p, City& c, Ship& ship, bool food, std::
     ready = load(m.tools, full * kTon, 18 * kTon, 5 * kTon) && ready;
     if (food) {
         ready = load(food_ware, colony_load(15) * kTon, 9 * kTon, 3 * kTon) && ready;
+        if (plans_bare_colony(p)) {
+            (void)load(m.bricks, full * kTon, 15 * kTon, 5 * kTon);  // what the city has; it does not wait
+        }
     } else {
         ready = load(m.bricks, full * kTon, 15 * kTon, 5 * kTon) && ready;
     }

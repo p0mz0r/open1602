@@ -37,6 +37,8 @@ Each numbered step is a separate review and measurement boundary. Split independ
 1. **Make the goods the capital lacks.** Tobacco goods and alcohol run out while gold lies unused (44,000 on seed 20), and gold does not help when no one sells. Let the Industrialist's
    existing second town and colonies grow and process what the capital uses and does not make. First check in the `C:\tmp\town-log` logs and a logged base game why they do not:
    fertility, the crop chosen at the founding (`colony_rank`, `colony_crop_missing`), field limits (`colony_luxury`), or ships. Do not hold houses back for it: that [cost 40 % of the residents](own-goods.md).
+   **Status 2026-12-28:** first part measured on `p0mz0r/colony-load`, not merged yet: colonies without people get bricks for their farms ([report](colony-materials.md)). 9 of 64 Industrialists collapse against 13, 1,044 residents against 948.
+   Tobacco goods are still missing in the home city; next the crop choice for tobacco goods and alcohol.
 2. **Look at use before houses rise**, food included. Even the player's city was six minutes from running out of food at the end.
 3. **Cost cuts by quantity, farms included** ([traces](collapses-13.md)).
 4. **Upstream, only with the player's OK:** an issue and PR for the bench's rule values (`d5abfbc8`) and for the repeated payments to the pirates (`eabd4538`). `origin/main` has both faults. Neither is drafted.
