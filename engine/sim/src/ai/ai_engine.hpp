@@ -770,8 +770,9 @@ public:
     [[nodiscard]] std::uint32_t freight_forecast(const AiPlayer& p, const City& from, const City& to);
     bool home_supply_route(AiPlayer& p, Ship& s, City& home);
     /// Improved computers: the own city the next supply run goes to: the one that runs out of a
-    /// ware soonest, the home city when none does.
-    City* supply_destination(AiPlayer& p, City& home);
+    /// ware soonest, the home city when none does; none of `refused` but the home city, which stays
+    /// the answer when no other is left.
+    City* supply_destination(AiPlayer& p, City& home, std::span<const City* const> refused = {});
     /// Improved computers: the urgency of the most urgent ware `c` lacks that no supply ship brings
     /// it yet and that it can get (kNoUrgency for none); of `only` alone when given.
     [[nodiscard]] std::uint64_t supply_need(AiPlayer& p, const City& c, std::uint8_t only = 0);
@@ -1895,11 +1896,14 @@ private:
     /// The Industrialist's strongest free ship, or guard with no danger by it, that outguns the
     /// dangers by it and off `to` and is stronger than `than`; null for none.
     [[nodiscard]] Ship* relief_ship(AiPlayer& p, const Ship& than, const City& to);
+    /// The Industrialist's: a supply run to `to` by `s`, or for a critical ware by a relief_ship.
+    bool relief_route(AiPlayer& p, Ship& s, City& to);
     /// The Industrialist's: a supply ship that turned for a safe port (ships_midroute) hands what its
     /// destination is critically short of to a relief_ship there.
     void relay_cargo(AiPlayer& p);
     /// relay_cargo's transfer: the `onward` cargo of `s` into `port`'s store as far as the run of
-    /// `relief` to `to` books it there; the rest, and all other cargo, stays aboard.
+    /// `relief` to `to` needs it there beside other runs' loads and the port's own reserve
+    /// (relief_spare); the rest, and all other cargo, stays aboard.
     void hand_over(AiPlayer& p, Ship& s, City& port, Ship& relief, City& to,
                    const std::function<bool(const CargoSlot&)>& onward);
     /// Only the log: the changes of cargo_wait for each city with people.

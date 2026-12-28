@@ -407,20 +407,18 @@ void Engine::logistics(AiPlayer& p) {
             }
             if (!carries_goods_for(*s, *home) || s->route.active) {
                 City* to = rivals() ? supply_destination(p, *home) : home;
-                bool sent = home_supply_route(p, *s, *to);
-                // The Industrialist's armed ships carry freight themselves: where the picked ship finds
-                // no safe way with goods the people of `to` run out of, one that outguns the danger goes.
-                if (!sent && industrialist(p)) {
-                    std::uint32_t target = 0;
-                    const auto waits = [&](std::uint8_t w) {
-                        return cargo_critical(p, *to, w) && supply_need(p, *to, w) != kNoUrgency;
-                    };
-                    if (std::ranges::any_of(supply_wares(p, *to, &target), waits)) {
-                        Ship* strong = relief_ship(p, *s, *to);
-                        sent = strong != nullptr && home_supply_route(p, *strong, *to);
+                if (industrialist(p)) {
+                    // Where no ship can go to the most urgent city, the next one is served. Each city is
+                    // tried once at most, the home city too.
+                    std::vector<const City*> refused;
+                    while (!relief_route(p, *s, *to)) {
+                        refused.push_back(to);
+                        to = supply_destination(p, *home, refused);
+                        if (std::ranges::find(refused, to) != refused.end()) {
+                            break;
+                        }
                     }
-                }
-                if (!sent && to != home) {
+                } else if (!home_supply_route(p, *s, *to) && to != home) {
                     home_supply_route(p, *s, *home);
                 }
             } else if (ship_at_city(*s, *home)) {
@@ -1635,6 +1633,21 @@ Ship* Engine::relief_ship(AiPlayer& p, const Ship& than, const City& to) {
     return best;
 }
 
+bool Engine::relief_route(AiPlayer& p, Ship& s, City& to) {
+    if (home_supply_route(p, s, to)) {
+        return true;
+    }
+    // The Industrialist's armed ships carry freight themselves: where the picked ship finds no safe
+    // way with goods the people of `to` run out of, one that outguns the danger goes.
+    std::uint32_t target = 0;
+    const auto waits = [&](std::uint8_t w) { return cargo_critical(p, to, w) && supply_need(p, to, w) != kNoUrgency; };
+    if (std::ranges::none_of(supply_wares(p, to, &target), waits)) {
+        return false;
+    }
+    Ship* strong = relief_ship(p, s, to);
+    return strong != nullptr && home_supply_route(p, *strong, to);
+}
+
 void Engine::relay_cargo(AiPlayer& p) {
     // A ship that turned from a danger lies kShipHold passes at a safe port with its cargo aboard and
     // then takes it home. Where the cargo is urgent and a stronger ship can finish the way, the port
@@ -1683,28 +1696,23 @@ void Engine::relay_cargo(AiPlayer& p) {
 
 void Engine::hand_over(AiPlayer& p, Ship& s, City& port, Ship& relief, City& to,
                        const std::function<bool(const CargoSlot&)>& onward) {
-    // The run is planned with the cargo in the port's store. What it does not book there goes back
-    // aboard in the same step, before anybody else sees it; only what stays is booked and logged.
+    // The run is planned with the cargo in the port's store. What neither a run books there nor the
+    // port keeps goes back aboard in the same step, before anybody else sees it; only what stays is
+    // booked and logged.
     struct Moved {
         CargoSlot* slot;
         std::uint32_t amount;
-        std::uint32_t free;  ///< what a run could load there without this cargo
     };
     std::vector<Moved> moved;
     for (CargoSlot& slot : s.cargo) {
         if (!onward(slot)) {
             continue;
         }
-        const auto same = std::ranges::find_if(moved, [&](const Moved& m) { return m.slot->ware == slot.ware; });
-        const std::uint32_t free =
-            same != moved.end()
-                ? same->free
-                : unbooked(p, port, slot.ware, relief_spare(port, slot.ware, is_home(p, port)), kEmergencyRun);
         const std::uint32_t amount = std::min(slot.amount, port.free_space(slot.ware));
         port.ensure_ware(slot.ware);
         port.goods[slot.ware] += amount;
         slot.amount -= amount;
-        moved.push_back({&slot, amount, free});
+        moved.push_back({&slot, amount});
     }
     const bool sent = home_supply_route(p, relief, to);
     const Target at = Target::city_of(port.island, port.index);
@@ -1716,14 +1724,20 @@ void Engine::hand_over(AiPlayer& p, Ship& s, City& port, Ship& relief, City& to,
                 loads += sent && stop.target == at && e.ware == w && !e.unload ? e.amount : 0U;
             }
         }
-        if (loads <= m.free) {
-            port.goods[w] -= m.amount;
-            m.slot->amount += m.amount;
+        // All runs' loads there count, the new one's too. Taken anew for each hold of the same ware,
+        // since the one before took its part back.
+        const std::uint32_t over =
+            loads == 0 ? m.amount
+                       : std::min(m.amount, unbooked(p, port, w, relief_spare(port, w, is_home(p, port)), 0));
+        port.goods[w] -= over;
+        m.slot->amount += over;
+        if (over == m.amount) {
             continue;
         }
-        port.book(w, GoodsFlow::ShippedIn, m.amount);
+        port.book(w, GoodsFlow::ShippedIn, m.amount - over);
         log(p, "relay: ship %u leaves %u t of ware %u at %u/%u, ship %u loads %u t there for %u/%u", s.id,
-            m.amount / kTon, unsigned{w}, port.island, port.index, relief.id, loads / kTon, to.island, to.index);
+            (m.amount - over) / kTon, unsigned{w}, port.island, port.index, relief.id, loads / kTon, to.island,
+            to.index);
     }
     for (CargoSlot& slot : s.cargo) {
         if (slot.amount == 0) {
@@ -1961,25 +1975,26 @@ std::uint64_t Engine::supply_need(AiPlayer& p, const City& c, std::uint8_t only)
     return kNoUrgency;
 }
 
-City* Engine::supply_destination(AiPlayer& p, City& home) {
+City* Engine::supply_destination(AiPlayer& p, City& home, std::span<const City* const> refused) {
     // Open1602: an improved computer supplies each of its cities where people live, not the home
     // city alone: the next ship goes where a ware runs out soonest; the home city keeps its runs
     // for the rest. While a ware of the home city lasts less than kHomeFirstMinutes, the ship goes
     // there: the home city pays for the others, and a run of alcohol that went to a new colony
     // while the home city had none took its merchants with it.
     City* best = &home;
+    const auto out = [&](const City& c) { return std::ranges::find(refused, &c) != refused.end(); };
     // Food first: while the home city's own food lasts, a city whose food runs out within
     // kHomeFirstMinutes gets the run before any good the home city waits for. A colony whose fields
     // had no room left starved with 220 t of food in the home city's Kontor, while the computer's
     // only ship brought cocoa to the home city run after run.
     const std::uint8_t food = m_buildings.food_ware();
     const std::uint64_t first = std::uint64_t{kHomeFirstMinutes} * 256;
-    if (supply_need(p, home, food) >= first) {
+    if (out(home) || supply_need(p, home, food) >= first) {
         City* hungry = nullptr;
         std::uint64_t hungry_need = first;
         for (const City* own_c : view(p).own_cities()) {
             const City& c = *own_c;
-            if (&c == &home || c.island == home.island || !c.warehouse_x || population(c) == 0) {
+            if (&c == &home || c.island == home.island || !c.warehouse_x || population(c) == 0 || out(c)) {
                 continue;
             }
             if (const std::uint64_t need = supply_need(p, c, food); need < hungry_need) {
@@ -2000,7 +2015,7 @@ City* Engine::supply_destination(AiPlayer& p, City& home) {
     // and the usual supplier, ship count and urgency checks allow the run.
     if (!p.pirates && p.strategy.character == character::kIndustrialist) {
         const auto* capital = growth_capital(p);
-        if (capital && capital->island != home.island && capital->warehouse_x) {
+        if (capital && capital->island != home.island && capital->warehouse_x && !out(*capital)) {
             const auto keep = upgrade_materials(*capital).keep;
             const auto& m = m_buildings.materials();
             const auto waiting = [&](std::uint8_t w, std::uint32_t need) {
@@ -2011,13 +2026,13 @@ City* Engine::supply_destination(AiPlayer& p, City& home) {
             }
         }
     }
-    std::uint64_t best_need = supply_need(p, home);
+    std::uint64_t best_need = out(home) ? kNoUrgency : supply_need(p, home);
     if (best_need < first) {
         return best;
     }
     for (const City* own_c : view(p).own_cities()) {
         const City& c = *own_c;
-        if (&c == &home || c.island == home.island || !c.warehouse_x) {
+        if (&c == &home || c.island == home.island || !c.warehouse_x || out(c)) {
             continue;
         }
         // A colony without people gets a run only for its first farm; ships that fetch what the farm

@@ -4857,6 +4857,125 @@ TEST_CASE("ai: an Industrialist's ship that turned from a danger hands its cargo
     CHECK((relay(character::kSettler, 1, 0) == Result{30, 0, false}));
 }
 
+TEST_CASE("ai: an Industrialist's relay leaves only what runs load there and the port keeps") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    // Tonnes still aboard after 95 t in two holds met an armed ship with one hold.
+    const auto aboard = [&](std::uint32_t held, std::uint32_t booked) {
+        ReliefGame g(character::kIndustrialist);
+        g.add_ship(kComputer, 29, 38).cannons = 6;
+        g.add_ship(kComputer, 88, 40);
+        for (auto& ship : g.world.ships()) {
+            ship.health = g.figures.get(kShipFigure)->ship.max_health;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& port = g.at(g.west);
+        port.goods[food] = held * kTon;
+        auto& turned = g.world.ships()[0];
+        turned.x = 25;
+        turned.y = 40;
+        turned.cargo[0] = {food, 50 * kTon};
+        turned.cargo[1] = {food, 45 * kTon};
+        turned.route.stops[1].target = sim::Target::city_of(g.south, 0);
+        turned.route.stops[1].entries[0] = {food, true, 50 * kTon};
+        g.p.ships.emplace_back();
+        g.p.ships.back().id = turned.id;
+        g.p.ships.back().cooldown = 10;
+        g.world.ships()[1].cargo.resize(1);
+        if (booked != 0) {  // another run that loads there
+            auto& route = g.world.ships()[2].route;
+            route.stops[0].target = sim::Target::city_of(g.west, 0);
+            route.stops[0].entries[0] = {food, false, booked * kTon};
+            route.stops[1].target = sim::Target::city_of(1, 0);
+            route.stops[1].entries[0] = {food, true, booked * kTon};
+            route.active = route.one_way = true;
+        }
+        g.enemies_off_capital(1);
+        engine.logistics_for(g.p);
+        const auto& first = g.world.ships()[0];
+        const auto& strong = g.world.ships()[1];
+        REQUIRE(strong.route.active);
+        REQUIRE(strong.route.stops[0].target == sim::Target::city_of(g.west, 0));
+        CHECK(strong.route.stops[0].entries[1].amount == 50 * kTon);
+        CHECK(first.load(food) + port.stock(food) == (95 + held) * kTon);
+        CHECK(port.stock(food) >= (50 + booked + 5) * kTon);  // both runs and the reserve
+        port.ledger.close_minute(port.goods);
+        CHECK(port.ledger.totals(food, 1).of(sim::GoodsFlow::ShippedIn) == port.stock(food) - held * kTon);
+        const auto left = first.load(food) / kTon;
+        // The armed ship finds all it booked.
+        sim::Fleet fleet(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.world.ships()[2].route.active = false;
+        for (unsigned ms = 0; ms < 60000 && g.world.ships()[1].load(food) == 0; ms += sim::Simulation::kTickMs) {
+            g.world.set_time_ms(ms + sim::Simulation::kTickMs);
+            fleet.tick(sim::Simulation::kTickMs);
+        }
+        CHECK(g.world.ships()[1].load(food) == 50 * kTon);
+        return left;
+    };
+    CHECK(aboard(0, 0) == 40);    // 50 t for the run, 5 t for the port
+    CHECK(aboard(2, 0) == 42);    // the port has part of its reserve
+    CHECK(aboard(0, 10) == 30);   // another run's 10 t
+    CHECK(aboard(70, 10) == 95);  // the port could fill both without it
+}
+
+TEST_CASE("ai: an Industrialist's ship serves the next needy city when the most urgent one is closed off") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    enum class To { None, Home, Capital, Colony };
+    // Where the unarmed ship sails after one look; the capital is always the hungriest.
+    const auto sails = [&](std::uint8_t who, bool capital_closed, bool colony_closed, bool hungry) {
+        ReliefGame g(who);
+        const auto colony = g.add_coast_island(1, 8, 26, 21);
+        g.food_port(colony, 21, 400);
+        g.p.cities = 4;
+        // Its cannons are what the computer judges the enemy's by; too weak for two of them.
+        g.add_ship(kComputer, 88, 40).cannons = 6;
+        for (auto& ship : g.world.ships()) {
+            ship.health = g.figures.get(kShipFigure)->ship.max_health;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        g.at(colony).capacity = 400 * kTon;
+        State state;
+        Engine engine(s, state);
+        g.at(1).goods[food] = 85 * kTon;
+        g.at(colony).goods[food] = (hungry ? 1U : 390U) * kTon;
+        const auto tools = g.buildings.materials().tools;
+        g.at(1).ensure_ware(tools);
+        g.at(1).goods[tools] = 60 * kTon;  // the home city takes some when nobody is in need
+        if (capital_closed) {
+            g.enemies_off_capital(2);
+        }
+        if (colony_closed) {
+            for (const auto x : {28U, 27U}) {
+                g.add_ship(kHuman, x, 9).cannons = 6;
+            }
+        }
+        for (const auto island : {g.south, colony}) {
+            g.at(island).ensure_ware(tools);
+            g.at(island).goods[tools] = 100 * kTon;
+        }
+        engine.logistics_for(g.p);
+        const auto& route = g.world.ships().front().route;
+        if (!route.active) {
+            return To::None;
+        }
+        const auto to = route.stops[1].target;
+        return to == sim::Target::city_of(colony, 0)    ? To::Colony
+               : to == sim::Target::city_of(g.south, 0) ? To::Capital
+               : to == sim::Target::city_of(g.west, 0)  ? To::Home
+                                                        : To::None;
+    };
+    CHECK(sails(character::kIndustrialist, false, false, true) == To::Capital);
+    CHECK(sails(character::kIndustrialist, true, false, true) == To::Colony);
+    CHECK(sails(character::kIndustrialist, true, false, false) == To::Home);  // the colony lacks nothing
+    CHECK(sails(character::kIndustrialist, true, true, true) == To::Home);    // both closed off
+    CHECK(sails(character::kSettler, true, false, true) == To::Capital);      // sails and turns
+}
+
 TEST_CASE("ai: the diagnosis of waiting cargo leaves the game as it is") {
     using namespace sim::ai;
     constexpr auto food = assets::ware::kFood;
