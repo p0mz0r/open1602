@@ -4,7 +4,7 @@
 
 | Behaviour | Trigger | Action | Exceptions |
 |---|---|---|---|
-| Reserved plots (`service_areas`) | The growth capital has a chapel or church, and its centre lacks a service. Corners join from 48 houses and the citizens' stage on | Keeps 8 × 6 tiles for church, bath house and theatre, 10 tiles from the middle of the market built first; later up to four corners of 5 × 6 for the small services. Roads stop before them. Houses, workshops, markets and other buildings take them only on the last search before their slot is given up; farms also avoid them with their fields. Services prefer their plot unless a site elsewhere reaches more than a quarter more houses | Fewer than 336 tiles of town land about the market, or no open ground outside the work circles: no plot, and the usual search along the roads. A service the centre has releases its plot |
+| Reserved plots (`service_areas`) | The growth capital has a chapel or church, and its centre lacks a service. Corners join from 48 houses and the citizens' stage on | Keeps 8 × 6 tiles for church, bath house and theatre, 10 tiles from the middle of the market built first; later up to four corners of 5 × 6 for the small services. Roads stop before them. Houses, workshops, markets and other buildings take them only on the last search before their slot is given up, and a workshop then still takes any other site by a road and a market first, even one that scores nothing; farms also avoid them with their fields. Services prefer their plot unless a site elsewhere reaches more than a quarter more houses | Fewer than 336 tiles of town land about the market, or no open ground outside the work circles: no plot, and the usual search along the roads. A service the centre has releases its plot |
 | Open blocks (`shuts_in`) | Any Industrialist town with 48 houses and the citizens' stage | Roads seven tiles apart (6 × 6 between them). No house where it would shut in itself, a neighbour or a free lot, so a full block has eight houses and an opening | The opening stays open ground, or takes a doctor or fire station found by the normal search. No road is laid into it |
 | Farm sites (`FieldFit`) | Every pasture, plantation and grain search | Adds the ground of the farm's reach that no other producer works, up to 11 grain or 26 plantation fields, and a processor whose reach covers the site | The minimum fields are unchanged, so marginal sites still count |
 | Replaced services (`drop_replaced_service`) | Every house a chapel or school serves has the church or college. A fire station qualifies only when fires are disabled. | Removes the building and reopens the house search. The planner orders no other while that holds. | One uncovered house keeps its service. New pioneers on the reclaimed site would need fire protection even if every current house had reached citizens. |
@@ -45,10 +45,41 @@ The interview reserves the service sites before the first houses. **The code dep
 
 At 600 minutes: base 32, 1,356, 1,715, 682, 742, 945 (5,472), `010c09d3` 0, 876, 1,723, 0, 1,428, 168 (4,195). **The first version ended a quarter lower, with no residents left on seeds 15 and 18.** One game a seed proves neither a loss nor a gain, and the falls were not traced. Six chapels and fire stations were pulled down in three games.
 
+## Use in games of the integrated candidate (`f37ff70b`)
+
+2026-12-29. **No game shows a church on its plot, an open block or a rebuilt block.** Three games of 400 minutes with log-only diagnostics that change no decision. Seeds 17 and 19 were new worlds with five computers, level 2, phase 0. Game 3 continued game 2 from its save at minute 77. `o1602-tool aggressor` names seat 0 on seed 17 and seat 7 on seed 19 as the Industrialist.
+
+| Game | Capital's island | Core plot | Most houses / end | Residents at the end, all towns | Church | Bath house |
+|---|---|---|---|---|---|---|
+| 1, seed 17 | 70 × 60 | 30,12 to 37,17, kept from 460 s to the end | 45 / 42 | 214, in debt (−9,768 gold) | never searched: no citizens left | never searched |
+| 2, seed 19 | 50 × 52 | 24,18 to 31,23, kept from 1043 s, lost at 8709 s | 40 / 40 | 425 | refused by the value of the rise | refused likewise |
+| 3, seed 19 from minute 77 | 50 × 52 | lost at 8709 s | 40 / 40 | 652 | refused likewise up to 28,564 s | built at 25,834 s at 32,26, off the lost plot, reaching 37 houses |
+
+Game 3 also ran a trial change that kept farm fields off the plot. It did not save the plot and was dropped.
+
+- **Church:** the search for a site never started. The value of the rise refused it each time (cost 1600, upkeep 50, "not positive"). That is an economic decision and was left alone.
+- **Open blocks:** neither town reached 48 houses, so the rule never ran.
+- **Redevelopment:** three-minute runs from existing bench saves at minute 1200 (computers only) show chapels pulled down as replaced on seed 19: at 22,21 and 21,30 in one save, at 24,24 in another. No house was seen on the freed ground within the three minutes.
+- **A grown town without a plot:** in a seed 17 save at minute 1200 (58 houses, 97,753 gold) the church was searched and given up. No plot fitted, and the best site by a road reached 11 houses of the 16 required.
+
+### Fixed: a workshop took the plot
+
+On seed 19 the plot was lost to a tobacco workshop (20525) at 29,17. Its search failed three times between 8000 s and 8008 s: about 100 free sites by a road and in market reach, all scoring nothing. The next search was the last before the slot is given up, which may use the plot, and the plot then outranked every other site.
+
+`search_workshop` now ranks any site off the plot above it on that last search. The plot is still used when there is no other, so no workshop is lost.
+
+| 72 minutes from the same save | Plot | Tobacco goods made |
+|---|---|---|
+| Before | lost at 8709 s | yes |
+| After | kept to the end (about 8,940 s) | yes |
+
+The unit test "a workshop's last search takes a poor site before the Industrialist's reserved centre" fails without the change. One replay shows the mechanism, not a gain in residents, and no long game has run with it.
+
 ## Left open
 
+- A game in which the church passes the economic check while the plot is free. No computer-only save at hand has both a free core plot and a missing church.
+- Houses, farms and markets may still take the plot on their last search.
 - The integrated candidate needs a 64-game comparison with matching character assignments. The earlier 9 collapses in 64 games used different seats.
-- No game shows a service built on its plot. On seed 17 no plot fitted once the chapel stood.
 - Two of the six 600-minute games of `010c09d3` reached 48 houses (60 and 55), so corners, seven-tile roads and open blocks hardly ran.
 - `reclaim_industry` never triggered in a game. It is covered by its test alone.
 - Not built: a road into a block's opening, moving a church out of the way of a cathedral (the AI builds none), ornaments, a doctor put directly in a removed fire station's place, and rebuilding an established district in sections.
