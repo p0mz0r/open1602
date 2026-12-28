@@ -257,3 +257,9 @@ kLargeWarship | engine/sim/src/ai/ai_logistics.cpp | derived from: the last of t
 kRaidTowers | engine/sim/src/ai/ai_engine.hpp | derived from: kRaidTowers moved from ai_military.cpp, for the cannons an outpost gets
 8 | engine/sim/src/ai/ai_logistics.cpp | derived from: the 8 tiles around the home Kontor within which a troop ship boards (missions, case 5), as in attack_ok
 9 | engine/sim/src/ai/ai_logistics.cpp | derived from: ship missions 5 to 9 are an attack's, as target_scan and landing_ships read them
+kSweepShips | engine/sim/src/ai/ai_military.cpp | derived from: the player's five to eight ships against a larger fleet (docs/industrialist/playbook.md, fleet)
+8 | engine/sim/src/ai/ai_military.cpp | derived from: kSweepShips, the player's five to eight ships against a larger fleet
+kYardShips | engine/sim/src/ai/ai_military.cpp | derived from: the player's two or three large warships near an enemy yard (docs/industrialist/playbook.md, fleet)
+3 | engine/sim/src/ai/ai_military.cpp | derived from: kYardShips, the player's two or three ships near a yard
+kYardShipsLeast | engine/sim/src/ai/ai_military.cpp | derived from: the player's two or three large warships near an enemy yard (docs/industrialist/playbook.md, fleet)
+kHoldFireMs | engine/sim/src/ai/ai_military.cpp | derived from: kLandingLogMs, one minute: over twice the 25 s a soldier (Speed 260 on open ground) walks from twice a cannoneer's range to its range

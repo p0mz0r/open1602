@@ -772,6 +772,9 @@ public:
     void order_ship_for(AiPlayer& p) { order_ship(p); }
     /// What keeps the Industrialist from an attack (freight_waits) and from a nest (pirate_raid_pays); for tests.
     [[nodiscard]] bool freight_waits_for(const AiPlayer& p) { return freight_waits(p); }
+    /// What an attack still at home does about waiting goods; for tests.
+    [[nodiscard]] bool frees_for_freight_for(AiPlayer& p, const ShipNote& n) { return frees_for_freight(p, n); }
+    void missions_for(AiPlayer& p) { missions(p); }
     [[nodiscard]] bool pirate_raid_pays_for(const AiPlayer& p, std::uint16_t island, PlayerId pirates) const {
         return pirate_raid_pays(p, island, pirates);
     }
@@ -1282,9 +1285,29 @@ private:
     /// The strength (ship_strength, the seen cannons) of the armed ships of players at war with `p`
     /// within `ring` tiles of the island, and the one nearest its middle (nullptr: none); for the
     /// Industrialist the biggest warship, the nearest of equals. With `pirates` the pirates' ships
-    /// instead, but those at their nest.
+    /// instead, but those at their nest. With `open_sea` that one only out of its towers' reach.
     [[nodiscard]] std::pair<std::uint32_t, const Ship*> hostile_fleet(const AiPlayer& p, std::uint16_t island,
-                                                                      std::int32_t ring, bool pirates = false) const;
+                                                                      std::int32_t ring, bool pirates = false,
+                                                                      bool open_sea = false) const;
+    /// Whether a hostile tower on `island` reaches the half-tile cell, or comes within `beyond8` (1/8
+    /// tile) of reaching it.
+    [[nodiscard]] bool under_tower(const AiPlayer& p, std::uint16_t island, std::int32_t cx, std::int32_t cy,
+                                   std::int32_t beyond8 = 0) const;
+    /// Whether goods, not soldiers, are aboard.
+    [[nodiscard]] static bool has_goods(const Ship& s);
+    /// Industrialist: its warships against the enemy's fleet and yards in its own war (fleet_sweep).
+    void fleet_sweep(AiPlayer& p, bool threatened);
+    void sweep_order(AiPlayer& p, Ship& s, const Target& at, std::uint16_t island);
+    [[nodiscard]] std::optional<Target> yard_station(const AiPlayer& p, std::uint16_t island, PlayerId foe) const;
+    /// Whether the note is of a ship fleet_sweep sent, and whether that ship is free for other work: it
+    /// gathers or lies off a yard, with no ship to fight.
+    [[nodiscard]] bool sweeps(const AiPlayer& p, const ShipNote& n) const;
+    [[nodiscard]] bool stands_by(const AiPlayer& p, const Ship& s, const ShipNote& n) const;
+    /// Industrialist: whether an attack that has not left home yet gives its ships to waiting goods.
+    [[nodiscard]] bool frees_for_freight(AiPlayer& p, const ShipNote& n);
+    /// Adds the public buildings of `c` its residents need that no hostile tower reaches.
+    void exposed_services(const AiPlayer& a, const City& c,
+                          std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const;
     /// Whether `s` stays in a fight: healthy(), the Industrialist's until 28 % of its hull is left.
     [[nodiscard]] bool fights_on(const AiPlayer& p, const Ship& s) const;
     /// Industrialist: an enemy soldier inside a city of its own on `island` that the cannons of its
@@ -1292,8 +1315,9 @@ private:
     [[nodiscard]] const Soldier* raider_in_reach(const AiPlayer& p, std::uint16_t island) const;
     /// Whether `s` can shell the standing Kontor of `t` from water no hostile tower reaches.
     [[nodiscard]] bool shells_kontor(const AiPlayer& p, const Ship& s, const City& t) const;
-    /// Industrialist: whether goods a city runs out of wait for a ship (cargo_wait).
-    [[nodiscard]] bool freight_waits(const AiPlayer& p);
+    /// Industrialist: whether goods a city runs out of wait for a ship (cargo_wait); `without_ship`:
+    /// only those no free ship can take.
+    [[nodiscard]] bool freight_waits(const AiPlayer& p, bool without_ship = false);
     /// Industrialist: its own war has soldiers at home and no ship, free, away on an attack or in
     /// need of repair, to land them.
     [[nodiscard]] bool landing_ship_missing(AiPlayer& p);

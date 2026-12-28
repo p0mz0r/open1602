@@ -2369,10 +2369,11 @@ bool Engine::landing_ship_missing(AiPlayer& p) {
         !landing_ships(p).empty()) {
         return false;
     }
-    // One away on the attack or waiting for the yard, or its cannons, comes back to it.
+    // One away on the attack, fighting a fleet or waiting for the yard, or its cannons, comes back to it.
     return std::ranges::none_of(own_ships(p), [&](const Ship* s) {
         const auto n = std::ranges::find(p.ships, s->id, &ShipNote::id);
-        const bool attacks = n != p.ships.end() && n->mission >= 5 && n->mission <= 9;
+        const bool attacks =
+            n != p.ships.end() && ((n->mission >= 5 && n->mission <= 9) || n->mission == kMissionDefend);
         return attacks || (s->id != p.settle.ship && warship(s->figure) && (!healthy(*s) || s->cannons == 0));
     });
 }
