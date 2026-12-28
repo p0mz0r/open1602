@@ -220,3 +220,9 @@ kRaidTowers | engine/sim/src/ai/ai_military.cpp | derived from: the four cannons
 kRaidTowerPeople | engine/sim/src/ai/ai_military.cpp | derived from: 25 houses of pioneers, two in each
 kRaidTowerBeyond | engine/sim/src/ai/ai_military.cpp | derived from: a little less than a stone tower's range of 8, so that soldiers coming nearer walk into it
 9 | engine/sim/src/ai/ai_military.cpp | derived from: the 3 x 3 tiles around a raid tower
+kColonyBricksMs | engine/sim/src/ai/ai_engine.hpp | derived from: the budget's horizon of 30 minutes, the longest a planned colony waits for its bricks; measured over 64 games (docs/industrialist/colony-materials.md)
+30 | engine/sim/src/ai/ai_engine.hpp | derived from: kColonyBricksMs, 30 minutes
+60 | engine/sim/src/ai/ai_engine.hpp | derived from: kColonyBricksMs, the seconds of a minute
+kMaterialReserve | engine/sim/src/ai/ai_engine.hpp | derived from: the 28 t of wood, tools and bricks a donor kept in supply_source before, now named
+kStarterRun | engine/sim/src/ai/ai_engine.hpp | derived from: the 8 t of bricks a plantation costs in the original's data
+8 | engine/sim/src/ai/ai_engine.hpp | derived from: kStarterRun

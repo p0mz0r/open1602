@@ -1900,8 +1900,9 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
         return false;
     }
     if (starter) {
+        const City& from = m_world.cities()[first->source];  // ai-view: eigen: starters load in own cities only
         log(p, "colony starter: ship %u brings %u t of bricks to %u/%u from %u/%u", s.id, first->amount / kTon,
-            home.island, home.index, m_world.cities()[first->source].island, m_world.cities()[first->source].index);
+            home.island, home.index, from.island, from.index);
     }
     auto second = choose(&*first);
     // Food the city runs out of soon waits for no second ware from elsewhere: the ship sails home
