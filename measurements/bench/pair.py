@@ -11,4 +11,5 @@ def sh(ks,name):
     print(f"{name:14} n{len(ks)} coll {c(A)}->{c(B)} (gone {fx} new {nw}) res {S.mean(f(A,'residents')):.0f}->{S.mean(f(B,'residents')):.0f} {S.mean(d):+.0f} se {S.stdev(d)/len(d)**.5:.0f} peak {S.mean(f(A,'peak')):.0f}->{S.mean(f(B,'peak')):.0f} gold med {S.median(f(A,'gold')):.0f}->{S.median(f(B,'gold')):.0f} debt {sum(x<0 for x in f(A,'gold'))}->{sum(x<0 for x in f(B,'gold'))} none {sum(x==0 for x in f(A,'residents'))}->{sum(x==0 for x in f(B,'residents'))}")
 sh(A,'all')
 for c in sorted({r['character'] for r in A.values()}): sh([k for k in A if A[k]['character']==c],c)
-for s in('17','18','19','20'): sh([k for k in A if k[0]==s and A[k]['character']=='industrialist'],'  ind '+s)
+for s in sorted({k[0] for k in A if A[k]['character']=='industrialist'}, key=int):
+    sh([k for k in A if k[0]==s and A[k]['character']=='industrialist'],'  ind '+s)
