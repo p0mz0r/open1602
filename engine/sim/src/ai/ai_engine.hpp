@@ -446,6 +446,9 @@ private:
     std::vector<std::int32_t> m_sum;
 };
 
+/// A ship's strength for a job against a city or another ship: health and cannons.
+[[nodiscard]] std::uint32_t ship_strength(std::uint32_t health128, std::uint32_t cannons);
+
 class Engine {
 public:
     Engine(Simulation& sim, State& state);
@@ -772,6 +775,25 @@ public:
     /// Improved computers: the urgency of the most urgent ware `c` lacks that no supply ship brings
     /// it yet and that it can get (kNoUrgency for none); of `only` alone when given.
     [[nodiscard]] std::uint64_t supply_need(AiPlayer& p, const City& c, std::uint8_t only = 0);
+    /// Whether `p` plays the improved Industrialist.
+    [[nodiscard]] bool industrialist(const AiPlayer& p) const;
+    /// The Industrialist's: whether the people of `c` run out of `ware`, which they use, within
+    /// kHomeFirstMinutes. Building and raw materials never count.
+    [[nodiscard]] bool cargo_critical(const AiPlayer& p, const City& c, std::uint8_t ware) const;
+    /// Why a ware a city is critically short of (cargo_critical) does not reach it.
+    enum class CargoWait : std::uint8_t {
+        None,      ///< the city is not critically short of it
+        Sailing,   ///< a run brings it
+        Missing,   ///< no own city holds any and no partner sells it: it has to be made
+        Reserved,  ///< own cities hold some, but need it themselves
+        Booked,    ///< other runs load what is free
+        Capacity,  ///< cargo is free, no ship is
+        Danger,    ///< cargo and ships are free, none of these outguns a danger off the ports
+        Ready,     ///< the next run can take it
+        Aboard,    ///< only a ship without a run to the city has some, as one that turned from a danger
+    };
+    /// The Industrialist's diagnosis of `ware` for `to`; changes nothing.
+    [[nodiscard]] CargoWait cargo_wait(AiPlayer& p, const City& to, std::uint8_t ware);
     /// What a route stop still loads of a ware: its `amount` less what is `aboard`, nothing at a
     /// stop a one-way run has `passed`.
     [[nodiscard]] static std::uint32_t still_loads(std::uint32_t amount, std::uint32_t aboard, bool passed) noexcept;
@@ -1794,7 +1816,8 @@ private:
     void patrol_route(AiPlayer& p, Ship& s, std::uint16_t island);
     /// For an immediate pickup, report and require unbooked stock. Fleet and ascent forecasts
     /// still count an own supplier whose current surplus is already on order. A pickup of tools a
-    /// city is out of (tools_critical) falls back to runs of `min_run` = kEmergencyRun.
+    /// city is out of (tools_critical), and the Industrialist's of what a city's people run out of
+    /// (cargo_critical), falls back to runs of `min_run` = kEmergencyRun.
     std::optional<std::size_t> supply_source(AiPlayer& p, const City& to, std::uint8_t ware,
                                              std::uint32_t* pickup = nullptr, const Ship* ship = nullptr,
                                              const City* previous = nullptr, std::uint32_t min_run = kMinSupplyRun);
@@ -1864,6 +1887,19 @@ private:
     /// own_spare, for an improved computer's wood, tools and bricks less what the city needs itself.
     [[nodiscard]] std::uint32_t city_spare(AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t reserve,
                                            std::uint32_t min_run);
+    /// The Industrialist's: what an own city gives another that is critically short of consumer ware
+    /// `w` (cargo_critical): all beyond twice kSpareKeepMinutes of its own people's use, from
+    /// kEmergencyRun on; a home city that makes too little for itself gives nothing. `added`: with
+    /// that much more in its store.
+    [[nodiscard]] std::uint32_t relief_spare(const City& c, std::uint8_t w, bool home, std::uint32_t added = 0) const;
+    /// The Industrialist's strongest free ship, or guard with no danger by it, that outguns the
+    /// dangers by it and off `to` and is stronger than `than`; null for none.
+    [[nodiscard]] Ship* relief_ship(AiPlayer& p, const Ship& than, const City& to);
+    /// The Industrialist's: a supply ship that turned for a safe port (ships_midroute) hands what its
+    /// destination is critically short of to a relief_ship there.
+    void relay_cargo(AiPlayer& p);
+    /// Only the log: the changes of cargo_wait for each city with people.
+    void cargo_wait_logged(AiPlayer& p);
     /// Improved computers: the building materials ship `s` takes from `from` to `colony` on its way
     /// to fetch goods there, as entries to load; none for a colony with people, which gets its own runs.
     [[nodiscard]] std::vector<RouteEntry> colony_freight(AiPlayer& p, const Ship& s, const City& from,
@@ -2456,6 +2492,15 @@ private:
         std::uint32_t passes = 0;
     };
     std::vector<CartLogged> m_cart_logged;
+    /// cargo_wait of the Industrialist's cities as last logged (only the log).
+    struct CargoLogged {
+        PlayerId player = 0;
+        std::uint16_t island = 0;
+        std::uint8_t city = 0;
+        std::uint8_t ware = 0;
+        CargoWait wait = CargoWait::None;
+    };
+    std::vector<CargoLogged> m_cargo_logged;
     /// Player and city whose sealed beaches were logged (only the log).
     mutable std::vector<std::pair<PlayerId, std::uint32_t>> m_sealed_logged;
     /// fleet_defense's threats as last logged, per player and island (only the log): a line when the

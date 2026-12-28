@@ -127,12 +127,11 @@ std::uint32_t city_param(const City& c) {
     return std::uint32_t{c.island} << 8 | c.index;
 }
 
-/// A ship's strength for a job against a city: health and cannons.
+}  // namespace
+
 std::uint32_t ship_strength(std::uint32_t health128, std::uint32_t cannons) {
     return health128 / 16 + 2U * cannons;
 }
-
-}  // namespace
 
 // ---------------------------------------------------------------------------------------------
 // Armies

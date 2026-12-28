@@ -1,0 +1,28 @@
+# Emergency freight
+
+2026-12-28, on `43b41e2b`. **Status: built and unit tested, no games run.** Whether it lowers the collapses (bar: 9 of 64) is not measured. Improved Industrialist only; no new saved state, rule or constant. Code: `ai_logistics.cpp`.
+
+A good is **critical** for a city when its people use it and it lasts less than ten minutes (`cargo_critical`, the existing `kHomeFirstMinutes`). Building and raw materials never are.
+
+| Decision | Before | Industrialist now | Exceptions |
+|---|---|---|---|
+| Small free cargo | A donor with people kept 20 t and more, and a run needed 10 t beyond that: 15 to 29 t of alcohol could lie in a colony while the capital had none | With no full run to be had, a run from 3 t. The donor keeps 20 minutes of its own use, at least 5 t (`relief_spare`) | A home city that makes too little gives nothing |
+| Size of the run | At most half the holds per good | All free holds, still only up to what the city needs | Half while another own city is critical and nothing sails for it |
+| Way round for a second good | Skipped for urgent food only | Skipped for every critical good whose stock would not last | A supplier on the way, or stock that lasts |
+| Failed pickup | An empty ship on its way back counted as a delivery, except for food | Does not count for any critical good | |
+| Danger off a city that is not the home | The ship loaded, sailed and turned back | It does not load; the strongest free armed ship that outguns the danger goes (`relief_ship`) | A guard stays while a danger is near it; not for materials alone |
+| Cargo of a ship that turned back | Went home with the ship | Left at the safe port for a `relief_ship`, which takes it on (`relay_cargo`) | Not when nobody can go on, the way is clear again or the port would eat it |
+
+**Planned relays are not built.** They need more ship time for the same goods: 64 s against 42 s direct in the [fixture](food-and-freight.md#direct-trips-second-pickups-and-relays). The port relay above serves the case where the direct way is closed to the ship.
+
+**Diagnosis.** `cargo_wait` says why a critical good does not come: not made, needed where it lies, booked, no ship, danger, held up aboard, sailing or ready. With `O1602_AI_LOG=1` each change is a line `cargo: ware 14 for city 3/0: no ship`. Only the log uses it so far.
+
+**Tests.** `o1602_tests --no-data "Industrialist"`: six new cases with triggers, exceptions and the Settler (small runs also Trader and Aggressor) as control. The recorded freight fixtures are unchanged.
+
+## Left open
+
+- No game run: effect on collapses, residents, guards drawn off patrol and tick time unknown.
+- The fleet target still counts full runs only, and an idle ship too weak for a danger still stops the order of a new one.
+- When the most urgent city is closed off, the ship tries the home city next, not the third one.
+- The planner does not read `cargo_wait`: it may still build a farm for a good that only waits for a ship.
+- The picked ship is the one with the fewest cannons, not the nearest or largest.

@@ -4616,6 +4616,278 @@ TEST_CASE("ai: food shortage with booked surplus or loaded ships due") {
     }
 }
 
+namespace {
+
+/// A hungry capital in the south, the empty home in the west, food at the eastern port: the least a
+/// donor of nobody's food gives is 10 t beyond 5 t for every computer but the Industrialist.
+struct ReliefGame : FreightGame {
+    explicit ReliefGame(std::uint8_t character, unsigned home = 0, unsigned capital = 800)
+        : FreightGame(home, capital) {
+        p.strategy.character = character;
+        p.cities = 3;
+    }
+
+    /// Room for 400 t in every city; the simulation sets the Kontors' own when it starts.
+    void enlarge() {
+        for (const auto island : {std::uint16_t{1}, west, south}) {
+            at(island).capacity = 400 * sim::ai::kTon;
+        }
+    }
+
+    sim::City& at(std::uint16_t island) { return *world.city(island, 0); }
+
+    /// Armed ships of a player at war off the capital, out of reach of the other ports. One is
+    /// weaker than a healthy ship with 6 cannons, two are as strong.
+    void enemies_off_capital(unsigned count) {
+        for (unsigned i = 0; i < count; ++i) {
+            add_ship(kHuman, 28, 74 + i).cannons = 6;
+            world.ships().back().health = figures.get(kShipFigure)->ship.max_health / 2;
+        }
+        auto& diplomacy = world.diplomacy();
+        for (const auto [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
+            diplomacy.relation(a, b).peace = sim::Treaty::None;
+        }
+        REQUIRE(diplomacy.hostile(kComputer, kHuman));
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: an Industrialist's hungry city gets the last free tons, other characters' wait for a full run") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    // Tonnes the first run loads at the eastern port, 0 for none.
+    const auto loads = [&](std::uint8_t who, unsigned people, std::uint32_t stock, std::uint32_t held) {
+        ReliefGame g(who);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& donor = g.at(1);
+        donor.inhabitants = {people};
+        donor.goods[food] = stock * kTon;
+        g.at(g.south).goods[food] = held * kTon;
+        auto& ship = g.world.ships().front();
+        if (!engine.home_supply_route(g.p, ship, g.at(g.south))) {
+            return 0U;
+        }
+        return ship.route.stops[0].entries[1].amount / kTon;
+    };
+    CHECK(loads(character::kIndustrialist, 0, 9, 0) == 4);
+    CHECK(loads(character::kIndustrialist, 0, 7, 0) == 0);    // 2 t beyond the reserve are no run
+    CHECK(loads(character::kIndustrialist, 0, 9, 200) == 0);  // the city is well supplied
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor}) {
+        CHECK(loads(other, 0, 9, 0) == 0);
+        CHECK(loads(other, 20, 25, 0) == 0);
+    }
+    // A small town keeps what it eats, not a flat 20 t; a larger one keeps all it has.
+    const auto small = loads(character::kIndustrialist, 20, 25, 0);
+    CHECK(small >= 15);
+    CHECK(small <= 20);
+    CHECK(loads(character::kIndustrialist, 400, 25, 0) == 0);
+}
+
+TEST_CASE("ai: an Industrialist's emergency run fills the ship unless another city is short too") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    const auto loads = [&](std::uint8_t who, unsigned home) {
+        ReliefGame g(who, home, 1500);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        g.at(1).goods[food] = 300 * kTon;
+        auto& ship = g.world.ships().front();
+        REQUIRE(ship.cargo.size() == 4);
+        REQUIRE(engine.home_supply_route(g.p, ship, g.at(g.south)));
+        return ship.route.stops[0].entries[1].amount / kTon;
+    };
+    CHECK(loads(character::kSettler, 0) == 100);  // half of the holds
+    CHECK(loads(character::kIndustrialist, 0) > 150);
+    CHECK(loads(character::kIndustrialist, 100) == 100);  // home is hungry as well
+}
+
+TEST_CASE("ai: the Industrialist tells cargo that waits from goods nobody makes") {
+    using namespace sim::ai;
+    using Wait = Engine::CargoWait;
+    constexpr auto food = assets::ware::kFood;
+    ReliefGame g(character::kIndustrialist);
+    g.add_ship(kComputer, 29, 40).cannons = 6;
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    auto& capital = g.at(g.south);
+    auto& donor = g.at(1);
+    const auto wait = [&] { return engine.cargo_wait(g.p, capital, food); };
+    CHECK(wait() == Wait::Missing);
+    donor.goods[food] = 7 * kTon;
+    CHECK(wait() == Wait::Reserved);
+    donor.goods[food] = 25 * kTon;
+    CHECK(wait() == Wait::Ready);
+    for (auto& ship : g.world.ships()) {
+        ship.repairing = true;
+    }
+    CHECK(wait() == Wait::Capacity);
+    for (auto& ship : g.world.ships()) {
+        ship.repairing = false;
+    }
+    REQUIRE(engine.home_supply_route(g.p, g.world.ships().front(), capital));
+    CHECK(wait() == Wait::Sailing);
+    // The same run for the home city books what the capital waits for.
+    auto& route = g.world.ships().front().route;
+    route.stops[1].target = sim::Target::city_of(g.west, 0);
+    CHECK(wait() == Wait::Booked);
+    route.active = false;
+    for (auto& ship : g.world.ships()) {
+        ship.health = g.figures.get(kShipFigure)->ship.max_health;
+    }
+    g.enemies_off_capital(2);
+    CHECK(wait() == Wait::Danger);
+    donor.goods[food] = 0;
+    g.world.ships().front().cargo[0] = {food, 20 * kTon};
+    CHECK(wait() == Wait::Aboard);
+    capital.goods[food] = 300 * kTon;
+    CHECK(wait() == Wait::None);
+    capital.goods[food] = 0;
+    g.p.strategy.character = character::kSettler;
+    CHECK(wait() == Wait::None);
+}
+
+TEST_CASE("ai: an Industrialist's armed ship carries the food past a danger an unarmed one waits for") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    // Which ships sail for the capital after one look: the unarmed, the armed one.
+    const auto sails = [&](std::uint8_t who, unsigned enemies, bool hungry) {
+        ReliefGame g(who);
+        g.add_ship(kComputer, 88, 40).cannons = 6;
+        for (auto& ship : g.world.ships()) {
+            ship.health = g.figures.get(kShipFigure)->ship.max_health;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        g.at(1).goods[food] = 85 * kTon;
+        g.at(g.south).goods[food] = (hungry ? 0U : 390U) * kTon;
+        if (enemies != 0) {
+            g.enemies_off_capital(enemies);
+        }
+        engine.logistics_for(g.p);
+        const auto bound = [&](const sim::Ship& ship) {
+            return ship.route.active && ship.route.stops[1].target == sim::Target::city_of(g.south, 0);
+        };
+        return std::pair{bound(g.world.ships()[0]), bound(g.world.ships()[1])};
+    };
+    CHECK((sails(character::kIndustrialist, 1, true) == std::pair{false, true}));
+    CHECK((sails(character::kIndustrialist, 0, true) == std::pair{true, false}));    // no danger
+    CHECK((sails(character::kIndustrialist, 2, true) == std::pair{false, false}));   // outgunned
+    CHECK((sails(character::kIndustrialist, 1, false) == std::pair{false, false}));  // not short
+    CHECK((sails(character::kSettler, 1, true) == std::pair{true, false}));          // sails and turns
+}
+
+TEST_CASE("ai: an Industrialist's ship that turned from a danger hands its cargo to an armed one") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    struct Result {
+        std::uint32_t aboard = 0;  // still on the first ship, t
+        std::uint32_t stored = 0;  // at the port it lies at
+        bool onward = false;       // an armed ship loads it there for the capital
+        bool operator==(const Result&) const = default;
+    };
+    const auto relay = [&](std::uint8_t who, unsigned enemies, unsigned people) {
+        ReliefGame g(who, people);
+        g.add_ship(kComputer, 29, 38).cannons = 6;
+        for (auto& ship : g.world.ships()) {
+            ship.health = g.figures.get(kShipFigure)->ship.max_health;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        // As ships_midroute leaves it: at the western port, its run to the capital off, held there.
+        auto& turned = g.world.ships()[0];
+        turned.x = 25;
+        turned.y = 40;
+        REQUIRE(engine.ship_at_city_for(turned, g.at(g.west)));
+        turned.cargo[0] = {food, 30 * kTon};
+        turned.route.stops[0].target = sim::Target::city_of(1, 0);
+        turned.route.stops[0].entries[1] = {food, false, 30 * kTon};
+        turned.route.stops[1].target = sim::Target::city_of(g.south, 0);
+        turned.route.stops[1].entries[0] = {food, true, 50 * kTon};
+        g.p.ships.emplace_back();
+        g.p.ships.back().id = turned.id;
+        g.p.ships.back().cooldown = 10;
+        if (enemies != 0) {
+            g.enemies_off_capital(enemies);
+        }
+        engine.logistics_for(g.p);
+        const auto& strong = g.world.ships()[1].route;
+        return Result{g.world.ships()[0].load(food) / kTon, g.at(g.west).stock(food) / kTon,
+                      strong.active && strong.stops[0].target == sim::Target::city_of(g.west, 0) &&
+                          strong.stops[1].target == sim::Target::city_of(g.south, 0) &&
+                          strong.stops[0].entries[1].amount == 25 * kTon};
+    };
+    CHECK((relay(character::kIndustrialist, 1, 0) == Result{0, 30, true}));
+    CHECK((relay(character::kIndustrialist, 2, 0) == Result{30, 0, false}));    // nobody can go on
+    CHECK((relay(character::kIndustrialist, 0, 0) == Result{30, 0, false}));    // the way is clear
+    CHECK((relay(character::kIndustrialist, 1, 800) == Result{30, 0, false}));  // the port would eat it
+    CHECK((relay(character::kSettler, 1, 0) == Result{30, 0, false}));
+}
+
+TEST_CASE("ai: an Industrialist's urgent cloth sails direct, and an empty ship brings none") {
+    using namespace sim::ai;
+    constexpr auto cloth = assets::ware::kCloth;
+    const auto game = [&](std::uint8_t who) {
+        ReliefGame g(who, 0, 100);
+        assets::ResidentClass people;
+        people.needs.push_back({cloth, 20});
+        g.buildings.set_resident_classes({people});
+        for (const auto island : {std::uint16_t{1}, g.west, g.south}) {
+            g.at(island).ensure_ware(cloth);
+            g.at(island).ensure_ware(g.buildings.materials().tools);
+        }
+        g.at(1).goods[cloth] = 45 * kTon;
+        return g;
+    };
+    // Whether the run for the capital's cloth also calls at the western port for tools.
+    const auto detour = [&](std::uint8_t who, std::uint32_t held) {
+        auto g = game(who);
+        g.p.home_island = g.south;
+        g.at(g.west).goods[g.buildings.materials().tools] = 60 * kTon;
+        g.at(g.south).goods[g.buildings.materials().tools] = 9 * kTon;
+        g.at(g.south).goods[cloth] = held * kTon;
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& ship = g.world.ships().front();
+        REQUIRE(engine.home_supply_route(g.p, ship, g.at(g.south)));
+        REQUIRE(ship.route.stops[0].entries[1].ware == cloth);
+        return ship.route.stops[1].target == sim::Target::city_of(g.west, 0);
+    };
+    CHECK(detour(character::kSettler, 0));
+    CHECK(!detour(character::kIndustrialist, 0));
+    CHECK(detour(character::kIndustrialist, 9));  // lasts through the way round
+
+    // A ship whose pickup failed heads for the capital with nothing aboard.
+    for (const auto who : {character::kIndustrialist, character::kSettler}) {
+        auto g = game(who);
+        g.add_ship(kComputer, 88, 40);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& empty = g.world.ships().front();
+        REQUIRE(engine.home_supply_route(g.p, empty, g.at(g.south)));
+        CHECK(engine.supply_need(g.p, g.at(g.south), cloth) != 0);
+        empty.route.current = 1;
+        CHECK((engine.supply_need(g.p, g.at(g.south), cloth) == 0) == (who == character::kIndustrialist));
+        empty.cargo[0] = {cloth, 20 * kTon};
+        CHECK(engine.supply_need(g.p, g.at(g.south), cloth) != 0);
+    }
+}
+
 TEST_CASE("ai: the computer switches its workshops by their switch first, as the original") {
     // A toolsmith and a weaving mill, both out of raw material for five cycles (Maxnorohst 5).
     Game g;
