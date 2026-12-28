@@ -511,7 +511,7 @@ std::uint32_t city_development(const City& city) noexcept {
 }
 
 std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::uint32_t extra, std::uint64_t now_ms,
-                             bool trade, bool tribute) const {
+                             bool trade, bool tribute, bool territory) const {
     if (a >= m_count || b >= m_count) {
         return 0;
     }
@@ -593,7 +593,7 @@ std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::ui
             // in the original and the History Edition.
             // Open1602: an ally's cities and troops are welcome (it shares the islands and comes to help).
             const bool ally = allied(a, b);
-            if (b_city && small(c) && (cities_a <= 2 || empty) && !ally) {
+            if (b_city && small(c) && (cities_a <= 2 || empty) && !ally && territory) {
                 settle_penalty = 200;
             }
             const bool b_troops = (seen & kBTroops) != 0;
