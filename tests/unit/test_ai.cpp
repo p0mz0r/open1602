@@ -3697,6 +3697,70 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
     CHECK(taken(kInd, What::Market, false, true) == 1);
 }
 
+TEST_CASE("ai: a workshop's last search takes a poor site before the Industrialist's reserved centre") {
+    using namespace sim::ai;
+    // The road below the plot, and with `poor_road` one between two shipyards, where every site scores below 0.
+    const auto on_plot = [](std::uint8_t character, bool poor_road, bool last_try) {
+        LongCity g;
+        auto& yard = *g.buildings.by_id(20990);
+        yard.prod_kind = assets::prod::kShipyard;
+        g.buildings.by_id(20809)->ware = 1;
+        place_working(g, 20809, 17, 60);
+        for (int x = 14; x <= 27; ++x) {
+            g.place(20411, x, 54);
+        }
+        place_working(g, 20990, 24, 50);
+        place_working(g, 20990, 24, 57);
+        place_working(g, 20803, 20, 60);
+        g.world.city(0, 0)->inhabitants = {10};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        if (last_try) {
+            p.plans[0].slots[kSlotTobaccoGoods].fail_level = kNoSiteLevel - 1;
+            p.plans[0].slots[kSlotTobaccoGoods].attempts = 1;
+        }
+        if (character == character::kIndustrialist) {
+            const auto areas = SupplyTest::areas(engine, p);
+            REQUIRE(areas.size() == 2);
+            CHECK(areas[0].x0 == 13);
+            CHECK(areas[1].x1 == 20);
+            CHECK(areas[0].y0 == 48);
+            CHECK(areas[0].y1 == 53);
+        }
+        // Only the side above the first road is free: the market's own side would score.
+        for (int x = 13; x <= 20; ++x) {
+            g.place(20411, x, 55);
+        }
+        p.segments = {{14, 54, 19, 54, 1, 0, 0, 5, false}};
+        if (poor_road) {
+            p.segments.push_back({23, 54, 26, 54, 1, 0, 0, 3, false});
+        }
+        p.stack = {kTobaccoGoods};
+        p.search.slot = kSlotTobaccoGoods;
+        p.search.building = 20701;
+        p.search.x = p.search.ref_x = 19;
+        p.search.y = p.search.ref_y = 54;
+        p.search.remaining = 5;
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kTobaccoGoods; ++i) {
+            engine.tick(50);
+        }
+        const Search& f = p.search;
+        return f.best <= 0 ? -1 : f.best_x0 <= 20 && f.best_x1 >= 13 && f.best_y0 <= 53 && f.best_y1 >= 48 ? 1 : 0;
+    };
+    constexpr auto kInd = character::kIndustrialist;
+    CHECK(on_plot(kInd, true, false) == -1);  // roads first
+    CHECK(on_plot(kInd, true, true) == 0);
+    CHECK(on_plot(kInd, false, true) == 1);  // no other site: before the slot is given up
+    CHECK(on_plot(character::kSettler, true, true) == 1);
+}
+
 TEST_CASE("ai: the Industrialist leaves one side of a block of houses open") {
     using namespace sim::ai;
     for (const auto character : {character::kIndustrialist, character::kSettler}) {
