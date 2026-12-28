@@ -1797,9 +1797,9 @@ void Engine::task_roads(AiPlayer& p) {
     }
     // Open1602: roads of the town style's length, so that towns have blocks of different sizes.
     // The Industrialist's lie seven tiles apart: blocks of 3 x 3 houses with a road on every side.
-    const bool planned = plans_districts(p);
-    const std::int32_t block = classic() || planned ? 7 : town_style_of(p).block;
-    // Its roads stop before the plots of its public buildings.
+    const std::int32_t block = classic() || plans_districts(p) ? 7 : town_style_of(p).block;
+    // Its roads stop before the plots of its public buildings, from the first plot on.
+    const bool planned = !service_areas(p).empty();
     const auto clear_run = [&](std::int32_t x, std::int32_t y, std::uint8_t dir) {
         std::int32_t n = free_run(p.island, p.city, x, y, dir);
         if (planned && n != 0) {
@@ -2321,7 +2321,19 @@ bool Engine::made_elsewhere(const AiPlayer& p, const City& c, std::uint8_t ware)
             spare += made > used ? made - used : 0U;
         }
     }
-    return spare >= demand_ahead(c, ware);
+    if (spare < demand_ahead(c, ware)) {
+        return false;
+    }
+    // A full store and a surplus overseas prove no route: the stock may be old and the ships gone.
+    // Over the last hour own ships must have landed all the inhabitants asked for, less what they
+    // took away, with a landing in each half of it so that one big load does not pass for a route.
+    const FlowTotals hour = c.ledger.totals(ware, GoodsLedger::kMinutes);
+    const FlowTotals half = c.ledger.totals(ware, GoodsLedger::kMinutes / 2);
+    const std::uint64_t landed = hour.of(GoodsFlow::ShippedIn);
+    const std::uint64_t lately = half.of(GoodsFlow::ShippedIn);
+    return hour.minutes == GoodsLedger::kMinutes && lately != 0 && landed > lately &&
+           landed >= hour.of(GoodsFlow::ShippedOut) +
+                         std::max<std::uint64_t>(hour.of(GoodsFlow::Demand), std::uint64_t{use} * hour.minutes);
 }
 
 bool Engine::reclaim_industry(AiPlayer& p, const City& c, CityPlan& r, const Tile& t, std::int32_t x, std::int32_t y) {

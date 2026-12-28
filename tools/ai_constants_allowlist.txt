@@ -237,3 +237,6 @@ kFullGrain | engine/sim/src/ai/ai_sites.cpp | derived from: the 12 tiles around 
 kFullPlantation | engine/sim/src/ai/ai_sites.cpp | derived from: the 28 tiles around a plantation in its reach less two for the road (the player's 26 fields)
 26 | engine/sim/src/ai/ai_sites.cpp | derived from: kFullPlantation
 32 | engine/sim/src/ai/ai_sites.cpp | derived from: the weight of a raw producer near a workshop and of a house in reach of a public building, now also of a field in FieldFit
+kCoreDistance | engine/sim/src/ai/ai_sites.cpp | derived from: a block of roads and houses (7 to 10 tiles, TownStyle::block) between the market and the centre; right beside the market the first 24 houses stood a third further out (test_ai.cpp)
+10 | engine/sim/src/ai/ai_sites.cpp | derived from: kCoreDistance
+kCloseRoom | engine/sim/src/ai/ai_sites.cpp | derived from: the 6 tiles a house of the closest town style takes (town_style, TownStyle::room)

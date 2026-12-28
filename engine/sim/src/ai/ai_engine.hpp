@@ -2612,8 +2612,19 @@ private:
     /// cathedral), the bath house and the theatre, and corners of 5 x 6 for the small ones. Only a
     /// preference of the searches: where the land allows no plot there is none, and a house takes
     /// reserved ground once no other is left. Found from the map alone, so nothing of it is saved.
+    /// From its first chapel to its first full district it keeps the core alone (`mature` false): roads
+    /// and houses go round it, while the spacing of roads and the open blocks wait for plans_districts().
     const std::vector<ServiceArea>& service_areas(AiPlayer& p);
+    [[nodiscard]] std::vector<ServiceArea> plan_services(const AiPlayer& p, TilePos centre, bool mature) const;
     [[nodiscard]] bool on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
+    /// Whether no other building may stand on these tiles yet: they are reserved, and more roads may
+    /// still open the search's slot another site. Its last search before it is given up may take them.
+    [[nodiscard]] bool keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1,
+                                          std::int32_t y1);
+    /// The score of a house, workshop or farm site: nothing where keeps_for_services() holds, and the
+    /// least of all on reserved ground otherwise, or where a farm's `reach` takes it for its fields.
+    [[nodiscard]] std::int32_t spare_service_land(AiPlayer& p, std::int32_t score, std::int32_t x0, std::int32_t y0,
+                                                  std::int32_t x1, std::int32_t y1, std::int32_t reach = 0);
     /// Whether a house at (x, y) would shut itself, a house beside it or a free lot beside it off
     /// from every tile people walk on: the middle of a block of 3 x 3 lots keeps one side open.
     [[nodiscard]] bool shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const;
@@ -2625,7 +2636,8 @@ private:
     /// The sweep's look at a public building: pulled down once every house it serves spares it.
     bool drop_replaced_service(AiPlayer& p, const City& c, CityPlan& r, const Tile& t, std::int32_t x, std::int32_t y);
     /// Whether the Industrialist's other cities make enough of consumer good `ware` beyond their own
-    /// use for its capital `c`, and `c` has kFoodAheadMinutes of its use in store.
+    /// use for its capital `c`, `c` has kFoodAheadMinutes of its use in store, and by its goods
+    /// ledger own ships kept landing all it uses through the last hour.
     [[nodiscard]] bool made_elsewhere(const AiPlayer& p, const City& c, std::uint8_t ware) const;
     /// The sweep's look at a producer on the capital's house land: pulled down for houses once no
     /// other site is left and the good demonstrably comes from the other cities.
@@ -2653,6 +2665,7 @@ private:
         bool land_seeded = false;
         LandUse land;
         std::uint64_t areas_revision = 0;
+        bool areas_mature = false;
         std::vector<ServiceArea> areas;
         /// for_city_tiles(): per block its revision when looked through and whether it holds a tile
         /// of the city.

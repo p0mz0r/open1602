@@ -64,6 +64,11 @@ constexpr std::int32_t kCoreDepth = 4;
 constexpr std::int32_t kCoreWidth = 6;
 constexpr std::int32_t kCornerDepth = 5;
 constexpr std::int32_t kCorners = 4;
+/// Open1602, plan_services(): tiles from the market's middle to the centre plot's. The lots between
+/// are the founding town's first houses; right beside the market the plot pushed them a third further out.
+constexpr std::int32_t kCoreDistance = 10;
+/// Open1602, plan_services(): the tiles a house takes in the closest town, its share of the roads included.
+constexpr std::int32_t kCloseRoom = 6;
 /// Open1602, FieldFit: the fields of a full farm in the player's towns, one tile of a grain farm's
 /// belt and two of a plantation's left for the road.
 constexpr std::int32_t kFullGrain = 11;
@@ -732,7 +737,7 @@ bool Engine::plans_districts(const AiPlayer& p) const {
 
 const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
     static const std::vector<ServiceArea> none;
-    const City* c = plans_districts(p) ? current_city(p) : nullptr;
+    const City* c = industrialist(p) ? current_city(p) : nullptr;
     if (c == nullptr || !c->warehouse_x || !c->warehouse_y) {
         return none;
     }
@@ -740,31 +745,48 @@ const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
     if (c != growth_capital(p)) {
         return none;
     }
-    const TownZone& zone = town_zone(p);
     CityScans& known = city_scans(p.island, p.city);
     const std::uint64_t revision = island_revision(p.island);
-    if (known.areas_revision == revision) {
+    const bool mature = plans_districts(p);
+    if (known.areas_revision == revision && known.areas_mature == mature) {
         return known.areas;
     }
     known.areas_revision = revision;
-    std::vector<ServiceArea>& areas = known.areas;
-    areas.clear();
-    // About the district that grows now, or the first market where no zone could be planned.
-    TilePos centre{zone.cx, zone.cy};
-    if (!zone.valid) {
-        std::int32_t nearest = std::numeric_limits<std::int32_t>::max();
-        for (const Catchment& m :
-             own_circles(p, [](const assets::BuildingType& b) { return b.prod_kind == prod::kMarket; })) {
-            const std::int32_t d = std::abs(m.centre.x - *c->warehouse_x) + std::abs(m.centre.y - *c->warehouse_y);
-            if (d < nearest) {
-                nearest = d;
-                centre = m.centre;
-            }
+    known.areas_mature = mature;
+    const std::vector<ServiceArea> before = std::exchange(known.areas, {});
+    // About the market built first, in the order of the production records, until its services stand:
+    // the one nearest the Kontor changed with every market built closer to it, and the plot with it.
+    // Kept from the first chapel on. Kept from the founding, the plot took the first houses' ground
+    // and the chapel came later (docs/industrialist/town-plan.md).
+    const auto markets = own_circles(p, [](const assets::BuildingType& b) { return b.prod_kind == prod::kMarket; });
+    const auto chapels = own_circles(p, [](const assets::BuildingType& b) {
+        return (service_of(b) & (house_service::kKapelle | house_service::kKirche)) != 0;
+    });
+    if (!markets.empty() && (mature || !chapels.empty())) {
+        known.areas = plan_services(p, markets.front().centre, mature);
+    }
+    const auto has_core = [&] {
+        return std::ranges::any_of(known.areas,
+                                   [](const ServiceArea& a) { return (a.services & house_service::kKirche) != 0; });
+    };
+    if (const TownZone& zone = town_zone(p); mature && zone.valid && !has_core()) {
+        known.areas = plan_services(p, {zone.cx, zone.cy}, mature);
+    }
+    const auto same = [](const ServiceArea& a, const ServiceArea& b) { return a.x0 == b.x0 && a.y0 == b.y0; };
+    if (!std::ranges::equal(before, known.areas, same)) {
+        for (const ServiceArea& a : known.areas) {
+            log(p, "city %u/%u: keeps %d,%d to %d,%d for services %llx", c->island, c->index, a.x0, a.y0, a.x1, a.y1,
+                static_cast<unsigned long long>(a.services));
         }
-        if (nearest == std::numeric_limits<std::int32_t>::max()) {
-            return areas;
+        if (known.areas.empty()) {
+            log(p, "city %u/%u: keeps no ground for services", c->island, c->index);
         }
     }
+    return known.areas;
+}
+
+std::vector<ServiceArea> Engine::plan_services(const AiPlayer& p, TilePos centre, bool mature) const {
+    std::vector<ServiceArea> areas;
     namespace hs = house_service;
     assets::ServiceBits have = 0;
     std::vector<std::uint32_t> ids;
@@ -787,9 +809,12 @@ const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
     if (m_sim.rules().fires != Outbreaks::Off) {
         small.push_back(hs::kBrunnen);
     }
+    // A young town keeps the centre alone: corners too spread its first houses over more markets.
     const auto corners =
-        std::min<std::int32_t>(kCorners, static_cast<std::int32_t>(std::ranges::count_if(
-                                             small, [&](const assets::ServiceBits bit) { return (have & bit) == 0; })));
+        mature ? std::min<std::int32_t>(kCorners,
+                                        static_cast<std::int32_t>(std::ranges::count_if(
+                                            small, [&](const assets::ServiceBits bit) { return (have & bit) == 0; })))
+               : 0;
     if ((have & core) == core && corners == 0) {
         return areas;
     }
@@ -804,12 +829,17 @@ const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
         return static_cast<std::size_t>(y - centre.y + span) * static_cast<std::size_t>(side) +
                static_cast<std::size_t>(x - centre.x + span);
     };
+    std::int32_t town = 0;  // land for the town, built on or not, so that its growth does not change it
     for (std::int32_t y = centre.y - span; y <= centre.y + span; ++y) {
         for (std::int32_t x = centre.x - span; x <= centre.x + span; ++x) {
             const Tile t = tile(p.island, x, y);
             if (!t.valid() || t.city != p.city) {
                 continue;
             }
+            town += t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRoad ||
+                            t.kind == kind::kSquare || t.kind == kind::kBuilding
+                        ? 1
+                        : 0;
             if (t.prod >= prod::kPublicFirst && t.prod <= prod::kPublicLast) {
                 stands[at(x, y)] = service_of(*t.type);
             } else if (t.kind == kind::kGround || t.kind == kind::kForest) {
@@ -817,6 +847,10 @@ const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
                     std::ranges::none_of(work, [&](const Catchment& a) { return in_circle(a, x, y); }) ? 1 : 0;
             }
         }
+    }
+    // Cramped land keeps nothing: a first district of houses comes before the centre.
+    if (town < static_cast<std::int32_t>(kDistrictHouses) * kCloseRoom + 2 * kCoreDepth * kCoreWidth) {
+        return areas;
     }
     // The nearest plot of w x h to (ax, ay), given in half tiles; one that already holds some of its
     // services before an empty one, and with `corner` one off both axes of that rectangle.
@@ -835,6 +869,7 @@ const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
                 const bool beside = (a.x0 <= from.x1 && a.x1 >= from.x0) || (a.y0 <= from.y1 && a.y1 >= from.y0);
                 const std::int32_t away = std::abs(a.x0 + a.x1 - from.x0 - from.x1) +
                                           std::abs(a.y0 + a.y1 - from.y0 - from.y1) + (corner && beside ? span : 0);
+                const std::int32_t off = corner ? away : std::abs(away - 2 * kCoreDistance);
                 if (away > 4 * kZoneMinRadius + (corner ? span : 0)) {
                     continue;
                 }
@@ -847,7 +882,7 @@ const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
                         fits = own || open[at(tx, ty)] != 0;
                     }
                 }
-                const std::int32_t score = 4 * held - away;
+                const std::int32_t score = 4 * held - off;
                 if (fits && (!best || score > best->first)) {
                     best = std::pair{score, a};
                 }
@@ -894,6 +929,24 @@ const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
 
 bool Engine::on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
     return std::ranges::any_of(service_areas(p), [&](const ServiceArea& a) { return a.overlaps(x0, y0, x1, y1); });
+}
+
+bool Engine::keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
+    if (!on_service_land(p, x0, y0, x1, y1)) {
+        return false;
+    }
+    // Every failed search lays more roads first; only the one before the slot is given up may take it.
+    const CityPlan* r = current_plan(p);
+    const SlotState* s = r != nullptr && p.search.slot < r->slots.size() ? &r->slots[p.search.slot] : nullptr;
+    return s != nullptr && s->fail_level < kNoSiteLevel && (s->fail_level + 1 < kNoSiteLevel || s->attempts == 0);
+}
+
+std::int32_t Engine::spare_service_land(AiPlayer& p, std::int32_t score, std::int32_t x0, std::int32_t y0,
+                                        std::int32_t x1, std::int32_t y1, std::int32_t reach) {
+    if (score <= 0 || !on_service_land(p, x0 - reach, y0 - reach, x1 + reach, y1 + reach)) {
+        return score;
+    }
+    return keeps_for_services(p, x0, y0, x1, y1) ? 0 : 1;
 }
 
 bool Engine::shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const {
@@ -1191,9 +1244,7 @@ bool Engine::search_houses(AiPlayer& p) {
             if (out <= 0) {
                 score = protect_fields(zone, c, 0, score);
             }
-            if (score > 0 && on_service_land(p, c.x0, c.y0, c.x1, c.y1)) {
-                score = 1;  // only where no other site is left
-            }
+            score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1);
             tally_site(p, true, acc.market, score);
             if (acc.market && score > s.best) {
                 s.best = score;
@@ -1271,9 +1322,7 @@ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
                 score = any_site(score);
             }
             score = protect_fields(zone, c, 0, score);
-            if (score > 0 && on_service_land(p, c.x0, c.y0, c.x1, c.y1)) {
-                score = 1;
-            }
+            score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1);
             tally_site(p, acc.road, acc.market, score);
             if (acc.market && acc.road && score > s.best) {
                 s.best = score;
@@ -1306,7 +1355,7 @@ bool Engine::search_stonemason(AiPlayer& p) {
         bool any = false;
         for (const std::int32_t side : {0, -1}) {
             Site c = gen_double_row(g, s.x, s.y, side);
-            if (!can_place(p, *b, c.x0, c.y0, c.w(), c.h())) {
+            if (!can_place(p, *b, c.x0, c.y0, c.w(), c.h()) || keeps_for_services(p, c.x0, c.y0, c.x1, c.y1)) {
                 continue;
             }
             any = true;
@@ -1516,9 +1565,7 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
                 std::int32_t score = protect_fields(
                     zone, c, b->radius,
                     outside_zone(zone, margin, c, away_from_town(parity_penalty(acc.score, parity, 4), acc.extra)));
-                if (score > 0 && on_service_land(p, c.x0, c.y0, c.x1, c.y1)) {
-                    score = 1;
-                }
+                score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1, b->radius);
                 const bool enough = woodcutter
                                         ? acc.count >= (sparse ? kSparseWoodTrees : 10)
                                         : acc.count >= (sparse_farm ? kSparseFarmFields : farm_rule(false).fields);
@@ -1590,9 +1637,7 @@ bool Engine::search_grain(AiPlayer& p) {
                 protect_fields(zone, c, b->radius,
                                outside_zone(zone, margin, c,
                                             away_from_town((parity & 1) != 0 ? acc.score - 32 : acc.score, acc.extra)));
-            if (score > 0 && on_service_land(p, c.x0, c.y0, c.x1, c.y1)) {
-                score = 1;
-            }
+            score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1, b->radius);
             if (acc.count >= farm_rule(true).fields && acc.road && acc.market && score > s.best &&
                 (!rivals() || cart_reaches(p, c.x0, c.y0, c.x1, c.y1, stub_road(c))) &&
                 farm_room(p, *b, c.x0, c.y0, c.x1, c.y1)) {
@@ -1626,7 +1671,7 @@ bool Engine::search_hunter(AiPlayer& p) {
     const auto& spots = island_of(p.island).deer_spots;
     for (const std::int32_t side : {0, -1}) {
         Site c = gen_single(g, s.x, s.y, side);
-        if (!can_place(p, *b, c.x0, c.y0, 1, 1)) {
+        if (!can_place(p, *b, c.x0, c.y0, 1, 1) || keeps_for_services(p, c.x0, c.y0, c.x0, c.y0)) {
             continue;
         }
         Acc acc;
@@ -1691,7 +1736,8 @@ bool Engine::search_market(AiPlayer& p) {
         bool any = false;
         for (const std::int32_t side : {0, 1, -1, -2}) {
             Site c = gen_sized(g, s.x, s.y, side, 4, 3, s.remaining);
-            if (c.x0 > c.x1 || !can_place(p, *b, c.x0, c.y0, c.w(), c.h())) {
+            if (c.x0 > c.x1 || !can_place(p, *b, c.x0, c.y0, c.w(), c.h()) ||
+                keeps_for_services(p, c.x0, c.y0, c.x1, c.y1)) {
                 continue;
             }
             any = true;
@@ -1800,7 +1846,8 @@ bool Engine::search_claim(AiPlayer& p) {
         bool any = false;
         for (const std::int32_t side : {0, 1, -1, -2}) {
             Site c = gen_sized(g, s.x, s.y, side, 4, 3, s.remaining);
-            if (c.x0 > c.x1 || !can_place(p, *b, c.x0, c.y0, c.w(), c.h())) {
+            if (c.x0 > c.x1 || !can_place(p, *b, c.x0, c.y0, c.w(), c.h()) ||
+                keeps_for_services(p, c.x0, c.y0, c.x1, c.y1)) {
                 continue;
             }
             any = true;
@@ -2130,7 +2177,8 @@ bool Engine::search_military(AiPlayer& p) {
         for (const std::int32_t side : {0, 1, -1, -2}) {
             Site c = gen_sized(g, s.x, s.y, side, static_cast<std::int32_t>(b->size_x),
                                static_cast<std::int32_t>(b->size_y), s.remaining);
-            if (c.x0 > c.x1 || !can_place(p, *b, c.x0, c.y0, c.w(), c.h())) {
+            if (c.x0 > c.x1 || !can_place(p, *b, c.x0, c.y0, c.w(), c.h()) ||
+                keeps_for_services(p, c.x0, c.y0, c.x1, c.y1)) {
                 continue;
             }
             any = true;
@@ -3054,7 +3102,8 @@ bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t targ
             for (const auto& [w, h] : {std::pair{bw, bh}, std::pair{bh, bw}}) {
                 for (const auto& [x0, y0] : sites_beside(x, y, w, h)) {
                     const std::int32_t d = tile_distance(x0 + w / 2 - target_x, y0 + h / 2 - target_y);
-                    if (d >= best || !can_place(p, *b, x0, y0, w, h) || walk.crosses(i, x0, y0, w, h)) {
+                    if (d >= best || !can_place(p, *b, x0, y0, w, h) ||
+                        keeps_for_services(p, x0, y0, x0 + w - 1, y0 + h - 1) || walk.crosses(i, x0, y0, w, h)) {
                         continue;
                     }
                     best = d;
@@ -3146,9 +3195,7 @@ bool Engine::farm_by_path(AiPlayer& p, const assets::BuildingType& b, bool grain
             acc.score += taken != nullptr ? fit.score() : 0;
             const auto candidate = outside_zone(zone, margin, c, away_from_town(acc.score, acc.extra));
             auto score = acc.market && acc.count >= rule.fields ? protect_fields(zone, c, b.radius, candidate) : 0;
-            if (score > 0 && on_service_land(p, c.x0, c.y0, c.x1, c.y1)) {
-                score = 1;
-            }
+            score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1, b.radius);
             if (score > best && (!rivals() || cart_reaches(p, c.x0, c.y0, c.x1, c.y1, walk.road_to(i))) &&
                 farm_room(p, b, c.x0, c.y0, c.x1, c.y1)) {
                 best = score;
