@@ -1511,6 +1511,14 @@ private:
     [[nodiscard]] std::uint32_t planned_use(const AiPlayer& p, const City& c, std::uint8_t w) const;
     /// What ships and traders reliably bring of `w`, 1/32 t a minute (the lower of two averages).
     [[nodiscard]] static std::uint64_t reliable_imports(const City& c, std::uint8_t w);
+    /// The stock of `w` the city's rise waits for while production, reliable imports and the stock do
+    /// not carry the next one; 0 when they do.
+    [[nodiscard]] std::uint32_t rise_gap(const City& c, std::uint8_t w) const;
+    /// The wares with a rise_gap that hold the rise: food, and goods a class is not content without.
+    [[nodiscard]] std::vector<std::uint8_t> rise_lacks(const City& c) const;
+    /// What ships and bids fill an Industrialist's paused city up to with `w` while it holds the rise
+    /// and the gold lasts (heading_for_debt), else 0: at most half the Kontor.
+    [[nodiscard]] std::uint32_t pause_stock(const AiPlayer& p, const City& c, std::uint8_t w) const;
     /// Whether own production, reliable imports and the stock do not carry the city's next rise.
     [[nodiscard]] bool rise_unsupplied(const AiPlayer& p, const City& c) const;
     /// Whether an Industrialist's solvent city must make more food for its next rise.
@@ -1520,6 +1528,8 @@ private:
     [[nodiscard]] WareSet spare_materials(const AiPlayer& p) const;
     /// Whether an Industrialist without inhabitants anywhere makes this colony its new capital.
     [[nodiscard]] bool resettles(AiPlayer& p, const City& c, const CityPlan& r);
+    /// Whether this is all an Industrialist that once had a town has left to live from.
+    [[nodiscard]] bool last_town(AiPlayer& p, const City& c, const CityPlan& r);
     [[nodiscard]] std::int64_t stage_gold(std::uint32_t gold) const;
     void subsidy(AiPlayer& p, std::int32_t m);
     void set_stage(AiPlayer& p, CityPlan& r, std::uint8_t s);
@@ -1963,6 +1973,9 @@ private:
     /// sooner (stock_lasts); building materials under half the kept stock count as out.
     /// kNoUrgency for a ware it makes enough of or does not use.
     [[nodiscard]] std::uint64_t supply_urgency(const City& c, std::uint8_t ware, std::uint32_t target) const;
+    /// supply_urgency, for the runs: also what holds an Industrialist city's rise (pause_stock).
+    [[nodiscard]] std::uint64_t run_urgency(const AiPlayer& p, const City& c, std::uint8_t w,
+                                            std::uint32_t target) const;
     /// Improved computers: whether one of the computer's cities runs out of food within
     /// kHomeFirstMinutes and a ship could bring it some (supply_need).
     [[nodiscard]] bool food_runs_out(AiPlayer& p);
