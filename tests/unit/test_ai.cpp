@@ -1204,7 +1204,12 @@ struct SupplyTest {
     static bool rise_food_behind(const Engine& engine, const AiPlayer& p, const City& c) {
         return engine.rise_food_behind(p, c);
     }
-    static void buy_settings(Engine& engine, AiPlayer& p, City& c, CityPlan& r) { engine.buy_settings(p, c, r, {}); }
+    static void buy_settings(Engine& engine, AiPlayer& p, City& c, CityPlan& r, std::uint32_t materials = 0) {
+        Engine::MaterialBudget budget;
+        budget.forecast.tools = budget.forecast.bricks = materials;
+        engine.buy_settings(p, c, r, budget);
+    }
+    static std::int32_t net_income(const Engine& engine, const AiPlayer& p) { return engine.net_income(p); }
     static void production_switches(Engine& engine, AiPlayer& p, City& c) { engine.production_switches(p, c); }
     static void refresh_city(Engine& engine, AiPlayer& p) { engine.refresh_city(p); }
     static void run_stage(Engine& engine, AiPlayer& p, City& c, CityPlan& r) { engine.run_stage(p, c, r); }
@@ -1876,7 +1881,6 @@ TEST_CASE("ai: an Industrialist plans, buys and keeps food and goods for its nex
     CHECK(bids(character::kIndustrialist, 10000) == limit(8 * use));
     // What it keeps from sale and plans its farms by.
     CHECK(SupplyTest::planned_use(engine, t.p, c, food) == use);
-    CHECK(SupplyTest::rise_food_behind(engine, t.p, c) == false);  // no taxes: no income to build on
     t.p.strategy.character = character::kSettler;
     CHECK(SupplyTest::planned_use(engine, t.p, c, food) == SupplyTest::demand_ahead(engine, c, food));
     // Before the citizens it plans as every character.
@@ -1885,7 +1889,7 @@ TEST_CASE("ai: an Industrialist plans, buys and keeps food and goods for its nex
     CHECK(SupplyTest::planned_use(engine, t.p, c, food) == SupplyTest::demand_ahead(engine, c, food));
 }
 
-TEST_CASE("ai: an Industrialist makes food for its next rise while it earns") {
+TEST_CASE("ai: an Industrialist makes food for its next rise while its gold lasts") {
     using namespace sim::ai;
     RiseCity t;
     auto& c = t.city();
@@ -1909,6 +1913,103 @@ TEST_CASE("ai: an Industrialist makes food for its next rise while it earns") {
     t.g.world.player(kComputer)->money = 10000;
     t.p.strategy.character = character::kSettler;
     CHECK(!behind());
+}
+
+TEST_CASE("ai: a food pause orders farms from an Industrialist's gold, not only from its income") {
+    using namespace sim::ai;
+    RiseCity t;
+    t.g.buildings.by_id(kKontor)->running_cost = 50;
+    sim::Production port;
+    port.island = RiseCity::kIsland;
+    port.x = 45;
+    port.y = 10;
+    port.enabled = true;
+    t.g.world.set_production(port);
+    auto& c = t.city();
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    c.capacity = 1000 * kTon;
+    c.goods[t.food()] = 14 * SupplyTest::rise_use(engine, c, t.food());
+    t.minutes(15);
+    REQUIRE(SupplyTest::net_income(engine, t.p) == -50);
+    const auto orders = [&](std::int32_t money) {
+        t.g.world.player(kComputer)->money = money;
+        SupplyTest::material_lock(engine, t.p, c);
+        CHECK(c.material_lock);  // the pause holds the houses that would pay the taxes
+        return SupplyTest::rise_food_behind(engine, t.p, c);
+    };
+    CHECK(orders(50000));
+    CHECK(orders(3000));
+    CHECK(!orders(2999));  // gone within the hour: only what its people eat now
+    CHECK(!orders(-1));
+}
+
+TEST_CASE("ai: an Industrialist buys what holds its rise up to the stock that ends the pause") {
+    using namespace sim::ai;
+    RiseCity t;
+    auto& c = t.city();
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    c.capacity = 1000 * kTon;
+    const auto food = t.food();
+    const auto use = SupplyTest::rise_use(engine, c, food);
+    t.minutes(16);
+    // The highest stock of `ware` the city bids for, 0 for no bid.
+    const auto bid = [&](std::uint8_t ware, std::uint32_t stock) {
+        c.goods[ware] = stock;
+        c.trade.clear();
+        SupplyTest::buy_settings(engine, t.p, c, t.p.plans.front());
+        const auto* trade = c.trade_of(ware);
+        return trade != nullptr && trade->buy ? trade->limit : 0U;
+    };
+    c.goods[food] = 0;
+    SupplyTest::material_lock(engine, t.p, c);
+    REQUIRE(c.material_lock);
+    CHECK(bid(food, 12 * use) >= 30 * use);
+    CHECK(bid(food, 29 * use) >= 30 * use);
+    CHECK(bid(food, 30 * use) == 0);
+    SupplyTest::material_lock(engine, t.p, c);
+    CHECK(!c.material_lock);  // the bid's level is the pause's
+    // A good of the next class that no other rule asks for.
+    c.goods[food] = 0;
+    auto classes = t.g.buildings.resident_classes();
+    classes[3].needs = {{assets::ware::kJewellery, 200}};
+    t.g.buildings.set_resident_classes(std::move(classes));
+    c.ensure_ware(assets::ware::kJewellery);
+    t.g.buildings.by_id(kKontor)->max_wares2 = 8;
+    t.g.world.houses().back().services = sim::house_service::kBadehaus;
+    Engine next(s, state);
+    const auto jewellery = [&](bool paused) {
+        c.material_lock = paused;
+        c.trade.clear();
+        SupplyTest::buy_settings(next, t.p, c, t.p.plans.front());
+        const auto* trade = c.trade_of(assets::ware::kJewellery);
+        return trade != nullptr && trade->buy;
+    };
+    CHECK(!jewellery(true));  // nothing ever brought it: no pause for it
+    t.minutes(1, assets::ware::kJewellery, 1);
+    CHECK(jewellery(true));
+    CHECK(!jewellery(false));
+    t.g.world.houses().back().services = 0;
+    // No pause, another character or gold that runs out: the usual ten minutes at most.
+    c.material_lock = false;
+    CHECK(bid(food, 12 * use) == 0);
+    c.material_lock = true;
+    t.p.strategy.character = character::kSettler;
+    CHECK(bid(food, 12 * use) == 0);
+    t.p.strategy.character = character::kIndustrialist;
+    t.g.world.player(kComputer)->money = 1000;
+    t.g.buildings.by_id(kKontor)->running_cost = 50;
+    sim::Production port;
+    port.island = RiseCity::kIsland;
+    port.x = 45;
+    port.y = 10;
+    port.enabled = true;
+    t.g.world.set_production(port);
+    REQUIRE(SupplyTest::net_income(engine, t.p) == -50);
+    CHECK(bid(food, 12 * use) == 0);
 }
 
 TEST_CASE("ai: an Industrialist whose gold runs out stops its full tool and brick makers, unless they sell") {
@@ -1965,6 +2066,57 @@ TEST_CASE("ai: an Industrialist whose gold runs out stops its full tool and bric
     c.book(tools, sim::GoodsFlow::Sold, kTon);
     c.ledger.close_minute(c.goods);
     CHECK(runs(character::kIndustrialist, 3000, 10));
+}
+
+TEST_CASE("ai: an Industrialist near debt makes the tools and bricks it would else buy") {
+    using namespace sim::ai;
+    for (const bool brick : {false, true}) {
+        LongCity g;
+        const auto& m = g.buildings.materials();
+        const auto ware = brick ? m.bricks : m.tools;
+        auto* shop = g.buildings.by_id(20701);
+        shop->ware = ware;
+        shop->raw_ware = assets::ware::kIron;
+        shop->max_idle_cycles = 5;
+        g.place(20701, 20, 20);
+        g.buildings.by_id(20809)->running_cost = 100;
+        g.buildings.by_id(22103)->max_wares2 = 4;
+        for (const auto [x, y] : {std::pair{32, 88}, std::pair{20, 20}}) {
+            sim::Production pr;
+            pr.x = static_cast<std::uint16_t>(x);
+            pr.y = static_cast<std::uint16_t>(y);
+            pr.enabled = true;
+            g.world.set_production(pr);
+        }
+        auto& c = *g.world.city(0, 0);
+        c.inhabitants = {100};
+        c.ensure_ware(std::max({ware, m.bricks, assets::ware::kFood, assets::ware::kIron}));
+        g.world.player(kComputer)->money = 3000;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 100 * kTon;
+        auto p = g.player();
+        p.strategy.character = character::kIndustrialist;
+        CityPlan plan;
+        plan.stage = stage::kSettlers;
+        plan.slots[brick ? kSlotStonemason : kSlotToolsmith].count = 1;
+        // The city's own target, set as refresh_city does, then the switches: 0 off, 1 bids, 2 works, 3 both.
+        const auto refresh = [&](std::uint32_t tons) {
+            c.goods[ware] = tons * kTon;
+            c.goods[assets::ware::kIron] = 10 * kTon;
+            SupplyTest::buy_settings(engine, p, c, plan, 20 * kTon);
+            SupplyTest::production_switches(engine, p, c);
+            const auto at = std::ranges::find_if(g.world.productions(),
+                                                 [](const sim::Production& pr) { return pr.used && pr.y == 20; });
+            const auto* trade = c.trade_of(ware);
+            return (trade != nullptr && trade->buy ? 1 : 0) + (at->enabled ? 2 : 0);
+        };
+        CHECK(refresh(10) == 3);
+        CHECK(refresh(19) == 3);
+        CHECK(refresh(20) == 0);  // enough for its own use: the costs go
+        CHECK(refresh(19) == 3);  // and on again before it pays for them
+    }
 }
 
 TEST_CASE("ai: an Industrialist that lost its capital picks the best city left before it goes to war again") {
@@ -2042,6 +2194,45 @@ TEST_CASE("ai: an Industrialist left with colonies alone settles its home colony
     CHECK(stage_after(character::kSettler, land) == stage::kColony);
     g.world.city(other, 0)->inhabitants = {30};  // people elsewhere: it stays a colony
     CHECK(stage_after(character::kIndustrialist, land) == stage::kColony);
+}
+
+TEST_CASE("ai: an Industrialist never gives up the last colony it settles, other towns as before") {
+    using namespace sim::ai;
+    Game g;
+    const std::uint16_t home = 1;
+    const auto other = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(home, 45, 0);
+    g.food_port(other, 45, 0);
+    g.world.set_time_ms(std::uint64_t{g.world.balance().ai_pioneers_abandon_seconds} * 1000);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    // Whether the home, empty and without a new house since time 0, is given up.
+    const auto left = [&](std::uint8_t character, std::uint8_t reached, std::uint16_t farms,
+                          std::uint8_t at = stage::kPioneers, unsigned elsewhere = 0) {
+        AiPlayer p;
+        p.player = kComputer;
+        p.island = home;
+        p.has_city = p.home_valid = true;
+        p.home_island = home;
+        p.budget = 10;
+        p.max_stage = reached;
+        p.strategy.character = character;
+        g.world.city(other, 0)->inhabitants = {elsewhere};
+        CityPlan plan;
+        plan.island = home;
+        plan.stage = at;
+        plan.land = g.world.balance().ai_colony_below_land;
+        plan.slots[kSlotSheep].count = farms;
+        p.plans.push_back(plan);
+        SupplyTest::run_stage(engine, p, *g.world.city(home, 0), p.plans.front());
+        return (p.plans.front().flags & city_flag::kAbandon) != 0;
+    };
+    CHECK(!left(character::kIndustrialist, stage::kCitizens, 1));
+    CHECK(left(character::kSettler, stage::kCitizens, 1));
+    CHECK(left(character::kIndustrialist, stage::kPioneers, 1));  // its first town, on a poor site
+    CHECK(left(character::kIndustrialist, stage::kCitizens, 0));  // nothing but a Kontor to lose
+    CHECK(left(character::kIndustrialist, stage::kCitizens, 1, stage::kPioneers, 30));  // people elsewhere
 }
 
 TEST_CASE("ai: Industrialist growth follows land and coverage independently of the saved home") {
@@ -6221,6 +6412,80 @@ TEST_CASE("ai: an Industrialist's emergency run fills the ship unless another ci
     CHECK(loads(character::kSettler, 0) == 100);  // half of the holds
     CHECK(loads(character::kIndustrialist, 0) > 150);
     CHECK(loads(character::kIndustrialist, 100) == 100);  // home is hungry as well
+}
+
+TEST_CASE("ai: supply runs fill an Industrialist city up to the stock that ends its pause") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    struct Case {
+        std::uint8_t character = character::kIndustrialist;
+        bool paused = true;
+        std::uint32_t donor = 300;
+        std::uint32_t minutes = 12;  ///< the city's stock, in minutes of its next rise's use
+        std::int32_t net = 0;
+        std::uint32_t made = 0;  ///< percent of what its people eat now
+    };
+    // Tonnes the run loads at the eastern port, 0 for none.
+    const auto loads = [&](const Case& k) {
+        ReliefGame g(k.character, 0, 0);
+        assets::ResidentClass type;
+        std::vector<assets::ResidentClass> classes;
+        for (const std::uint32_t people : {2U, 6U, 15U, 25U}) {
+            type.max_per_house = people;
+            classes.push_back(type);
+        }
+        g.buildings.set_resident_classes(std::move(classes));
+        auto& c = g.at(g.south);
+        c.inhabitants = {0, 600, 120, 0};
+        auto& farm = *g.buildings.by_id(20401);
+        farm.prod_kind = sim::prod::kWorkshop;
+        farm.ware = food;
+        farm.interval = 10;
+        for (const auto island : {std::uint16_t{1}, g.south}) {
+            REQUIRE(g.world.island(island).map.place(farm, 8, 10, 0, 0, kComputer, 0).ok());
+        }
+        g.buildings.by_id(kKontor)->running_cost = static_cast<std::uint32_t>(-k.net);
+        sim::Production port;
+        port.island = g.south;
+        port.x = 21;
+        port.y = 10;
+        port.enabled = true;
+        g.world.set_production(port);
+        g.world.player(kComputer)->money = 1000;
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        for (std::size_t i = 0; i < 16; ++i) {
+            c.ledger.close_minute(c.goods);
+        }
+        State state;
+        Engine engine(s, state);
+        sim::Production grown;
+        grown.island = g.south;
+        grown.x = 8;
+        grown.y = 10;
+        grown.elapsed = 60;
+        grown.produced = static_cast<std::uint16_t>(SupplyTest::demand(engine, c, food) * k.made / 100);
+        g.world.set_production(grown);
+        grown.island = 1;  // the donor makes more than it uses, or it is no source for a city that does
+        grown.produced = 100;
+        g.world.set_production(grown);
+        REQUIRE(SupplyTest::net_income(engine, g.p) == k.net);
+        c.goods[food] = k.minutes * SupplyTest::rise_use(engine, c, food);
+        c.material_lock = k.paused;
+        g.at(1).goods[food] = k.donor * kTon;
+        auto& ship = g.world.ships().front();
+        return engine.home_supply_route(g.p, ship, c) ? ship.route.stops[0].entries[1].amount / kTon : 0U;
+    };
+    CHECK(loads({}) >= 20);
+    CHECK(loads({.minutes = 13}) >= 5);  // half of the Kontor's 400 t ends the pause
+    CHECK(loads({.minutes = 14}) == 0);
+    CHECK(loads({.paused = false}) == 0);
+    // Its farms feed the people it has, but not those of the next rise.
+    CHECK(loads({.minutes = 4, .made = 130}) >= 10);
+    CHECK(loads({.paused = false, .minutes = 4, .made = 130}) == 0);
+    CHECK(loads({.character = character::kSettler}) == 0);
+    CHECK(loads({.donor = 7}) == 0);  // the donor keeps its reserve
+    CHECK(loads({.net = -50}) == 0);  // gold gone within the hour
 }
 
 TEST_CASE("ai: the Industrialist tells cargo that waits from goods nobody makes") {

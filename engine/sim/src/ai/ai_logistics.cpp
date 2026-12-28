@@ -1939,6 +1939,16 @@ std::uint64_t Engine::supply_urgency(const City& c, std::uint8_t w, std::uint32_
     return stock_lasts(c, w);
 }
 
+std::uint64_t Engine::run_urgency(const AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t target) const {
+    // A good that lasts but holds the city's rise is brought after everything that runs out within
+    // kHomeFirstMinutes anywhere.
+    const std::uint64_t urgency = supply_urgency(c, w, target);
+    if (urgency != kNoUrgency || pause_stock(p, c, w) == 0) {
+        return urgency;
+    }
+    return std::max(std::uint64_t{c.stock(w)} * 256 / rise_use(c, w), std::uint64_t{kHomeFirstMinutes} * 256);
+}
+
 std::uint64_t Engine::supply_need(AiPlayer& p, const City& c, std::uint8_t only) {
     std::uint32_t target = 0;
     const std::vector<std::uint8_t> wares = supply_wares(p, c, &target);
@@ -1947,9 +1957,9 @@ std::uint64_t Engine::supply_need(AiPlayer& p, const City& c, std::uint8_t only)
         if (only != 0 && w != only) {
             continue;
         }
-        const std::uint64_t urgency = supply_urgency(c, w, target);
+        const std::uint64_t urgency = run_urgency(p, c, w, target);
         if (urgency == kNoUrgency) {
-            break;
+            continue;
         }
         std::uint32_t pickup = 0;
         const auto src = supply_source(p, c, w, &pickup);
@@ -2089,8 +2099,8 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                 if (on_way != 0 || (w != materials.bricks && supply_urgency(home, w, target) == kNoUrgency)) {
                     continue;
                 }
-            } else if (!own_home && supply_urgency(home, w, target) == kNoUrgency) {
-                break;  // another city gets only what runs out there (the wares come most urgent first)
+            } else if (!own_home && run_urgency(p, home, w, target) == kNoUrgency) {
+                continue;  // another city gets only what runs out there or holds its rise
             }
             std::uint32_t pickup = 0;
             const City* via = previous ? &m_world.cities()[previous->source] : nullptr;
@@ -2107,7 +2117,7 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                 std::uint32_t alone = 0;
                 const auto need_src = previous ? supply_source(p, home, w, &alone, &s).value_or(*src) : *src;
                 const auto seconds = sail_seconds(p, city_point(home), city_point(m_world.cities()[need_src]), &s);
-                keep = supply_buffer(target, 2 * seconds);
+                keep = std::max(supply_buffer(target, 2 * seconds), pause_stock(p, home, w));
                 // Food for kHomeFirstMinutes of what the city eats, up to half its Kontor: 40 t
                 // lasted a colony of 450 people four minutes.
                 if (w == m_buildings.food_ware()) {
@@ -2516,15 +2526,16 @@ std::int32_t Engine::supply_ships_wanted(AiPlayer& p, const City& home) {
         std::uint32_t target = 0;
         const std::vector<std::uint8_t> wares = supply_wares(p, to, &target);
         for (const std::uint8_t w : wares) {
-            if (!all && supply_urgency(to, w, target) == kNoUrgency) {
-                break;
+            if (!all && run_urgency(p, to, w, target) == kNoUrgency) {
+                continue;
             }
             const auto src = supply_source(p, to, w);
             if (!src) {
                 continue;
             }
             const std::uint32_t seconds = freight_forecast(p, to, m_world.cities()[*src]);
-            if (to.stock(w) >= supply_buffer(target, 2 * seconds) && demand(to, w) <= supply(to, w)) {
+            if (to.stock(w) >= std::max(supply_buffer(target, 2 * seconds), pause_stock(p, to, w)) &&
+                demand(to, w) <= supply(to, w)) {
                 continue;
             }
             runs += supply_ships_for(p, to, w, *src, seconds);
