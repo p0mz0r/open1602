@@ -29,4 +29,6 @@ Map settings, decorative exceptions, speed controls and opponent selection are p
 
 ## Integration evidence
 
+**[Timber and founding](timber-outpost.md), through c7788339.** With the original draw, three openings delivered wood but later growth lagged. The comparison includes other settlement changes. Conversion to crops has unit coverage only. The new draw enables first-island ranking and changes seats. Compare the combined candidate with the draw alone on seeds 17, 18, 19 and 21 at 16 phases each. Check seat assignments before pairing. This comparison measures the bundle and cannot isolate the cost of the outpost.
+
 **[Emergency freight](freight-relief.md), through 048bc954.** Tests cover small urgent loads, donor reserves, direct delivery, armed relief and transfer at a safe port. The logged and unlogged fixture ended with the same state hash. Diagnosis currently informs the log only. A blocked ship can hand over cargo. Routine multi-leg routes remain unverified on long routes with parallel ships. The short fixture favoured direct delivery. Game validation remains open.

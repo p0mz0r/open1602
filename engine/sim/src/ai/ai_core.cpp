@@ -574,6 +574,10 @@ bool Engine::aggressor(const AiPlayer& p) const {
     return rivals() && p.strategy.character == character::kAggressor;
 }
 
+bool Engine::industrialist(const AiPlayer& p) const {
+    return rivals() && !p.pirates && p.strategy.character == character::kIndustrialist;
+}
+
 bool Engine::built_in(const Player& pl) const {
     // A scripted faction's players are its scripts' (Faction::scripted).
     return (pl.role == PlayerRole::Computer || m_world.behaviour(pl) == FactionBehaviour::Pirates) &&
@@ -1082,6 +1086,12 @@ void Engine::root(AiPlayer& p) {
         if (p.settle.active) {
             return;  // the ship is under way
         }
+        // Open1602: a computer that starts with a ship gets its character before it looks for its first
+        // island, not with its first strategy (plan_strategy): the industrialist chooses that island
+        // by its own rules (ranks_first_site), and never did in a new game.
+        if (rivals() && !p.pirates && m_sim.rules().industrialists && p.strategy.character == character::kNone) {
+            deal_character(p);
+        }
         if (!p.settle.failed) {
             // Colonise: the island cursor starts at a random island of the first sixteen (the
             // original takes the clock, GetTickCount() & 15, S-095).
@@ -1384,15 +1394,22 @@ void Engine::choose_home(AiPlayer& p) {
                          });
     std::uint32_t best = 0;
     std::optional<std::size_t> home;
+    bool timber_home = false;
     for (std::size_t i = 0; i < cities.size(); ++i) {
         const City& c = cities[i];
         if (c.owner != p.player || (peopled && population(c) < kHomePeople)) {
             continue;
         }
         const CityPlan& r = plan_of(p, c.island, c.index);
-        if (has_population(c, 2, 10) || r.land > best) {
+        // A timber outpost only while there is no other city: with more free land than a young home
+        // city it would take its place.
+        if (r.stage == stage::kTimber && home) {
+            continue;
+        }
+        if (has_population(c, 2, 10) || r.land > best || timber_home) {
             home = i;
             best = r.land;
+            timber_home = r.stage == stage::kTimber;
         }
     }
     p.home_valid = home.has_value();
@@ -1564,6 +1581,9 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     // The newest first: an industrialist's game needs its version whatever else it holds (raids).
+    if (std::ranges::any_of(m_state->players, ai::holds_timber)) {
+        return static_cast<std::uint16_t>(ai::kStateWithTimber);
+    }
     if (std::ranges::any_of(m_state->players,
                             [](const auto& p) { return p.strategy.character == ai::character::kIndustrialist; })) {
         return static_cast<std::uint16_t>(ai::kStateWithIndustrialist);
@@ -1705,6 +1725,10 @@ annokit::core::Status ComputerPlayers::load(annokit::core::ByteReader& in, std::
         })) {
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
                                          "AIST: an industrialist in version " + std::to_string(version));
+    }
+    if (version < ai::kStateWithTimber && std::ranges::any_of(state.players, ai::holds_timber)) {
+        return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
+                                         "AIST: a timber outpost in version " + std::to_string(version));
     }
     if (!m_engine->accepts(state)) {
         return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,

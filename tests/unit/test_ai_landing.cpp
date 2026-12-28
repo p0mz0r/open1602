@@ -2403,6 +2403,204 @@ TEST_CASE("ai colony plan: a home short of the load's wood orders a woodcutter f
     CHECK(stocked.called);
 }
 
+TEST_CASE("ai colony plan: the industrialist's timber outpost becomes the colony for a crop its home needs") {
+    namespace ai = sim::ai;
+    struct Result {
+        std::uint8_t stage = 0;
+        std::uint8_t plan = 0;
+        bool available = false;  // the outpost's island counted as growing the crop before
+    };
+    const auto ask = [](bool wants_alcohol, bool fertile, std::uint8_t character) {
+        Coast a(0, -1, "1.3", 60, true);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kComputer, 1);
+        assets::ResidentClass settlers;
+        settlers.max_per_house = 8;
+        settlers.tax = 2;
+        if (wants_alcohol) {
+            settlers.needs.push_back({assets::ware::kAlcohol, 100});
+        }
+        a.buildings.set_resident_classes({settlers});
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        a.world.island(1).header.fertility = fertile ? 0xFFFFFFFFU : 0U;
+        for (const std::uint16_t i : {std::uint16_t{0}, std::uint16_t{1}}) {
+            a.world.island(i).explore(kComputer);
+            a.world.island(i).discover(kComputer);
+        }
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.cities = 2;
+        p.max_stage = ai::stage::kMain2;
+        p.strategy.character = character;
+        p.plans.emplace_back();
+        ai::CityPlan& outpost = p.plans.emplace_back();
+        outpost.island = 1;
+        outpost.city = 1;
+        outpost.stage = ai::stage::kTimber;
+        Result r;
+        r.available = engine.crop_available(p, sim::ware::kWineField);
+        engine.want_colony_for(p, 3, true);
+        r.stage = p.plans[1].stage;
+        r.plan = p.settle.plan_crop;
+        return r;
+    };
+    const Result needed = ask(true, true, ai::character::kIndustrialist);
+    CHECK(!needed.available);
+    CHECK(needed.stage == ai::stage::kColony);
+    CHECK(needed.plan == 0);
+    // No need, or land that grows nothing: it goes on with its wood.
+    CHECK(ask(false, true, ai::character::kIndustrialist).stage == ai::stage::kTimber);
+    CHECK(ask(true, false, ai::character::kIndustrialist).stage == ai::stage::kTimber);
+    CHECK(ask(true, true, ai::character::kSettler).available);
+}
+
+TEST_CASE("ai colony plan: the industrialist founds no plantation it could not run, a settler as before") {
+    namespace ai = sim::ai;
+    const auto plan = [](std::uint8_t character, std::int32_t money) {
+        Coast a(0, -1, "1.3");
+        a.world.player(kComputer)->money = money;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        assets::ResidentClass settlers;  // who pay no taxes: a net income of 0
+        settlers.max_per_house = 8;
+        settlers.needs.push_back({assets::ware::kAlcohol, 100});
+        a.buildings.set_resident_classes({settlers});
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;
+        a.world.island(1).explore(kComputer);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain2;
+        p.strategy.character = character;
+        engine.want_colony_for(p, 3, true);
+        return p.settle.plan_crop;
+    };
+    CHECK(plan(ai::character::kSettler, 9000) != 0);
+    CHECK(plan(ai::character::kIndustrialist, 9000) == 0);  // 6,000 gold left: luxury_budget plants nothing
+    CHECK(plan(ai::character::kIndustrialist, 20'000) != 0);
+}
+
+TEST_CASE("ai colony plan: the industrialist's ship for a crop takes the nearest island with room, not the largest") {
+    // The free land the search starts with: the settler's falls from the largest on.
+    const auto start = [](std::uint8_t character) {
+        Coast a(0, -1, "1.3");
+        a.world.player(kComputer)->money = 50'000;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        assets::ResidentClass settlers;
+        settlers.max_per_house = 8;
+        settlers.needs.push_back({assets::ware::kAlcohol, 100});
+        a.buildings.set_resident_classes({settlers});
+        a.world.city(0, 0)->inhabitants.assign(1, 400);
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;
+        a.world.island(1).explore(kComputer);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        sim::City& home = *a.world.city(0, 0);
+        const auto& m = a.buildings.materials();
+        for (const std::uint8_t w : {m.wood, m.tools, m.bricks, a.buildings.food_ware()}) {
+            home.ensure_ware(w);
+            home.goods[w] = 40 * 32;
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = p.has_city = true;
+        p.cities = 1;
+        p.max_stage = sim::ai::stage::kCitizens;
+        p.strategy.character = character;
+        REQUIRE(engine.want_colony_for(p, 3, true));
+        sim::Ship& called = *a.world.ship(a.world.ships().front().id);
+        called.target = {};
+        called.motion = {};
+        engine.continue_colony_load_for(p);  // loads
+        engine.continue_colony_load_for(p);  // sets out
+        REQUIRE(p.settle.active);
+        REQUIRE(p.settle.crop != 0);
+        return p.settle.need;
+    };
+    const std::int32_t settler = start(sim::ai::character::kSettler);
+    const std::int32_t industrialist = start(sim::ai::character::kIndustrialist);
+    CHECK(industrialist == static_cast<std::int32_t>(sim::Balance{}.ai_colony_below_land));
+    CHECK(industrialist < settler);
+}
+
+TEST_CASE("ai colony plan: a good the industrialist's home goes without counts where an island with room grows it") {
+    namespace ai = sim::ai;
+    // The rank of a tobacco colony for a home city with `citizens`, who use tobacco goods.
+    const auto rank = [](std::uint32_t citizens, bool grows, bool full = false,
+                         std::uint8_t character = ai::character::kIndustrialist) {
+        Coast a(0, -1, "1.3");
+        a.build(kKontor, 28, 14, kComputer, 0);
+        assets::ResidentClass pioneers;
+        pioneers.max_per_house = 8;
+        pioneers.tax = 1;
+        assets::ResidentClass users = pioneers;
+        users.tax = 3;
+        users.needs.push_back({assets::ware::kTobaccoGoods, 100});
+        a.buildings.set_resident_classes({pioneers, users});
+        a.world.city(0, 0)->inhabitants = {0, citizens};
+        a.world.island(0).header.fertility = 0;
+        a.world.island(1).header.fertility = grows ? 0xFFFFFFFFU : 0U;
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 2;
+        // Three cities: the computer founds beside a human with more than two, where there is room.
+        for (const std::int32_t k : {1, 2, 3}) {
+            a.build(kKontor, 0, 7 * k, kHuman, 1, k);
+        }
+        if (full) {  // the human's land leaves under 300 tiles
+            sim::IslandMap& map = a.world.island(1).map;
+            for (std::uint32_t y = 0; y < 30; ++y) {
+                for (std::uint32_t x = 0; x < 25; ++x) {
+                    map.set_city(x, y, 1, kHuman);
+                }
+            }
+        }
+        for (const std::uint16_t i : {std::uint16_t{0}, std::uint16_t{1}}) {
+            a.world.island(i).explore(kComputer);
+            a.world.island(i).discover(kComputer);
+        }
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.cities = 1;
+        p.max_stage = ai::stage::kCitizens;
+        p.strategy.character = character;
+        return engine.colony_rank_for(p, sim::ware::kTobaccoField);
+    };
+    const std::int64_t none = rank(0, true);
+    CHECK(rank(400, true) > none);
+    CHECK(rank(800, true) > rank(400, true));
+    CHECK(rank(400, false) == none);       // no island grows it
+    CHECK(rank(400, true, true) == none);  // one that does has no room
+    CHECK(rank(400, true, false, ai::character::kSettler) == rank(0, true, false, ai::character::kSettler));
+}
+
 TEST_CASE("ai war plan: an industrialist's crop war ends at the look once the rival holds no crop it lacks") {
     // Slice B2: below the hardest level the industrialist wars only for a crop (A2); once the
     // rival's island no longer grows a crop it lacks, it offers peace at the next look. The settler's

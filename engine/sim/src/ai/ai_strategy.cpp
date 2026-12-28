@@ -213,43 +213,47 @@ bool Engine::rival_near(const AiPlayer& p, PlayerId b, bool* unseen) {
     return false;
 }
 
+void Engine::deal_character(AiPlayer& p) {
+    // The characters are dealt out: one of those the fewest other computers have, so that four
+    // computers are not all of a kind.
+    std::array<std::uint32_t, character::kIndustrialist + 1> taken{};
+    for (const AiPlayer& o : m_state.players) {
+        if (&o != &p && !o.pirates) {
+            ++taken[o.strategy.character];
+        }
+    }
+    // Keep ties in ID order, even when the saved pool skips the aggressor.
+    const Rules& rules = m_sim.rules();
+    std::uint32_t fewest = taken[character::kTrader];
+    std::vector<std::uint8_t> open;
+    for (std::uint8_t c = character::kTrader; c <= character::kIndustrialist; ++c) {
+        if ((c == character::kAggressor && !rules.aggressors) ||
+            (c == character::kIndustrialist && !rules.industrialists)) {
+            continue;
+        }
+        if (taken[c] < fewest) {
+            fewest = taken[c];
+            open.clear();
+        }
+        if (taken[c] == fewest) {
+            open.push_back(c);
+        }
+    }
+    // Drawn from a copy of the computers' generator, which stays where it was: the games run as
+    // before until the strategy acts.
+    Random draw = rng();
+    for (PlayerId i = 0; i <= p.player; ++i) {
+        draw.next();
+    }
+    p.strategy.character = open[draw.below(static_cast<std::uint32_t>(open.size()))];
+    log(p, "character %u", p.strategy.character);
+}
+
 void Engine::plan_strategy(AiPlayer& p) {
     const Balance& bal = m_world.balance();
     Strategy& st = p.strategy;
     if (st.character == character::kNone) {
-        // The characters are dealt out: one of those the fewest other computers have, so that four
-        // computers are not all of a kind.
-        std::array<std::uint32_t, character::kIndustrialist + 1> taken{};
-        for (const AiPlayer& o : m_state.players) {
-            if (&o != &p && !o.pirates) {
-                ++taken[o.strategy.character];
-            }
-        }
-        // Keep ties in ID order, even when the saved pool skips the aggressor.
-        const Rules& rules = m_sim.rules();
-        std::uint32_t fewest = taken[character::kTrader];
-        std::vector<std::uint8_t> open;
-        for (std::uint8_t c = character::kTrader; c <= character::kIndustrialist; ++c) {
-            if ((c == character::kAggressor && !rules.aggressors) ||
-                (c == character::kIndustrialist && !rules.industrialists)) {
-                continue;
-            }
-            if (taken[c] < fewest) {
-                fewest = taken[c];
-                open.clear();
-            }
-            if (taken[c] == fewest) {
-                open.push_back(c);
-            }
-        }
-        // Drawn from a copy of the computers' generator, which stays where it was: the games run as
-        // before until the strategy acts.
-        Random draw = rng();
-        for (PlayerId i = 0; i <= p.player; ++i) {
-            draw.next();
-        }
-        st.character = open[draw.below(static_cast<std::uint32_t>(open.size()))];
-        log(p, "character %u", st.character);
+        deal_character(p);
     }
     // Faster on harder levels: a minute on the easiest, ten seconds less per level.
     const std::uint64_t level_ms = std::uint64_t{bal.ai_strategy_level_seconds} * 1000U * difficulty();
@@ -394,7 +398,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     } else if (aristocrats_near && !p.present[kSlotGoldMine]) {
         g = goal::kGold;
     } else if (p.cities < city_room(p) &&
-               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && p.cities < 3)) &&
+               (st.character == character::kSettler || aggressor(p) || (money >= 8000 && settled_cities(p) < 3)) &&
                p.max_stage >= stage::kMain2) {
         g = goal::kLand;
     }

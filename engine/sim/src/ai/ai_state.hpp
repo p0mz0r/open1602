@@ -4,6 +4,7 @@
 // Open1602 saves it with the game and rebuilds it only for games of the original.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -14,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "o1602/assets/game_data.hpp"
 #include "o1602/assets/resident_classes.hpp"
 #include "o1602/sim/player.hpp"
 
@@ -88,7 +90,11 @@ inline constexpr std::uint32_t kStateWithFleetDefense = kStateWithWidePostCursor
 /// Version 27: the industrialist (character::kIndustrialist), as version 21 the aggressor: written
 /// only while a computer has it; an older version that holds it loads nothing.
 inline constexpr std::uint32_t kStateWithIndustrialist = kStateWithFleetDefense + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithIndustrialist;
+/// Version 28: the industrialist's timber outpost (stage::kTimber) or the trip that founds it; written
+/// only while there is one, so that an older Open1602 skips the computers' state (the part is
+/// optional) instead of holding a city at a stage it does not know.
+inline constexpr std::uint32_t kStateWithTimber = kStateWithIndustrialist + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithTimber;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -255,6 +261,9 @@ static_assert(13 + assets::kMaxOwnServices <= 63);
 namespace stage {
 inline constexpr std::uint8_t kFounded = 0x00;
 inline constexpr std::uint8_t kColony = 0x01;  ///< a city that grows raw materials (terminal)
+/// Open1602: the industrialist's timber outpost, foresters only (start_timber_trip), until its island
+/// takes a crop the home city needs (colony_plan makes it kColony).
+inline constexpr std::uint8_t kTimber = 0x02;
 inline constexpr std::uint8_t kPioneers = 0x14;
 inline constexpr std::uint8_t kSettlers = 0x15;
 inline constexpr std::uint8_t kSecond = 0x16;  ///< a smaller city next to the main one
@@ -638,6 +647,13 @@ struct AiPlayer {
     /// Open1602, improved computers: the strategy planner's choices (state 10).
     Strategy strategy;
 };
+
+/// Whether `p` has a timber outpost (stage::kTimber) or its founding trip under way: what an older
+/// version does not know (kStateWithTimber).
+[[nodiscard]] inline bool holds_timber(const AiPlayer& p) {
+    return (p.settle.active && p.settle.crop == assets::ware::kTree) ||
+           std::ranges::any_of(p.plans, [](const CityPlan& r) { return r.stage == stage::kTimber; });
+}
 
 /// Everything of all computer players.
 struct State {

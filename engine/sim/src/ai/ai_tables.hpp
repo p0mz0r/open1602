@@ -232,6 +232,14 @@ inline constexpr std::uint8_t kContentForGrowth = 100;
 /// Open1602: a city whose houses wait for wood builds woodcutters up to one for every four houses,
 /// at most kMostWoodcutters that way.
 inline constexpr std::uint32_t kMostWoodcutters = 4;
+/// Open1602 (Industrialist, docs/industrialist/playbook.md): the foresters of its timber outpost, the
+/// longest way there one way, and the minutes the search for its island may take and the home city
+/// then waits for the first wood.
+inline constexpr std::uint32_t kTimberForesters = 5;
+inline constexpr std::uint32_t kTimberSailSeconds = 90;
+inline constexpr std::uint64_t kTimberMinutes = 10;
+/// Open1602 (Industrialist): how long its first ship looks for a better capital than it knows.
+inline constexpr std::uint64_t kFirstScoutMinutes = 5;
 /// A producer is not built while its good fills kFullStock sixteenths of the city's room, and an
 /// order's producers grow with the land only while the city has less than kGrowStock tons of it.
 inline constexpr std::uint32_t kFullStock = 12;
