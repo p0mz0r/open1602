@@ -29,3 +29,14 @@ Faults 1 and 2: the rank adds the taxes the good's users would lose one class do
 It misses the bar of 9. Seed 20 carries most of it: 2 to 8 of 16 collapse, six of its seven new collapses had under 3,500 gold just before their biggest drop. The cause is not traced. In the three logged games the change had raised the residents by 32 to 92 %: three games do not decide.
 
 Tobacco goods stayed short in those logged games too (25 to 28 of 31 samples), so the change does not reach its aim either.
+
+## Why seed 20 collapses (trace)
+
+Phases 525, 600 and 675 replayed with logs for 600 minutes, with and without the change. Three pairs show how it goes wrong there; they do not explain all 14 new collapses.
+
+1. **The colony for the missing good lands where nothing of it grows.** In all three games with the change, a colony planned for tobacco (525) or sugar (600, 675) landed on island 7 and got sheep and cattle: food and cloth, no alcohol, no tobacco. None of the three games without the change settled there. The rank takes the nearest free island that grows the crop (`colony_island(p, home, crop)`), whatever land is left on it. The islands it had in view had 28 to 157 free tiles; the search refuses an island with another player's city below 300 (`room_beside`). It then drops the crop and takes the next island. The change gave those crops a high rank, so it ran into this fault more often. The fault itself is older (seed 19 above).
+2. **Citizens leave when tobacco goods and alcohol are both gone.** With one of them, or a small delivery of alcohol, most stay. Both ran out in the games without the change too (7 to 12 of 19 samples, minutes 300 to 480); two of those kept their residents and phase 600 lost 240 and won them back.
+3. **Poor computers cannot plant.** `luxury_budget` allows no plantation with a net income below 25 gold per city and less than 7,000 gold. In phase 675 a second sugar colony landed at minute 404 with 2,900 to 7,100 gold and a falling income; it built no farm and made nothing to the end. The budget lets the colony be founded and then not planted (from the code and the log's gold; not tested).
+4. **Goods wait in the colonies.** In phase 525 a colony held 15 to 32 t of alcohol from minute 410 to 480 while the capital had none. Supply ships turned back from a danger 24 to 29 times in minutes 300 to 480 without the change and 36 to 57 times with it. Not traced whose ships those are.
+
+**Next:** let the rank count a good only for an island the search would take (`colony_island` with `kColonyFloor`), then bench again. That repairs the older fault as well.
