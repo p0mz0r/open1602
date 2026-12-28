@@ -700,6 +700,10 @@ public:
     [[nodiscard]] bool room_colony_for(AiPlayer& p) {
         return room_hold(p) == nullptr && want_colony(p, 0, false, colony_load_in_stock(p, true));
     }
+    [[nodiscard]] std::int64_t tax_gain_for(const AiPlayer& p, std::uint8_t good) const { return tax_gain(p, good); }
+    [[nodiscard]] static bool gain_carries_for(std::int64_t gain, std::int64_t upkeep, std::int64_t net) noexcept {
+        return gain_carries(gain, upkeep, net);
+    }
     [[nodiscard]] bool ship_at_city_for(const Ship& s, const City& c) const { return ship_at_city(s, c); }
     [[nodiscard]] bool colony_awaits_bricks_for(AiPlayer& p) { return colony_awaits_bricks(p); }
     [[nodiscard]] const char* room_hold_for(const AiPlayer& p) const { return room_hold(p); }
@@ -1357,8 +1361,10 @@ private:
     void tax_rates(AiPlayer& p, City& c);
     /// Whether `p` is in debt and losing money, so that tax_rates taxes up to just content.
     [[nodiscard]] bool tax_broke(const AiPlayer& p) const;
-    /// The rate tax_rates sets for class `k` of city `c` (an improved computer's), with `money` gold.
-    [[nodiscard]] std::uint8_t chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money) const;
+    /// The rate tax_rates sets for class `k` of city `c` (an improved computer's), with `money` gold;
+    /// with `given` (a ware the class wants) as if that ware were fully supplied.
+    [[nodiscard]] std::uint8_t chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money,
+                                          std::uint8_t given = 0) const;
     /// Open1602: an improved computer keeps its houses from rising while the city lacks food or a
     /// good its upper classes want, as a player would.
     void material_lock(AiPlayer& p, City& c);
@@ -1843,6 +1849,28 @@ private:
     /// What the home city gains a minute once it has `good`: the taxes of the inhabitants it lets
     /// rise, less the other goods they then buy.
     [[nodiscard]] std::int64_t gate_value(const AiPlayer& p, std::uint8_t good) const;
+    /// Industrialist: what the home city's people pay more a minute once `good`, which they want, is
+    /// fully supplied: content with more goods they bear a higher rate (chosen_tax). 0 for the others.
+    [[nodiscard]] std::int64_t tax_gain(const AiPlayer& p, std::uint8_t good) const;
+    /// Whether a producer or colony of that upkeep pays for itself by tax_gain and leaves the balance
+    /// `net` above zero.
+    [[nodiscard]] static bool gain_carries(std::int64_t gain, std::int64_t upkeep, std::int64_t net) noexcept;
+    /// What the first fields for `crop`, and the workshop for their harvest, still cost with `fields`
+    /// and `shops` of them standing: one field, or the two a workshop takes.
+    [[nodiscard]] std::optional<Commitment> first_chain(const AiPlayer& p, std::uint8_t crop, std::uint32_t fields,
+                                                        std::uint32_t shops) const;
+    /// Industrialist: its second city, small, for a crop its home island does not grow and whose good
+    /// pays for it by tax_gain: the Kontor and first_chain. Nothing without a known island for it.
+    [[nodiscard]] std::optional<Commitment> gain_colony(const AiPlayer& p, std::uint8_t crop) const;
+    /// Industrialist: with one city and less gold than a usual colony takes, only gain_colony founds one:
+    /// for its crop alone, and on an island of any size.
+    [[nodiscard]] bool early_colony(const AiPlayer& p) const;
+    /// Industrialist: its second city `r`, without people, grows a good and waits with the rest of its
+    /// order until there is the gold a usual colony takes.
+    [[nodiscard]] bool colony_stays_small(const AiPlayer& p, const CityPlan& r) const;
+    /// Industrialist: the first fields and workshop, in the current city, for a good none of its
+    /// cities makes and that pays for itself by tax_gain, ahead of the stage's order.
+    bool gain_crop(AiPlayer& p);
     /// A colony for `crop` as a plan of the budget (0: for room or ore, it opens no class).
     [[nodiscard]] Commitment colony_commitment(const AiPlayer& p, std::uint8_t crop) const;
     /// Improved computers: what one of their cities beyond the home city costs a minute beyond its
@@ -1888,7 +1916,9 @@ private:
     static constexpr std::uint32_t kMaterialReserve = 28 * kTon;  ///< wood, tools and bricks a donor keeps
     static constexpr std::uint32_t kMinSupplyRun = 10 * kTon;     ///< the least a supply run loads
     static constexpr std::uint32_t kEmergencyRun = 3 * kTon;      ///< the least a run for tools_critical loads
-    static constexpr std::uint32_t kStarterRun = 8 * kTon;        ///< a plantation's bricks (awaits_first_farm)
+    static constexpr std::uint32_t kGainLoad = 10 * kTon;  ///< of each material: Kontor and vineyard (gain_colony)
+    static constexpr std::uint32_t kGainDelay = 5;  ///< minutes from the founding to the first crop (gain_colony)
+    static constexpr std::uint32_t kStarterRun = 8 * kTon;  ///< a plantation's bricks (awaits_first_farm)
     static constexpr std::uint64_t kNoUrgency = std::numeric_limits<std::uint64_t>::max();
     /// The wares a supply run brings to `home`, and how much of each it keeps (`target`).
     [[nodiscard]] std::vector<std::uint8_t> supply_wares(const AiPlayer& p, const City& home,
@@ -2224,7 +2254,9 @@ private:
     [[nodiscard]] std::uint32_t threat_of(PlayerId viewer, PlayerId owner) const;
     [[nodiscard]] std::uint8_t stance_of(const AiPlayer& p, PlayerId other) const;
     /// The gold in hand an improved computer founds a colony with: less while it is after land.
+    /// For the colony planned (plan_crop), or for one for `crop`.
     [[nodiscard]] std::int32_t colony_money(const AiPlayer& p) const;
+    [[nodiscard]] std::int32_t colony_money(const AiPlayer& p, std::uint8_t crop) const;
     /// The share in percent of the army target the character and the goal ask for.
     [[nodiscard]] std::uint32_t army_percent(const AiPlayer& p) const;
     void pirate_step(AiPlayer& p);

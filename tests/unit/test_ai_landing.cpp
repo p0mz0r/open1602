@@ -51,7 +51,8 @@ constexpr sim::PlayerId kComputer = 1;
 
 /// `food`: the global Nahrung (what an inhabitant eats), none without; `woodcutter`: one to order. With
 /// `kontor_cost` a Kontor takes wood and tools, and a razed one still trades, as in the game data.
-assets::BuildingTable make_buildings(const std::string& food = "", bool woodcutter = false, bool kontor_cost = false) {
+assets::BuildingTable make_buildings(const std::string& food = "", bool woodcutter = false, bool kontor_cost = false,
+                                     bool vineyard = false) {
     const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"BGRUPPE", 5}};
     const auto doc = assets::cod::parse(
         (food.empty() ? std::string() : "Nahrung: " + food + "\n") +
@@ -96,6 +97,11 @@ assets::BuildingTable make_buildings(const std::string& food = "", bool woodcutt
                           "    Prodmenge: 1\n    Radius: 3\n  EndObj\n"
                           "  Objekt: HAUS_BAUKOST\n    Money: 50\n  EndObj\n"
                         : "") +
+            (vineyard ? "  @Nummer: +1\n  Id: 21517\n  Kind: 14\n  Gfx: 144\n  Size: 2, 2\n"
+                        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 18\n    Rohstoff: 50\n    Rohmenge: 1\n"
+                        "    Prodmenge: 1\n    Radius: 3\n    Kosten: 35, 35\n  EndObj\n"
+                        "  Objekt: HAUS_BAUKOST\n    Money: 300\n  EndObj\n"
+                      : "") +
             "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -2333,6 +2339,72 @@ TEST_CASE("ai colony plan: an industrialist at a negative net plans only a colon
     const std::uint8_t industrialist = plans(ai::character::kIndustrialist, true);
     CHECK(settler != 0);
     CHECK((industrialist == sim::ware::kSugarField || industrialist == sim::ware::kWineField));
+}
+
+TEST_CASE("ai colony plan: an industrialist weighs the taxes a good adds, and founds a small colony for them") {
+    // docs/industrialist/alcohol-tax.md: settlers with alcohol bear a higher rate; the player starts a
+    // plantation for it with little gold, on a second island if the home grows none.
+    namespace ai = sim::ai;
+    struct Result {
+        std::int64_t gain;
+        std::uint8_t crop;
+    };
+    const auto weigh = [](std::uint8_t character, std::uint8_t alcohol, bool grows) {
+        Coast a(0, -1, "1.3");
+        a.buildings = make_buildings("1.3", false, false, true);
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        assets::ResidentClass settlers;
+        settlers.share = 128 * 90 / 100;
+        settlers.max_per_house = 8;
+        settlers.tax = 32;
+        settlers.needs.push_back({assets::ware::kCloth, 100});
+        settlers.needs.push_back({assets::ware::kAlcohol, 100});
+        a.buildings.set_resident_classes({settlers});
+        sim::City& home = *a.world.city(0, 0);
+        home.inhabitants.assign(1, 400);
+        home.supply.resize(256);
+        home.supply[assets::ware::kCloth].ratio = 128;
+        home.supply[assets::ware::kAlcohol].ratio = alcohol;
+        home.supply[assets::ware::kAlcohol].demand = 1000;
+        a.world.island(0).header.fertility = 0;
+        a.world.island(1).header.fertility = grows ? 0xFFFFFFFFU : 0U;
+        a.world.island(1).explore(kComputer);
+        a.world.island(1).discover(kComputer);
+        a.world.island(1).header.template_number = 1;
+        a.world.island(1).header.template_size = 1;  // too small for a usual first colony
+        sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        a.world.add_ship(ship);
+        a.world.player(kComputer)->money = 1500;
+        a.world.set_time_ms(3'600'000);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        ai::Engine engine(s, state);
+        ai::AiPlayer p;
+        p.player = kComputer;
+        p.home_valid = true;
+        p.home_island = 0;
+        p.home_city = 0;
+        p.cities = 1;
+        p.max_stage = ai::stage::kMain;
+        p.strategy.character = character;
+        const std::int64_t gain = engine.tax_gain_for(p, assets::ware::kAlcohol);
+        engine.want_colony_for(p, 0, true);
+        return Result{gain, p.settle.plan_crop};
+    };
+    const Result player = weigh(ai::character::kIndustrialist, 0, true);
+    CHECK(player.gain > 0);
+    CHECK(player.crop == sim::ware::kWineField);
+    CHECK(weigh(ai::character::kSettler, 0, true).gain == 0);
+    CHECK(weigh(ai::character::kSettler, 0, true).crop == 0);
+    const Result supplied = weigh(ai::character::kIndustrialist, 128, true);
+    CHECK(supplied.gain == 0);
+    CHECK(supplied.crop == 0);
+    CHECK(weigh(ai::character::kIndustrialist, 0, false).crop == 0);  // no island known to grow it
+    CHECK(ai::Engine::gain_carries_for(60, 50, 0));
+    CHECK(!ai::Engine::gain_carries_for(50, 50, 100));  // earns nothing
+    CHECK(!ai::Engine::gain_carries_for(60, 50, -10));  // the balance stays at a loss
 }
 
 TEST_CASE("ai colony plan: a home short of the load's wood orders a woodcutter for a colony whose crop it wants") {

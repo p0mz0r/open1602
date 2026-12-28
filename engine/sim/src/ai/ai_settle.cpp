@@ -263,7 +263,8 @@ void Engine::pick_island(AiPlayer& p) {
                 log(p, "exploring for an island (need %d, crop %u)", s.need, s.crop);
             }
             if (s.need <= s.floor) {
-                if (s.crop != 0) {
+                // Open1602: not the Industrialist's early colony (gain_colony), paid by its crop alone.
+                if (s.crop != 0 && !early_colony(p)) {
                     // Drop the crop and search again from kColonyNeed tiles.
                     s.previous_crop = s.crop;
                     s.crop = 0;
@@ -399,7 +400,7 @@ bool Engine::colony_island_open(const AiPlayer& p, std::uint16_t i, std::uint8_t
     }
     // The free land task 2 counts never exceeds the island's rectangle (TB-13).
     const IslandMap& map = island_of(i).map;
-    const bool small = island_size(i) < colony_size_class(p.cities);
+    const bool small = island_size(i) < colony_size_class(p.cities) && !(crop != 0 && early_colony(p));
     const bool narrow = std::int64_t{map.width()} * std::int64_t{map.height()} < std::int64_t{need};
     if ((small || narrow) && !gold_islet(p, i)) {
         return false;
@@ -2569,7 +2570,8 @@ bool Engine::colony_load_in_stock(AiPlayer& p, bool food) {
         return false;
     }
     const auto& m = m_buildings.materials();
-    const std::uint32_t full = colony_full_load();
+    const std::uint32_t full =
+        gain_colony(p, p.settle.plan_crop) ? std::min(kGainLoad, colony_full_load()) : colony_full_load();
     // Open1602: the aggressor's home keeps its food for kFoodAheadMinutes (spare_food).
     const std::uint32_t meals = aggressor(p) ? spare_food(*c) : c->stock(m_buildings.food_ware());
     return c->stock(m.wood) >= full && c->stock(m.tools) >= full &&
