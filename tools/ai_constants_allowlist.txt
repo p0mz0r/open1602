@@ -230,3 +230,8 @@ kTimberForesters | engine/sim/src/ai/ai_tables.hpp | derived from: the five fore
 kTimberSailSeconds | engine/sim/src/ai/ai_tables.hpp | derived from: "nearby" in the playbook, a round trip of three minutes; seeds 17 to 19 found an island within it (docs/industrialist/timber-outpost.md)
 kTimberMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the ten minutes the archived wood colony's home city waited for its wood (docs/industrialist/wood-colony.md)
 kFirstScoutMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the player's second island by minute 5 (docs/industrialist/human-games.md)
+kStateWithTimber | engine/sim/src/ai/ai_state.hpp | derived from: the next state version, one above kStateWithIndustrialist
+kTimber | engine/sim/src/ai/ai_state.hpp | derived from: a stage number no city stage has, between 0x01 and 0x14
+0x02 | engine/sim/src/ai/ai_state.hpp | derived from: kTimber
+5 | engine/sim/src/ai/ai_tables.hpp | derived from: kTimberForesters and kFirstScoutMinutes
+90 | engine/sim/src/ai/ai_tables.hpp | derived from: kTimberSailSeconds
