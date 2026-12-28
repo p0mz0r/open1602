@@ -38,7 +38,7 @@ Each numbered step is a separate review and measurement boundary. Split independ
    existing second town and colonies grow and process what the capital uses and does not make. First check in the `C:\tmp\town-log` logs and a logged base game why they do not:
    fertility, the crop chosen at the founding (`colony_rank`, `colony_crop_missing`), field limits (`colony_luxury`), or ships. Do not hold houses back for it: that [cost 40 % of the residents](own-goods.md).
    **Status 2026-12-28:** first part merged: colonies without people get bricks for their farms ([report](colony-materials.md)). 9 of 64 Industrialists collapse against 13, 1,044 residents against 948.
-   Tobacco goods are still missing in the home city; next the crop choice for tobacco goods and alcohol.
+   Tobacco goods are still missing in the home city. Ranking colonies by the goods its people lack was measured and not merged ([report](colony-crop.md)): 16 of 64 collapse, seed 20 alone 8 of 16. Next: trace those before another change to the crop choice.
 2. **Look at use before houses rise**, food included. Even the player's city was six minutes from running out of food at the end.
 3. **Cost cuts by quantity, farms included** ([traces](collapses-13.md)).
 4. **Upstream, only with the player's OK:** an issue and PR for the bench's rule values (`d5abfbc8`) and for the repeated payments to the pirates (`eabd4538`). `origin/main` has both faults. Neither is drafted.

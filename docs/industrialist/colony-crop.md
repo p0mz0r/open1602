@@ -1,0 +1,31 @@
+# Which crop a colony is founded for
+
+2026-12-28. Tobacco goods, and often alcohol, are missing in the capital although the Industrialist founds colonies. Measured, **not merged**; code on the local branch `p0mz0r/colony-crop`.
+
+## Why the colonies grow something else
+
+Read from the code and three logged games (seeds 18–20, 600 minutes):
+
+1. `colony_rank` counts a good only for the houses that would rise with it. People who already use it and go without count for nothing: on seed 20, with 720 citizens short of tobacco goods and alcohol, cocoa for the merchants to come ranked highest.
+2. It counts the good even when no known free island grows the crop. The search then drops the crop: on seed 19 a colony ranked for tobacco landed on an island with cocoa and spices.
+3. One own island that grows the crop counts as enough (`crop_available`). On seed 20 a tobacco city made about half of what the capital lacked, and no second one followed.
+
+## What was tried
+
+Faults 1 and 2: the rank adds the taxes the good's users would lose one class down, by the share the computer's cities lack, unless an own island grows the crop; and it counts a good only with a known free island for it.
+
+## Result
+
+64 games against `colony-load.csv` (`colony-crop.csv`):
+
+| | Base | Changed rank |
+|---|---|---|
+| Collapsed Industrialists, of 64 | 9 | **16** (7 gone, 14 new) |
+| Their residents | 1,044 | 976 (−67 ± 84) |
+| Industrialists in debt | 6 | 13 |
+| Collapsed seats, of 320 | 46 | 55 |
+| Residents of all seats | 1,247 | 1,243 (−4 ± 40) |
+
+It misses the bar of 9. Seed 20 carries most of it: 2 to 8 of 16 collapse, six of its seven new collapses had under 3,500 gold just before their biggest drop. The cause is not traced. In the three logged games the change had raised the residents by 32 to 92 %: three games do not decide.
+
+Tobacco goods stayed short in those logged games too (25 to 28 of 31 samples), so the change does not reach its aim either.
