@@ -251,3 +251,9 @@ kFullPlantation | engine/sim/src/ai/ai_sites.cpp | derived from: the 28 tiles ar
 kCoreDistance | engine/sim/src/ai/ai_sites.cpp | derived from: a block of roads and houses (7 to 10 tiles, TownStyle::block) between the market and the centre; right beside the market the first 24 houses stood a third further out (test_ai.cpp)
 10 | engine/sim/src/ai/ai_sites.cpp | derived from: kCoreDistance
 kCloseRoom | engine/sim/src/ai/ai_sites.cpp | derived from: the 6 tiles a house of the closest town style takes (town_style, TownStyle::room)
+kWithdraw | engine/sim/src/ai/ai_logistics.cpp | derived from: the player's withdrawal of damaged ships at 25-30 % health (docs/industrialist/playbook.md, fleet)
+36 | engine/sim/src/ai/ai_logistics.cpp | derived from: kWithdraw, 28 % of health128's 128, above the quarter (32) at which the yard calls a ship from its job
+kLargeWarship | engine/sim/src/ai/ai_logistics.cpp | derived from: the last of the game's four ships (figure::kShips), the large warship
+kRaidTowers | engine/sim/src/ai/ai_engine.hpp | derived from: kRaidTowers moved from ai_military.cpp, for the cannons an outpost gets
+8 | engine/sim/src/ai/ai_logistics.cpp | derived from: the 8 tiles around the home Kontor within which a troop ship boards (missions, case 5), as in attack_ok
+9 | engine/sim/src/ai/ai_logistics.cpp | derived from: ship missions 5 to 9 are an attack's, as target_scan and landing_ships read them

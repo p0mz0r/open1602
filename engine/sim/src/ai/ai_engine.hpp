@@ -85,6 +85,9 @@ inline constexpr std::uint32_t kLandingHolds = 3;
 inline constexpr std::size_t kAttackTries = 3;
 inline constexpr std::uint32_t kExpedition = 4;  ///< standing party at the boarding port
 inline constexpr std::uint32_t kRaidParty = 2;   ///< enough against an exposed outpost
+/// Open1602 (raid_towers): two towers at the soldiers at most, what the four cannons of the first
+/// trade ship pay for.
+inline constexpr std::int32_t kRaidTowers = 2;
 
 /// What war_supplied's gold term and war_carried read.
 struct WarGold {
@@ -755,6 +758,23 @@ public:
         std::size_t convoy = 1;
         return attack_ok(p, t, convoy);
     }
+    /// The ships attack_ok() would send against city `t`, 0 for no attack; for tests.
+    [[nodiscard]] std::size_t attack_convoy_for(AiPlayer& p, const City& t) {
+        std::size_t convoy = 1;
+        return attack_ok(p, t, convoy) ? convoy : 0;
+    }
+    /// The Industrialist's fleet rules (fights_on, hull_to_spare, update_fleet_target, order_ship); for tests.
+    [[nodiscard]] bool fights_on_for(const AiPlayer& p, const Ship& s) const { return fights_on(p, s); }
+    [[nodiscard]] std::uint32_t hull_to_spare_for(const AiPlayer& p, const Ship& s) const {
+        return hull_to_spare(p, s);
+    }
+    void update_fleet_target_for(AiPlayer& p) { update_fleet_target(p); }
+    void order_ship_for(AiPlayer& p) { order_ship(p); }
+    /// What keeps the Industrialist from an attack (freight_waits) and from a nest (pirate_raid_pays); for tests.
+    [[nodiscard]] bool freight_waits_for(const AiPlayer& p) { return freight_waits(p); }
+    [[nodiscard]] bool pirate_raid_pays_for(const AiPlayer& p, std::uint16_t island, PlayerId pirates) const {
+        return pirate_raid_pays(p, island, pirates);
+    }
     /// Sends `p`'s attack on city `t` (start_attack); for tests.
     void start_attack_for(AiPlayer& p, const City& t, std::size_t convoy = 1) { start_attack(p, t, convoy); }
     /// One step of `p`'s look for a city to attack (target_scan); for tests.
@@ -1264,9 +1284,26 @@ private:
     /// Open1602 (step 6): free armed ships against a hostile fleet off an own island (kMissionDefend).
     void fleet_defense(AiPlayer& p);
     /// The strength (ship_strength, the seen cannons) of the armed ships of players at war with `p`
-    /// within `ring` tiles of the island, and the one nearest its middle (nullptr: none).
+    /// within `ring` tiles of the island, and the one nearest its middle (nullptr: none); for the
+    /// Industrialist the biggest warship, the nearest of equals. With `pirates` the pirates' ships
+    /// instead, but those at their nest.
     [[nodiscard]] std::pair<std::uint32_t, const Ship*> hostile_fleet(const AiPlayer& p, std::uint16_t island,
-                                                                      std::int32_t ring) const;
+                                                                      std::int32_t ring, bool pirates = false) const;
+    /// Whether `s` stays in a fight: healthy(), the Industrialist's until 28 % of its hull is left.
+    [[nodiscard]] bool fights_on(const AiPlayer& p, const Ship& s) const;
+    /// Industrialist: an enemy soldier inside a city of its own on `island` that the cannons of its
+    /// ships reach from open water.
+    [[nodiscard]] const Soldier* raider_in_reach(const AiPlayer& p, std::uint16_t island) const;
+    /// Whether `s` can shell the standing Kontor of `t` from water no hostile tower reaches.
+    [[nodiscard]] bool shells_kontor(const AiPlayer& p, const Ship& s, const City& t) const;
+    /// Industrialist: whether goods a city runs out of wait for a ship (cargo_wait).
+    [[nodiscard]] bool freight_waits(const AiPlayer& p);
+    /// Industrialist: its own war has soldiers at home and no ship, free, away on an attack or in
+    /// need of repair, to land them.
+    [[nodiscard]] bool landing_ship_missing(AiPlayer& p);
+    /// Industrialist: the cannons a supply run takes to its colony `to`, for the towers against a
+    /// raid (kRaidTowers), from what `home` holds beyond its own towers' (cannons_kept); 0: none.
+    [[nodiscard]] std::uint32_t outpost_cannons(AiPlayer& p, const City& home, const City& to);
     /// Whether a pirate ship lies near `s` (an improved computer's held ship waits for it).
     [[nodiscard]] bool pirate_near(const Ship& s) const;
     /// Open1602 (ship safety): the strength (ship_strength, the seen cannons) of the pirate ships and
@@ -1882,8 +1919,8 @@ private:
     [[nodiscard]] const assets::FigureType* ship_type(const Ship& s) const;
     /// Health of a ship, 128 = undamaged.
     [[nodiscard]] std::uint32_t health128(const Ship& s) const;
-    /// Open1602 (3b): the hull (1/32) a ship can lose before healthy() no longer takes it.
-    [[nodiscard]] std::uint32_t hull_to_spare(const Ship& s) const;
+    /// Open1602 (3b): the hull (1/32) a ship can lose before it leaves a fight (fights_on).
+    [[nodiscard]] std::uint32_t hull_to_spare(const AiPlayer& p, const Ship& s) const;
     /// Whether the ship is healthy enough for a job (kHealthy, as the logistics picks ships).
     [[nodiscard]] bool healthy(const Ship& s) const;
     [[nodiscard]] bool ship_at_city(const Ship& s, const City& c) const;
@@ -2238,6 +2275,9 @@ private:
     [[nodiscard]] Convoy plan_convoy(const AiPlayer& p, const City& t, const City& home,
                                      const std::vector<TowerCover>& towers, const std::vector<Ship*>& ships,
                                      std::pair<std::int32_t, std::int32_t> from);
+    /// Industrialist: whether troop ship `s`, its beach free of towers, sails for it now: with the
+    /// others of its attack, and soldiers enough for those on the island; else it waits or goes home.
+    bool lands_together(AiPlayer& p, Ship& s, ShipNote& n, const City& t, std::pair<std::int32_t, std::int32_t> beach);
     void raid_outpost(AiPlayer& p, const City& t);
     void target_scan(AiPlayer& p);
     [[nodiscard]] std::vector<PlayerId> island_enemies(const AiPlayer& a, std::uint16_t island) const;
@@ -2258,6 +2298,12 @@ private:
     /// more) while `c` is of its target.
     void arm_for_storm(AiPlayer& a, const City& c, std::size_t lacking);
     void peacetime_orders(AiPlayer& a, std::uint16_t island);
+    /// Industrialist: whether its `party` ashore, half of it cannoneers or more, stands for an enemy
+    /// soldier walking towards its range.
+    [[nodiscard]] bool awaits_defenders(std::uint16_t island, const std::vector<std::uint32_t>& party,
+                                        const std::vector<PlayerId>& enemies) const;
+    /// Industrialist: at peace with every settler, whether its army is larger than it would raise again.
+    [[nodiscard]] bool army_excess(const AiPlayer& p) const;
     bool attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
     /// Open1602: the island tiles the soldiers can walk to from where they stand (closed gates of
     /// others count as walls), one flag per tile of the island map.

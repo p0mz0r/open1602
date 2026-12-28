@@ -6246,6 +6246,59 @@ TEST_CASE("ai: an Industrialist's hungry city gets the last free tons, other cha
     CHECK(loads(character::kIndustrialist, 400, 25, 0) == 0);
 }
 
+TEST_CASE("ai: an Industrialist's supply run takes the cannons of two towers to an outpost, home keeps its own") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    constexpr auto cannons = assets::ware::kCannons;
+    // Tonnes of cannons loaded at home and unloaded at the outpost.
+    const auto takes = [&](std::uint8_t who, std::uint32_t held, std::uint32_t there = 0) {
+        ReliefGame g(who, 800, 0);
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20305\n  Kind: 4\n  Gfx: 30\n  Size: 1, 1\n"
+            "  Objekt: HAUS_BAUKOST\n    Kanon: 2\n    Money: 100\n  EndObj\n",
+            "    Maxlager: 100\n", "Nahrung: 1.3\nObjekt: BGRUPPE\n  Nummer: 0\n  Maxwohn: 2\nEndObj\n");
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& home = g.at(g.west);
+        auto& outpost = g.at(1);
+        for (auto* c : {&home, &outpost}) {
+            c->ensure_ware(cannons);
+        }
+        outpost.goods[food] = 60 * kTon;
+        home.goods[cannons] = held * kTon;
+        outpost.goods[cannons] = there * kTon;
+        auto& ship = g.world.ships().front();
+        const auto [x, y] = std::pair{*home.warehouse_x, *home.warehouse_y};
+        const auto& isl = g.world.islands()[g.west];
+        ship.place(isl.x + 24, isl.y + y);
+        REQUIRE(sim::building_in_reach(g.world, g.buildings, g.west, x, y, ship.x, ship.y));
+        REQUIRE(engine.home_supply_route(g.p, ship, home));
+        std::uint32_t loads = 0;
+        std::uint32_t unloads = 0;
+        for (const sim::RouteStop& stop : ship.route.stops) {
+            for (const sim::RouteEntry& e : stop.entries) {
+                if (e.ware == cannons) {
+                    (e.unload ? unloads : loads) += e.amount / kTon;
+                }
+            }
+        }
+        CHECK(loads == unloads);
+        return loads;
+    };
+    CHECK(takes(character::kIndustrialist, 10) == 4);
+    CHECK(takes(character::kIndustrialist, 6) == 4);      // 2 t stay for home's tower
+    CHECK(takes(character::kIndustrialist, 5) == 2);      // 3 t to spare pay for one
+    CHECK(takes(character::kIndustrialist, 10, 2) == 2);  // the second tower's
+    CHECK(takes(character::kIndustrialist, 3, 2) == 0);
+    CHECK(takes(character::kIndustrialist, 10, 4) == 0);
+    CHECK(takes(character::kIndustrialist, 2) == 0);
+    CHECK(takes(character::kIndustrialist, 3) == 2);  // the first tower's, as every computer sends
+    CHECK(takes(character::kSettler, 10) == 2);
+    CHECK(takes(character::kSettler, 10, 2) == 0);
+}
+
 TEST_CASE("ai: an Industrialist's emergency run fills the ship unless another city is short too") {
     using namespace sim::ai;
     constexpr auto food = assets::ware::kFood;
@@ -6550,7 +6603,9 @@ TEST_CASE("ai: the diagnosis of waiting cargo leaves the game as it is") {
         io(saver, g.p);
         return out.take();
     };
+    CHECK(!engine.freight_waits_for(g.p));  // nothing to carry: its war may go on
     g.at(1).goods[food] = 25 * kTon;
+    CHECK(engine.freight_waits_for(g.p));
     REQUIRE(g.p.ships.empty());  // no note yet: the queries of a run would add one per ship
     const auto before = plan();
     const auto hash = s.state_hash();
