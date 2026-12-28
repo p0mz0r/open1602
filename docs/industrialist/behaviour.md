@@ -1,0 +1,32 @@
+# Industrialist behaviour checks
+
+Use the [interview](playbook.md) for intent and [human games](human-games.md) for examples. For each decision record the trigger, action, counterexample and test or game that demonstrates it. A preference can already be satisfied by shared code. Check other characters as controls. Record affordability, supply, survival, residents and runtime separately.
+
+## Starting evidence
+
+On 28 December, `o1602-tool state --summary` read all 31 seed 17 saves (seat 2) and 61 seed 19 saves (seat 3). Both first samples show two settlements, five woodcutters and no houses. The last samples show 53 houses and 445 residents across four settlements, and 70 houses and 1,560 residents across five. The last seed 17 file is later than the minute 150 comparison. In the historical AI comparison at minute 150 on seed 17 the Industrialist still had one settlement and no domestic tool chain. On seed 19 at minute 180 it had one or two settlements against the player's five.
+
+These are snapshots. They cannot establish exact order between saves. The historical bench used different bread and ship values. Recheck decisions under current rules with matched situations. Keep seed 20 out of development.
+
+## Decision checklist before implementation
+
+| Area | Starting point | Expected decision and control |
+|---|---|---|
+| Founding | Partial land and ore scoring | Explore while affordable, prefer contiguous usable land with accessible resources and a clear port. Accept a viable fallback under pressure. |
+| Wood and crops | Early wood experiment archived, colony materials available | Establish a nearby timber supplier early if both settlements can function. With scarce materials protect the opening. Match crops to usable fertile sites, then distance and space. |
+| Opening economy | Capital tool chain present | Fund food, cloth, stone, tools and income early. Buy through temporary shortages. Avoid duplicate idle capacity. |
+| Ascension | Material budget present | Stock next-tier goods before unlocking demand. Pause under sustained shortage including food, resume with surplus. Allow reliable imports. |
+| Production and taxes | Shared routines, fidelity unverified | Trace deficits to missing inputs or processing. Keep affordable surplus, suspend dispensable costs in distress, maximize happy taxes and sell above reserves to buyers. |
+| Freight | Shared routes and colony materials | Dispatch available relief when stock runs low. Distinguish stranded cargo from missing production. Prefer direct short service and use relays where they improve delivery without starving other cities. |
+| Capital and districts | Capital focus and service planning present | Reserve services and access, repeat side-opening blocks on regular land, adapt on coasts. Replace obsolete services only with coverage. Reclaim industry after alternate supply is ready. Protect the first capital before optional growth elsewhere. |
+| Farms | Layout fidelity unverified | Prefer productive fields with access and short walks to processors. Accept marginal plots when constrained. |
+| Recovery | Partial debt recovery | Restore viable income and supply after loss, choose a viable replacement capital before retaliation. Avoid permanently unprofitable expansion. |
+| Diplomacy | Partner recognition and some war motives present | Respect trading partners and shared land. React to attacks or blocked needs, preserve rivals, make peace when objectives end and reopen trade. |
+| Defense and fleet | Shared raid response present | Supply exposed outposts, respond to landings, concentrate against threats, withdraw damaged ships and repair. Keep capable freight ships moving safely. |
+| Landing and siege | Fidelity unverified | Scale artillery to resistance, land together with support, clear threats and territorial support first. Occupy only when land is needed. |
+
+Map settings, decorative exceptions, speed controls and opponent selection are player choices outside the character's decisions. Treat remembered capacities, costs and counts as examples subject to current rules.
+
+## Integration evidence
+
+**[Emergency freight](freight-relief.md), through 048bc954.** Tests cover small urgent loads, donor reserves, direct delivery, armed relief and transfer at a safe port. The logged and unlogged fixture ended with the same state hash. Diagnosis currently informs the log only. A blocked ship can hand over cargo. Routine multi-leg routes remain unverified on long routes with parallel ships. The short fixture favoured direct delivery. Game validation remains open.
