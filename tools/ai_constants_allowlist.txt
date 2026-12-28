@@ -257,3 +257,4 @@ kLargeWarship | engine/sim/src/ai/ai_logistics.cpp | derived from: the last of t
 kRaidTowers | engine/sim/src/ai/ai_engine.hpp | derived from: kRaidTowers moved from ai_military.cpp, for the cannons an outpost gets
 8 | engine/sim/src/ai/ai_logistics.cpp | derived from: the 8 tiles around the home Kontor within which a troop ship boards (missions, case 5), as in attack_ok
 9 | engine/sim/src/ai/ai_logistics.cpp | derived from: ship missions 5 to 9 are an attack's, as target_scan and landing_ships read them
+kCropGoods | engine/sim/src/ai/ai_strategy.cpp | derived from: the pairs of crop and good that stood in holds_wanted_crop, moved out so that good_grown and needs_island read the same table

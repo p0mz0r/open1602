@@ -44,7 +44,7 @@ Across all timings the Industrialist averaged 1,002 residents and fell below 70%
 
 ### Behaviour changes
 
-**[Diplomacy](diplomatic-behaviour.md), through 53b1192e.** Even on the hardest level, a weaker neighbour alone is insufficient reason for war. Test the same threat with a missing crop and after loss of the capital. The Industrialist must rebuild before starting an offensive. Retaliation stops at the last known city unless another motive remains. Allied requests still use shared rules.
+**[Diplomacy](diplomatic-behaviour.md), through 230c23ee.** The Industrialist stays neutral when an ally asks for help unless it has an independent reason to fight. An ally's war cannot prolong its own. Even on the hardest level, a weaker neighbour alone is insufficient reason for war. The Industrialist must rebuild before starting an offensive. Retaliation stops at the last known city unless another motive remains. Liberated land qualifies for settlement above the normal limit only for a needed crop or deposit.
 
 **[Economy and recovery](next-rise.md), through 6aa7ac15.** Forecasts include food for the larger population after upgrades. The existing shortage check still runs first and held one seed 19 city for 260 minutes. A pause alone does not dispatch freight. Tests cover resuming growth, production costs and recovery from capital loss. A timber outpost chosen as the new home returns to the founding stage. A sufficiently large ordinary colony can start housing directly.
 

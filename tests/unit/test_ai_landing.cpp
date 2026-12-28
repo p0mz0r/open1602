@@ -2890,6 +2890,81 @@ TEST_CASE("ai strategy: an industrialist shares its island with a trading partne
     CHECK(!look({.character = ai::character::kSettler, .full = true}).arms);
 }
 
+TEST_CASE("ai war plan: an ally's war neither starts nor prolongs an industrialist's, only its own reason does") {
+    namespace ai = sim::ai;
+    constexpr sim::PlayerId kAlly = 2;
+    struct Case {
+        std::uint8_t character = ai::character::kIndustrialist;
+        bool reason = false;      // the human holds land on the capital's full island
+        bool asked = true;        // the ally fights the human and asked for help
+        bool at_war = false;      // the computer fights the human already, and a look is due
+        std::uint32_t units = 1;  // what a war's army takes
+    };
+    const auto fights = [](const Case& c) {
+        Treaties a(c.character);
+        std::vector<sim::Player> players = a.world.players();
+        players.push_back(players[kComputer]);
+        a.world.set_players(players);
+        sim::Balance balance = a.world.balance();
+        balance.ai_war_units = c.units;
+        a.world.set_balance(balance);
+        if (c.reason) {
+            a.build(kKontor, 28, 22, kHuman, 0, 1);
+            a.fill_home();
+        }
+        sim::Diplomacy& d = a.world.diplomacy();
+        d.relation(kComputer, kAlly).alliance = sim::Treaty::Signed;
+        d.relation(kAlly, kComputer).alliance = sim::Treaty::Signed;
+        if (c.asked) {
+            a.war(kHuman, kAlly);
+            a.p.strategy.help_asks.emplace_back(std::uint32_t{kAlly} * ai::kHelpKey + kHuman, 0);
+        }
+        if (c.at_war) {
+            a.war(kComputer, kHuman);
+            a.p.strategy.war_target = kHuman;
+            a.p.strategy.war_measure = 1U << 30;  // the target lost much: progress
+        }
+        a.run([&](ai::Engine& engine) { engine.plan_strategy_for(a.p); });
+        REQUIRE(d.allied(kComputer, kAlly));
+        CHECK((a.towards_human().peace == sim::Treaty::None) == (a.p.strategy.war_target == kHuman));
+        return a.p.strategy.war_target == kHuman;
+    };
+    for (const bool at_war : {false, true}) {
+        CHECK(!fights({.at_war = at_war}));
+        CHECK(fights({.character = ai::character::kSettler, .at_war = at_war}));
+        CHECK(fights({.character = ai::character::kConqueror, .at_war = at_war}));
+        // With a reason of its own it fights, asked or not.
+        CHECK(fights({.reason = true, .at_war = at_war}));
+        CHECK(fights({.reason = true, .asked = false, .at_war = at_war}));
+    }
+    CHECK(!fights({.reason = true, .units = 20}));  // the ask does not replace its army
+}
+
+TEST_CASE("ai war plan: an industrialist counts a freed island as its war's gain only when it needs it") {
+    namespace ai = sim::ai;
+    const auto gains = [](std::uint8_t character, bool wants_spices) {
+        Treaties a(character);
+        if (wants_spices) {
+            assets::ResidentClass settlers;
+            settlers.max_per_house = 8;
+            settlers.needs.push_back({assets::ware::kSpices, 100});
+            a.buildings.set_resident_classes({settlers});
+        }
+        a.world.island(1).header.fertility = 0xFFFFFFFFU;
+        a.add(kComputer, 2 * (60 + 15), 2 * (10 + 15), 1);  // its soldiers razed the city there
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        ai::State state;
+        state.players.push_back(a.p);
+        ai::Engine engine(s, state);
+        engine.land_freed(1);
+        return !state.players.front().strategy.freed_islands.empty();
+    };
+    CHECK(!gains(ai::character::kIndustrialist, false));
+    CHECK(gains(ai::character::kIndustrialist, true));
+    CHECK(gains(ai::character::kSettler, false));
+    CHECK(gains(ai::character::kConqueror, false));
+}
+
 TEST_CASE("ai war plan: an aggressor whose home was taken ends its war at the next look") {
     // Review round 4: without a home the food check was skipped and the war went on.
     const auto war_left = [](std::uint8_t character) {

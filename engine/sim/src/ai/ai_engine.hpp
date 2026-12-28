@@ -1404,6 +1404,11 @@ private:
     /// computer's cities lack now, with no free island for it, while it could settle the island
     /// its war frees (below its city limit, budget accepts the colony): a reason to conquer.
     [[nodiscard]] bool holds_wanted_crop(const AiPlayer& p, PlayerId b) const;
+    /// Whether an island of its own grows a crop that brings `good` (crop_available).
+    [[nodiscard]] bool good_grown(const AiPlayer& p, std::uint8_t good) const;
+    /// Whether it needs `island` itself: for the deposit its goal looks for, or for a crop whose good
+    /// its cities lack and none of its islands grows.
+    [[nodiscard]] bool needs_island(const AiPlayer& p, std::uint16_t island) const;
     /// Whether `x` declared war on `a` at `since` or later (up to now) and the war goes on.
     [[nodiscard]] bool war_declared_on(PlayerId a, PlayerId x, std::uint64_t since) const;
     /// Industrialist (docs/industrialist/diplomatic-behaviour.md): its reason to fight `b`, for the
