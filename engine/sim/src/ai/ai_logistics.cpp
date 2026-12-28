@@ -961,7 +961,8 @@ bool Engine::awaits_first_farm(const AiPlayer& p, const City& c) const {
 }
 
 std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, std::uint8_t w, std::uint32_t* pickup,
-                                                 const Ship* ship, const City* previous, std::uint32_t min_run) {
+                                                 const Ship* ship, const City* previous, std::uint32_t min_run,
+                                                 std::int64_t committed) {
     // An own city on another island with goods to spare, else the cheapest Kontor
     // of a partner with a trade treaty.
     const auto& m = m_buildings.materials();
@@ -1052,7 +1053,16 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
             if (t == nullptr || t->sell_price >= 1000) {
                 continue;
             }
-            const auto available = partner_spare(p, c, w, min_run);
+            auto available = partner_spare(p, c, w, min_run);
+            if (industrialist(p) && t->sell_price != 0) {
+                // Fleet::move_goods buys whole tons. Both pickups share the gold above the reserve.
+                const auto gold = m_sim.fleet().trade_money(player(p)) - committed;
+                const auto affordable = gold / t->sell_price * kTon;
+                if (affordable < min_run) {
+                    continue;
+                }
+                available = static_cast<std::uint32_t>(std::min<std::int64_t>(available, affordable));
+            }
             if (available == 0) {
                 continue;
             }
@@ -1072,11 +1082,11 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
         // a colony with few people kept 15 to 29 t of alcohol while the capital had none.
         if (!nearest && !best && pickup && min_run == kMinSupplyRun &&
             (tools_critical(to, w) || cargo_critical(p, to, w))) {
-            return supply_source(p, to, w, pickup, ship, previous, kEmergencyRun);
+            return supply_source(p, to, w, pickup, ship, previous, kEmergencyRun, committed);
         }
         // Nor does a colony without the bricks of its first farm: that farm's worth is a run too.
         if (!nearest && starter && w == m.bricks && min_run == kMinSupplyRun) {
-            return supply_source(p, to, w, pickup, ship, previous, kStarterRun);
+            return supply_source(p, to, w, pickup, ship, previous, kStarterRun, committed);
         }
         return nearest ? nearest : best;
     }
@@ -2100,6 +2110,12 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
     };
     const auto empty = rivals() ? free_holds(s) : 0U;
     const auto choose = [&](const Pick* previous) -> std::optional<Pick> {
+        const City* via = previous ? &m_world.cities()[previous->source] : nullptr;
+        std::int64_t committed = 0;
+        if (via && !previous->own && industrialist(p)) {
+            const auto* offer = via->trade_of(previous->ware);
+            committed = std::int64_t{previous->amount / kTon} * offer->sell_price;
+        }
         for (const std::uint8_t w : wares) {
             const auto on_way = static_cast<std::uint32_t>(std::ranges::count(routed, w));
             if (w == (previous ? previous->ware : 0) || (on_way != 0 && classic())) {
@@ -2116,8 +2132,7 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                 continue;  // another city gets only what runs out there or holds its rise
             }
             std::uint32_t pickup = 0;
-            const City* via = previous ? &m_world.cities()[previous->source] : nullptr;
-            const auto src = supply_source(p, home, w, &pickup, &s, via);
+            const auto src = supply_source(p, home, w, &pickup, &s, via, kMinSupplyRun, committed);
             if (!src) {
                 continue;
             }

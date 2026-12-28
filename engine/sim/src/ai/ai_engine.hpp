@@ -1987,7 +1987,8 @@ private:
     /// (cargo_critical), falls back to runs of `min_run` = kEmergencyRun.
     std::optional<std::size_t> supply_source(AiPlayer& p, const City& to, std::uint8_t ware,
                                              std::uint32_t* pickup = nullptr, const Ship* ship = nullptr,
-                                             const City* previous = nullptr, std::uint32_t min_run = kMinSupplyRun);
+                                             const City* previous = nullptr, std::uint32_t min_run = kMinSupplyRun,
+                                             std::int64_t committed = 0);
     /// Improved computers: whether `c` is a colony without people, without a farm yet and without the
     /// bricks for one (kStarterRun). A supply ship brings it some, from own cities only.
     [[nodiscard]] bool awaits_first_farm(const AiPlayer& p, const City& c) const;

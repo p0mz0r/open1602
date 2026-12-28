@@ -522,6 +522,9 @@ public:
         return r;
     }
 
+    /// The gold available to buy goods from a free trader or on a ship's route.
+    [[nodiscard]] std::int64_t trade_money(const Player& p) const;
+
     /// The highest version load() reads, the section FLET of the running game's state (DS-3).
     static constexpr std::uint16_t kMaxStateVersion = 5;
     /// The version save() writes: 5 with the free traders' choices of Rules::trader_reach, else 4,
@@ -641,9 +644,6 @@ private:
     [[nodiscard]] std::uint32_t trader_buy_amount(const Ship& ship, const City& city, std::uint8_t ware) const;
     [[nodiscard]] std::uint32_t trader_sell_amount(const Ship& ship, const City& city, std::uint8_t ware) const;
     void spawn_trader();
-    /// The gold `p` may pay for goods bought from the free trader or with its own ships: an
-    /// improved computer's less kComputerTradeReserve.
-    [[nodiscard]] std::int64_t trade_money(const Player& p) const;
 
     // Shipyards (shipyards.cpp)
     void yards_tick(std::uint32_t dt_ms);

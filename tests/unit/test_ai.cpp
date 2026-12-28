@@ -5595,6 +5595,49 @@ struct FreightGame : Game {
 
 }  // namespace
 
+TEST_CASE("ai: an Industrialist budgets both foreign pickups above its trade reserve") {
+    using namespace sim::ai;
+    const auto planned = [](std::uint8_t character, int extra, bool own = false) {
+        FreightGame g(100, 0);
+        g.p.strategy.character = character;
+        g.world.player(kComputer)->money = static_cast<int>(sim::kComputerTradeReserve) + extra;
+        auto& from = *g.world.city(1, 0);
+        if (!own) {
+            from.owner = kHuman;
+            g.world.island(1).discover(kComputer);
+            g.world.diplomacy().relation(kComputer, kHuman).trade = sim::Treaty::Signed;
+        }
+        for (const auto w : {g.buildings.materials().tools, g.buildings.materials().bricks}) {
+            from.ensure_ware(w);
+            from.goods[w] = 60 * kTon;
+            from.trade.resize(std::max(from.trade.size(), std::size_t{w} + 1));
+            from.trade[w].sell = true;
+            from.trade[w].sell_price = 10;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        State state;
+        Engine engine(s, state);
+        auto& ship = g.world.ships().front();
+        g.world.city(g.west, 0)->capacity = 100 * kTon;
+        std::uint32_t tons = 0;
+        if (engine.home_supply_route(g.p, ship, *g.world.city(g.west, 0))) {
+            for (const auto& stop : ship.route.stops) {
+                for (const auto& entry : stop.entries) {
+                    if (!entry.unload) {
+                        tons += entry.amount / kTon;
+                    }
+                }
+            }
+        }
+        return tons;
+    };
+    CHECK(planned(character::kIndustrialist, 0) == 0);
+    CHECK(planned(character::kIndustrialist, 159) == 15);
+    CHECK(planned(character::kIndustrialist, 310) == 31);
+    CHECK(planned(character::kIndustrialist, 0, true) > 0);
+    CHECK(planned(character::kSettler, 0) > 0);
+}
+
 TEST_CASE("ai: freight benchmark compares a second pickup with combining at the first port") {
     using namespace sim::ai;
     unsigned combined = 0;
