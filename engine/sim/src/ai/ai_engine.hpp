@@ -1718,7 +1718,14 @@ private:
     bool saving_for_smith(AiPlayer& p, const City& c, const CityPlan& r);
     /// Industrialist: the growth capital keeps its materials for its first ore mine while the mine
     /// waits for supplies and neither iron nor ore waits (tool_link); so does ore_supplier's city.
+    /// Only while the mine comes within_reach.
     [[nodiscard]] bool saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r);
+    /// Whether the city pays `cost` within kToolWaitMinutes at the rate gold and materials come in.
+    [[nodiscard]] bool within_reach(const AiPlayer& p, const City& c, const CityPlan& r,
+                                    const assets::BuildingType::BuildCost& cost) const;
+    /// Industrialist: the growth capital's ore mine, smelter and toolsmith before the rest of its
+    /// stage's list; true while the visit is theirs. Food comes first, houses and chapel go on.
+    bool tools_first(AiPlayer& p, const City& c, const CityPlan& r, ComputerList order);
     bool residents_ready(const City& c) const;
     bool district_services(AiPlayer& p, const City& c, const CityPlan& r);
     bool develop_district(AiPlayer& p, const City& c, const CityPlan& r);

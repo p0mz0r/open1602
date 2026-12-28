@@ -244,6 +244,11 @@ inline constexpr std::uint64_t kFirstScoutMinutes = 5;
 /// order's producers grow with the land only while the city has less than kGrowStock tons of it.
 inline constexpr std::uint32_t kFullStock = 12;
 inline constexpr std::uint32_t kGrowStock = 20;
+/// The Industrialist holds other buildings for its first tool chain only while the missing gold and
+/// materials come within this time (within_reach), and at most kToolGrowthMinutes of a stage while
+/// the mine is locked or its running costs are not earned yet (tools_first).
+inline constexpr std::uint64_t kToolWaitMinutes = 20;
+inline constexpr std::uint64_t kToolGrowthMinutes = 40;
 /// Open1602: a colony moves its Kontor up to the level of the computer's best Kontor once a good
 /// fills kFullStock sixteenths of its room, or once the computer has kColonyKontorMoney gold, and
 /// keeps kColonyKontorReserve gold after paying for it. The original moves up only the Kontor of

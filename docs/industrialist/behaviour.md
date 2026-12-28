@@ -14,7 +14,7 @@ These are snapshots. They cannot establish exact order between saves. The histor
 |---|---|---|
 | Founding | Partial land and ore scoring | Explore while affordable, prefer contiguous usable land with accessible resources and a clear port. Accept a viable fallback under pressure. |
 | Wood and crops | Early wood experiment archived, colony materials available | Establish a nearby timber supplier early if both settlements can function. With scarce materials protect the opening. Match crops to usable fertile sites, then distance and space. |
-| Opening economy | Capital tool chain present | Fund food, cloth, stone, tools and income early. Buy through temporary shortages. Avoid duplicate idle capacity. |
+| Opening economy | [Tool chain before other spending](early-tools.md) in the main stages | Fund food, cloth, stone, tools and income early. Buy through temporary shortages. Avoid duplicate idle capacity. |
 | Ascension | Material budget present | Stock next-tier goods before unlocking demand. Pause under sustained shortage including food, resume with surplus. Allow reliable imports. |
 | Production and taxes | Shared routines, fidelity unverified | Trace deficits to missing inputs or processing. Keep affordable surplus, suspend dispensable costs in distress, maximize happy taxes and sell above reserves to buyers. |
 | Freight | Shared routes and colony materials | Dispatch available relief when stock runs low. Distinguish stranded cargo from missing production. Prefer direct short service and use relays where they improve delivery without starving other cities. |
