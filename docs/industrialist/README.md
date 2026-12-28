@@ -8,6 +8,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 |---|---|
 | [Decision guide](playbook.md) | The eleven interview rounds condensed into decisions, exceptions and examples |
 | [Behaviour checks](behaviour.md) | Decisions to test against the player's games, controls and implementation evidence |
+| [Founding and timber](timber-outpost.md) | First island selection, timber deliveries and conversion to crop production |
 | [Diplomacy](diplomatic-behaviour.md) | When it goes to war, makes peace, trades and shares its island, with the tests |
 | [Your own games](human-games.md) | How to play the bench maps in the Industrialist's seat and keep the saves |
 | [Evidence](evidence.md) | Three saves, taxes, trade, production comparisons, the war with Blue and limits of inference |

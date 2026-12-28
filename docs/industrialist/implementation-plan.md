@@ -4,7 +4,11 @@ Proposed implementation for the Industrialist checkout at `28d2ef00`. The [audit
 
 **Goal.** Grow a profitable capital with as many fully supplied, serviced residents as its terrain supports. Use specialized suppliers, trade and selective military action to sustain it. A second residential region is optional. [Three mature games](evidence.md) had 21, 4 and 13 settlements but only 2, 1 and 1 housing settlements respectively. This motivates concentrating housing. It gives no universal colony target.
 
-## Delivery sequence
+## Current integration
+
+The [behaviour checklist](behaviour.md) tracks the current work on `p0mz0r/industrialist-fidelity`. Check decisions against the interview and human games first. Record survival, population, profitability and runtime separately. Use the matched early-draw control for the integrated comparison because the first island search now knows the character. The earlier experiments and handoffs below describe their own revisions.
+
+## Original delivery sequence
 
 Each numbered step is a separate review and measurement boundary. Split independent behavior changes within a step when their effects cannot be attributed separately. Keep passing baseline behavior when a proposed gap fails to reproduce.
 
@@ -21,9 +25,9 @@ Each numbered step is a separate review and measurement boundary. Split independ
 
 **Tick cost.** On 9 Gigantes at 7aeedeec, serial and unlogged, the mean tick fits the 6.25 ms budget at speed 8 (Settler 4.75 ms, Industrialist 5.00 ms wall); 15–17% of ticks exceed it, and a further Kontor search causes about one 100 ms tick per two hours ([tick profile 2](tick-profile-2.md)). Supply reuse and the fleet grid are merged (upstream #1008). Since upstream #1022 the log skips repeated valuations; `O1602_AI_LOG=full` restores every line. Never time logged runs. Over 1,200 minutes both 9 Gigantes games outgrow the budget (mean 9 ms, [final](final.md#9-gigantes-1200-minutes)).
 
-## Continuation (2026-12-28)
+## Earlier handoff (2026-12-28)
 
-**Start here.** No worker, game or bench is running. Everything merged is pushed to `p0mz0r/industrialist` on the fork.
+This handoff describes `p0mz0r/industrialist` before the behaviour work.
 
 **State:**
 
