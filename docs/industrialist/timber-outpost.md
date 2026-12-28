@@ -50,3 +50,18 @@ The seats of a new game therefore get other characters than before, and **new ga
 In seed 19 the ship explored for five minutes, found nothing with land, ore and a quarry, and then lowered its demands trip by trip as every computer does. Another computer had meanwhile settled island 13. Whether scouting pays is not measured.
 
 The outpost table above was measured before this change, with the old seats on both sides.
+
+## State per behaviour
+
+| Behaviour | Seen in the logged games | Covered by unit tests | Open |
+|---|---|---|---|
+| Timber outpost | Founded in 3 of 3, its wood reached the home city | Start, four exceptions, Settler and Trader, save and reload | Falls behind after minute 60; 64-game run |
+| Wood runs, guard count | 10 to 23 wood runs in 240 minutes | Reserve, committed goods, least run, conversion, Settler | None known |
+| Outpost becomes a colony | Never happened | Need, fertility, Settler | A game where it happens |
+| First island | Ranked in 3 of 3 with the characters dealt early | Unbroken land, scouting and its ends | Whether scouting pays; a late start in seed 19 |
+| Need, room, gold and distance of a supplier | Colonies planned, the effect not separated | Rank by need and room, no plantation without gold, start of the search, land for a town, each with a Settler | 64-game run; two earlier versions of the need rank did not pay |
+| Characters dealt early | New seats in 3 of 3 | New game without `set_character`, same result twice, reload, pool without Industrialists | New base run needed |
+
+A game that holds an outpost or its trip is saved as AI state version 28; other games keep their version. Another branch that adds a version 28 must be renumbered on merging.
+
+Checks: all 620 AI tests pass (3 skipped). The full suite has 10 failures of 2,311. Eight of them fail in a build of the parent branch too; the other two (own savegame size, updater package) fail in sibling builds without zlib as well, and this build has none. View and constants checks and clang-format 18 are clean; clang-tidy 18 reports nothing new in the changed AI files.
