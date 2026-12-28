@@ -6873,6 +6873,16 @@ TEST_CASE("ai: an Industrialist's attack still at home gives its ship to food th
         State state;
         Engine engine(s, state);
         g.at(1).goods[food] = c.held * kTon;
+        // The attack is on a human's city beside its own.
+        sim::City target;
+        target.owner = kHuman;
+        target.island = 1;
+        target.index = 1;
+        g.world.add_city(target);
+        for (const auto [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
+            g.world.diplomacy().relation(a, b).peace = sim::Treaty::None;
+        }
+        g.p.strategy.war_target = kHuman;
         if (c.ashore) {
             sim::Soldier u;
             u.figure = 1;
@@ -6888,10 +6898,10 @@ TEST_CASE("ai: an Industrialist's attack still at home gives its ship to food th
         ShipNote& n = g.p.ships.emplace_back();
         n.id = id;
         n.mission = c.mission;
-        n.param = 1U << 8;  // the city the attack is on: any but home
+        n.param = 1U << 8 | 1U;
         n.counter = 40;
-        CHECK(engine.frees_for_freight_for(g.p, n) ==
-              (c.who == character::kIndustrialist && c.held != 0 && !c.ashore && !c.second));
+        CHECK(engine.frees_for_freight_for(g.p, n) == (c.who == character::kIndustrialist && c.held != 0 &&
+                                                       (!c.ashore || c.mission == kMissionShell) && !c.second));
         engine.missions_for(g.p);
         return g.p.ships.front().mission;
     };
@@ -6901,6 +6911,15 @@ TEST_CASE("ai: an Industrialist's attack still at home gives its ship to food th
     CHECK(after({.second = true}) == 5);
     CHECK(after({.ashore = true}) == 5);  // its party waits for it
     CHECK(after({.who = character::kSettler}) == 5);
+    // The shelling of a Kontor supports no party; that of towers goes on for one ashore.
+    CHECK(after({.mission = kMissionShell}) == 0);
+    CHECK(after({.mission = kMissionShell, .ashore = true}) == 0);
+    CHECK(after({.mission = kMissionShell, .held = 0}) == kMissionShell);
+    CHECK(after({.mission = kMissionShell, .second = true}) == kMissionShell);
+    CHECK(after({.who = character::kSettler, .mission = kMissionShell}) == kMissionShell);
+    CHECK(after({.mission = kMissionBreach}) == 2);
+    CHECK(after({.mission = kMissionBreach, .ashore = true}) == kMissionBreach);
+    CHECK(after({.who = character::kSettler, .mission = kMissionBreach}) == kMissionBreach);
 }
 
 TEST_CASE("ai: the diagnosis of waiting cargo leaves the game as it is") {
