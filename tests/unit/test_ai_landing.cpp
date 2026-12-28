@@ -2417,14 +2417,15 @@ TEST_CASE("ai colony plan: the industrialist's timber outpost becomes the colony
         std::uint8_t plan = 0;
         bool available = false;  // the outpost's island counted as growing the crop before
     };
-    const auto ask = [](bool wants_alcohol, bool fertile, std::uint8_t character) {
+    const auto ask = [](bool wants_alcohol, bool fertile, std::uint8_t character, int gold = 20000) {
         Coast a(0, -1, "1.3", 60, true);
+        a.world.player(kComputer)->money = gold;
         a.build(kKontor, 28, 14, kComputer, 0);
         a.build(kMarket, 18, 14, kComputer, 0);
         a.build(kKontor, 0, 14, kComputer, 1);
         assets::ResidentClass settlers;
         settlers.max_per_house = 8;
-        settlers.tax = 2;
+        settlers.tax = 0;  // Test affordability from cash alone.
         if (wants_alcohol) {
             settlers.needs.push_back({assets::ware::kAlcohol, 100});
         }
@@ -2461,6 +2462,9 @@ TEST_CASE("ai colony plan: the industrialist's timber outpost becomes the colony
     CHECK(!needed.available);
     CHECK(needed.stage == ai::stage::kColony);
     CHECK(needed.plan == 0);
+    // At low income 8,000 carries the plantations, but not another Kontor as well.
+    CHECK(ask(true, true, ai::character::kIndustrialist, 8000).stage == ai::stage::kColony);
+    CHECK(ask(true, true, ai::character::kIndustrialist, 500).stage == ai::stage::kTimber);
     // No need, or land that grows nothing: it goes on with its wood.
     CHECK(ask(false, true, ai::character::kIndustrialist).stage == ai::stage::kTimber);
     CHECK(ask(true, false, ai::character::kIndustrialist).stage == ai::stage::kTimber);
@@ -2695,6 +2699,7 @@ struct Treaties : Coast {
         sim::ai::CityPlan plan;
         plan.island = 0;
         plan.city = 0;
+        plan.stage = p.max_stage;
         p.plans.push_back(plan);
     }
 

@@ -2284,10 +2284,24 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     // the crop when no island grows it).
     const bool any_island = colony_reachable(p, 0);
     bool unreachable = false;
+    const auto converts = [&](std::uint8_t crop) {
+        return asked && timber_grows(p, crop) && (home_wants_crop(p, crop) || crop == goal_crop(p));
+    };
     for (const std::uint8_t crop : crops) {
         ColonyCandidate c;
         c.crop = crop;
-        c.passes = b.refusal(colony_commitment(p, crop == kAnyCrop ? std::uint8_t{0} : crop)) == Refusal::None;
+        Commitment bill = colony_commitment(p, crop == kAnyCrop ? std::uint8_t{0} : crop);
+        if (converts(crop)) {
+            // The outpost already pays for its Kontor. Only the new production chain is extra.
+            bill.cost = bill.upkeep = 0;
+            for (const auto& [building, count] : colony_chain(p, crop).parts) {
+                if (building != nullptr) {
+                    bill.cost += std::int64_t{count} * building->build_cost.money;
+                    bill.upkeep += std::int64_t{count} * building->running_cost;
+                }
+            }
+        }
+        c.passes = b.refusal(bill) == Refusal::None;
         // Open1602 (docs/industrialist/playbook.md, slice B1): while its operating income is
         // negative the industrialist still covers current crop shortages and missing ore for tools.
         if (c.passes && p.strategy.character == character::kIndustrialist && b.net < 0 &&
@@ -2297,7 +2311,7 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
         // Nor a plantation it could not run (luxury_budget): founded all the same, it stood without a
         // farm to the end and cost its Kontor.
         if (c.passes && industrialist(p) && crop != kAnyCrop && crop != ware::kOre && crop != ware::kGold &&
-            !luxury_budget(p, net_income(p), std::int64_t{player(p).money} - colony_money(p))) {
+            !luxury_budget(p, net_income(p), std::int64_t{player(p).money} - bill.cost)) {
             c.passes = false;
         }
         if (c.passes && !any_island && !timber_grows(p, crop) && (crop == kAnyCrop || !colony_reachable(p, crop))) {
@@ -2318,7 +2332,7 @@ void Engine::colony_plan(AiPlayer& p, bool asked) {
     }
     // The industrialist's timber outpost becomes the supplier of a crop the home city needs and its
     // island grows: near, its Kontor paid for.
-    if (asked && timber_grows(p, *best) && (home_wants_crop(p, *best) || *best == goal_crop(p))) {
+    if (converts(*best)) {
         clear();
         CityPlan& outpost = plan_of(p, timber_outpost(p)->island, timber_outpost(p)->city);
         log(p, "timber outpost %u/%u: becomes a colony for crop %u", unsigned{outpost.island}, unsigned{outpost.city},
