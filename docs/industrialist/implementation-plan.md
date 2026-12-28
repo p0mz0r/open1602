@@ -17,13 +17,39 @@ Each numbered step is a separate review and measurement boundary. Split independ
 | 4 | 1–3 | Recovery, safe redevelopment and bounded district growth | Material budget and rolling district growth done; recovery and redevelopment (items 1–3) open |
 | 5 | 1–4 | Industrialist playable in controlled tests with save support | Identity (v27), growth scope and capital tool chain done; strategy decisions planned in [decisions](decisions.md) |
 | 6 | 5 | Diplomacy and defense tested under economic pressure | Shared tactics done ([defense](defense.md)): defense, fleet defense (v26), ship safety, trade carts, mid-route ships (upstream #974, #981, #992, #999); [first tower with delivered cannons](colony-garrison.md) merged ([trace](garrison-trace.md): its one bad game was chaos), retaliation and peace preferences open |
-| 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games | [Draw, saves and mechanism comparison](step7.md) done. [Final checks](final.md) on seed 17 done; slice C measured, next steps [below](#continuation-2026-12-26), then more seeds |
+| 7 | 5–6 and release checks | Fifth character eligible in fresh Improved games | [Draw, saves and mechanism comparison](step7.md) done. [Final checks](final.md) on seed 17 done; slice C measured, next steps [below](#continuation-2026-12-28), then more seeds |
 
 **Tick cost.** On 9 Gigantes at 7aeedeec, serial and unlogged, the mean tick fits the 6.25 ms budget at speed 8 (Settler 4.75 ms, Industrialist 5.00 ms wall); 15–17% of ticks exceed it, and a further Kontor search causes about one 100 ms tick per two hours ([tick profile 2](tick-profile-2.md)). Supply reuse and the fleet grid are merged (upstream #1008). Since upstream #1022 the log skips repeated valuations; `O1602_AI_LOG=full` restores every line. Never time logged runs. Over 1,200 minutes both 9 Gigantes games outgrow the budget (mean 9 ms, [final](final.md#9-gigantes-1200-minutes)).
 
+## Continuation (2026-12-28)
+
+**Start here.** No worker, game or bench is running. Everything merged is pushed to `p0mz0r/industrialist` on the fork.
+
+**State:**
+
+* **Bar: 13 of 64 Industrialists, 50 of 320 seats, 948 residents** (`measurements/bench/base-rule-values.csv`, [report](no-second-town.md)). Older files ran with wrong bread and ship values and other characters per seat; do not compare with them.
+* Merged since 26 December: [towers against raiders](raid-towers.md), [one payment to the pirates](pirate-payments.md), the bench's rule values.
+* Archived, code only on a local branch: `p0mz0r/no-second-town`. It raises the collapses to 22 of 64.
+* The player's seed 19 game is finished and analysed to minute 306 ([human games](human-games.md)).
+
+**Next, in this order. Each step needs its own bench, and the first one the player's OK:**
+
+1. **Make the goods the capital lacks.** Tobacco goods and alcohol run out while gold lies unused (44,000 on seed 20), and gold does not help when no one sells. Let the Industrialist's
+   existing second town and colonies grow and process what the capital uses and does not make. First check in the `C:\tmp\town-log` logs and a logged base game why they do not:
+   fertility, the crop chosen at the founding (`colony_rank`, `colony_crop_missing`), field limits (`colony_luxury`), or ships. Do not hold houses back for it: that [cost 40 % of the residents](own-goods.md).
+2. **Look at use before houses rise**, food included. Even the player's city was six minutes from running out of food at the end.
+3. **Cost cuts by quantity, farms included** ([traces](collapses-13.md)).
+4. **Upstream, only with the player's OK:** an issue and PR for the bench's rule values (`d5abfbc8`) and for the repeated payments to the pirates (`eabd4538`). `origin/main` has both faults. Neither is drafted.
+
+**Games the player could play** (proposed, not decided): seed 20 for two to three game hours, for how tobacco goods and alcohol start on poor land; later 9 Gigantes from the existing save and seat, for the way from about
+3,000 residents to aristocrats at scale. Make new start saves with the current tool first: the old ones in `C:\tmp\play-starts` carry the original's bread and ship values.
+
+**Running a bench:** copy `build/werror/bin/o1602-tool.exe` to `ROOT\bin`, then `python -I measurements/bench/queue.py ROOT 17,18,19,20 1 0` and the same with `1 75` (about 50 minutes together),
+`python -I measurements/industrialist-final/summarize.py ROOT/runs measurements/bench/NAME.csv`, `python -I measurements/bench/pair.py base-rule-values NAME`.
+
 ## Continuation (2026-12-26)
 
-**Start here.** No worker or game is running. Everything up to the second merge of `origin/main` (`3a9fc519`) is pushed to the fork ([upstream merge](upstream-merge.md)). Upstream took the same fix (issue #1117, PR #1118, merged). Next, in this order:
+**Superseded by the section above.** No worker or game was running. Everything up to the second merge of `origin/main` (`3a9fc519`) is pushed to the fork ([upstream merge](upstream-merge.md)). Upstream took the same fix (issue #1117, PR #1118, merged). Next, in this order:
 
 1. **Capital supply change: done** (`20fa042c`, pushed). It ends the giant capital's growth stop: 619 houses instead of 436 at minute 1,200, no visible harm on normal maps ([capital supply](capital-supply.md)). 
 2. **Merge of `origin/main` at `2820bfde`: done and measured** ([report](merge-2820.md)). On the same maps the collapsed Industrialists fall from 14 to 6 of 32 and its residents rise from 570 to 930, nearly all from the weapon workshop fix (PR #1121). **Seeds 17–20 give other maps since #1063: compare only with `merge-2820.csv` or newer.** Next: trace the Industrialist's collapses on seed 20 (4 of its 8 games).
