@@ -332,6 +332,17 @@ struct TownZone {
     std::vector<ServiceGrant> services{};  ///< service centres for prospective house sites
     std::vector<Catchment> fields{};       ///< productive ground to keep clear
 };
+/// Open1602: ground the Industrialist's capital keeps for public buildings (Engine::service_areas()).
+struct ServiceArea {
+    std::int32_t x0 = 0;
+    std::int32_t y0 = 0;
+    std::int32_t x1 = 0;
+    std::int32_t y1 = 0;
+    assets::ServiceBits services = 0;  ///< the services that belong there
+    [[nodiscard]] bool overlaps(std::int32_t ax0, std::int32_t ay0, std::int32_t ax1, std::int32_t ay1) const noexcept {
+        return ax0 <= x1 && ax1 >= x0 && ay0 <= y1 && ay1 >= y0;
+    }
+};
 /// Open1602: the tools an improved computer's city keeps free: `base` for every district of
 /// kDistrictHouses houses it has begun. What its building sites hold comes on top (buy_settings
 /// counts the unreserved stock), never the ledger's construction totals, which older saves booked twice.
@@ -2591,6 +2602,34 @@ private:
     /// alone after a game is loaded.
     const TownZone& town_zone(AiPlayer& p);
     void choose_district(const AiPlayer& p, TownZone& z) const;
+    [[nodiscard]] bool industrialist(const AiPlayer& p) const;
+    /// Open1602: whether the current town grows by the Industrialist's plan (service_areas, shuts_in,
+    /// roads seven tiles apart): from its first full district on. A young town stays close about its
+    /// market and first chapel; planned from the founding, it reached the settlers an hour later.
+    [[nodiscard]] bool plans_districts(const AiPlayer& p) const;
+    /// Open1602 (docs/industrialist/playbook.md): the plots the Industrialist's capital keeps for the
+    /// services its town centre still lacks: a core of 8 x 6 tiles for the church (its place takes a
+    /// cathedral), the bath house and the theatre, and corners of 5 x 6 for the small ones. Only a
+    /// preference of the searches: where the land allows no plot there is none, and a house takes
+    /// reserved ground once no other is left. Found from the map alone, so nothing of it is saved.
+    const std::vector<ServiceArea>& service_areas(AiPlayer& p);
+    [[nodiscard]] bool on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
+    /// Whether a house at (x, y) would shut itself, a house beside it or a free lot beside it off
+    /// from every tile people walk on: the middle of a block of 3 x 3 lots keeps one side open.
+    [[nodiscard]] bool shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const;
+    /// Whether house `h` does without service `bit`: another building in reach stands in for it (a
+    /// church for a chapel, a college for a school), or no fire can break out in it.
+    [[nodiscard]] bool spares_service(const House& h, assets::ServiceBits bit) const;
+    /// spares_service for every house of the Industrialist's city `c` (false for a city without any).
+    [[nodiscard]] bool service_replaced(const AiPlayer& p, const City& c, assets::ServiceBits bit) const;
+    /// The sweep's look at a public building: pulled down once every house it serves spares it.
+    bool drop_replaced_service(AiPlayer& p, const City& c, CityPlan& r, const Tile& t, std::int32_t x, std::int32_t y);
+    /// Whether the Industrialist's other cities make enough of consumer good `ware` beyond their own
+    /// use for its capital `c`, and `c` has kFoodAheadMinutes of its use in store.
+    [[nodiscard]] bool made_elsewhere(const AiPlayer& p, const City& c, std::uint8_t ware) const;
+    /// The sweep's look at a producer on the capital's house land: pulled down for houses once no
+    /// other site is left and the good demonstrably comes from the other cities.
+    bool reclaim_industry(AiPlayer& p, const City& c, CityPlan& r, const Tile& t, std::int32_t x, std::int32_t y);
     /// The same; the town style is drawn into `draw` when it has none yet, and with no `draw` taken
     /// from p.town_seed as it is (land_use(), which asks only once it is drawn). A city's zone is
     /// kept for it whoever asks: its seed is the player's and does not change once drawn.
@@ -2613,6 +2652,8 @@ private:
         std::uint64_t land_revision = 0;
         bool land_seeded = false;
         LandUse land;
+        std::uint64_t areas_revision = 0;
+        std::vector<ServiceArea> areas;
         /// for_city_tiles(): per block its revision when looked through and whether it holds a tile
         /// of the city.
         std::vector<std::uint64_t> block_revisions;

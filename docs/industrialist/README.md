@@ -20,6 +20,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [The 13 collapses left](collapses-13.md) | Eight run out of goods and gold, four are lost to landings, one pays its gold to the pirates. Computers pay pirates again and again, half of the time while at peace |
 | [Paying the pirates once](pirate-payments.md) | The repeated payments are fixed: computers end richer, collapses do not change (47 to 50 of 320 seats). Merged |
 | [No second town](no-second-town.md) | New base with the game's own values: 13 of 64 Industrialists collapse. Forbidding its second town makes it worse (22 of 64, residents 948 to 609): not merged |
+| [Town plan](town-plan.md) | Reserved service plots, open house blocks, fuller farms and safe redevelopment. Planned from the founding it slowed the opening, so it starts at 48 houses. Not benched at scale |
 | [Decisions plan](decisions.md) | Where the Industrialist still decides as Settler, and the next strategy changes in order |
 | [Fresh games](step7.md) | Eligibility, save compatibility and the matched character draws. Final qualification remains open. |
 | [Residential atlas](residential-atlas/index.html) · [Centre comparison](residential-atlas/cores.png) | Six districts, 1,182 houses and 71 complete eight-house blocks |

@@ -2101,6 +2101,10 @@ bool Engine::need(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov) {
     if (!classic() && s.count != 0 && stock_full(*c, b->ware)) {
         return false;
     }
+    // Nor one of a good the Industrialist's capital gets from its other cities (reclaim_industry).
+    if (made_elsewhere(p, *c, b->ware)) {
+        return false;
+    }
     if (!unlocked(p, *b)) {
         return d->type == NeedType::C;
     }
@@ -4097,6 +4101,11 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
     }
     // Open1602 (issue 1045): no gallows where nobody uses them; shed_public would tear them down again.
     if (rivals() && def->service == house_service::kGalgen && !lives_from(*c, user_class(*def))) {
+        return false;
+    }
+    // Nor one the Industrialist's houses no longer need (drop_replaced_service).
+    if (const assets::BuildingType* own = by_id(def->building);
+        own != nullptr && service_replaced(p, *c, service_of(*own))) {
         return false;
     }
     // The Kapelle always checks its flag; gallows and fountains ignore `cov`. Open1602 (p48): an

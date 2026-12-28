@@ -226,3 +226,14 @@ kColonyBricksMs | engine/sim/src/ai/ai_engine.hpp | derived from: the budget's h
 kMaterialReserve | engine/sim/src/ai/ai_engine.hpp | derived from: the 28 t of wood, tools and bricks a donor kept in supply_source before, now named
 kStarterRun | engine/sim/src/ai/ai_engine.hpp | derived from: the 8 t of bricks a plantation costs in the original's data
 8 | engine/sim/src/ai/ai_engine.hpp | derived from: kStarterRun
+kCoreDepth | engine/sim/src/ai/ai_sites.cpp | derived from: half the length of the 8 x 6 tiles the player keeps for the church, bath house and theatre (docs/industrialist/playbook.md, residential growth)
+kCoreWidth | engine/sim/src/ai/ai_sites.cpp | derived from: the width of the same 8 x 6 tiles, the length of a cathedral and of a corner of 5 x 6
+6 | engine/sim/src/ai/ai_sites.cpp | derived from: kCoreWidth
+kCornerDepth | engine/sim/src/ai/ai_sites.cpp | derived from: the 5 x 6 tiles of a corner site in the same table
+5 | engine/sim/src/ai/ai_sites.cpp | derived from: kCornerDepth
+kCorners | engine/sim/src/ai/ai_sites.cpp | derived from: the four corner sites in the same table
+kFullGrain | engine/sim/src/ai/ai_sites.cpp | derived from: the 12 tiles around a grain farm in its reach less one for the road (the player's 11 fields)
+11 | engine/sim/src/ai/ai_sites.cpp | derived from: kFullGrain
+kFullPlantation | engine/sim/src/ai/ai_sites.cpp | derived from: the 28 tiles around a plantation in its reach less two for the road (the player's 26 fields)
+26 | engine/sim/src/ai/ai_sites.cpp | derived from: kFullPlantation
+32 | engine/sim/src/ai/ai_sites.cpp | derived from: the weight of a raw producer near a workshop and of a house in reach of a public building, now also of a field in FieldFit
