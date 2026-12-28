@@ -1,0 +1,52 @@
+# Early domestic tools
+
+29 December 2026. The player had ore, a smelter and a toolsmith by minute 50 in both of [their games](human-games.md). In two logged games at 7559c98b the Industrialist made its first tools at minutes 140 and 215. This change moves them to about 75 and 125.
+
+## Why they came late
+
+**Seed 17, a vein on the home island**
+* The main city's order (`kMainOrder`) has no ore mine, smelter or toolsmith. They come through `MainRich` and the idle step, once everything else in the list stands and 1,000 gold are in hand.
+* The mine unlocks at 120 settlers, reached at minute 60. The tools bought until then, about 8 t in ten minutes, went into markets, farms, mills and a bakery, while food stood near the Kontor's limit. The mine was first asked for at 87 and built at 94.
+* It took nearly all the gold. A computer buys only with gold above 1,000 (`kComputerTradeReserve`), so the 6 t of tools for the two workshops did not arrive for another 40 minutes.
+
+**Seed 19, no vein at home, one on the timber outpost**
+* Eight new houses had no chapel. The second chapel was held until alcohol, a good for citizens, was in store. The city stood at 114 settlers from minute 60 to 145, six short of the mine.
+* The outpost then kept its wood for the mine for 76 minutes. An outpost buys nothing and no ship brings it tools or bricks, so the mine was out of reach. No colony was asked for ore either, because an own city already had a vein.
+
+## What changed
+
+All of it applies only to the improved Industrialist.
+
+1. **Tool chain first** (`tools_first`). In the stages Main, Main 2 and Citizens the growth capital orders the missing mine, smelter and toolsmith before the rest of its list. It waits for the workshops' tools before it pays for the mine, if they come soon. Houses and their chapel go on meanwhile.
+2. **Exceptions.** The list goes on as before if food is short, no ore can be had, no site is found, or the toolsmith is locked. While the mine is locked or the income does not carry the chain, the hold ends after 40 minutes in a stage. Mature districts keep their own rule ([tool chain](tool-chain.md)).
+3. **Bounded holds** (`within_reach`). A city holds materials or gold for the chain only if the rest comes within 20 minutes at the rate of the last quarter of an hour. A city new at its stage gets 20 minutes. This also limits the older `saving_for_mine`. The material lock of a city without people ends with the hold.
+4. **Chapel for pioneers.** It no longer waits for citizens' goods while a pioneer house has none.
+5. **Ore on the timber outpost.** If it has the only vein, it becomes a colony once the mine is unlocked and 1,000 gold are in hand. It can then buy what the mine takes.
+
+## Two games, 240 minutes
+
+Industrialist in seat 0 (seed 17) and 7 (seed 19), phase 0, one game each. Base is eeee439e, whose code equals e8c7b461.
+
+| | Seed 17 base | Seed 17 new | Seed 19 base | Seed 19 new |
+|---|---|---|---|---|
+| Ore mine, minute | 94 | 70 | not by 240 | 111 |
+| Smelter / toolsmith | 134 / 136 | 70 / 72 | 208 / 209 | 116 / 119 |
+| Tools made / brought in by 240, t | 134 / 134 | 191 / 140 | 14 / 172 | 171 / 111 |
+| Residents at 90 / 120 | 167 / 172 | 192 / 192 | 140 / 140 | 185 / 188 |
+| Residents at 180 / 240 | 174 / 399 | 348 / 409 | 188 / 239 | 188 / **208** |
+| Longest colony lock while its mine waits | 37 min, to the end | none | 76 min | 20 min |
+
+"Brought in" counts purchases and ships. Two games show the order of decisions, not an average gain.
+
+## Limits
+
+* Still later than the player, by 20 minutes on seed 17 and 70 on seed 19. The capital reaches 120 settlers only at 50 to 60, and seed 19 founds its first city at minute 14.
+* **After the chain the gold stays low:** 65 to 550 on seed 17 until minute 120, with 192 residents until 135. Below 1,000 gold the city buys nothing.
+* **Seed 19 ends with 31 fewer residents.** From minute 90 to 195 it stays at 185 to 188 with tools in store, and from 200 it has 0 to 4 t of bricks. It has no quarry at home.
+* Seed 19's ore colony waited 50 minutes for its mine, because it bought only 1 to 5 t of tools in ten minutes. The capital held up to 16 t, but ships leave a city its last 20 t. That rule is in `ai_logistics.cpp` and was not changed.
+* Both veins ran out, at 161 (seed 17) and 200 (seed 19). Tools end when the iron in store does; nothing here finds the next vein earlier.
+* No large bench was run, so the effect on collapses is unknown.
+
+## Tests
+
+`tests/unit/test_ai.cpp`: the order and its exceptions with the four other characters and the original's computers, the chapel, the bounded hold, the lock and the outpost.
