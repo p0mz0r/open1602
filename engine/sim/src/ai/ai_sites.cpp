@@ -1267,6 +1267,9 @@ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
     }
     const std::uint8_t raw = b->raw_ware;
     const TownZone* zone = !classic() && town_zone(p).valid ? &town_zone(p) : nullptr;
+    const std::vector<ServiceArea>& plots = service_areas(p);
+    const bool last_search =
+        !plots.empty() && !keeps_for_services(p, plots[0].x0, plots[0].y0, plots[0].x1, plots[0].y1);
     for (std::int32_t visited = 1;; ++visited) {
         if (s.segment >= static_cast<std::int32_t>(p.segments.size())) {
             return true;
@@ -1318,6 +1321,10 @@ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
                 score = any_site(score);
             }
             score = protect_fields(zone, c, 0, score);
+            // The last search may take the reserved centre: any site off it, even one that scores nothing, first.
+            if (last_search && !on_service_land(p, c.x0, c.y0, c.x1, c.y1)) {
+                score = any_site(score);
+            }
             score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1);
             tally_site(p, acc.road, acc.market, score);
             if (acc.market && acc.road && score > s.best) {
