@@ -300,9 +300,8 @@ std::int64_t Engine::tax_gain(const AiPlayer& p, std::uint8_t good, bool lasting
     }
     const auto& classes = m_buildings.resident_classes();
     // A good only bought lasts as long as others have it to spare.
-    const bool bought = lasting && std::ranges::none_of(m_world.cities(), [&](const City& o) {
-                            return o.owner == p.player && supply(o, good) != 0;
-                        });
+    const bool bought =
+        lasting && std::ranges::none_of(view(p).own_cities(), [&](const City* o) { return supply(*o, good) != 0; });
     std::int64_t gain = 0;
     for (std::size_t k = 0; k < classes.size() && k < home->inhabitants.size(); ++k) {
         if (std::ranges::any_of(classes[k].needs, [&](const auto& n) { return n.ware == good; })) {
@@ -333,11 +332,9 @@ std::int64_t Engine::rise_gain(const AiPlayer& p, const City& c) const {
         const std::uint64_t more = used - std::min(used, made);
         used = more;
         made = 0;
-        for (const City& o : m_world.cities()) {
-            if (o.owner == p.player) {
-                used += demand(o, n.ware);
-                made += supply(o, n.ware);
-            }
+        for (const City* o : view(p).own_cities()) {
+            used += demand(*o, n.ware);
+            made += supply(*o, n.ware);
         }
         gain -= price_paid(p, n.ware, std::min(more, used - std::min(used, made)));
     }

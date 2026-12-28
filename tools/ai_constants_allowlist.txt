@@ -230,3 +230,5 @@ kGainLoad | engine/sim/src/ai/ai_engine.hpp | derived from: the 8 t of bricks a 
 10 | engine/sim/src/ai/ai_engine.hpp | derived from: kGainLoad
 kGainDelay | engine/sim/src/ai/ai_engine.hpp | derived from: the logged colony on seed 20, whose vineyard delivered within 11 minutes of its founding
 5 | engine/sim/src/ai/ai_engine.hpp | derived from: kGainDelay
+kCitizenClass | engine/sim/src/ai/ai_budget.cpp | game rule: the citizens' place in the class table
+kRiseDelay | engine/sim/src/ai/ai_engine.hpp | derived from: the logged games on seeds 17 to 19, whose first citizens came within 10 minutes of the school
