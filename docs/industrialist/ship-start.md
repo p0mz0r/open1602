@@ -2,6 +2,22 @@
 
 [Decisions plan](decisions.md) · [Decision guide](playbook.md#founding-and-solvency)
 
+## Capital crop requirement, 29 December
+
+The Industrialist now skips the seat's default crop when searching from a ship without a city. The player values contiguous land and nearby minerals and can import crops. An explicit `FirstCrops` order still applies. The change leaves supplier searches, other characters and searches already in progress alone.
+
+On seed 19, seat 7 finished its initial scouting at 218 seconds. The default wine requirement then excluded suitable land while the search lowered its area threshold and explored more islands. Only after abandoning the crop did the ship settle. Removing this requirement changed the capital and gave it domestic ore. The existing ranking and scouting budget are unchanged.
+
+| Phase zero, 240 minutes | Capital / timber island | Founding times in seconds | First report of tools made | Residents at 240 |
+|---|---|---|---|---|
+| 19, b1ec3c23 | 9 / 19 | 832 / 866 | 200 min | 188 |
+| 19, land first | 16 / 8 | 236 / 261 | 100 min | 330 |
+| 17, both builds | 19 / 9 | 213 / 251 | 80 min | 490 |
+
+Seed 17 produced identical final save hashes. Goods are sampled every ten minutes. Both openings still trail the player's roughly 50-minute tool chain. These two games do not measure long-run survival. The unit test covers a fertile smaller island, a larger island with ore, a Settler control and a custom crop order.
+
+## Original ranking experiment
+
 Order item 3 of the [decisions plan](decisions.md). When the Industrialist founds its first city from a ship (the Original search; a fixed or random first island is unchanged), `pick_island` tries the islands in a ranked order instead of island-number order:
 
 1. Among the islands that pass the present need (`colony_island` and the area scan the founding tests), find the most free land (`free_land`).

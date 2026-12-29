@@ -1102,7 +1102,11 @@ void Engine::root(AiPlayer& p) {
             }
             p.settle.need = p.pirates ? 150 : kColonyNeed;
             p.settle.floor = kColonyFloor;
-            p.settle.crop = p.pirates ? 0 : first_crop(m_world.balance().computer_orders, p.player);
+            // The Industrialist can import its seat's default crop. Keep explicit first-crop orders.
+            const auto& orders = m_world.balance().computer_orders;
+            const bool land_first = industrialist(p) && std::ranges::find(orders, ComputerList::FirstCrops,
+                                                                          &ComputerOrder::list) == orders.end();
+            p.settle.crop = p.pirates || land_first ? 0 : first_crop(orders, p.player);
             p.settle.active = true;
             if (const auto first = first_island_choice(p)) {
                 // Open1602: the island the scenario chose for its first city is looked at first.

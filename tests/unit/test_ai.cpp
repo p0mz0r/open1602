@@ -560,13 +560,15 @@ struct FreshStart {
     bool reloads = false;  // its state goes through a save with the character, before the city
 };
 
+enum class CapitalCrop { BothFertile, OnlyFirstFertile, RequireSpice };
+
 /// The island the computer of `character` founds its first city on from its ship, in a world of
 /// 200 x 120 tiles of sea with two coast islands 100 rows high at (10, 10) and (100, 10), `widths`
 /// wide. Each has two mountains (3 x 3 rock, three slopes south of it) a quarry takes; `ore` puts
 /// an ore vein into the first mountain of the island with that index.
 /// With `fresh` the game deals the character itself.
 std::uint16_t first_city_island(std::uint8_t character, std::array<std::int32_t, 2> widths, std::uint16_t ore,
-                                FreshStart* fresh = nullptr) {
+                                FreshStart* fresh = nullptr, CapitalCrop crop = CapitalCrop::BothFertile) {
     Game g;
     g.buildings = make_buildings(
         "  @Nummer: 13\n  Id: 22201\n  Kind: 15\n  Gfx: 40\n  Size: 3, 3\n"
@@ -592,6 +594,15 @@ std::uint16_t first_city_island(std::uint8_t character, std::array<std::int32_t,
             vein.amount = 100;
             g.world.island(i).header.deposits.push_back(vein);
         }
+    }
+    if (crop != CapitalCrop::BothFertile) {
+        g.world.island(1).header.fertility = 0;
+    }
+    if (crop == CapitalCrop::RequireSpice) {
+        auto balance = g.world.balance();
+        const auto first = sim::default_order(sim::ComputerList::FirstCrops);
+        balance.computer_orders = {{sim::ComputerList::FirstCrops, {first[kComputer]}}};
+        g.world.set_balance(balance);
     }
     sim::Rules rules;
     rules.bugs.classic_ai = false;
@@ -650,6 +661,13 @@ TEST_CASE("ai: the industrialist's first city from a ship leaves a much smaller 
     // the search's order reaches it first.
     CHECK(first_city_island(sim::ai::character::kSettler, {30, 38}, 0) == 0);
     CHECK(first_city_island(sim::ai::character::kIndustrialist, {30, 38}, 0) == 1);
+}
+
+TEST_CASE("ai: the Industrialist prefers capital land over its default crop but respects explicit orders") {
+    using namespace sim::ai;
+    CHECK(first_city_island(character::kIndustrialist, {30, 38}, 1, nullptr, CapitalCrop::OnlyFirstFertile) == 1);
+    CHECK(first_city_island(character::kSettler, {30, 38}, 1, nullptr, CapitalCrop::OnlyFirstFertile) == 0);
+    CHECK(first_city_island(character::kIndustrialist, {30, 38}, 1, nullptr, CapitalCrop::RequireSpice) == 0);
 }
 
 TEST_CASE("ai: a new game deals the characters before the first island, so the industrialist ranks it") {
