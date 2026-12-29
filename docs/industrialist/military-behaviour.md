@@ -139,7 +139,9 @@ The player decided on 29 December to leave the engine as it is. The Industrialis
 | Minute 840, before | 16 to 16 | 0 / 11 |
 | Minute 840, now | 16 to 2 | 0 / 14 |
 
-The tower at 30,17 stands in all four. Later landings arrive during the runs, so the soldiers at the end are not only those from the start. One island and two saves of one game; no whole game has run with the change, and the benchmark in `C:/tmp/combined-20c37eb6` predates it.
+The tower at 30,17 stands in all four. Later landings arrive during the runs, so the soldiers at the end are not only those from the start. One island and two saves of one game.
+
+In the [64 whole games](../../measurements/bench/combined-439144bc.csv) at `439144bc`, 63 end byte for byte as at `20c37eb6`: the situation does not come up there, and the new order touches nothing else. Seed 18 phase 975 differs from minute 780 on. The Industrialist ends with 71 soldiers and ships instead of 51, 1,280 residents instead of 1,277 and 342,646 gold instead of 472,973. One game cannot tell whether the lower gold is the price of the order or chance. The benefit is therefore shown by the replayed landings only.
 
 **Holding and withdrawal play no part.** No enemy soldier stands on island 14 and the Industrialist has a city of its own there, so neither the earlier withdrawal nor the hold until help comes applies. The turning is the same at dc047455 when the old saves are loaded. A new seed 17 game at dc047455 (1,080 minutes) does not reach the situation: the Industrialist declares no war and lands nowhere. These are few cases on one island, so how often the chase costs a landing elsewhere is not known.
 

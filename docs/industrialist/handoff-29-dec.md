@@ -47,8 +47,10 @@ the same 8 failures. They also failed in the overnight run
 folder test. Whether they fail on `main` was not checked. The matched
 benchmark at `20c37eb6` [is finished](behaviour.md#integrated-run-at-20c37eb6): 3 collapses, against
 17 in the control and 8 at `b1ec3c23`. The same games with the siege order
-(`439144bc`) run in `C:/tmp/combined-439144bc`. Its `check.py` compares with the
-control, `check-prev.py` with `20c37eb6`.
+(`439144bc`, `C:/tmp/combined-439144bc`) differ in one of 64, with the same 3
+collapses. Logged 1,200-minute games for the tool ledger, seeds 17 and 19 at
+phases 0 and 600, run in `C:/tmp/tools-439144bc`. Leave seed 20 alone until
+the player reports that game finished.
 
 Read [behaviour](behaviour.md) for the evidence and [playbook](playbook.md)
 for intent. Compare decisions first. Use survival, population, cash and
