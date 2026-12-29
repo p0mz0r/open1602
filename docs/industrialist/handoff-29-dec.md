@@ -3,7 +3,7 @@
 Work in `D:/orca-workspaces/open1602/industrialist` on local branch
 `p0mz0r/industrialist-fidelity`. Base `43b41e2b`. Nothing pushed or released.
 
-## Daytime checkpoint at `e3b61d03`
+## Daytime checkpoint at `dc047455`
 
 The overnight results below describe an earlier build. Since then the first
 island search changed (`af768721`), the Industrialist's toolsmith lost its
@@ -17,12 +17,15 @@ Check whole-empire tool costs using the gold log added in `ba9b598a`.
 The player's answer supersedes the earlier evacuation experiment. Keep
 `0da9eb8d` when integrating tower work. An outnumbered party holds even if
 reinforcement is currently impossible. Preserve shared-island targeting
-and tower recall. Do not reapply the military-gaps branch.
+and tower recall. Do not reapply the military-gaps branch. Landing plans
+now count towers guarding all markets and the Kontor. The [tower runs](military-behaviour.md#landings-against-towers)
+used the older evacuation rule. Task `task_3e5a48aa708c` checks whether
+repeated losses at the ringed tower persist with the current hold rule.
 
 The freight worker reran interrupted checks and reproduced both game hashes.
 Exclude the interrupted urban runs f-s18-p1125 and f-s19-p975. Their empty
 hash files do not establish completion. Check the urban, ore-cost and tower
-task reports before including further results. At this checkpoint 697 tests
+task reports before including further results. At this checkpoint 698 tests
 matching `ai` passed without game data. Repeat the full suite and the matched
 benchmark after the remaining changes.
 
