@@ -121,12 +121,53 @@ At phase 600 the ore came home by minute 120, but the capital had no tools for i
 
 ### Still open
 
-* **The first vein runs dry around minute 140, and the next mine is late.** In the coordinator's seed 19 game (`C:/tmp/industrialist-tool-workshop`) it ran out at 139. The iron lasted until about 190. The outpost was asked for ore only at 197, because `capital_needing_ore` waits until iron and ore are both gone. The mine stood at 225, after 28 minutes short of materials. That is why the toolsmith made nothing in the samples from 200 to 230. Asking when the vein runs dry could gain most of an hour. Not changed here.
+* The first vein runs dry around minute 130 to 155. See the next section for its replacement.
 * Still 20 to 50 minutes behind the player's first tools, and almost 40 % of tools are bought.
 * A capital without tools does not get its workshops, even with ore in store (phase 600 above).
 * Capitals with less than 1,000 land keep the order's number of houses.
 * Four maps, four start times each and no game past minute 240: the effect on collapses is unknown. The standard errors treat the games as independent.
 
+## Replacing a worked-out vein
+
+The capital's vein runs out after 45 to 90 minutes of mining. By then 20 to 35 t of iron lie in store, enough for about 40 minutes. Nobody looked for the next ore until iron and ore were both gone and the city was bidding for tools. The next mine then came 73 to 94 minutes after the first ran out on seed 19.
+
+### What changed
+
+Only for the improved Industrialist, once its capital has a toolsmith and none of its cities has an iron mine:
+
+1. **Another vein in the capital** gets its mine at once, if the capital is already growing by districts.
+2. **Otherwise the nearest own city with a vein** is asked at once (`capital_needing_ore`). A timber outpost becomes a colony as soon as the gold pays for the mine. The iron in store and the tool bid no longer matter.
+3. **Only without any own vein** is an ore colony wanted, still within the colony budget.
+
+One mine or one usable vein ends the request, so nothing is asked for twice. The first tool chain keeps its old rule. Purchases of ore, iron and tools are unchanged.
+
+### Paired games
+
+Base a90413e9, 300 minutes, logged, one game per cell. Samples are ten minutes long.
+
+Seed 19, where the timber outpost has a vein:
+
+| Phase | Vein out | Next ore mine | Tools made / bought / sold after 140, t | Samples under 10 t from 100 | Mean gold after 140 | Gold at 300 |
+|---|---|---|---|---|---|---|
+| 0 | 139 | 233 to 174 | 201 / 89 / 20 to 230 / 121 / 31 | 6 to 2 | 1,358 to 1,259 | 3,658 to 1,182 |
+| 300 | 128 | 212 to 167 | 164 / 159 / 20 to 220 / 96 / 32 | 7 to 3 | 2,250 to 1,264 | 1,440 to 702 |
+| 600 | 131 | 204 to 143 | 206 / 132 / 58 to 226 / 114 / 35 | 5 to 3 | 1,318 to 1,340 | 1,316 to 3,164 |
+| 900 | 133 | 214 to 155 | 111 / 77 / 25 to 272 / 54 / 40 | 9 to 0 | 901 to 2,078 | -34 to 8,338 |
+
+Mean of the four: 170 to 237 t made, 114 to 96 t bought, 31 to 34 t sold. Residents fall for a while: 433 to 328 around minute 213, then 524 to 512 around 243 and 610 to 627 around 273.
+
+Seed 17, where no own city has a vein left to mine: phases 0, 300 and 600 are the same game in both arms. Phase 900 differs only slightly (203 to 204 t made, 78 to 86 t bought). In phase 0 the toolsmith still makes almost nothing from 210 to 280. An ore colony costs 3,000 gold and up to 420 a minute. The capital holds about 1,000 and earns about 100, so the budget refuses it, however early it is asked.
+
+**Rejected:** letting the capital's list also hold its gold for the colony's mine while iron is left. Seed 19 made 197 t instead of 237 t on average, and in phase 300 less than the base (107 against 164 t).
+
+### Still open
+
+* Seed 17's case: no own vein and no gold for a colony. The bought ore and iron do not fill the gap.
+* The second vein lasts only about an hour. The next source is the deep mine in the capital, which must be unlocked and paid for.
+* The colony's mine waits for tools. In phase 0 it took 33 minutes while the capital held 30 to 40 t and sold some.
+* When the colony's mine is gone, its last 10 t of ore stay there.
+* Two maps and one game per cell. The effect on collapses is unknown.
+
 ## Tests
 
-`tests/unit/test_ai.cpp`: the order and its exceptions with the four other characters and the original's computers, the chapel, the bounded hold, the lock and the outpost. Also the houses before luxuries, with the toolsmith, food, income, citizens and the four other characters, and the ore colony's longer hold.
+`tests/unit/test_ai.cpp`: the order and its exceptions with the four other characters and the original's computers, the chapel, the bounded hold, the lock and the outpost. Also the houses before luxuries, with the toolsmith, food, income, citizens and the four other characters, and the ore colony's longer hold. And the replacement of a worked-out vein: with iron in store and no tool bid, the outpost, the ore colony, a second vein, a surviving mine and the four other characters.
