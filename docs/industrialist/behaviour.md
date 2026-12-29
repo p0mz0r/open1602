@@ -40,6 +40,33 @@ Two 240-minute games on `a90413e9` with the added `track tool gold` log, phase z
 
 Seed 17's capital sold tools in all three periods ending at minutes 130, 140 and 150 while the outpost bought them. Check domestic freight before treating a capital's sales as a cash buffer for the whole economy. The amounts above exclude production costs.
 
+### Domestic freight and ore replacement at `e3b61d03`
+
+The [freight change](freight-relief.md) sends spare tools to unpopulated
+colonies before selling them. A partial unload counts only for the amount
+the route will leave there. The smith can keep making tools beyond 40 t.
+The [ore change](early-tools.md) looks for a replacement mine while iron
+remains. These two phase-zero games include both changes. See
+`C:/tmp/ind-freight-cap/runs` for the logged 300-minute runs. Both exited
+successfully with the expected seats. The first output samples and opening
+purchases match the earlier table. All amounts below are gold at own Kontors
+from the first output sample, inclusive. All trade here was with free traders.
+
+| Seed | Through minute | Sales | Capital purchases | Outpost purchases | Net |
+|---|---|---|---|---|---|
+| 17 | 240 | 700 | 1,400 | 3,045 | −3,745 |
+| 19 | 240 | 1,400 | 1,330 | 1,050 | −980 |
+| 17 | 300 | 700 | 4,340 | 4,725 | −8,365 |
+| 19 | 300 | 1,400 | 7,945 | 4,340 | −10,885 |
+
+Neither economy earned a net tool surplus. Seed 19's capital used 122 t
+for construction in the last hour and made 64 t. The last two ten-minute
+samples showed no tool output. On seed 17 production resumed by minute 250
+with purchased iron after two samples without output. The games ended with
+536 residents and 1,938 gold on seed 17 and 758 residents and 2,547 gold
+on seed 19. Check iron supply and competing uses before attributing the
+shortfall to smith capacity. These games cannot isolate the effect of freight.
+
 ### Matched control
 
 The [control CSV](../../measurements/bench/early-draw-control.csv) uses local commit `95a6f56c`, the old behaviour with the earlier draw. All 64 games ran to minute 1,200 with five computers, level 2, Industrialists enabled, reporting every 30 minutes. Each map has 16 timings from 0 to 1,125 in steps of 75. Compare the same player, seed, phase and character with `measurements/bench/pair.py`. Timings share one starting seat per map, so treat each map as one start when assessing generality.

@@ -1,9 +1,30 @@
 # Industrialist handoff, 29 December 2026
 
 Work in `D:/orca-workspaces/open1602/industrialist` on local branch
-`p0mz0r/industrialist-fidelity`. Base `43b41e2b`, last integrated code
-`b1ec3c23`, opening evidence `aa76d187`. Nothing pushed or released.
-All implementation workers are integrated. Do not merge their branches again.
+`p0mz0r/industrialist-fidelity`. Base `43b41e2b`. Nothing pushed or released.
+
+## Daytime checkpoint at `e3b61d03`
+
+The overnight results below describe an earlier build. Since then the first
+island search changed (`af768721`), the Industrialist's toolsmith lost its
+artificial output cap and bids account for working domestic production
+(`6fc72fee`, `e16717d9`). Houses can follow the toolsmith before luxury
+goods arrive. The ore colony can wait for materials in transit. Replace a
+depleted mine while stored iron still lasts (`ec2c79cf`). Ship spare tools
+to unpopulated colonies before selling them (`2c8e9ea4`, `e3b61d03`).
+Check whole-empire tool costs using the gold log added in `ba9b598a`.
+
+The player's answer supersedes the earlier evacuation experiment. Keep
+`0da9eb8d` when integrating tower work. An outnumbered party holds even if
+reinforcement is currently impossible. Preserve shared-island targeting
+and tower recall. Do not reapply the military-gaps branch.
+
+The freight worker reran interrupted checks and reproduced both game hashes.
+Exclude the interrupted urban runs f-s18-p1125 and f-s19-p975. Their empty
+hash files do not establish completion. Check the urban, ore-cost and tower
+task reports before including further results. At this checkpoint 697 tests
+matching `ai` passed without game data. Repeat the full suite and the matched
+benchmark after the remaining changes.
 
 Read [behaviour](behaviour.md) for the evidence and [playbook](playbook.md)
 for intent. Compare decisions first. Use survival, population, cash and
