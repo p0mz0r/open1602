@@ -1,5 +1,20 @@
 # Early domestic tools
 
+## Tool independence and sales, 6fc72fee
+
+The Industrialist now runs its smith as an ordinary workshop. The old 40 t ceiling could stop it before sales opened above the city's reserve (45 t plus an 8 t margin at ship step two). Full storage naturally stalls production. Missing inputs and cash pressure still matter. The city offers locally produced tools after protecting construction reserves and booked loads. It can skip a purchase when the past quarter hour's output less all outflows covers the gap, inputs are available and stock is above emergency needs.
+
+Two phase-zero runs of 240 minutes compared with af768721. Figures are capital Kontor flows in tonnes from the first ten-minute sample with production through minute 240. Purchases include all sellers. Transfers by own ships are separate. The opening still required 78 t of purchases on seed 17 and 89 t on seed 19 before those samples.
+
+| Seed | Made before / after | Sold before / after | Bought before / after | Construction before / after |
+|---|---|---|---|---|
+| 17 | 194 / 283 | 20 / 53 | 27 / 26 | 194 / 200 |
+| 19 | 151 / 168 | 15 / 44 | 1 / 30 | 91 / 160 |
+
+Lowering the sales reserve in an earlier trial increased purchases on both seeds, so the existing reserve stays. Removing the production ceiling increased sales on both seeds. On seed 19 the capital recorded no tool output in the four intervals ending at minutes 200 through 230 and began buying again. Trace the interruption before drawing conclusions about self-sufficiency. Total gold at the end rose from 1,118 to 1,915 on seed 17 and fell from 1,378 to 669 on seed 19. These figures do not isolate tool revenue.
+
+## Earlier production priority experiment
+
 29 December 2026. The player had ore, a smelter and a toolsmith by minute 50 in both of [their games](human-games.md). In two logged games at 7559c98b the Industrialist made its first tools at minutes 140 and 215. This change moves them to about 75 and 125.
 
 ## Why they came late
