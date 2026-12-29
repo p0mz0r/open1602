@@ -4,7 +4,7 @@ How the Industrialist carries out a war: defence, fleet, landing, siege and the 
 
 Every change below applies to the Industrialist only. Other characters, the classic computer players and the pirates keep their behaviour. No saved state was added.
 
-**Evidence so far: code and unit tests. No games were run, so the effect on wars and growth is not measured.**
+**Evidence so far: code, unit tests and [three paired games](#three-paired-games). They show single decisions, not an effect on wars or growth.**
 
 ## Matched by the shared code, left as it is
 
@@ -39,6 +39,9 @@ Tests are in `tests/unit/test_ai_landing.cpp` unless named otherwise.
 | Hold still for defenders | A party that is at least half cannoneers gets no new order while an enemy walks between one and two times its range away | Not for a standing enemy, one already in range, or on an island with an own city. It holds only in the first minute of every two on the war's clock, so a circling enemy cannot stop it for good | "stand while a defender walks up to their range" |
 | Reinforcement | A party ashore that is too small for the defenders waits while a ship boards or sails to join it. Those ashore count when the next convoy is sized | Without such a ship it goes on. The wait ends with the ship's own counters | "waits for the ship that reinforces it" |
 | Services before houses | With no enemy soldier left on the island, the party goes for taverns, chapels, churches, baths, theatres, schools and colleges after the market and the Kontor and before the houses | Not a building within a tower's range or out of the party's reach. The doctor, wells, gallows and palaces are left out | "razes exposed services before houses" |
+| Shared island | Beside its own city, soldiers raze the city of a settler player only if it is the target of their war plan. Otherwise those already razing stop, and all gather at the Kontor or go to the doctor | Natives as before. Enemy soldiers inside its own city are always met, those in the open only while no peace is offered. A party landed elsewhere also passes over the city of a third player on the way to its target | "beside its own city the Industrialist razes only the city of its war target" |
+| Beaten party taken home | A party on an island without an own city, outnumbered by the enemy soldiers there, stops and boards the nearest free ship | Not while a ship brings more soldiers, nor when at least four waiting at home would give it a quarter to spare. Not into the fire of a hostile tower or a stronger fleet. Without such a ship it fights on | "outnumbered party is taken home", "boards the ship and gets off at home" |
+| Ships recalled from towers | Warships without troops that shell towers or a wall for a landing defend an own island when the free ships cannot meet the threat and these can. All go against a fleet, the nearest one against soldiers ashore | They stay if the free ships are enough, or if they would not outgun the fleet either. Damaged ships and those with soldiers aboard stay out of it. Not for pirates. Meanwhile the troop ship waits at home for its remaining tries instead of shelling alone | "ships shelling towers come home", "troops wait while its warships defend" |
 | Attacks only in its own war | Landings and shelling, against humans as against computers, need the player to be the target of its war plan | Not for a declaration it leaves unanswered, nor while its peace offer waits. Natives are no target of a war plan and stay as they were. Defence needs no target | "attacks a human or a computer only in a war of its own" |
 | Kontor shelled | In its war, when no party can land and no attack is under way, a healthy empty warship shells a Kontor it reaches | Not from water a hostile tower covers. Ends when the Kontor falls, a tower appears or the hull is at 28 %. Ends at once, also on the way there, when the war plan drops the target, even if the peace is only offered. The ship leaves for needed goods that find no other ship, and for an own island in danger | "shells a Kontor it reaches", "shell a city no longer than its own war", "leaves a Kontor it shells", `test_ai.cpp`: "gives its ship to food that finds no other" |
 | Freight before war | No new attack, shelling or fleet starts while an own city's needed goods wait for a ship. An attack that still boards at home is called off, and a fleet turns back, when such goods find no free ship | An attack with a party at sea or ashore goes on, so nobody is left behind. Ships shelling towers for it go on too, but turn back with an attack that is still at home | `test_ai.cpp`: "gives its ship to food that finds no other", "diagnosis of waiting cargo" |
@@ -60,14 +63,35 @@ Tests are in `tests/unit/test_ai_landing.cpp` unless named otherwise.
 
 Read in the code before the second change: an attack never started while goods waited, and it never took a supply ship on an urgent run. Two holes were left. A ship carrying goods without a route could be taken for a landing or a shelling, and a shortage that began while the ships still boarded had to wait for the whole attack. Both are closed and tested.
 
+## Traces of 29 December
+
+Read in the code at `9a0f3bc3`, each shown by a test against the same situation with another character.
+
+* **Shared island.** `island_enemies` lists everyone without a signed peace and `attack_orders` took the nearest of their cities. A declaration the Industrialist left unanswered, or its own peace offer, therefore still cost the neighbour its city, although landings and shelling already asked for a war of its own. The playbook accepts peace once an objective needs no more fighting.
+* **Towers.** `fleet_defense` counted only ships without a mission and those shelling a Kontor. Ships shelling towers stayed there while a fleet or soldiers stood at home. The playbook tries to save every settlement and diverts the nearest ship that can still engage.
+* **Beaten party.** The playbook says "wait and reinforce if depleted". It names no retreat of soldiers, only of ships. Reinforcement therefore comes first. Taking the party home is an inference for the case where none can come: before, it kept attacking until the last soldier fell. The game supports it: soldiers within reach of a ship board it, and idle ones defend themselves while they wait. A test runs the whole trip.
+* **A ship still off the beach** never fetched anyone, because `boarding_water` reports no water to sail to when the soldiers can already board. The Industrialist's ship now boards them where it lies.
+
+### Three paired games
+
+Seeds 17, 19 and 21, phase 0, 1,200 minutes, one Industrialist among five computers, decision log on. The build `b1ec3c23` (same code as `9a0f3bc3`) against this change.
+
+| Seed | Result |
+|---|---|
+| 19, 21 | Same final save, byte for byte. One attack and two landings of the Industrialist in all |
+| 17 | The first military difference is at 51,654 s: the war ends for lack of progress and 8 soldiers beside the neighbour's city on island 14 stop. This happens three times. Final state 4 cities and 1,190 residents in both, gold 289,035 against 262,629, 41 units against 51 |
+
+One differing game says nothing about the effect on gold or units. No ship shelled towers in these games and no party was outnumbered, so **the recall and the trip home are shown by tests only**.
+
+**The landed parties fall to towers, not to soldiers.** On seed 17 no landing met a defender in the field. Of 72 ship landings, 68 were gone within two minutes in the old build, and 80 of 83 in the new one ("gone" counts fallen and boarded, but no ship fetched any). A trip home comes too late there. Why the landing is sized too small for the towers, or goes under them at all, is the next question for the landing plan.
+
 ## Gaps
 
 * **The watch sees only what comes near.** Only known islands count, and only ships within 16 tiles of the island. A fleet on the open sea is not chased.
 * **A yard whose water is covered by towers for 16 tiles is not watched.**
-* **No withdrawal of a beaten party.** The playbook says to wait and reinforce. Without a ship bringing more soldiers, the party fights on as before.
+* **A beaten party** is judged by the number of soldiers, not by their health or kind, nor by the towers over its way. One that is too weak for a tower alone still storms it. A ship with fewer free holds than soldiers takes only part of them, the next free ship the rest.
 * **Holding is split by the war's clock**, not by the time the enemy came near. A party may therefore hold for less than a minute. An exact deadline needs saved state.
 * **No walls or trees around raid towers**, and inland towers are not dismantled.
-* **A shared island.** Its soldiers there still go for the city of a player it is at open war with, whether or not that player is its war target. Only landings and shelling ask for one.
-* **Shelling of towers** for an attack does not stop for an own island in danger.
+* **A shared island.** The engine lets idle soldiers of a computer player attack any hostile unit or building close to them, also while a peace is only offered. No order of the AI prevents this. Soldiers that stand beside the neighbour's buildings can still damage them until they have left.
 * **Natives** and other choices of whom to fight are left to diplomacy.
-* **Games.** A paired bench should show wars won, ships lost, freight delays and residents before this is called an improvement.
+* **Games.** A larger paired bench should show wars won, ships lost, freight delays and residents before this is called an improvement.
