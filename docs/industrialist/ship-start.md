@@ -2,6 +2,33 @@
 
 [Decisions plan](decisions.md) · [Decision guide](playbook.md#founding-and-solvency)
 
+## Unbroken land and ore veins, 29 December
+
+The player took island 20 on seed 20 for its flat land and its two ore veins, since two raise the chance of a deep one. The Industrialist took 22: 2,040 free tiles, but only 1,205 of them in one piece, and one small vein. It never saw 20 (2,094 in one piece), and islands 18 and 21, known and larger in one piece than 22, failed its test of the total.
+
+Since `69384b15` the first search
+
+* measures the largest unbroken stretch (`unbroken_land`), at least 80 % of the land it asks for;
+* ranks the islands within 80 % of the largest by a quarry slope, then the number of free ore veins, then land, wherever the ship is by then (the player: the AI need not avoid the way back);
+* looks closer at islands it has only seen (their quarry and ore are unknown until then);
+* scouts for up to 10 minutes instead of 5, but stops at the first island with room, a quarry slope and ore, and then starts with the best it knows.
+
+Phase 0, first island and founding in seconds, before and after: seed 20: 22 at 318, **20 at 400**. Seed 1: 13 at 132, 19 at 294. Seed 3: 21 at 346, 17 at 27. Seed 4: 21 at 687, 16 at 218. Seed 7: 22 at 70, 18 at 227. Seeds 2, 5 and 6 keep their island. Seeds 17, 18, 19 and 21 give the same games as before (save hashes at phases 0 and 600).
+
+**48 paired games** of 1,200 minutes, six seeds with 8 phases ([old](../../measurements/bench/capital-old-1cfd1184.csv), [new](../../measurements/bench/capital-new-69384b15.csv)):
+
+| Industrialist | Old | New |
+|---|---|---|
+| Collapses | 12 | 7 |
+| In debt at the end | 12 | 6 |
+| Without residents at the end | 5 | 3 |
+| Mean residents | 797 | 896 (+99, standard error 74) |
+| Mean gold | 173,175 | 248,528 |
+
+Mean residents by seed, old / new: 20: 443 / 486. 1: 1,114 / 970. 2: 1,009 / 1,183. 3: 907 / 990. 4: 209 / 773. 7: 1,100 / 972. Most of the gain comes from seed 4. All seats together: 55 collapses against 38.
+
+**Seed 20 after the change** (eight logged games, `C:/tmp/cap20/runs`): tools no longer hold it back, six of eight games earn more from tools than they spend. It lacks drink and tobacco goods. In four of the eight the first own alcohol comes after minute 360 or never, and a third port at minute 247 to 426 or never, against 48 and 11 for the player. The budget refuses the colony for hours, because every colony counts as 3,000 gold: at minute 200 in phase 0 with 2,093 gold and 194 a minute of income. Meanwhile the home sells most of its spices and cloth.
+
 ## Capital crop requirement, 29 December
 
 The Industrialist now skips the seat's default crop when searching from a ship without a city. The player values contiguous land and nearby minerals and can import crops. An explicit `FirstCrops` order still applies. The change leaves supplier searches, other characters and searches already in progress alone.
