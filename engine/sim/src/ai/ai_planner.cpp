@@ -1921,6 +1921,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
         more_food(p, c, r, rivals() && (food_behind(c) || rise_food_behind(p, c)))) {
         return;
     }
+    if (&c == home_city(p) && r.stage >= stage::kSettlers && alcohol_first(p)) {
+        return;
+    }
     if (settling_district(p, r)) {
         if (const auto* smith = additional_smith(p, c, r);
             smith && c.available(m_buildings.materials().tools) >= smith->build_cost.tools) {
@@ -4803,6 +4806,22 @@ bool Engine::colony_stays_small(const AiPlayer& p, const CityPlan& r) const {
         return r.slots[l.slot].count != 0 ||
                (tax_gain(p, l.good) > 0 && view(p).fertility(r.island, l.field).value_or(0) == kFullSupply);
     });
+}
+
+bool Engine::alcohol_first(AiPlayer& p) {
+    // docs/industrialist/playbook.md: alcohol comes before the city's own tools, since the settlers'
+    // higher taxes pay for them. The orders asked for the colony only beside a public building, at
+    // minute 60 or never, and the ore mine then took the tools.
+    if (!early_colony(p) || (!gain_colony(p, ware::kWineField) && !gain_colony(p, ware::kSugarField))) {
+        return false;
+    }
+    if (!p.settle.active && want_colony(p, 1, false, false)) {
+        return true;
+    }
+    // The city keeps its materials for the load, as long as an order waits for tools, and the gold
+    // while the ship sails: the ore mine spent it, and the ship landed with too little to found.
+    return p.settle.plan_crop != 0 && now_ms() - p.settle.plan_ms < kToolWaitMinutes * 60'000 &&
+           (p.settle.active || !colony_load_in_stock(p, false));
 }
 
 bool Engine::gain_crop(AiPlayer& p) {

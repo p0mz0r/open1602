@@ -2362,6 +2362,8 @@ TEST_CASE("ai colony plan: an industrialist weighs the taxes a good adds, and fo
         std::uint8_t crop;
         std::uint32_t bricks;  // the colony's load
         bool small;            // founded there, it builds the plantation alone, whatever its land
+        bool saves;            // the home keeps its materials for that load, for a while
+        bool saves_on;         // and half an hour later
     };
     const auto weigh = [](std::uint8_t character, std::uint8_t alcohol, bool grows, bool timber = false) {
         Coast a(0, -1, "1.3");
@@ -2412,18 +2414,23 @@ TEST_CASE("ai colony plan: an industrialist weighs the taxes a good adds, and fo
         const std::int64_t gain = engine.tax_gain_for(p, assets::ware::kAlcohol);
         engine.want_colony_for(p, 0, true);
         const std::uint8_t crop = p.settle.plan_crop;
+        const bool saves = engine.alcohol_first_for(p);
+        a.world.set_time_ms(3'600'000 + 30 * 60'000);
+        const bool saves_on = engine.alcohol_first_for(p);
         const std::uint32_t bricks = engine.colony_goods_for(p, sim::ware::kWineField).bricks;
         ai::CityPlan colony;
         colony.island = 1;
         colony.land = 2000;
         ++p.cities;
-        return Result{gain, crop, bricks, engine.colony_stays_small_for(p, colony)};
+        return Result{gain, crop, bricks, engine.colony_stays_small_for(p, colony), saves, saves_on};
     };
     const Result player = weigh(ai::character::kIndustrialist, 0, true);
     CHECK(player.gain > 0);
     CHECK(player.crop == sim::ware::kWineField);
     CHECK(player.bricks < 20 * sim::kStockUnitsPerTon);
     CHECK(player.small);
+    CHECK(player.saves);  // alcohol before the ore mine
+    CHECK(!player.saves_on);
     CHECK(weigh(ai::character::kIndustrialist, 0, true, true).crop == sim::ware::kWineField);
     CHECK(weigh(ai::character::kSettler, 0, true).gain == 0);
     CHECK(weigh(ai::character::kSettler, 0, true).crop == 0);
@@ -2432,6 +2439,7 @@ TEST_CASE("ai colony plan: an industrialist weighs the taxes a good adds, and fo
     CHECK(supplied.crop == 0);
     CHECK(supplied.bricks == 20 * sim::kStockUnitsPerTon);
     CHECK(!supplied.small);
+    CHECK(!supplied.saves);
     CHECK(weigh(ai::character::kIndustrialist, 0, false).crop == 0);  // no island known to grow it
     CHECK(ai::Engine::gain_carries_for(60, 50, 0));
     CHECK(!ai::Engine::gain_carries_for(50, 50, 100));  // earns nothing

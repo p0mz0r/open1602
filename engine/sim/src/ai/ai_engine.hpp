@@ -724,6 +724,7 @@ public:
     [[nodiscard]] BuildBill colony_goods_for(const AiPlayer& p, std::uint8_t crop) const {
         return colony_goods(p, crop);
     }
+    bool alcohol_first_for(AiPlayer& p) { return alcohol_first(p); }
     [[nodiscard]] bool colony_stays_small_for(const AiPlayer& p, const CityPlan& r) const {
         return colony_stays_small(p, r);
     }
@@ -2121,6 +2122,9 @@ private:
     /// Industrialist: its second city `r`, without people, grows a crop for tax_gain with gain_crop's few
     /// buildings alone and waits with the rest of its order until there is the gold a usual colony takes.
     [[nodiscard]] bool colony_stays_small(const AiPlayer& p, const CityPlan& r) const;
+    /// Industrialist: asks for gain_colony's alcohol at every look of the home city, ahead of its order.
+    /// True while that is under way or the city saves the materials for it.
+    bool alcohol_first(AiPlayer& p);
     /// Industrialist: the first fields and workshop, in the current city, for a good none of its
     /// cities makes and that pays for itself by tax_gain, ahead of the stage's order.
     bool gain_crop(AiPlayer& p);
