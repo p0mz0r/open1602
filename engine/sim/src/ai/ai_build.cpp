@@ -1330,6 +1330,12 @@ void Engine::task_mine(AiPlayer& p) {
         slot_ok(p, s.slot);
         slot_ok(p, kSlotMarket);
         p.skip_layout = false;
+        // Open1602: the stonemason, next in the order, finds the quarry's new road only among the
+        // segments. By the old ones it saw the town's streets alone, full of houses, and came two
+        // hours later (seed 20).
+        if (industrialist(p) && b->ware == ware::kStone) {
+            build_segments(p);
+        }
     } else {
         slot_fail(p, s.slot);
     }

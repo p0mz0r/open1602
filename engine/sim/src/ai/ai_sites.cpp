@@ -1377,6 +1377,7 @@ bool Engine::search_stonemason(AiPlayer& p) {
                   });
             const std::int32_t parity = std::abs(s.x - s.ref_x) + std::abs(s.y - s.ref_y);
             const std::int32_t score = parity_penalty(acc.score, parity, 4);
+            tally_site(p, acc.road, acc.market, score);
             if (acc.market && acc.road && score > s.best) {
                 s.best = score;
                 s.best_x0 = c.x0;
