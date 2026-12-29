@@ -169,6 +169,10 @@ public:
     /// Open1602 (feedback 18, K6): a mine of the city (not a quarry) that no road touches gets join_roads'
     /// road, one a call, as a player lays the missing piece (not with the original's computers).
     void mine_roads(AiPlayer& p, const City& c);
+    /// The city's straight pieces of road, which the site searches walk (ai_sites.cpp).
+    void build_segments(AiPlayer& p);
+    /// Searches the site of the quarry or mine on top of the stack and builds it with its road.
+    void task_mine(AiPlayer& p);
     /// Whether a Kontor's or market's carts of `p`'s city reach a mine `mine` placed at one of
     /// task_mine's placements around slope tile (x, y), with the planned `road` laid. Always for a
     /// quarry, whose stone the stonemason fetches.
@@ -1154,7 +1158,6 @@ private:
     void refund(AiPlayer& p);
 
     // ---- ai_sites.cpp ----
-    void build_segments(AiPlayer& p);
     void start_search(AiPlayer& p, const assets::BuildingType& b, std::uint8_t slot, bool from_start);
     template <class F>
     void rings(AiPlayer& p, RingFilter filter, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1,
@@ -1847,7 +1850,6 @@ private:
     void task_houses(AiPlayer& p);
     void task_public(AiPlayer& p, std::uint8_t task);
     void task_market(AiPlayer& p);
-    void task_mine(AiPlayer& p);
     void task_claim_land(AiPlayer& p);
     void task_kontor_more(AiPlayer& p);
     void task_fisher(AiPlayer& p);

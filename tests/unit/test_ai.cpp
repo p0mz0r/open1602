@@ -4406,6 +4406,66 @@ TEST_CASE("ai: an improved computer places a quarry where a stonemason's circle 
     CHECK(!engine.masons_reach(circles, quarry, 25, 30));
 }
 
+TEST_CASE("ai: an improved computer's stonemason knows the road that came with the quarry") {
+    // The stonemason is next in the order and searches the segments of the last layout, which lack
+    // the quarry's own road: in a town full of houses it found no site for a long time. The
+    // original's computers wait for the next layout.
+    for (const bool original : {false, true}) {
+        Game g;
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 22407\n  Kind: 34\n  Gfx: 100\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 11\n    Ware: 54\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22201\n  Kind: 15\n  Gfx: 120\n  Size: 3, 3\n"
+            "  @Nummer: 15\n  Id: 22302\n  Kind: 31\n  Gfx: 140\n  Size: 1, 1\n");
+        sim::Rules rules;
+        rules.bugs.classic_ai = original;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        found_city(g, s, 5'000);
+        const sim::City* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        sim::IslandMap& map = g.world.island(city->island).map;
+        // A mountain west of the Kontor's road down column 43, four tiles of new road away.
+        REQUIRE(map.place(*g.buildings.by_id(22201), 35, 18, 0, 0).ok());
+        for (std::int32_t y = 18; y <= 20; ++y) {
+            REQUIRE(map.place(*g.buildings.by_id(22302), 38, y, 0, 0).ok());
+        }
+        for (std::uint32_t y = 10; y <= 30; ++y) {
+            for (std::uint32_t x = 30; x <= 45; ++x) {
+                map.set_city(x, y, city->index, kComputer);
+            }
+        }
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.has_city = true;
+        p.island = city->island;
+        p.city = city->index;
+        engine.build_segments(p);
+        const std::vector<sim::ai::Segment> before = p.segments;
+        REQUIRE(!before.empty());
+        p.search.building = 22407;
+        p.search.x = before.front().x0;
+        p.search.y = before.front().y0;
+        p.search.remaining = before.front().length;
+        p.stack.push_back(sim::ai::kQuarry);
+        for (std::int32_t k = 0; k < 200 && !p.stack.empty(); ++k) {
+            engine.task_mine(p);
+        }
+        bool quarry = false;
+        for (std::uint32_t y = 16; y <= 22; ++y) {
+            const sim::MapCell& c = map.top(38, y);
+            const assets::BuildingType* b = c.empty() ? nullptr : g.buildings.by_sprite(c.sprite);
+            quarry = quarry || (b != nullptr && b->id == 22407);
+        }
+        REQUIRE(quarry);
+        const bool found = std::any_of(p.segments.begin(), p.segments.end(), [](const sim::ai::Segment& seg) {
+            return seg.dy == 0 && seg.y0 >= 18 && seg.y0 <= 20 && std::min(seg.x0, seg.x1) <= 40;
+        });
+        CHECK(found == !original);
+    }
+}
+
 TEST_CASE("ai: an improved computer's quarry leaves an ore mountain a place for its iron mine (issue 950)") {
     // A mountain of 3 x 3 rock tiles (10..12, 10..12) with iron ore, slopes along its south side
     // (row 13). A quarry on the middle slope leaves no two free slope tiles side by side.
