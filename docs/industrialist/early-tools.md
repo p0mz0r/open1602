@@ -270,6 +270,22 @@ The same four games with the rule (`C:/tmp/milestone-1/runs`), before / after:
 
 The rule does what it is for in the one game that was stuck: the mine stands three hours earlier. That game nevertheless ends with fewer residents and less gold. Four games cannot say whether that is chance. Seed 19 builds no deep mine and buys ore, so its expensive stretch stays.
 
+**64 games** ([CSV](../../measurements/bench/combined-1cfd1184.csv), against `439144bc`): 5 collapses instead of 3, mean residents 1,145 instead of 1,168 (paired -23, standard error 40), mean gold 365,499 instead of 334,189. Seed 17 loses its one collapse, seed 18 gains three, at phases 300, 375 and 450.
+
+**Seed 18 at 16 further timings** (phases 37 to 1,162, `C:/tmp/mile18b`):
+
+| Build | Collapses | Mean / median residents | Mean gold |
+|---|---|---|---|
+| Without the rule | 0 | 1,265 / 1,280 | 215,683 |
+| With it | 1 (phase 337) | 1,243 / 1,310 | 253,678 |
+| Deep ore mine half only | 1 (phase 337) | 1,250 / 1,331 | 271,635 |
+
+Over both sets of seed 18 that is 1 collapse in 32 without the rule and 5 with it. The one without also falls with it, so four are new and none is saved. Four to none can still be chance (sign test, p = 0.125). All four new ones lie between phases 300 and 450. The big shipyard is not the cause: phase 337 falls without it, and at 375 and 450 the rule only ever acted for the mine.
+
+**What the logs of 300, 375 and 450 show** (`C:/tmp/mile18`). The rule overrode a supply hold for about 15 minutes, 15 seconds and one minute. It gained nothing there: the first deep mine came at minute 250, 283 and 225, against 250, 284 and 205 without it. The falls follow hours later, when tobacco goods and spices stop arriving. At 375 the colony founded at minute 301 without the rule is never founded. At 450 it comes at 391 instead of 361. At 300 the colonies are the same. So the early rise may have cost the gold for the colony that brings the missing goods, which is not shown.
+
+**Kept**, because it is the player's own way and freed the stuck game on seed 17. It is not proven safe on seed 18. What is missing is the other half of the player's reasoning: once the mine stands, its tools go into making the goods the capital lacks. Next: put the colony for a missing good ahead of further houses after a milestone, and compare with the player's seed 20 game.
+
 ## Tests
 
 `tests/unit/test_ai.cpp`: the order and its exceptions with the four other characters and the original's computers, the chapel, the bounded hold, the lock and the outpost. Also the houses before luxuries, with the toolsmith, food, income, citizens and the four other characters, and the ore colony's longer hold. And the replacement of a worked-out vein: with iron in store and no tool bid, the outpost, the ore colony, a second vein, a surviving mine and the four other characters. And the ore outpost: its bill, the solvency check, the kept crop, the gold set aside, the first chain and the other characters.
