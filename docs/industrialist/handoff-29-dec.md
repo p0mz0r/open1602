@@ -3,7 +3,32 @@
 Work in `D:/orca-workspaces/open1602/industrialist` on local branch
 `p0mz0r/industrialist-fidelity`. Base `43b41e2b`. Nothing pushed or released.
 
-## Daytime checkpoint at `e4ef1b77`
+## Afternoon checkpoint at `62572f97`
+
+The latest gameplay change is `1cfd1184`. Near the deep mine or large
+shipyard population threshold, the Industrialist can let houses rise
+through a goods shortage. Food and debt safeguards remain. In the
+[four logged games](early-tools.md#milestones-before-goods), seed 17 phase
+zero got its deep mine at minute 247 instead of 433. Net tool spending in
+minutes 240–480 fell from 33,670 to 9,030 gold there. That game ended
+poorer. Seed 19 still bought ore and built no deep mine. All four games
+ended with positive net tool sales, which exclude input and upkeep costs.
+
+The [relay measurements](food-and-freight.md#relays-across-cities-with-several-kontors)
+at `62572f97` add no gameplay changes. Multiple Kontors are opt-in for bench
+games. Keep the matched benchmark on its original settings. Planned relays
+remain open for maps with many adjacent settlements.
+
+The milestone benchmark is running under `C:/tmp/combined-1cfd1184`.
+The private executable and the local warnings-as-errors build both hash to
+`0BAD8F94C0A55A816BA8EE14FEF8D01A54E8A899D12D3380544D693012886DCD`.
+Orca run `run_06e5bf62c041`, task `task_995a434b0500`, verifies the existing
+queue against the draw control and `439144bc`. Do not launch a duplicate.
+The full suite in `build/milestone-full2.log` ran 2,413 tests with 10 skips.
+All eight failing tests and 40 failed checks match `C:/tmp/main-tests/main.log`.
+Both AI checks and the whitespace check passed against `9a0f3bc3`.
+
+## Earlier daytime work
 
 Monuments now avoid reserved service plots (`20c37eb6`). The three
 [town plan](town-plan.md) replays match the earlier `b1ec3c23` save hashes
