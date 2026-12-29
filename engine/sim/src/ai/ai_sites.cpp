@@ -2240,7 +2240,9 @@ bool Engine::search_denkmal(AiPlayer& p) {
         for (const std::int32_t side : {0, -1}) {
             Site c = gen_single(g, s.x, s.y, side);
             if (!can_place(p, *b, c.x0, c.y0, static_cast<std::int32_t>(b->size_x),
-                           static_cast<std::int32_t>(b->size_y))) {
+                           static_cast<std::int32_t>(b->size_y)) ||
+                on_service_land(p, c.x0, c.y0, c.x0 + static_cast<std::int32_t>(b->size_x) - 1,
+                                c.y0 + static_cast<std::int32_t>(b->size_y) - 1)) {
                 continue;
             }
             any = true;

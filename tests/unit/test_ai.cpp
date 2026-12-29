@@ -4191,6 +4191,58 @@ TEST_CASE("ai: a workshop's last search takes a poor site before the Industriali
     CHECK(on_plot(character::kSettler, true, true) == 1);
 }
 
+TEST_CASE("ai: the Industrialist's monument stays off the ground kept for the church") {
+    using namespace sim::ai;
+    // One road below the plot with most houses in reach, one further off.
+    const auto on_plot = [](std::uint8_t character) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        place_working(g, 20809, 17, 60);
+        for (int x = 14; x <= 27; ++x) {
+            g.place(20411, x, 54);
+        }
+        place_working(g, 20803, 20, 60);
+        g.place(20605, 14, 57);
+        g.place(20605, 20, 57);
+        g.buildings.by_id(20990)->size_x = g.buildings.by_id(20990)->size_y = 1;  // the monument
+        g.world.city(0, 0)->inhabitants = {10};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        if (character == character::kIndustrialist) {
+            const auto areas = SupplyTest::areas(engine, p);
+            REQUIRE(areas.size() == 2);
+            CHECK(areas[0].x0 == 13);
+            CHECK(areas[1].x1 == 20);
+            CHECK(areas[0].y1 == 53);
+        }
+        for (int x = 13; x <= 20; ++x) {
+            g.place(20411, x, 55);
+        }
+        p.segments = {{14, 54, 19, 54, 1, 0, 0, 5, false}, {23, 54, 26, 54, 1, 0, 0, 3, false}};
+        p.stack = {kDenkmal};
+        p.search.slot = kSlotDenkmal;
+        p.search.building = 20990;
+        p.search.x = p.search.ref_x = 19;
+        p.search.y = p.search.ref_y = 54;
+        p.search.remaining = 5;
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kDenkmal; ++i) {
+            engine.tick(50);
+        }
+        const Search& f = p.search;
+        REQUIRE(f.best > 0);
+        return f.best_x0 >= 13 && f.best_x0 <= 20 && f.best_y0 >= 48 && f.best_y0 <= 53;
+    };
+    CHECK(on_plot(character::kSettler));
+    CHECK(!on_plot(character::kIndustrialist));
+}
+
 TEST_CASE("ai: the Industrialist leaves one side of a block of houses open") {
     using namespace sim::ai;
     for (const auto character : {character::kIndustrialist, character::kSettler}) {
