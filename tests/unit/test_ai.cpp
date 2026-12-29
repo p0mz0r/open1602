@@ -7746,6 +7746,12 @@ TEST_CASE("ai: an Industrialist's colony buys no tools while an own ship brings 
     CHECK(buys());  // a partial load does not cover it
     ship.cargo[0].amount = 12 * kTon;
     CHECK(!buys());
+    auto& delivery = ship.route.stops[1].entries[0];
+    REQUIRE(delivery.unload && delivery.ware == g.tools);
+    delivery.amount = 4 * kTon;
+    CHECK(buys());  // the other eight tonnes stay aboard
+    delivery.amount = 12 * kTon;
+    CHECK(!buys());
     ship.route.active = false;  // it turned from a danger
     CHECK(buys());
     ship.route.active = true;

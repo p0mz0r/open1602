@@ -968,21 +968,25 @@ Engine::Inbound Engine::inbound(const AiPlayer& p, const City& to, std::uint8_t 
         if (!route.active || s->held || s->sinking) {
             continue;
         }
-        bool brings = false;
-        std::uint32_t loads = 0;
-        for (std::size_t i = 0; i < route.stops.size(); ++i) {
+        auto aboard = s->load(w);
+        auto total = aboard;
+        for (std::size_t i = route.current; i < route.stops.size(); ++i) {
             const RouteStop& stop = route.stops[i];
-            const bool passed = route.one_way && i < route.current;
-            std::uint32_t amount = 0;
+            std::uint32_t load = 0;
+            std::uint32_t unload = 0;
             for (const RouteEntry& e : stop.entries) {
-                brings = brings || (e.ware == w && e.unload && stop.target == at && !passed);
-                amount += e.ware == w && !e.unload ? e.amount : 0U;
+                if (e.ware == w) {
+                    (e.unload ? unload : load) += e.amount;
+                }
             }
-            loads += still_loads(amount, s->load(w), passed);
-        }
-        if (brings) {
-            in.aboard += s->load(w);
-            in.total += s->load(w) + loads;
+            // Cargo for another port and later pickups cannot cover this delivery.
+            if (stop.target == at) {
+                in.aboard += std::min(aboard, unload);
+                in.total += std::min(total, unload);
+            }
+            aboard -= std::min(aboard, unload);
+            total -= std::min(total, unload);
+            total = std::max(total, load);
         }
     }
     return in;
