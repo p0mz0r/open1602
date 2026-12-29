@@ -278,7 +278,13 @@ void Engine::pick_island(AiPlayer& p) {
             }
             // Nothing among the known islands: a ship sails to the next unknown one first; every
             // trip counts as a pass, so the search still ends.
-            if (sighted && explore_next(p)) {
+            // The Industrialist's first ship has looked long enough (scouts_first_site): it starts
+            // with the best it knows rather than look for more.
+            bool starts = false;
+            for (std::uint16_t i = 0; i < n && !starts && ranks_first_site(p); ++i) {
+                starts = colony_island(p, i, crop, kColonyFloor, for_goal) && first_site_room(i, kColonyNeed / 2);
+            }
+            if (sighted && !starts && explore_next(p)) {
                 log(p, "exploring for an island (need %d, crop %u)", s.need, s.crop);
             }
             if (s.need <= s.floor) {
@@ -317,6 +323,18 @@ bool Engine::ranks_first_site(AiPlayer& p) {
     return industrialist(p) && home_city(p) == nullptr;
 }
 
+std::uint32_t Engine::unbroken_land(std::uint16_t island) {
+    std::uint32_t most = 0;
+    for (const Region& r : area_scan(island).regions) {
+        most = std::max(most, static_cast<std::uint32_t>(r.area));
+    }
+    return most;
+}
+
+bool Engine::first_site_room(std::uint16_t island, std::int32_t need) {
+    return std::int64_t{unbroken_land(island)} * 100 >= std::int64_t{need} * kFirstSiteBand;
+}
+
 bool Engine::scouts_first_site(AiPlayer& p) {
     // docs/industrialist/playbook.md, founding 1: while only the ship costs, the player explores
     // before settling. Until the first event of the search (last_ms: none yet), for
@@ -329,7 +347,7 @@ bool Engine::scouts_first_site(AiPlayer& p) {
     const std::size_t n = m_world.islands().size();  // ai-view: Regel: the islands on the map
     for (std::size_t k = 0; k < n; ++k) {
         const auto i = static_cast<std::uint16_t>(k);
-        if (colony_island(p, i, 0, kColonyNeed, false) && area_scan(i).total >= kColonyNeed && quarry_slope(p, i) &&
+        if (colony_island(p, i, 0, kColonyNeed, false) && first_site_room(i, kColonyNeed) && quarry_slope(p, i) &&
             view(p).free_deposit(i, ware::kOre)) {
             return false;
         }
@@ -523,12 +541,13 @@ bool Engine::timber_covers(const AiPlayer& p, const City& home, const CityPlan& 
 }
 
 std::vector<std::uint16_t> Engine::first_site_order(AiPlayer& p, bool for_goal) {
-    // Open1602 (Industrialist, ship-only start; user decision 2026-12-22): land first, ore as
-    // tie-break. Among the islands the search takes at its present need, those within
-    // kFirstSiteBand percent of the most free land come first with an ore vein and a quarry slope,
-    // then with a quarry slope; the rest by free land. A much smaller ore island never wins: the
-    // capital needs room, a later colony brings what ore or stone it lacks. The search still tries
-    // them one after another, so an island refused at the landing passes to the next.
+    // Open1602 (Industrialist, ship-only start; user decisions 2026-12-22 and 2026-12-29): flat
+    // land first, ore as tie-break. Among the islands the search takes, those within kFirstSiteBand
+    // percent of the most land come first with a quarry slope, by the number of their ore veins
+    // (each may be one that never runs out); then by land, wherever the ship is by now. A much
+    // smaller ore island never wins: the capital needs room, a later colony brings what ore or stone
+    // it lacks. The search still tries them one after another, so an island refused at the landing
+    // passes to the next.
     const Settlement& s = p.settle;
     const auto n = static_cast<std::uint16_t>(m_world.islands().size());  // ai-view: Regel: the islands on the map
     // The land is the largest stretch without a break: a city's houses and fields need one, and an
@@ -536,20 +555,18 @@ std::vector<std::uint16_t> Engine::first_site_order(AiPlayer& p, bool for_goal) 
     std::vector<std::uint32_t> land(n, 0);
     std::uint32_t most = 0;
     for (std::uint16_t i = 0; i < n; ++i) {
-        if (colony_island(p, i, s.crop, s.need, for_goal) && area_scan(i).total >= s.need) {
-            for (const Region& r : area_scan(i).regions) {
-                land[i] = std::max(land[i], static_cast<std::uint32_t>(r.area));
-            }
+        if (colony_island(p, i, s.crop, s.need, for_goal)) {
+            land[i] = unbroken_land(i);
             most = std::max(most, land[i]);
         }
     }
-    std::vector<std::tuple<int, std::int64_t, std::uint16_t>> ranked;
+    std::vector<std::tuple<std::int64_t, std::int64_t, std::uint16_t>> ranked;
     ranked.reserve(n);
     for (std::uint16_t i = 0; i < n; ++i) {
-        int tier = 2;
+        std::int64_t tier = 0;
         if (land[i] != 0 && std::uint64_t{land[i]} * 100 >= std::uint64_t{most} * kFirstSiteBand &&
             quarry_slope(p, i)) {
-            tier = view(p).free_deposit(i, ware::kOre) ? 0 : 1;
+            tier = -1 - std::int64_t{view(p).free_deposits(i, ware::kOre)};
         }
         ranked.emplace_back(tier, -std::int64_t{land[i]}, i);
     }
@@ -882,12 +899,14 @@ bool Engine::explore_next(AiPlayer& p) {
     if (ship == nullptr) {
         return false;
     }
-    const Settlement& s = p.settle;
+    // The Industrialist's first ship also looks closer at an island it has only seen: its quarry and
+    // ore decide too (first_site_order).
+    const std::uint8_t crop = timber_trip(p) ? std::uint8_t{0} : scouts_first_site(p) ? kAnyCrop : p.settle.crop;
     std::int64_t best = -1;
     Target goal;
     for (std::size_t i = 0; i < m_world.islands().size(); ++i) {
         const auto island = static_cast<std::uint16_t>(i);
-        if (!explore_candidate(p, island, timber_trip(p) ? std::uint8_t{0} : s.crop) ||
+        if (!explore_candidate(p, island, crop) ||
             (timber_trip(p) && !timber_near(p, island))) {
             continue;
         }
@@ -945,7 +964,9 @@ void Engine::task_settle_area(AiPlayer& p) {
     const bool chosen = spend_first_island(p, static_cast<std::uint16_t>(s.island));
     const bool islet = gold_islet(p, static_cast<std::uint16_t>(s.island));
     // A gold islet takes a city with any free block of the scan.
-    if (islet ? scan.total > 0 : scan.total >= (chosen ? s.floor : s.need)) {
+    if (islet                             ? scan.total > 0
+        : ranks_first_site(p) && !chosen ? first_site_room(static_cast<std::uint16_t>(s.island), s.need)
+                                         : scan.total >= (chosen ? s.floor : s.need)) {
         push(p, kSettleSite, true);
     }
 }

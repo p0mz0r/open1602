@@ -1693,6 +1693,69 @@ TEST_CASE("ai: the industrialist's first site counts the largest unbroken land, 
     CHECK(SupplyTest::first_sites(engine, p).front() == whole);
 }
 
+TEST_CASE("ai: the industrialist's first site prefers more ore veins, then more land, and scouts past cut up land") {
+    // docs/industrialist/playbook.md, founding: flat land, two veins rather than one.
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22201\n  Kind: 15\n  Gfx: 40\n  Size: 3, 3\n"
+        "  @Nummer: 14\n  Id: 22302\n  Kind: 31\n  Gfx: 50\n  Size: 1, 1\n");
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{260, 120};
+    g.world.set_players(players);
+    const auto add = [&](std::uint32_t x, std::int32_t width, int veins) {
+        const std::uint16_t i = g.add_coast_island(x, 10, width, 100);
+        for (const std::int32_t my : {10, 30, 50}) {  // two for the veins, one for the quarry
+            REQUIRE(g.world.island(i).map.place(*g.buildings.by_id(22201), 0, my, 0, 0).ok());
+            for (std::int32_t sx = 0; sx <= 2; ++sx) {
+                REQUIRE(g.world.island(i).map.place(*g.buildings.by_id(22302), sx, my + 3, 0, 0).ok());
+            }
+        }
+        for (int v = 0; v < veins; ++v) {
+            assets::IslandHeader::Deposit vein;
+            vein.ware = assets::ware::kOre;
+            vein.x = 0;
+            vein.y = static_cast<std::uint16_t>(10 + 20 * v);
+            vein.amount = 100;
+            g.world.island(i).header.deposits.push_back(vein);
+        }
+        return i;
+    };
+    const auto far = add(5, 42, 2);
+    const auto one = add(60, 44, 1);
+    const auto near = add(120, 40, 2);
+    const auto small = add(180, 26, 2);
+    g.add_ship(kComputer, 170, 60);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.settle.need = kColonyNeed;
+    p.strategy.character = character::kIndustrialist;
+    const auto know = [&](std::uint16_t i) {
+        g.world.island(i).explore(kComputer);
+        g.world.island(i).discover(kComputer);
+    };
+    for (const std::uint16_t i : {far, one, near, small}) {
+        know(i);
+    }
+    CHECK((SupplyTest::first_sites(engine, p) == std::vector<std::uint16_t>{far, near, one, small}));
+    CHECK(!SupplyTest::scouts(engine, p));
+
+    // Three rivers leave no part of 1,440 tiles: more land than it asks for, but not in one piece.
+    for (const std::uint16_t i : {far, one, near, small}) {
+        for (const std::int32_t y : {28, 56, 84}) {
+            for (std::int32_t x = 0; x < static_cast<std::int32_t>(g.world.island(i).map.width()) - 4; ++x) {
+                REQUIRE(g.world.island(i).map.place(*g.buildings.by_id(kSea), x, y, 0, 0).ok());
+            }
+        }
+    }
+    Engine again(s, state);
+    CHECK(again.free_land_for(one, sim::MapCell::kNoCity, nullptr) > static_cast<std::uint32_t>(kColonyNeed));
+    CHECK(SupplyTest::scouts(again, p));
+}
+
 TEST_CASE("ai: the industrialist's search without a crop takes only land for a town, unless its home lacks cloth") {
     using namespace sim::ai;
     const auto takes = [](std::uint8_t character, bool town, bool bare) {

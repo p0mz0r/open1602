@@ -1256,8 +1256,13 @@ private:
     [[nodiscard]] std::int64_t shortage_value(const AiPlayer& p, const City& home, std::uint8_t good) const;
     /// Open1602: an improved Industrialist without a city founds from its ship by first_site_order.
     [[nodiscard]] bool ranks_first_site(AiPlayer& p);
-    /// The islands in the order the Industrialist's first search tries them: land first, ore and a
-    /// quarry slope as tie-break among those within kFirstSiteBand of the most free land.
+    /// The largest stretch of free land without a break on `island`, in tiles.
+    [[nodiscard]] std::uint32_t unbroken_land(std::uint16_t island);
+    /// Whether that is room for the Industrialist's first city, at a search for `need` tiles.
+    [[nodiscard]] bool first_site_room(std::uint16_t island, std::int32_t need);
+    /// The islands in the order the Industrialist's first search tries them: unbroken land first,
+    /// then a quarry slope and the number of ore veins as tie-breaks among those within
+    /// kFirstSiteBand of the most land.
     [[nodiscard]] std::vector<std::uint16_t> first_site_order(AiPlayer& p, bool for_goal);
     /// Whether pick_island takes `island` for a colony growing `crop` (0: any) with `need` tiles of
     /// free land.

@@ -273,3 +273,5 @@ kTowerLure8 | engine/sim/src/ai/ai_military.cpp | derived from: the 8 tiles beyo
 64 | engine/sim/src/ai/ai_military.cpp | derived from: kTowerLure8, 8 tiles in 1/8 tiles
 kNearMilestone | engine/sim/src/ai/ai_planner.cpp | derived from: the player's "just enough houses" for a milestone; seed 17 stood at 405 of the 450 citizens, a tenth short, and a fifth leaves that a margin (docs/industrialist/early-tools.md)
 5 | engine/sim/src/ai/ai_planner.cpp | derived from: kNearMilestone, the last fifth of a milestone's people
+10 | engine/sim/src/ai/ai_tables.hpp | derived from: kFirstScoutMinutes, the player's capital on seed 20 stood between minutes 6 and 11 (docs/industrialist/human-games.md)
+2 | engine/sim/src/ai/ai_settle.cpp | derived from: half of kColonyNeed, the least land for which the Industrialist's first ship stops exploring once its scouting time is up

@@ -175,11 +175,15 @@ Record the decisions first, then survival, residents, cash flow and runtime.
    until coverage works. Compare equal flat and coastal sites for eight road-served houses, church and bath
    access and fields lost. Keep the existing last-resort industry clearance rule pending the player's answer.
 
-## Questions for the player
+## The player's answers, 29 December
 
-* **6–11.** Did the gold or large vein on 18 affect the early claim, and what made 20 preferable for the capital?
-* **61–76.** Was the lock at 132 settlers saving tools for the mine, protecting the 2 t of food, or both?
-* **144 and 278.** Did tobacco suffice without spices for the first citizens? Was 131 t of food close enough
-  to full for merchants despite the small deficit, or were you reading another interval?
-* **196–286.** With 55 houses from 221 onward, why remove cattle, then sheep and weaving? Which sites did you need?
-* **294–336.** After clearing 22, why follow seat 0 to 17 but accept peace with 3 after the landing on 13?
+* **6–11, why 20 as capital.** Flat land, and two ore veins, which raise the chance that one is a deep one. Going back
+  across the whole map was not worth it to the player, who wanted to get started. The AI need not copy that: it may sail back.
+* **61–76, the lock at 132 settlers.** Both: saving tools for the mine and protecting the food.
+* **144, citizens without spices.** To get the deep ore mine before the first vein ran out. It was not fast enough, so
+  some tools had to be bought. A milestone again came before full supply.
+* **278, food at 131 t and slightly falling.** Close enough. Merchants were rushed for the big shipyard, because the
+  pirates became a threat. The big yard is therefore a goal of defence, not only of trade.
+* **196–286, clearing cattle, sheep and weaving.** To save running costs, since other islands made enough or had the stocks to
+  grow later. Cattle was a stopgap from the start. It was not about house sites.
+* **294–336, war with 0 and peace with 3.** No two wars at once. The landing of 3 is a grudge that could be settled later.

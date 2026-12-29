@@ -238,8 +238,9 @@ inline constexpr std::uint32_t kMostWoodcutters = 4;
 inline constexpr std::uint32_t kTimberForesters = 5;
 inline constexpr std::uint32_t kTimberSailSeconds = 90;
 inline constexpr std::uint64_t kTimberMinutes = 10;
-/// Open1602 (Industrialist): how long its first ship looks for a better capital than it knows.
-inline constexpr std::uint64_t kFirstScoutMinutes = 5;
+/// Open1602 (Industrialist): how long its first ship looks for a better capital than it knows. The
+/// player's capital on seed 20 stood between minutes 6 and 11 (docs/industrialist/human-games.md).
+inline constexpr std::uint64_t kFirstScoutMinutes = 10;
 /// A producer is not built while its good fills kFullStock sixteenths of the city's room, and an
 /// order's producers grow with the land only while the city has less than kGrowStock tons of it.
 inline constexpr std::uint32_t kFullStock = 12;
