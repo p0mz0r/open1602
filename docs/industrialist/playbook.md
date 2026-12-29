@@ -24,7 +24,7 @@ Markets establish territory first. Maximize their reach, then fit the centre to 
 | 6 × 6 housing block | Nine possible 2 × 2 lots. Omit a side-middle house for a road into the centre, a fire station or a doctor. Use spare tiles for ornaments. |
 | Further 6 × 7 or 5 × 6 sites | Extend services with a church where another cathedral is unavailable. Place services individually where terrain forces it. |
 
-The template comes from a guide the player read as a child. Repeat it while coverage holds. Replace some fire stations with doctors as houses develop and fire risk falls under the player's rules. Verify actual safety before removal. Allow automatic upgrades unless materials, tools or consumer supply are tightening. Redevelop even an established district for a meaningful increase in houses. The decorative settlements on Grez are exceptions.
+The template comes from a guide the player read as a child. Repeat it while coverage holds. Replace some fire stations with doctors as houses develop and fire risk falls under the player's rules. Verify actual safety before removal. Allow automatic upgrades unless materials, tools or consumer supply are tightening. Short of an important milestone, let just enough houses move up to reach it, goods short or not (player, 29 December). The deep ore mine pays for itself by ending the purchase of expensive tools, and the tools it brings make the other goods the capital is short of. The milestones named: ore mine and shipyard at 120 settlers, deep ore mine at 450 citizens, big shipyard at 500 merchants. Redevelop even an established district for a meaningful increase in houses. The decorative settlements on Grez are exceptions.
 
 ## Production
 
@@ -40,7 +40,7 @@ Use fishing and sheep early. Prefer grain, cotton and vineyards at scale, subjec
 
 * Target full consumer inventories. Establish routes promptly. Add a pickup when the supplier lies along a ship's path and there is room. Dedicated return loads are uncommon.
 * Place a Kontor near each useful island corner where permitted. Additional adjacent ones can provide storage or visual symmetry. Each city shares inventory across its Kontors. Ships can approach from different coasts. Measure sea distance, congestion and handling delays.
-* Prefer short relays between adjacent islands for distant cargo. Separate ships can work several legs at once. A slow leg can still constrain the chain. For a nearby supplier, direct delivery is often sufficient.
+* Prefer short relays between adjacent islands for distant cargo. Separate ships can work several legs at once. A slow leg can still constrain the chain. For a nearby supplier, direct delivery is often sufficient. Relays only work where cities have several Kontors (player, 29 December): one ship unloads on one coast and another loads on the opposite one, since the Kontors share the stock.
 * If the consumer runs low, send a ship for as much as possible right away. Then check supplier stock, existing orders, capacity, congestion and trip lengths. Shorten legs, reassign holds or add ships. Preserve other consumers' supply.
 * Large warships provide speed, capacity and armed presence with original holds. Re-evaluate the choice with revised holds. The remembered vanilla 100 t limit per good at a city remains unconfirmed.
 * Keep distant residential regions independent when the first network is already tuned to its capital. Disseldorf was an optional challenge near commercial colonies. Protect the original capital when growing another.
@@ -65,7 +65,7 @@ Start peacefully. Remember attacks, respect trading partners and tolerate an all
 
 ## Late game
 
-Reclaim capital industries for housing only after replacement supply works. On a giant island local production can remain indefinitely. When redeveloping, stock the consuming island fully and rebuild in sections. After Blue devastated cocoa production, the player reused the ruins as a layout guide and fortified the district. Rebuilding locally avoided shipping delays.
+Reclaim capital industries for housing only when space for houses otherwise runs low (player, 29 December) and after replacement supply works. On a giant island local production can remain indefinitely. When redeveloping, stock the consuming island fully and rebuild in sections. After Blue devastated cocoa production, the player reused the ruins as a layout guide and fortified the district. Rebuilding locally avoided shipping delays.
 
 Land and sometimes gold constrain growth. Custom deposits are often infinite. With finite resources, buy or colonize remaining deposits and consider a merchant-only second capital or skipping it. When all useful land is claimed, the player's order is conquest, settlement on shared land, then further optimization. Decline permanently loss-making growth. Prefer a fully supplied, sustainable residential island to an arbitrary population target.
 

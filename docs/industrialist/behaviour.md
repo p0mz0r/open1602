@@ -27,6 +27,25 @@ These are snapshots. They cannot establish exact order between saves. The histor
 
 Map settings, decorative exceptions, speed controls and opponent selection are player choices outside the character's decisions. Treat remembered capacities, costs and counts as examples subject to current rules.
 
+## Decision list, 29 December
+
+"Seen" means observed in a game, "tested" means unit tests only. Nothing here has been compared with the player's seed 20 game yet.
+
+| Area | State | Seen | Tested only or open | Left out, with the reason |
+|---|---|---|---|---|
+| Founding | Done, slower than the player | Capital and timber outpost within 40 s of each other, first-island ranking | Conversion of an outpost to crops is tested only. Seed 19 founds at minute 14 | |
+| Wood and crops | Partial | Early timber shipped by minute 10 to 20 | | Ranking colonies by missing goods: [no gain over 64 games](colony-crop.md) |
+| Opening economy | Partial | Tool chain before other spending, net tool seller from about minute 480 to 600 | The chain starts at minute 80 to 200 against about 50 for the player | Ore purchases below 2,000 gold: [tested and rejected](early-tools.md#rejected-buying-ore-below-2000-gold) |
+| Ascension | Done | Holds for food and goods | A few houses rise for a milestone although goods are short, [see the games](early-tools.md#milestones-before-goods) | Holding houses for own goods: [cost 40% of the residents](own-goods.md) |
+| Production and taxes | Partial | Highest happy taxes and sale of surplus from shared code | Not compared with the player's choices one by one | |
+| Freight | Partial | Tools to unpopulated colonies before sale, a few emergency handovers at a safe port | Urgent relief is otherwise tested only. Planned relays are open: the player uses them across cities with several Kontors, and every game so far allowed one per city (`bench --more-kontors` now allows more) | |
+| Capital and districts | Partial | A church on its plot, an open block, houses on former chapel sites | Farms can take the church plot when land is short. Industry makes way for houses only once no house site is left, as the player does it. Not seen in a game | |
+| Farms | Open | | Layouts never compared with the [farm examples](farm-atlas/fields.png) | |
+| Recovery | Partial | 3 of 64 games collapse, 17 in the control | Choice of a new capital is tested only | |
+| Diplomacy | Done in code | | How often wars and peace occur is not measured | |
+| Defense and fleet | Partial | Raid towers, defence of outposts | Towers do not use walls, houses or trees as cover | |
+| Landing and siege | Done | Buildings clear of a tower razed first, the tower later | | The turning at a ringed tower comes from the engine shared by all characters. The player chose to leave it |
+
 ## Integration evidence
 
 ### Tool trade after the housing and mine changes

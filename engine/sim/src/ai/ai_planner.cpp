@@ -29,6 +29,8 @@ constexpr std::uint64_t kRefreshMs = 5100;  // a refresh every 5.1 s
 constexpr std::size_t kLockFromClass = 2;   // the citizens
 constexpr std::int64_t kLockMoney = 0;      // improved computers lock the material only in debt
 constexpr std::int64_t kUnlockMoney = 3000;
+/// rises_for_milestone: the last fifth of the people an unlock level asks for counts as near.
+constexpr std::uint32_t kNearMilestone = 5;
 constexpr std::int64_t kLeanMoney = -1000;      // improved computers below this cut running costs
 constexpr std::size_t kShedPerVisit = 4;        // producers nobody needs torn down per visit of a city
 constexpr std::int64_t kShedFarMoney = -10000;  // below this whatever they refund
@@ -669,6 +671,15 @@ void Engine::material_lock(AiPlayer& p, City& c) {
         }
         return;
     }
+    // docs/industrialist/playbook.md: just enough houses rise for a milestone, short of goods or not:
+    // the deep ore mine ends the buying of tools, and those make the goods.
+    if (rises_for_milestone(p, c)) {
+        if (c.material_lock) {
+            log(p, "city %u/%u: a few houses rise for a milestone", c.island, c.index);
+            set_material_lock(p, c, false);
+        }
+        return;
+    }
     // An Industrialist's city also holds its ascents, gold or not, while its top class (citizens
     // or above) has gone short of a good for a quarter of an hour that ships rather than its own
     // workshops bring. Every city, not only the growth capital: at phase 900 the capital by land
@@ -709,6 +720,45 @@ void Engine::material_lock(AiPlayer& p, City& c) {
     if (lack != c.material_lock) {
         set_material_lock(p, c, lack);
     }
+}
+
+bool Engine::rises_for_milestone(const AiPlayer& p, const City& c) const {
+    if (!industrialist(p) || &c != growth_capital(p) || player(p).money < 0) {
+        return false;
+    }
+    const auto plan =
+        std::ranges::find_if(p.plans, [&](const CityPlan& r) { return r.island == c.island && r.city == c.index; });
+    if (plan == p.plans.end() || rise_gap(c, m_buildings.food_ware()) != 0) {
+        return false;  // people who would starve bring no milestone
+    }
+    // Whether a few houses are all that lacks for unlock level `n`: not so many that their goods come
+    // first, and none once there are enough of them, which only have to fill.
+    const auto near = [&](std::uint32_t n) {
+        const auto& levels = m_buildings.infra_levels();
+        if (n == 0 || n >= levels.size() || player(p).unlocked(n)) {
+            return false;
+        }
+        std::uint32_t housed = 0;
+        for (const House& h : m_world.houses()) {  // ai-view: eigen: only the current city's houses
+            if (h.island == c.island && h.city == c.index && h.resident_class >= levels[n].resident_class) {
+                housed += m_sheet.max_per_house(h.resident_class);
+            }
+        }
+        const std::uint32_t wanted = levels[n].min_inhabitants;
+        return housed < wanted && housed + wanted / kNearMilestone >= wanted;
+    };
+    // The deep ore mine, for a toolsmith without a mine whose only vein lies too deep for now.
+    const assets::BuildingType* deep = by_id(id::kOreMineDeep);
+    if (deep != nullptr && plan->slots[kSlotToolsmith].count != 0 && plan->slots[kSlotIronMine].count == 0 &&
+        !has_ore_vein(p, c) &&
+        std::ranges::any_of(island_of(c.island).header.deposits,
+                            [](const auto& d) { return d.ware == ware::kOre && d.kind == 0 && d.amount > 0; }) &&
+        (near(deep->infra) || near(infra::kLevel3F))) {
+        return true;
+    }
+    // The big shipyard, for a city with the small one.
+    const assets::BuildingType* yard = by_id(id::kShipyardBig);
+    return yard != nullptr && plan->slots[kSlotShipyard].count == 1 && near(yard->infra);
 }
 
 bool Engine::supply_hold(const AiPlayer& p, const City& c) const {

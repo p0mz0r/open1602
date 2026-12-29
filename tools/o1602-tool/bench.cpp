@@ -575,6 +575,8 @@ int cmd_bench(const Args& args) {
             if (victory_all) {
                 r.victory.all = *victory_all != 0;
             }
+            // --more-kontors: a city may have further Kontors (off by default, as in the game).
+            r.more_kontors = args.flag("--more-kontors");
             r = r.started();
             // --industrialists 0|1: a fresh game's pool without or with the industrialist, so one build
             // measures the legacy pool against the new one (default: as started(), on for improved).

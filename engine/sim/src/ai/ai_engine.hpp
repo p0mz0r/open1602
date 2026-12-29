@@ -1542,6 +1542,9 @@ private:
     /// good its upper classes want, as a player would.
     void material_lock(AiPlayer& p, City& c);
     void set_material_lock(AiPlayer& p, City& c, bool on);
+    /// Whether the Industrialist's capital is a few houses short of the people that unlock the deep ore
+    /// mine its toolsmith needs or the big shipyard: they rise although goods are short.
+    [[nodiscard]] bool rises_for_milestone(const AiPlayer& p, const City& c) const;
     /// An Industrialist city whose top class lacks an imported good (material_lock), or whose next
     /// rise would run out of food or a good (rise_unsupplied).
     [[nodiscard]] bool supply_hold(const AiPlayer& p, const City& c) const;

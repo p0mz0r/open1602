@@ -31,6 +31,7 @@ inline constexpr std::string_view kFlags[] = {
     "--per-player",
     "--reveal-resources",
     "--ai-no-raw-colonies",
+    "--more-kontors",
     "--buildings",
     "--json",
     "--nature",

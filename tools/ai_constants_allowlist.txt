@@ -269,3 +269,7 @@ kMissionShell | engine/sim/src/ai/ai_state.hpp | derived from: the existing ship
 kToolWaitMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the 20-minute forecast window for missing gold and materials in docs/industrialist/early-tools.md
 kToolGrowthMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the 40-minute stage limit on waiting for mine access or income in docs/industrialist/early-tools.md
 60'000 | engine/sim/src/ai/ai_planner.cpp | derived from: milliseconds per minute for the two tool-chain waits
+kTowerLure8 | engine/sim/src/ai/ai_military.cpp | derived from: the 8 tiles beyond a soldier's own range within which Military::decide chases a tower by itself
+64 | engine/sim/src/ai/ai_military.cpp | derived from: kTowerLure8, 8 tiles in 1/8 tiles
+kNearMilestone | engine/sim/src/ai/ai_planner.cpp | derived from: the player's "just enough houses" for a milestone; seed 17 stood at 405 of the 450 citizens, a tenth short, and a fifth leaves that a margin (docs/industrialist/early-tools.md)
+5 | engine/sim/src/ai/ai_planner.cpp | derived from: kNearMilestone, the last fifth of a milestone's people

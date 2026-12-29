@@ -253,7 +253,22 @@ From about minute 480 to 600 on, the toolsmith makes about 205 t in two hours, n
 
 **Why phase 0 waited.** The capital stood at 405 citizens, three houses short, from about minute 250 to 350. In most reports of that time the stock paid for the rise (about 12 t of tools, 107 t of wood, 30 t of bricks at minute 310), but the ascents were locked. Spices covered only a sixth to a third of what the city wanted, and `supply_hold` stops ascents while the top class goes short of a good. One game shows this, so how often it happens is open.
 
-Not changed: the hold follows the player's own rule, to let a class rise only with its goods secured. Letting just those three houses rise for the mine would break it. The spices could also be secured sooner. That is the player's choice.
+### Milestones before goods
+
+The player's answer (29 December): short of an important milestone, just enough houses move up to reach it, goods short or not. The deep mine pays for itself by ending the purchase of tools, and the tools then make the missing goods. The numbers named (ore mine and small shipyard 120 settlers, deep ore mine 450 citizens, big shipyard 500 merchants) match the game data.
+
+`rises_for_milestone` lifts the ascent holds for the Industrialist's growth capital while the last fifth of the people is still to be housed, for two cases. The deep ore mine: a toolsmith stands, no mine works, and the only vein is a deep one. The big shipyard: the small one stands. Never in debt or short of food. Once enough houses stand, the holds return. The 120 settlers need no rule, because no hold applies below the citizens. "Just enough" is approximate: while the hold is lifted, other houses of the capital can rise too.
+
+The same four games with the rule (`C:/tmp/milestone-1/runs`), before / after:
+
+| Seed, phase | First deep ore mine, minute | Tool gold, minutes 240 to 480 | Tool gold, whole game | Residents at 1,200 | Gold at 1,200 |
+|---|---|---|---|---|---|
+| 17, 0 | 433 / 247 | -33,670 / -9,030 | +6,195 / +27,230 | 1,261 / 1,052 | 369,184 / 189,236 |
+| 17, 600 | 262 / 262 | -33,110 / -36,575 | +23,065 / +30,170 | 1,220 / 1,242 | 268,050 / 870,148 |
+| 19, 0 | none / none | -35,490 / -34,650 | +36,890 / +41,580 | 1,288 / 1,304 | 699,782 / 772,309 |
+| 19, 600 | none / none | same game | same game | 1,199 / 1,199 | 724,855 / 724,855 |
+
+The rule does what it is for in the one game that was stuck: the mine stands three hours earlier. That game nevertheless ends with fewer residents and less gold. Four games cannot say whether that is chance. Seed 19 builds no deep mine and buys ore, so its expensive stretch stays.
 
 ## Tests
 

@@ -2015,8 +2015,8 @@ struct RiseCity {
     Game g;
     sim::ai::AiPlayer p;
 
-    RiseCity() {
-        g.buildings = make_buildings({}, "    Maxlager: 1000\n    Maxware: 4, 4\n", "Nahrung: 1.3\n");
+    explicit RiseCity(const std::string& extra = {}) {
+        g.buildings = make_buildings(extra, "    Maxlager: 1000\n    Maxware: 4, 4\n", "Nahrung: 1.3\n");
         g.food_port(kIsland, 45, 0);
         assets::ResidentClass k;
         k.public_needs.emplace();
@@ -2129,6 +2129,93 @@ TEST_CASE("ai: an Industrialist city pauses its rise before the food runs out an
     CHECK(locked());
     c.inhabitants = {0, 720, 0, 0};
     CHECK(!locked());
+}
+
+TEST_CASE("ai: the Industrialist's capital lets a few houses rise for the deep ore mine and the big shipyard") {
+    // docs/industrialist/playbook.md: short of cloth it holds its ascents, but not the last houses to a milestone.
+    using namespace sim::ai;
+    struct Setup {
+        std::uint8_t character = character::kIndustrialist;
+        std::uint32_t citizens = 27;  // houses of 15
+        std::uint32_t merchants = 0;  // houses of 25
+        bool smith = true;
+        bool mine = false;
+        std::uint8_t vein = 0;  // 1: a small one, mined without the deep mine
+        std::uint16_t yard = 0;
+        std::int64_t money = 1000;
+        bool fed = true;
+        bool unlocked = false;
+    };
+    const auto locked = [](const Setup& set) {
+        RiseCity t(
+            "  @Nummer: 13\n  Id: 22403\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n    Bauinfra: 28\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22111\n  Kind: 14\n  Gfx: 44\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 14\n    Bauinfra: 31\n  EndObj\n");
+        auto& c = t.city();
+        const std::uint8_t cloth = assets::ware::kCloth;
+        auto classes = t.g.buildings.resident_classes();
+        classes[2].needs.push_back({cloth, 100});
+        classes[3].needs.push_back({cloth, 100});
+        t.g.buildings.set_resident_classes(std::move(classes));
+        std::vector<assets::InfraLevel> levels(33);
+        levels[28] = {2, 450, {}, {}};
+        levels[31] = {3, 500, {}, {}};
+        t.g.buildings.set_infra_levels(std::move(levels));
+        for (std::uint32_t k = 1; k < set.citizens + set.merchants; ++k) {  // the fixture has the first
+            sim::House h;
+            h.island = RiseCity::kIsland;
+            h.city = 0;
+            h.x = static_cast<std::uint16_t>(k);
+            h.resident_class = k < set.citizens ? 2 : 3;
+            t.g.world.add_house(h);
+        }
+        c.inhabitants = {0, 120, set.citizens * 15, set.merchants * 25};
+        c.ensure_ware(cloth);
+        c.supply.resize(cloth + 1U);
+        c.supply[cloth].ratio = 40;
+        assets::IslandHeader::Deposit vein;
+        vein.ware = assets::ware::kOre;
+        vein.kind = set.vein;
+        vein.amount = 100 * kTon;
+        t.g.world.island(RiseCity::kIsland).header.deposits.push_back(vein);
+        sim::Player& owner = *t.g.world.player(kComputer);
+        owner.money = static_cast<decltype(owner.money)>(set.money);
+        owner.set_unlocked(28, set.unlocked);
+        owner.set_unlocked(31, false);
+        t.p.strategy.character = set.character;
+        auto& plan = t.p.plans.front();
+        plan.slots[kSlotToolsmith].count = set.smith ? 1 : 0;
+        plan.slots[kSlotIronMine].count = set.mine ? 1 : 0;
+        plan.slots[kSlotShipyard].count = set.yard;
+        sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 1000 * RiseCity::kTon;
+        c.goods[t.food()] = set.fed ? 900 * RiseCity::kTon : 0;
+        for (std::size_t i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+            c.book(cloth, sim::GoodsFlow::Demand, 3 * kTon);
+            c.book(cloth, sim::GoodsFlow::Residents, kTon);
+            c.book(cloth, sim::GoodsFlow::ShippedIn, kTon);
+            c.ledger.close_minute(c.goods);
+        }
+        c.material_lock = true;
+        SupplyTest::material_lock(engine, t.p, c);
+        return c.material_lock;
+    };
+    CHECK(!locked({}));                                               // 405 of 450 citizens housed: three houses more
+    CHECK(locked({.citizens = 30}));                                  // enough houses, they only have to fill
+    CHECK(locked({.citizens = 20}));                                  // 300: still far off
+    CHECK(locked({.unlocked = true}));                                // the mine is there to build
+    CHECK(locked({.smith = false}));                                  // no toolsmith to feed
+    CHECK(locked({.mine = true}));                                    // one still works
+    CHECK(locked({.vein = 1}));                                       // a vein to mine without it
+    CHECK(locked({.money = -1}));                                     // in debt
+    CHECK(locked({.fed = false}));                                    // no food for more people
+    CHECK(locked({.citizens = 5, .merchants = 18, .smith = false}));  // 450 of 500 merchants, no yard
+    CHECK(!locked({.citizens = 5, .merchants = 18, .smith = false, .yard = 1}));  // the small yard
+    CHECK(locked({.citizens = 5, .merchants = 18, .smith = false, .yard = 2}));   // the big one stands
+    CHECK(locked({.citizens = 5, .merchants = 20, .smith = false, .yard = 1}));   // enough houses
 }
 
 TEST_CASE("ai: an Industrialist city counts on imports only while they are reliable") {
