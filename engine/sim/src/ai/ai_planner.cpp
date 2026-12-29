@@ -308,7 +308,20 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
         }
     };
     const auto tools = house && settler ? std::uint64_t{house->build_cost.tools} + settler->build_cost.tools : 0;
-    material(m.tools, materials.tools, std::max<std::uint64_t>(tools, budget.keep.tools));
+    const auto urgent_tools = std::max<std::uint64_t>(tools, budget.keep.tools);
+    const auto smith_covers_gap = [&] {
+        const auto stock = c.available(m.tools);
+        if (!industrialist(p) || !r.slots[kSlotToolsmith].count || stock < urgent_tools || tools_critical(c, m.tools) ||
+            stock >= materials.tools || tool_link(c.available(ware::kIron), c.available(ware::kOre)) == kSlotIronMine) {
+            return false;
+        }
+        // Only actual local output can replace purchases. Deduct construction, sales and freight.
+        const auto recent = c.ledger.totals(m.tools, GoodsLedger::kQuarterMinutes);
+        return recent.of(GoodsFlow::Produced) >= recent.out() + (materials.tools - stock);
+    };
+    if (!smith_covers_gap()) {
+        material(m.tools, materials.tools, urgent_tools);
+    }
     material(m.wood, std::max(wood, materials.wood), budget.keep.wood);
     material(m.bricks, std::max(bricks, materials.bricks), budget.keep.bricks);
     if (materials.cannons) {
@@ -486,7 +499,8 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
         if (t != nullptr && t->buy) {
             return;  // never sells what it buys
         }
-        if (c.stock(w) > above) {
+        const auto stock = w == m_buildings.materials().tools && industrialist(p) ? c.available(w) : c.stock(w);
+        if (stock > above) {
             offers.push_back({w, keep});
             counted += counts ? 1U : 0U;
         }
@@ -514,7 +528,15 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
     }
     const auto& m = m_buildings.materials();
     const auto offer_material = [&](std::uint8_t w, std::uint32_t forecast) {
-        const auto keep = std::max<std::uint32_t>((civ + 1) * 15 * kTon, forecast);
+        auto keep = std::max<std::uint32_t>((civ + 1) * 15 * kTon, forecast);
+        if (w == m.tools && industrialist(p)) {
+            const auto stock = c.available(w);
+            if (stock <= keep || c.ledger.totals(w, GoodsLedger::kMinutes).of(GoodsFlow::Produced) == 0) {
+                return;
+            }
+            // A ship already bound here has first claim on the surplus.
+            keep = stock - unbooked(p, c, w, stock - keep, 0);
+        }
         offer(w, keep, keep + 8 * kTon);
     };
     if (p.present[kSlotToolsmith]) {
@@ -1236,6 +1258,8 @@ void Engine::production_switches(AiPlayer& p, City& c) {
             capped(10 * kTon);
         } else if (w == m.cannons) {
             capped(25 * kTon);
+        } else if (w == m.tools && industrialist(p)) {
+            workshop();  // Keep making tools for sale above the city's reserve.
         } else if (w == m.tools) {
             capped(40 * kTon);
         } else if (b->prod_kind == prod::kWorkshop && b->raw_ware != 0 && b->raw_ware < ware::kCornField &&

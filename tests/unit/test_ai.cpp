@@ -1234,6 +1234,11 @@ struct SupplyTest {
         budget.forecast.tools = budget.forecast.bricks = materials;
         engine.buy_settings(p, c, r, budget);
     }
+    static void sell_tools(Engine& engine, AiPlayer& p, City& c, std::uint32_t tools) {
+        assets::BuildingType::BuildCost forecast;
+        forecast.tools = tools;
+        engine.sell_settings(p, c, forecast);
+    }
     static std::int32_t net_income(const Engine& engine, const AiPlayer& p) { return engine.net_income(p); }
     static void production_switches(Engine& engine, AiPlayer& p, City& c) { engine.production_switches(p, c); }
     static void refresh_city(Engine& engine, AiPlayer& p) { engine.refresh_city(p); }
@@ -2179,6 +2184,107 @@ TEST_CASE("ai: an Industrialist whose gold runs out stops its full tool and bric
     c.book(tools, sim::GoodsFlow::Sold, kTon);
     c.ledger.close_minute(c.goods);
     CHECK(runs(character::kIndustrialist, 3000, 10));
+}
+
+TEST_CASE("ai: the Industrialist stops buying tools while its smith can cover the gap") {
+    using namespace sim::ai;
+    LongCity g;
+    g.buildings.by_id(22103)->max_wares2 = 4;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto p = g.player();
+    p.strategy.character = character::kIndustrialist;
+    CityPlan plan;
+    plan.slots[kSlotToolsmith].count = 1;
+    auto& c = *g.world.city(0, 0);
+    const auto tools = g.buildings.materials().tools;
+    c.capacity = 100 * kTon;
+    const auto buys = [&](unsigned tons) {
+        c.goods[tools] = tons * kTon;
+        SupplyTest::buy_settings(engine, p, c, plan, 20 * kTon);
+        const auto* trade = c.trade_of(tools);
+        return trade && trade->buy;
+    };
+    c.ledger.add(tools, sim::GoodsFlow::Bought, 12 * kTon);
+    c.ledger.close_minute(c.goods);
+    CHECK(buys(15));
+    c.ledger.add(tools, sim::GoodsFlow::Produced, 12 * kTon);
+    c.ledger.add(tools, sim::GoodsFlow::Construction, 4 * kTon);
+    c.ledger.add(tools, sim::GoodsFlow::ShippedOut, 3 * kTon);
+    c.ledger.close_minute(c.goods);
+    CHECK(buys(15));  // no ore or iron left to keep making tools
+    c.goods[assets::ware::kIron] = 20 * kTon;
+    CHECK(!buys(15));
+    CHECK(buys(14));
+    p.strategy.character = character::kSettler;
+    CHECK(buys(15));
+    p.strategy.character = character::kIndustrialist;
+    c.ledger.add(tools, sim::GoodsFlow::Produced, 20 * kTon);
+    c.ledger.close_minute(c.goods);
+    CHECK(buys(2));
+    CHECK(!buys(15));
+    for (unsigned i = 0; i < sim::GoodsLedger::kQuarterMinutes; ++i) {
+        c.ledger.close_minute(c.goods);
+    }
+    CHECK(buys(15));
+}
+
+TEST_CASE("ai: the Industrialist makes surplus tools above the reserve and protects booked freight") {
+    using namespace sim::ai;
+    LongCity g;
+    g.buildings.by_id(22103)->max_wares = 4;
+    auto* shop = g.buildings.by_id(20701);
+    shop->ware = g.buildings.materials().tools;
+    shop->raw_ware = assets::ware::kIron;
+    shop->max_idle_cycles = 5;
+    g.place(20701, 20, 20);
+    sim::Production smith;
+    smith.x = smith.y = 20;
+    smith.enabled = true;
+    g.world.set_production(smith);
+    auto* player = g.world.player(kComputer);
+    player->set_unlocked(assets::infra::kLevel2C, true);
+    player->set_unlocked(assets::infra::kLevel3C, true);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto p = g.player();
+    p.present[kSlotToolsmith] = true;
+    p.strategy.character = character::kIndustrialist;
+    auto& c = *g.world.city(0, 0);
+    const auto tools = g.buildings.materials().tools;
+    c.capacity = 100 * kTon;
+    c.goods[tools] = 40 * kTon;
+    const auto keep = [&](unsigned forecast) {
+        SupplyTest::sell_tools(engine, p, c, forecast * kTon);
+        const auto* trade = c.trade_of(tools);
+        return trade && trade->sell ? trade->keep : 0U;
+    };
+    c.goods[assets::ware::kIron] = 20 * kTon;
+    SupplyTest::production_switches(engine, p, c);
+    CHECK(g.world.productions().back().enabled);
+    c.goods[tools] = 55 * kTon;
+    SupplyTest::production_switches(engine, p, c);
+    CHECK(g.world.productions().back().enabled);
+    CHECK(keep(10) == 0);
+    c.ledger.add(tools, sim::GoodsFlow::Produced, 12 * kTon);
+    c.ledger.close_minute(c.goods);
+    CHECK(keep(10) == 45 * kTon);
+    CHECK(keep(46) == 46 * kTon);
+    CHECK(keep(50) == 0);
+    auto ship = sim::make_ship("Supply", 40, 45, kShipFigure, kComputer, 2);
+    ship.route.active = true;
+    ship.route.stops[0].target = sim::Target::city_of(0, 0);
+    ship.route.stops[0].entries[0] = {tools, false, 3 * kTon};
+    g.world.add_ship(ship);
+    CHECK(keep(10) == 0);
+    c.goods[tools] = 60 * kTon;
+    CHECK(keep(10) == 48 * kTon);
+    p.strategy.character = character::kSettler;
+    CHECK(keep(10) == 45 * kTon);
+    SupplyTest::production_switches(engine, p, c);
+    CHECK(!g.world.productions().back().enabled);
 }
 
 TEST_CASE("ai: an Industrialist near debt makes the tools and bricks it would else buy") {
