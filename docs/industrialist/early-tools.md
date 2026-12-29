@@ -162,12 +162,65 @@ Seed 17, where no own city has a vein left to mine: phases 0, 300 and 600 are th
 
 ### Still open
 
-* Seed 17's case: no own vein and no gold for a colony. The bought ore and iron do not fill the gap.
+* Seed 17's case, no own vein, is the next section.
 * The second vein lasts only about an hour. The next source is the deep mine in the capital, which must be unlocked and paid for.
 * The colony's mine waits for tools. In phase 0 it took 33 minutes while the capital held 30 to 40 t and sold some.
 * When the colony's mine is gone, its last 10 t of ore stay there.
 * Two maps and one game per cell. The effect on collapses is unknown.
 
+## An ore outpost for a capital without a vein
+
+On seed 17 no own city has a vein left after about minute 150. The budget refused every ore colony, because it weighed it as an average colony: 3,000 gold, and a minute what the player's other colonies lose (`colony_deficit`). There the only other colony grows spices and tobacco with their workshops.
+
+### What an outpost really costs
+
+| | Gold | Running costs a minute | Tools / wood / bricks, t |
+|---|---|---|---|
+| Kontor | 100 | 15 | 3 / 6 / 0 |
+| Market | 200 | 10 | 4 / 10 / 0 |
+| Small ore mine | 1,000 | 60 | 10 / 20 / 5 |
+| **Outpost** | **1,300** | **85** | **17 / 36 / 5** |
+| Estimate before | 3,000 | 165 to 455 | |
+
+The materials come from the capital's store: 20 t each of wood and tools with the ship, the rest of the wood later. Bricks go along only for a colony without people. Roads and the ship's upkeep are not counted.
+
+The new cities agree with the 85. After taxes they cost 72 to 109 gold a minute at the first report, 13 to 28 minutes after founding, and up to 206 later, once they add houses and fields. Each of those passes its own check. One city earned more than it cost for a while.
+
+### What was wrong and what changed
+
+Only for the improved Industrialist, when its capital has a toolsmith and no own city has a mine or a usable vein:
+
+1. **The bill.** The colony is weighed and its gold set aside with the outpost's own bill (`ore_outpost_commitment`). The checks for now, delivery and 30 minutes ahead and the cushion stay. No income from its ore is counted.
+2. **The crop.** The crop was chosen again while the ship loaded. With little gold for a moment, the ore colony became a tobacco colony. The planned ore now stays until the city is founded.
+3. **The gold set aside.** Two plantations of the other colony spent it while the ship sailed, and the Kontor could not be paid. No city plants luxury crops while an ore outpost is planned.
+
+### Saving earlier or importing
+
+* **Saving earlier** would not have helped under the old estimate. With 365 to 455 a minute against an income of about 100, the check 30 minutes ahead failed even at 7,396 gold in phase 0. It passed once, at minute 287 in phase 900. With the outpost's own bill the gold is there at minute 158 to 199 in three of four phases.
+* **Imports** arrive late because the capital asks for ore and iron only above 2,000 gold (`buy_settings`). It holds about 1,000. In three of four base games nothing came between minutes 150 and 210. At the usual price, tools from bought ore need about 34 gold of ore a ton, against 105 for bought tools, before the workshops' running costs. A lower limit looks worthwhile, but whether traders bring enough is unknown and it competes with every other purchase. Not changed here.
+
+### Paired games
+
+Base 44ab68f0, 300 minutes, logged, one game per cell. Weak samples are ten minutes with less than 10 t made, from minute 100.
+
+| Seed, phase | Outpost founded / mine | Tools made after 140, t | Bought, t | Sold, t | Weak samples | Gold, lowest after 140 | Gold at 300 |
+|---|---|---|---|---|---|---|---|
+| 17, 0 | none | 137 to 128 | 67 to 98 | 10 to 10 | 8 to 8 | -82 to -82 | 2,044 to 1,774 |
+| 17, 300 | 161 / 172 | 177 to 272 | 137 to 153 | 23 to 23 | 7 to 0 | 249 to 42 | 5,908 to 3,019 |
+| 17, 600 | 186 / 190 | 185 to 221 | 98 to 165 | 10 to 10 | 5 to 3 | 56 to 56 | 1,045 to 1,212 |
+| 17, 900 | 200 / 208 | 204 to 209 | 86 to 93 | 40 to 30 | 4 to 4 | 17 to 167 | 2,516 to 1,617 |
+| 19, 0 | 295 / none | 230 to 257 | 121 to 115 | 31 to 31 | 2 to 0 | 377 to 377 | 1,182 to 2,020 |
+| 19, 600 | 270 / none | 226 to 257 | 114 to 88 | 35 to 35 | 3 to 1 | 3 to 3 | 3,164 to 2,853 |
+
+On seed 17 the mean rises from 176 to 208 t made and from 97 to 127 t bought. Residents around minute 273 rise from 527 to 631, and gold at 300 falls from 2,878 to 1,906. The base founded no ore colony with a mine there: only one at minute 290 in phase 900. Without corrections 2 and 3, two of the three outposts sailed for tobacco, and one failed twice for lack of gold.
+
+### Still open
+
+* **Phase 0 of seed 17 is not solved.** The outpost was affordable from minute 212, but the capital had 6 to 15 t of tools, less than the 18 t the ship waits for. The shortage of tools prevents its own cure. From about 240 the capital has the deep mine unlocked and waits for its materials.
+* Outposts work small veins, which last about an hour. Then the next one costs 1,300 again.
+* Bought tools rise on seed 17, because the larger city uses more.
+* Two maps and one game per cell. The effect on collapses is unknown.
+
 ## Tests
 
-`tests/unit/test_ai.cpp`: the order and its exceptions with the four other characters and the original's computers, the chapel, the bounded hold, the lock and the outpost. Also the houses before luxuries, with the toolsmith, food, income, citizens and the four other characters, and the ore colony's longer hold. And the replacement of a worked-out vein: with iron in store and no tool bid, the outpost, the ore colony, a second vein, a surviving mine and the four other characters.
+`tests/unit/test_ai.cpp`: the order and its exceptions with the four other characters and the original's computers, the chapel, the bounded hold, the lock and the outpost. Also the houses before luxuries, with the toolsmith, food, income, citizens and the four other characters, and the ore colony's longer hold. And the replacement of a worked-out vein: with iron in store and no tool bid, the outpost, the ore colony, a second vein, a surviving mine and the four other characters. And the ore outpost: its bill, the solvency check, the kept crop, the gold set aside, the first chain and the other characters.
