@@ -44,7 +44,8 @@ hash files do not establish completion. The full suite with game data at `e4ef1b
 tests with 8 failures and 10 skipped. With the new siege order 2,412 ran, with
 the same 8 failures. They also failed in the overnight run
 (`build/fidelity-full.log`): seven savegame data tests and the History Edition
-folder test. Whether they fail on `main` was not checked. The matched
+folder test. `main` at `d6f5f389` fails the
+same 8 with 40 failed checks in the same files, so they do not come from this branch. The matched
 benchmark at `20c37eb6` [is finished](behaviour.md#integrated-run-at-20c37eb6): 3 collapses, against
 17 in the control and 8 at `b1ec3c23`. The same games with the siege order
 (`439144bc`, `C:/tmp/combined-439144bc`) differ in one of 64, with the same 3
