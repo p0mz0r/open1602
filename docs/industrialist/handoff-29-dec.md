@@ -15,7 +15,7 @@ Both [combined openings](behaviour.md#replacement-outposts-at-a341a0c2)
 founded outposts late. Neither shipped ore by minute 300. Buying ore below
 2,000 gold while domestic supply is interrupted was
 [tested and rejected](early-tools.md#rejected-buying-ore-below-2000-gold).
-Self-sufficiency in tools is still unproven.
+Self-sufficiency in tools comes late, see the logged games below.
 
 The overnight results below describe an earlier build. Since then the first
 island search changed (`af768721`), the Industrialist's toolsmith lost its
@@ -49,8 +49,9 @@ same 8 with 40 failed checks in the same files, so they do not come from this br
 benchmark at `20c37eb6` [is finished](behaviour.md#integrated-run-at-20c37eb6): 3 collapses, against
 17 in the control and 8 at `b1ec3c23`. The same games with the siege order
 (`439144bc`, `C:/tmp/combined-439144bc`) differ in one of 64, with the same 3
-collapses. Logged 1,200-minute games for the tool ledger, seeds 17 and 19 at
-phases 0 and 600, run in `C:/tmp/tools-439144bc`. Leave seed 20 alone until
+collapses. [Logged 1,200-minute games](early-tools.md#whole-games-the-gap-closes-but-late) on seeds 17 and 19
+show the Industrialist selling tools from about minute 480 to 600 on. Buying
+through minutes 240 to 480 costs 20,000 to 35,000 gold and is the next target. Leave seed 20 alone until
 the player reports that game finished.
 
 Read [behaviour](behaviour.md) for the evidence and [playbook](playbook.md)

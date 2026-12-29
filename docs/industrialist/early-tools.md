@@ -236,6 +236,25 @@ Net cost is tools bought less sold from the first own output, plus ore and iron 
 
 The total fell by 0.5 %. The only cheaper game bought as much ore as its base, so the ore does not explain the saving. Part of the extra output on seed 17 phase 0 comes from a deep mine at home. With 1,090 to 1,400 gold in the gap, most bids were for 1 to 2 t. One game per cell. The code is not in this branch.
 
+## Whole games: the gap closes, but late
+
+Four logged games of 1,200 minutes at `439144bc` (`C:/tmp/tools-439144bc/runs`, read with [tool_ledger.py](../../measurements/bench/tool_ledger.py)). The gold is tools sold less bought at the own Kontors. Ore, iron, wages and purchases by own ships are not in it.
+
+| Seed, phase | Minutes 0 to 240 | 240 to 480 | 480 to 1,200 | Whole game | Last tools bought, minute |
+|---|---|---|---|---|---|
+| 17, 0 | -17,080 | -33,670 | +56,945 | +6,195 | 1,050 |
+| 17, 600 | -10,850 | -33,110 | +67,025 | +23,065 | 670 |
+| 19, 0 | -10,430 | -35,490 | +82,810 | +36,890 | 460 |
+| 19, 600 | -12,005 | -20,230 | +81,935 | +49,700 | 490 |
+
+From about minute 480 to 600 on, the toolsmith makes about 205 t in two hours, nearly all of the rest is sold, and hardly any tools are bought. The Industrialist is then a net seller of tools. Seed 17 also sells spare ore. Seed 19 still imports its ore, about 600 t from minute 480 to 1,200 at phase 0, so there it is independent of bought tools, not of bought ore.
+
+**The gap between about minute 240 and 480 is the expensive part.** On seed 17 the deep ore mine in the capital ends it. That mine unlocks with the citizens: in both games it was first tried when the capital reached about 450 of them (read from the logs, not from the game data). At phase 600 that was at minute 262. At phase 0 it was at about 400, and the mine stood at 433.
+
+**Why phase 0 waited.** The capital stood at 405 citizens, three houses short, from about minute 250 to 350. In most reports of that time the stock paid for the rise (about 12 t of tools, 107 t of wood, 30 t of bricks at minute 310), but the ascents were locked. Spices covered only a sixth to a third of what the city wanted, and `supply_hold` stops ascents while the top class goes short of a good. One game shows this, so how often it happens is open.
+
+Not changed: the hold follows the player's own rule, to let a class rise only with its goods secured. Letting just those three houses rise for the mine would break it. The spices could also be secured sooner. That is the player's choice.
+
 ## Tests
 
 `tests/unit/test_ai.cpp`: the order and its exceptions with the four other characters and the original's computers, the chapel, the bounded hold, the lock and the outpost. Also the houses before luxuries, with the toolsmith, food, income, citizens and the four other characters, and the ore colony's longer hold. And the replacement of a worked-out vein: with iron in store and no tool bid, the outpost, the ore colony, a second vein, a surviving mine and the four other characters. And the ore outpost: its bill, the solvency check, the kept crop, the gold set aside, the first chain and the other characters.
