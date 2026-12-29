@@ -29,6 +29,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Town plan](town-plan.md) | Reserved service plots, open house blocks, fuller farms and safe redevelopment. The first plot waits for the first chapel, the rest for 48 houses. Lower than the base in six long games, not benched at scale |
 | [Next rise](next-rise.md) | Ascents pause before food or goods run out, home production and purchases for the next rise, and recovery after a lost capital. Unit tested, four paired games |
 | [Early tools](early-tools.md) | Ore mine, smelter and toolsmith before other spending, and bounded holds for a mine. Unit tested, two paired games |
+| [Early alcohol](alcohol-tax.md) | A small vineyard colony before the ore mine, and a stonemason that finds its site: 80 paired games, residents 963 to 1,083, 11 to 8 collapses, clear only on seed 20. Merged |
 | [Decisions plan](decisions.md) | Where the Industrialist still decides as Settler, and the next strategy changes in order |
 | [Fresh games](step7.md) | Eligibility, save compatibility and the matched character draws. Final qualification remains open. |
 | [Residential atlas](residential-atlas/index.html) · [Centre comparison](residential-atlas/cores.png) | Six districts, 1,182 houses and 71 complete eight-house blocks |
