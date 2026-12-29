@@ -45,9 +45,38 @@ The interview reserves the service sites before the first houses. **The code dep
 
 At 600 minutes: base 32, 1,356, 1,715, 682, 742, 945 (5,472), `010c09d3` 0, 876, 1,723, 0, 1,428, 168 (4,195). **The first version ended a quarter lower, with no residents left on seeds 15 and 18.** One game a seed proves neither a loss nor a gain, and the falls were not traced. Six chapels and fire stations were pulled down in three games.
 
+## Seen in use: replays of the 64-game bench (`b1ec3c23`)
+
+2026-12-29. **A church on its plot, an open block and houses on freed ground have each been seen in a bench game.** Industry making room for houses (`reclaim_industry`) has not. Whole games of 1,200 minutes were replayed from the start with added log lines. The three below end with the same savegame hash as their game in `combined-b1ec3c23.csv`, so the log lines changed nothing in them. The Industrialist is seat 0 on seed 17 and seat 7 on seed 18 (`o1602-tool aggressor`).
+
+| Game | Residents, gold at the end | Church | Open lots | Redevelopment |
+|---|---|---|---|---|
+| Seed 17, phase 1050 | 1,403, 345,937 | **On its plot** at 52,31 (19,171 s), because it reached over a quarter more houses there than by a road. A second one at 14,9 by a road (26,594 s) | 29 lots refused | 6 chapels replaced. **House at 39,40** (27,850 s) on the ground of the chapel at 39,41 |
+| Seed 17, phase 825 | 1,265, 437,126 | By a road at 21,11 (23,323 s); the plot was lost at 16,313 s | 24 lots refused. **Block 14,28 to 19,33:** eight houses, the lot at 14,30 refused 76 times from 9,399 to 25,257 s and still open at the end | 2 chapels replaced. **House at 23,19** (24,813 s) on the ground of the chapel at 24,19 |
+| Seed 18, phase 975 | 1,643, 480,001 | By a road at 12,19 and 55,26 (22,694 s, 22,832 s); the plot was lost at 11,485 s | 51 lots refused | 6 chapels replaced, no house on their ground |
+
+- On phase 825 four small services also went to a corner plot, at 25,30 to 28,34.
+- Full blocks of nine houses at the end date from before the 48th house, when the rule does not apply yet.
+- `reclaim_industry` pulled nothing down in these games.
+- Not counted: a replay of seed 18, phase 0 ended differently from its bench game (559 residents, not 1,569). The cause was not found; the added log lines may have asked for the plots at another moment. Two runs with a trial change (seed 18 phase 1125, seed 19 phase 975) were stopped after about three hours of game time and have no final save.
+
+### What takes the plot
+
+| Game | Taken by | How |
+|---|---|---|
+| Seed 17, phase 825 | the monument at 37,17 (15,893 s) | **Defect, fixed:** its search ignored the plots |
+| Seed 18, phase 975 | a sheep farm at 43,16 (11,485 s) | last search before its slot is given up |
+| Seed 17, phase 1050 | a cotton plantation at 56,38 (21,253 s), after the church stood; it took the half for bath house and theatre | the same |
+
+**Monument.** `search_denkmal` now skips reserved ground; the unit test "the Industrialist's monument stays off the ground kept for the church" fails without that. Two replays of 180 minutes from the same save at minute 255 (phase 825): before, the monument takes 37,17 and the plot is lost; after, it stands at 43,17 and the plot stays free until a cocoa plantation takes it at 34,16 on its last search (18,658 s). The church was built at 21,11 in both, so the change does not bring it onto its plot in this game. Residents at the end were 1,086 before and 1,068 after.
+
+**Farms, tried and dropped.** Ranking a corner plot below the centre on the last search kept the centre on seed 18 for 18 more minutes, until a cattle farm took it at 12,546 s. The church did not come onto its plot, and that one game ended with 974 residents instead of 1,643. Claiming open land first changed nothing there: the island had none. The land is short, and giving it to food and cloth is the intended fallback.
+
+**The plot can jump.** On phase 1050 it moved from 22,29 to 52,31 in the second a fourth market was built, although the old ground was still free. "The market built first" is the first in the list of production records, and a new building can take over the record of a demolished one. That is the likely cause, not a traced one. It did not stop the church, so it was left alone. A fix needs a stable mark for the first market, which the savegame does not hold.
+
 ## Use in games of the integrated candidate (`f37ff70b`)
 
-2026-12-29. **No game shows a church on its plot, an open block or a rebuilt block.** Three games of 400 minutes with log-only diagnostics that change no decision. Seeds 17 and 19 were new worlds with five computers, level 2, phase 0. Game 3 continued game 2 from its save at minute 77. `o1602-tool aggressor` names seat 0 on seed 17 and seat 7 on seed 19 as the Industrialist.
+2026-12-29. None of these three shows a church on its plot, an open block or a rebuilt block; the replays above do. Three games of 400 minutes with log-only diagnostics that change no decision. Seeds 17 and 19 were new worlds with five computers, level 2, phase 0. Game 3 continued game 2 from its save at minute 77. `o1602-tool aggressor` names seat 0 on seed 17 and seat 7 on seed 19 as the Industrialist.
 
 | Game | Capital's island | Core plot | Most houses / end | Residents at the end, all towns | Church | Bath house |
 |---|---|---|---|---|---|---|
@@ -77,10 +106,11 @@ The unit test "a workshop's last search takes a poor site before the Industriali
 
 ## Left open
 
-- A game in which the church passes the economic check while the plot is free. No computer-only save at hand has both a free core plot and a missing church.
-- Houses, farms and markets may still take the plot on their last search.
-- The integrated candidate needs a 64-game comparison with matching character assignments. The earlier 9 collapses in 64 games used different seats.
+- One church on its plot in three whole bench games. How often it happens over all 64 is not known.
+- Houses, workshops, farms and markets may still take the plot on their last search, on seed 18 within twenty minutes of the 48th house.
+- No whole game has run with the monument change.
+- The [64-game comparison](behaviour.md#final-integrated-run-at-b1ec3c23) tests the whole candidate, not the town plan alone.
 - Two of the six 600-minute games of `010c09d3` reached 48 houses (60 and 55), so corners, seven-tile roads and open blocks hardly ran.
-- `reclaim_industry` never triggered in a game. It is covered by its test alone.
+- `reclaim_industry` never triggered in a replayed game. It is covered by its test alone.
 - Not built: a road into a block's opening, moving a church out of the way of a cathedral (the AI builds none), ornaments, a doctor put directly in a removed fire station's place, and rebuilding an established district in sections.
 - The processor bonus measures distance, not the walk along the roads.
