@@ -36,7 +36,7 @@ turns at the ringed tower persist in replayed old saves. The shared engine's
 chase causes them, for every computer character, so the AI code is unchanged.
 The player decided to leave `Military::decide` alone. The Industrialist now razes
 buildings clear of the towers first and storms the tower afterwards.
-The running benchmark does not contain this change.
+The `20c37eb6` benchmark does not contain this change.
 
 The freight worker reran interrupted checks and reproduced both game hashes.
 Exclude the interrupted urban runs f-s18-p1125 and f-s19-p975. Their empty
@@ -45,7 +45,10 @@ tests with 8 failures and 10 skipped. With the new siege order 2,412 ran, with
 the same 8 failures. They also failed in the overnight run
 (`build/fidelity-full.log`): seven savegame data tests and the History Edition
 folder test. Whether they fail on `main` was not checked. The matched
-benchmark of the current build runs in `C:/tmp/combined-20c37eb6`.
+benchmark at `20c37eb6` [is finished](behaviour.md#integrated-run-at-20c37eb6): 3 collapses, against
+17 in the control and 8 at `b1ec3c23`. The same games with the siege order
+(`439144bc`) run in `C:/tmp/combined-439144bc`. Its `check.py` compares with the
+control, `check-prev.py` with `20c37eb6`.
 
 Read [behaviour](behaviour.md) for the evidence and [playbook](playbook.md)
 for intent. Compare decisions first. Use survival, population, cash and

@@ -138,6 +138,28 @@ Industrialist collapses fell from 17 to 8. Thirteen control collapses disappeare
 
 The final build kept an early lead through minute 180. Investigate the next hour, particularly supply and cash on seed 19. The combined changes cannot isolate the effect of any single rule.
 
+### Integrated run at `20c37eb6`
+
+The [run with the daytime changes](../../measurements/bench/combined-20c37eb6.csv) uses the same 64 games. All reached minute 1,200 with zero exit codes and empty error logs, and all 320 seats match the control. It covers the tool, ore, freight, landing and town plan work up to `20c37eb6`, not the later siege order.
+
+| Seed | Collapses, control / `b1ec3c23` / `20c37eb6` | Mean final residents | Final games in debt |
+|---|---|---|---|
+| 17 | 3 / 0 / 1 | 886 / 1,087 / 1,153 | 2 / 0 / 1 |
+| 18 | 4 / 3 / 1 | 1,363 / 1,261 / 1,284 | 3 / 2 / 1 |
+| 19 | 4 / 4 / 0 | 935 / 855 / 1,298 | 4 / 4 / 0 |
+| 21 | 6 / 1 / 1 | 823 / 666 / 936 | 3 / 1 / 1 |
+| All | 17 / 8 / 3 | 1,002 / 967 / 1,168 | 12 / 7 / 3 |
+
+Mean final residents rose by 200 against `b1ec3c23`, paired standard error 60, and by 166 against the control, standard error 94. Most of the gain comes from seed 19. Mean peak is level with the control (1,213 against 1,207), so the gain over it lies in keeping residents. Mean final gold is 336,226, against 185,956 in the control.
+
+| Mean Industrialist residents | 30 min | 60 min | 120 min | 180 min | 240 min | 600 min | 1,200 min |
+|---|---|---|---|---|---|---|---|
+| Draw control | 41.9 | 137.8 | 166.8 | 224.8 | 434.0 | 990.1 | 1,001.8 |
+| `b1ec3c23` | 65.6 | 160.4 | 186.9 | 260.0 | 420.5 | 906.7 | 967.3 |
+| `20c37eb6` | 90.8 | 176.3 | 237.6 | 301.4 | 518.0 | 1,074.6 | 1,167.7 |
+
+The new build leads both others at every point shown, including the dip after minute 180 of `b1ec3c23`. The 16 timings of a map share one start, so this is evidence from four starts. These games ran without AI logging. They do not show tool production or whether the capital became independent of bought tools. Over all characters collapses fell from 57 to 43, and 12 seats ended without residents, as in the control. Among Traders those rose from 0 to 6 (2 at `b1ec3c23`), cause not examined.
+
 ### Integrated openings at `b1ec3c23`
 
 Two 240-minute games used the control settings at phase zero with AI logging. Both saves confirmed the expected character. Times below come from founding and priority messages in seconds and goods flows sampled every ten minutes. The first flow report with output gives an upper bound on the time production began.
