@@ -218,6 +218,14 @@ void Engine::track(const AiPlayer& p) const {
                 continue;
             }
             const FlowTotals t = c.ledger.totals(ware, kTrackMinutes);
+            if (ware == m_buildings.materials().tools && industrialist(p) &&
+                (t.of(GoodsFlow::SoldValue) || t.of(GoodsFlow::BoughtValue))) {
+                log(p, "track tool gold %u/%u sold %llu bought %llu trader sold %llu bought %llu", unsigned{c.island},
+                    unsigned{c.index}, static_cast<unsigned long long>(t.of(GoodsFlow::SoldValue)),
+                    static_cast<unsigned long long>(t.of(GoodsFlow::BoughtValue)),
+                    static_cast<unsigned long long>(t.of(GoodsFlow::TraderSoldValue)),
+                    static_cast<unsigned long long>(t.of(GoodsFlow::TraderBoughtValue)));
+            }
             const std::uint64_t made = t.of(GoodsFlow::Produced);
             const std::uint64_t in = t.of(GoodsFlow::ShippedIn) + t.of(GoodsFlow::Bought);
             const std::uint64_t used = t.of(GoodsFlow::Residents);

@@ -29,6 +29,17 @@ Map settings, decorative exceptions, speed controls and opponent selection are p
 
 ## Integration evidence
 
+### Tool trade after the housing and mine changes
+
+Two 240-minute games on `a90413e9` with the added `track tool gold` log, phase zero. The log reports Kontor sales and purchases in gold from the city's perspective, then the free trader's share of each. These games had no other buyers or sellers of tools at those Kontors. Purchases by own ships at foreign ports are outside this measure. Seed 17 ended with an identical save hash with logging on and off.
+
+| Seed | First ten-minute sample with output | Earlier purchases | Capital sales from that sample | Capital purchases from that sample | Outpost purchases from that sample | Net tool trade from that sample |
+|---|---|---|---|---|---|---|
+| 17 | 80 min | 8,960 | 2,800 | 1,575 | 5,390 | −4,165 |
+| 19 | 100 min | 9,450 | 1,400 | 3,360 | 2,520 | −4,480 |
+
+Seed 17's capital sold tools in all three periods ending at minutes 130, 140 and 150 while the outpost bought them. Check domestic freight before treating a capital's sales as a cash buffer for the whole economy. The amounts above exclude production costs.
+
 ### Matched control
 
 The [control CSV](../../measurements/bench/early-draw-control.csv) uses local commit `95a6f56c`, the old behaviour with the earlier draw. All 64 games ran to minute 1,200 with five computers, level 2, Industrialists enabled, reporting every 30 minutes. Each map has 16 timings from 0 to 1,125 in steps of 75. Compare the same player, seed, phase and character with `measurements/bench/pair.py`. Timings share one starting seat per map, so treat each map as one start when assessing generality.
