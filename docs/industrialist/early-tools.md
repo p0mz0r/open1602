@@ -60,8 +60,73 @@ Industrialist in seat 0 (seed 17) and 7 (seed 19), phase 0, one game each. Base 
 * **Seed 19 ends with 31 fewer residents.** From minute 90 to 195 it stays at 185 to 188 with tools in store, and from 200 it has 0 to 4 t of bricks. It has no quarry at home.
 * Seed 19's ore colony waited 50 minutes for its mine, because it bought only 1 to 5 t of tools in ten minutes. The capital held up to 16 t, but ships leave a city its last 20 t. That rule is in `ai_logistics.cpp` and was not changed.
 * Both veins ran out, at 161 (seed 17) and 200 (seed 19). Tools end when the iron in store does; nothing here finds the next vein earlier.
-* No large bench was run, so the effect on collapses is unknown.
+* No large bench was run for this change alone.
+
+## After the chain: seed 19 to minute 240
+
+29 December 2026, from 9a0f3bc3. The [handoff](handoff-29-dec.md) asked why the lead at minute 180 is gone by 240. The traces of b1ec3c23 show two causes, both now fixed. Goods below are tons.
+
+**The capital stops at 32 houses.** This is the main cause and not special to seed 19.
+* The Industrialist built more houses than its order's 32 only once its settlers had alcohol, tobacco goods and spices, all in full. No other character waits for that.
+* So the capital stood at 188 to 192 residents from about minute 75 to 165 on seed 19 and from 60 to 135 on seed 17. It had 80 to 100 t of wood and of food in store.
+* Taxes were 290 a minute, running costs 250 after the chain. Too little was left to buy the goods the houses waited for.
+* The player had 53 houses and 293 residents at minute 90 of seed 17.
+
+**An ore colony's hold ends just before its mine.** On the old seed 19 site only the outpost had ore.
+* It became a colony at minute 61 and kept its materials for the mine for 20 minutes. It was short of tools, which came in at 1 to 2 t in ten minutes.
+* Then the hold ended. A market and two plantations took 8 t of tools, 16 t of bricks and 800 gold. The mine came at 156.
+
+### What changed
+
+Only for the improved Industrialist.
+
+1. **Houses before luxuries.** Until the first citizens, a stage order's houses wait only for food, cloth, services and an income that is not negative. Where an own city has ore, the toolsmith must stand first. Whole districts still wait for every good.
+2. **Ore colony's hold.** A colony without people that is to supply the capital's ore keeps its materials for the mine as long as each one it lacks still comes in at all. If one stops for a quarter of an hour, the 20-minute rule applies again.
+
+### Paired games
+
+Seeds 17, 18, 19 and 21, phases 0, 300, 600 and 900, 240 minutes, logged. Both arms include af768721 (capital on the best land), so seed 19 starts on island 16.
+
+| Mean of 16 games | Before | After | Difference (± SE) |
+|---|---|---|---|
+| Residents at 90 | 188 | 194 | +6 ± 2 |
+| Residents at 120 | 189 | 252 | **+63 ± 8**, up in 16 of 16 |
+| Residents at 180 | 309 | 345 | +36 ± 20, up in 11 |
+| Residents at 240 | 484 | 584 | **+100 ± 34**, up in 13 |
+| Tools made by 240, t | 202 | 224 | |
+| Tools bought by 130 / 240, t | 81 / 132 | 81 / 143 | |
+| Median gold at 240 | 1,936 | 1,659 | |
+
+| Seed | Residents at 120 | Residents at 240 | Tools made, t | Tools bought, t | First own tools, minute |
+|---|---|---|---|---|---|
+| 17 | 186 to 273 | 484 to 526 | 210 to 230 | 136 to 152 | 70 to 80 |
+| 18 | 193 to 268 | 611 to 709 | 223 to 245 | 130 to 134 | 80 to 90 |
+| 19 | 188 to 232 | 452 to 464 | 180 to 184 | 129 to 125 | 80 to 100 |
+| 21 | 189 to 234 | 388 to 634 | 194 to 237 | 134 to 163 | 80 to 100 |
+
+First own tools are the end of the first ten-minute sample with output. They are the same in both arms in every game. Imports fall from 40 to 39 % of all tools: production grows, but so does use.
+
+**Rejected:** the same rule without the toolsmith condition. Residents rose as much (+68 ± 9 at 120), but the mine slipped from 62 to 121 minutes in the worst game and purchases by minute 130 rose from 81 to 97 t.
+
+**The hold** changed nothing in these 16 games. It was compared on seed 19 without af768721, where the capital has no ore:
+
+| Phase | Mine, minute | First own tools, minute | Tools made by 240, t | Residents at 240 |
+|---|---|---|---|---|
+| 0 | 156 to 109 | 180 to 130 | 68 to 176 | 188 to 275 |
+| 300 | 68, same game | 130 | 126 | 261 |
+| 600 | 117 to 107 | 170 to 200 | 93 to 55 | 222 to 196 |
+| 900 | 116 to 99 | 190 to 140 | 84 to 132 | 216 to 243 |
+
+At phase 600 the ore came home by minute 120, but the capital had no tools for its workshops. The toolsmith came at 198, with 20 to 30 t of iron waiting.
+
+### Still open
+
+* **The first vein runs dry around minute 140, and the next mine is late.** In the coordinator's seed 19 game (`C:/tmp/industrialist-tool-workshop`) it ran out at 139. The iron lasted until about 190. The outpost was asked for ore only at 197, because `capital_needing_ore` waits until iron and ore are both gone. The mine stood at 225, after 28 minutes short of materials. That is why the toolsmith made nothing in the samples from 200 to 230. Asking when the vein runs dry could gain most of an hour. Not changed here.
+* Still 20 to 50 minutes behind the player's first tools, and almost 40 % of tools are bought.
+* A capital without tools does not get its workshops, even with ore in store (phase 600 above).
+* Capitals with less than 1,000 land keep the order's number of houses.
+* Four maps, four start times each and no game past minute 240: the effect on collapses is unknown. The standard errors treat the games as independent.
 
 ## Tests
 
-`tests/unit/test_ai.cpp`: the order and its exceptions with the four other characters and the original's computers, the chapel, the bounded hold, the lock and the outpost.
+`tests/unit/test_ai.cpp`: the order and its exceptions with the four other characters and the original's computers, the chapel, the bounded hold, the lock and the outpost. Also the houses before luxuries, with the toolsmith, food, income, citizens and the four other characters, and the ore colony's longer hold.
