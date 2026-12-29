@@ -621,7 +621,8 @@ bool Engine::tax_broke(const AiPlayer& p) const {
     return player(p).money < 0 && net_income(p) < 0;
 }
 
-std::uint8_t Engine::chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money) const {
+std::uint8_t Engine::chosen_tax(const City& c, std::size_t k, bool broke, std::int64_t money,
+                                std::uint8_t given) const {
     // As high as class `k` stays fully content, as a player sets it while the face still smiles:
     // growth goes on, and the next step would stop it. The step is the player's (+/- in the city
     // window); the rate is looked at again on every plan, so a falling supply lowers it at once.
@@ -631,8 +632,13 @@ std::uint8_t Engine::chosen_tax(const City& c, std::size_t k, bool broke, std::i
     constexpr std::uint8_t kStep = 4;
     constexpr std::uint8_t kStable = 112;  // above the 107 below which houses lose people
     const assets::ResidentClass& resident_class = m_buildings.resident_classes()[k];
+    std::uint64_t goods = 0;
+    for (const assets::ResidentClass::Need& n : resident_class.needs) {
+        goods += (given != 0 && n.ware == given) || n.ware >= c.supply.size() ? kFullSupply : c.supply[n.ware].ratio;
+    }
     const auto content = [&](std::uint32_t rate) {
-        return satisfaction_of(c, resident_class, static_cast<std::uint8_t>(std::min<std::uint32_t>(rate, 255)));
+        return satisfaction_for(goods, c, resident_class,
+                                static_cast<std::uint8_t>(std::min<std::uint32_t>(rate, 255)));
     };
     std::uint32_t rate = CityOrder::kMinTax;
     for (std::uint32_t r = CityOrder::kMinTax; r <= CityOrder::kMaxTax; r += kStep) {
@@ -1939,6 +1945,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     if (r.stage != stage::kFounded && r.stage != stage::kPioneers && &c != home_city(p) && grow_for_home(p, c, r)) {
         return;
     }
+    if ((r.stage == stage::kColony || (&c == home_city(p) && r.stage >= stage::kSettlers)) && gain_crop(p)) {
+        return;
+    }
     // Open1602: an improved computer whose people want a good none of its islands grows the crop
     // for asks for the colony at every look of its home city, once the gold for it is saved
     // (colony_savings); the orders asked only at their steps, hours apart.
@@ -2013,7 +2022,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
                 set_stage(p, r, stage::kPioneers);
                 return;
             }
-            if (becomes_colony(p, &c, r.land, building_count(c))) {
+            // The Industrialist's small colony (gain_colony) grows no town on a large island either: its
+            // foresters and food took the plantation's gold, and the city was given up without one.
+            if (becomes_colony(p, &c, r.land, building_count(c)) || (!is_home(p, c) && colony_stays_small(p, r))) {
                 set_stage(p, r, stage::kColony);
                 return;
             }
@@ -2048,6 +2059,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
             return;
         }
         case stage::kColony: {
+            if (colony_stays_small(p, r)) {
+                return;
+            }
             if (needs(ComputerList::Colony)) {
                 return;
             }
@@ -4773,6 +4787,60 @@ bool Engine::processing(AiPlayer& p) {
             if (asked || classic()) {
                 return asked;
             }
+        }
+    }
+    return false;
+}
+
+bool Engine::colony_stays_small(const AiPlayer& p, const CityPlan& r) const {
+    // Its order went on with markets, a larger Kontor and more fields: 210 gold a minute at minute 244
+    // for an alcohol that brought the capital 110, whose houses then waited for the gold.
+    if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist || settled_cities(p) != 2 ||
+        player(p).money >= colony_money(p, 0)) {
+        return false;
+    }
+    return std::ranges::any_of(luxury_crops(p), [&](const LuxuryCrop& l) {
+        return r.slots[l.slot].count != 0 ||
+               (tax_gain(p, l.good) > 0 && view(p).fertility(r.island, l.field).value_or(0) == kFullSupply);
+    });
+}
+
+bool Engine::gain_crop(AiPlayer& p) {
+    const City* c = current_city(p);
+    const CityPlan* r = current_plan(p);
+    if (c == nullptr || r == nullptr) {
+        return false;
+    }
+    const std::vector<LuxuryCrop> crops = luxury_crops(p);
+    for (const LuxuryCrop& crop : crops) {
+        const std::int64_t gain = crop.eligible ? tax_gain(p, crop.good) : 0;
+        if (gain <= 0 || view(p).fertility(c->island, crop.field).value_or(0) != kFullSupply) {
+            continue;
+        }
+        // Not while another city, or another crop here, already grows the good.
+        const bool grown = std::ranges::any_of(p.plans, [&](const CityPlan& o) {
+            return std::ranges::any_of(crops, [&](const LuxuryCrop& l) {
+                return l.good == crop.good && o.slots[l.slot].count != 0 && (&o != r || l.slot != crop.slot);
+            });
+        });
+        const std::uint8_t shop = crop.slot == kSlotSugar     ? std::uint8_t{kSlotRum}
+                                  : crop.slot == kSlotTobacco ? std::uint8_t{kSlotTobaccoGoods}
+                                                              : std::uint8_t{0};
+        const std::uint32_t shops = shop != 0 ? r->slots[shop].count : 0;
+        const std::optional<Commitment> rest = first_chain(p, crop.field, r->slots[crop.slot].count, shops);
+        if (grown || !rest || rest->cost == 0 || !gain_carries(gain, rest->upkeep, net_income(p))) {
+            continue;
+        }
+        const std::size_t before = p.stack.size();
+        if (!need(p, crop.slot, shop != 0 ? 2 : 1) && shop != 0) {
+            (void)need(p, shop, 1);
+        }
+        // It counts only once a task is pushed: one that waits for gold or bricks holds nothing.
+        if (p.stack.size() != before) {
+            log(p, "city %u/%u: ware %u on its tax gain (%lld a minute, upkeep %lld, net %d, cash %d)", c->island,
+                c->index, crop.good, static_cast<long long>(gain), static_cast<long long>(rest->upkeep), net_income(p),
+                player(p).money);
+            return true;
         }
     }
     return false;

@@ -173,6 +173,13 @@ std::uint8_t Engine::stance_of(const AiPlayer& p, PlayerId other) const {
 }
 
 std::int32_t Engine::colony_money(const AiPlayer& p) const {
+    return colony_money(p, p.settle.plan_crop);
+}
+
+std::int32_t Engine::colony_money(const AiPlayer& p, std::uint8_t crop) const {
+    if (const std::optional<Commitment> small = gain_colony(p, crop)) {
+        return static_cast<std::int32_t>(small->cost);
+    }
     const std::uint8_t g = p.strategy.goal;
     // Open1602: the aggressor goes after land with that gold whatever its goal.
     if (rivals() && (g == goal::kLand || g == goal::kGold || aggressor(p))) {

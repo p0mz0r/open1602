@@ -288,7 +288,8 @@ void Engine::pick_island(AiPlayer& p) {
                 log(p, "exploring for an island (need %d, crop %u)", s.need, s.crop);
             }
             if (s.need <= s.floor) {
-                if (s.crop != 0) {
+                // Open1602: not the Industrialist's early colony (gain_colony), paid by its crop alone.
+                if (s.crop != 0 && !early_colony(p)) {
                     // Drop the crop and search again from kColonyNeed tiles.
                     s.previous_crop = s.crop;
                     s.crop = 0;
@@ -655,7 +656,7 @@ bool Engine::colony_island_open(const AiPlayer& p, std::uint16_t i, std::uint8_t
     }
     // The free land task 2 counts never exceeds the island's rectangle (TB-13).
     const IslandMap& map = island_of(i).map;
-    const bool small = island_size(i) < colony_size_class(p.cities);
+    const bool small = island_size(i) < colony_size_class(p.cities) && !(crop != 0 && early_colony(p));
     const bool narrow = std::int64_t{map.width()} * std::int64_t{map.height()} < std::int64_t{need};
     if ((small || narrow) && !gold_islet(p, i)) {
         return false;
@@ -2232,13 +2233,14 @@ std::int64_t Engine::colony_rank(const AiPlayer& p, std::uint8_t crop) {
     // crop's, food, and what the home city holds and can send). A city founded as a colony without
     // houses (becomes_colony) has none.
     std::int64_t city_value = 0;
+    const std::optional<Commitment> small = gain_colony(p, crop);  // founded without houses on any land
     const CityPlan* own = nullptr;
     for (const CityPlan& r : p.plans) {
         own = r.island == home->island && r.city == home->index ? &r : own;
     }
     const std::optional<std::uint16_t> island = colony_island(p, *home, crop);
     const Chain chain = colony_chain(p, crop);
-    if (island && own != nullptr && own->land != 0) {
+    if (!small && island && own != nullptr && own->land != 0) {
         std::uint32_t land = free_land(*island, MapCell::kNoCity, nullptr);
         const std::uint32_t fields = chain.parts.empty() ? 0 : chain.parts.front().second;
         land -= std::min(land, fields * at.ai_colony_luxury_tiles);
@@ -2285,7 +2287,7 @@ std::int64_t Engine::colony_rank(const AiPlayer& p, std::uint8_t crop) {
         rise =
             island || timber_grows(p, crop) ? rise + (crop_available(p, crop) ? 0 : shortage_value(p, *home, good)) : 0;
     }
-    return city_value - chain_upkeep(p, crop) + rise;
+    return city_value - (small ? small->upkeep : chain_upkeep(p, crop)) + rise;
 }
 
 void Engine::colony_plan(AiPlayer& p, bool asked) {
@@ -2925,17 +2927,20 @@ bool Engine::colony_load_in_stock(AiPlayer& p, bool food) {
         return false;
     }
     const auto& m = m_buildings.materials();
-    const std::uint32_t full = colony_full_load();
+    const BuildBill goods = colony_goods(p, p.settle.plan_crop);
     // Open1602: the aggressor's home keeps its food for kFoodAheadMinutes (spare_food).
     const std::uint32_t meals = aggressor(p) ? spare_food(*c) : c->stock(m_buildings.food_ware());
-    return c->stock(m.wood) >= full && c->stock(m.tools) >= full &&
-           (food ? meals >= colony_load(15) * kTon : c->stock(m.bricks) >= full);
+    return c->stock(m.wood) >= goods.wood && c->stock(m.tools) >= goods.tools &&
+           (food ? meals >= colony_load(15) * kTon : c->stock(m.bricks) >= goods.bricks);
 }
 
 bool Engine::plans_bare_colony(AiPlayer& p) {
     const City* home = home_city(p);
     if (!rivals() || p.pirates || home == nullptr || p.settle.plan_crop == 0) {
         return false;
+    }
+    if (gain_colony(p, p.settle.plan_crop)) {
+        return true;
     }
     auto island = colony_island(p, *home, p.settle.plan_crop);
     if (!island) {
@@ -2947,7 +2952,8 @@ bool Engine::plans_bare_colony(AiPlayer& p) {
 bool Engine::colony_awaits_bricks(AiPlayer& p) {
     const City* home = home_city(p);
     return home != nullptr && p.settle.plan_crop != 0 && now_ms() - p.settle.plan_ms < kColonyBricksMs &&
-           home->stock(m_buildings.materials().bricks) < colony_full_load() && plans_bare_colony(p);
+           home->stock(m_buildings.materials().bricks) < colony_goods(p, p.settle.plan_crop).bricks &&
+           plans_bare_colony(p);
 }
 
 std::uint32_t Engine::spare_food(const City& c) const {
@@ -3052,14 +3058,14 @@ bool Engine::load_colony_ship(AiPlayer& p, City& c, Ship& ship, bool food, std::
         return false;
     };
     // Open1602: an improved computer sets out with two thirds of the original's load (colony_load).
-    const std::uint32_t full = colony_load(30);
-    bool ready = load(m.wood, full * kTon, 15 * kTon, 5 * kTon);
-    ready = load(m.tools, full * kTon, 18 * kTon, 5 * kTon) && ready;
+    const BuildBill goods = colony_goods(p, crop);
+    bool ready = load(m.wood, goods.wood, 15 * kTon, 5 * kTon);
+    ready = load(m.tools, goods.tools, 18 * kTon, 5 * kTon) && ready;
     if (food) {
         ready = load(food_ware, colony_load(15) * kTon, 9 * kTon, 3 * kTon) && ready;
     }
     if (!food || plans_bare_colony(p)) {
-        const bool bricks = load(m.bricks, full * kTon, 15 * kTon, 5 * kTon);
+        const bool bricks = load(m.bricks, goods.bricks, 15 * kTon, 5 * kTon);
         if (!food) {
             ready = bricks && ready;  // A food trip takes spare bricks without waiting for them.
         }
@@ -3132,7 +3138,10 @@ void Engine::continue_colony_load(AiPlayer& p) {
         }
         s.load_food = false;
     }
-    const std::uint8_t crop = s.plan_crop == ware::kOre && ore_outpost_due(p) ? s.plan_crop : choose_colony_crop(p);
+    // The Industrialist's ship loads for its plan, as want_colony has it: with 5 t of tools aboard for a
+    // vineyard it waited ten minutes for the 20 t of the other colony choose_colony_crop took.
+    const bool planned = industrialist(p) && s.plan_crop != 0 && s.plan_crop != kAnyCrop;
+    const std::uint8_t crop = planned ? s.plan_crop : choose_colony_crop(p);
     if (!load_colony_ship(p, *home, *ship, s.load_food, crop)) {
         const auto& m = m_buildings.materials();
         log(p, "colony ship %u: loading, aboard wood %u tools %u bricks %u food %u, holds %zu", ship->id,
