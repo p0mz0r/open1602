@@ -13,7 +13,7 @@ The player welcomes short interviews and prepared scenarios for missing evidence
 
 ## Overnight runs
 
-The earlier run has been verified and committed. The final run started at 00:55 local time. Orca run `run_13f3903328c5` uses Claude
+Both runs finished. The [final comparison](behaviour.md#final-integrated-run-at-b1ec3c23) and both CSVs are in this branch. Orca run `run_13f3903328c5` uses Claude
 Opus 5.6 Medium. Check task status before rerunning anything.
 
 | Output under C:/tmp | Orca task | Meaning |
@@ -23,11 +23,9 @@ Opus 5.6 Medium. Check task status before rerunning anything.
 | combined-b1ec3c23 | task_76a69c8095fb | Final candidate, including tools, affordability, workshop and military fixes |
 
 Final executable SHA-256 is `46B814FDFAE20123F419E9E10578AE6EEBB070FAD9924537D61044A6D651C6EC`.
-Raw outputs live in each directory's `runs` folder. Check
-`C:/tmp/industrialist-night-29/night.log` and the two `combined-*.txt`
-comparisons there. The one-time watcher writes CSVs under its
-`measurements/bench` directory. Ignore the control self-test. If interrupted,
-check missing or failed games before resuming the queue. Do not rerun the shutdown script.
+Raw outputs live in each directory's `runs` folder. The overnight watcher exited early.
+The results were regenerated directly from the raw runs and checked against the
+control. Do not rerun the shutdown script.
 
 ## Verify and record
 
@@ -45,8 +43,8 @@ stderr, matching characters and phases. Seeds 17, 18, 19 and 21 use seats
 0, 7, 7 and 3 respectively. Sixteen phases per seed still represent four
 starts. The earlier draw changed seats. Compare with 17/64 collapses and
 1,002 mean residents on the matched control. Retire the old 9/64 comparison.
-Commit verified tables and per-seed conclusions in the behaviour report
-if still outstanding. Separate bundle effects from single-change evidence.
+The final build led the control at minute 180 and trailed at 240. Trace this
+interval on seed 19 first. Its median final gold fell from 165,346 to 10,202.
 
 ## Next investigation
 

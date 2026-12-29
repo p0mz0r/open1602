@@ -55,6 +55,27 @@ The [earlier candidate](../../measurements/bench/combined-eeee439e.csv) complete
 
 Overall, collapses fell from 17 to 7, finishes in debt from 12 to 6 and finishes without residents from 7 to 3. Mean final residents fell from 1,002 to 951 and mean peak from 1,207 to 1,018. A lower peak also lowers the collapse threshold. The four starts give limited evidence about other maps or which decisions explain the changes.
 
+### Final integrated run at `b1ec3c23`
+
+The [final candidate](../../measurements/bench/combined-b1ec3c23.csv) completed 64 games to minute 1,200 with zero exit codes, empty error logs and 320 matching seats. The final executable matched the expected SHA-256. All three builds had matching save hashes against their own metadata and 40 Industrialist samples per game.
+
+| Seed | Collapses, control to final | Mean final residents, control to final | Final games in debt |
+|---|---|---|---|
+| 17 | 3 to 0 | 886 to 1,087 | 0 |
+| 18 | 4 to 3 | 1,363 to 1,261 | 2 |
+| 19 | 4 to 4 | 935 to 855 | 4 |
+| 21 | 6 to 1 | 823 to 666 | 1 |
+
+Industrialist collapses fell from 17 to 8. Thirteen control collapses disappeared and four new ones occurred. Finishes in debt fell from 12 to 7 and finishes without residents from 7 to 3. Mean peak fell from 1,207 to 1,080, lowering the threshold for collapse. Mean final residents changed by −34 with a paired standard error of 88. These four starts show no clear growth gain. Across all characters, finishes without residents rose from 12 to 18, including an increase from 2 to 7 for the Aggressor.
+
+| Mean Industrialist residents | 30 min | 60 min | 120 min | 180 min | 240 min | 600 min | 1,200 min |
+|---|---|---|---|---|---|---|---|
+| Draw control | 41.9 | 137.8 | 166.8 | 224.8 | 434.0 | 990.1 | 1,001.8 |
+| Earlier candidate | 65.4 | 124.0 | 148.1 | 167.1 | 287.7 | 784.7 | 951.2 |
+| Final candidate | 65.6 | 160.4 | 186.9 | 260.0 | 420.5 | 906.7 | 967.3 |
+
+The final build kept an early lead through minute 180. Investigate the next hour, particularly supply and cash on seed 19. The combined changes cannot isolate the effect of any single rule.
+
 ### Integrated openings at `b1ec3c23`
 
 Two 240-minute games used the control settings at phase zero with AI logging. Both saves confirmed the expected character. Times below come from founding and priority messages in seconds and goods flows sampled every ten minutes. The first flow report with output gives an upper bound on the time production began.
