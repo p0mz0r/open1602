@@ -3,7 +3,13 @@
 Work in `D:/orca-workspaces/open1602/industrialist` on local branch
 `p0mz0r/industrialist-fidelity`. Base `43b41e2b`. Nothing pushed or released.
 
-## Daytime checkpoint at `dc047455`
+## Daytime checkpoint at `a341a0c2`
+
+The replacement ore outpost uses its own bill (`d76ca790`, `a341a0c2`).
+Both [combined openings](behaviour.md#replacement-outposts-at-a341a0c2)
+founded outposts late. Neither shipped ore by minute 300. Task
+`task_589651574641` tests the cost of buying ore while domestic supply
+is interrupted. Include iron and ore spending when evaluating the result.
 
 The overnight results below describe an earlier build. Since then the first
 island search changed (`af768721`), the Industrialist's toolsmith lost its
@@ -25,7 +31,7 @@ repeated losses at the ringed tower persist with the current hold rule.
 The freight worker reran interrupted checks and reproduced both game hashes.
 Exclude the interrupted urban runs f-s18-p1125 and f-s19-p975. Their empty
 hash files do not establish completion. Check the urban, ore-cost and tower
-task reports before including further results. At this checkpoint 698 tests
+task reports before including further results. At this checkpoint 699 tests
 matching `ai` passed without game data. Repeat the full suite and the matched
 benchmark after the remaining changes.
 

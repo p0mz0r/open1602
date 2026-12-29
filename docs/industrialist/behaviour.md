@@ -67,6 +67,30 @@ with purchased iron after two samples without output. The games ended with
 on seed 19. Check iron supply and competing uses before attributing the
 shortfall to smith capacity. These games cannot isolate the effect of freight.
 
+### Replacement outposts at `a341a0c2`
+
+The [outpost estimate](early-tools.md) now covers the Kontor, market and
+small mine. A capital replacing its lost ore source prioritises ore over
+gold so the lower estimate cannot fund a gold colony. The ship still needs
+20 t of tools in stock for the ordinary dispatch check and 18 t aboard
+to depart. The three buildings alone consume 17 t.
+
+Both phase-zero runs in `C:/tmp/ind-ore-combined/runs` reached 300 minutes
+with exit zero and the expected seats. The same accounting window as above
+starts with the first output sample at minute 80 or 100. Costs exclude ore,
+iron and operating expenses.
+
+| Seed | Ore outpost founded | Ore made there / shipped by 300 | Capital tools made | Tool sales / purchases across cities | Net | Residents / gold at 300 |
+|---|---|---|---|---|---|---|
+| 17 | 16,181 s | 10 / 0 t | 256 t | 700 / 14,805 | −14,105 | 579 / 851 |
+| 19 | 17,203 s | 0 / 0 t | 314 t | 1,400 / 11,550 | −10,150 | 708 / 3,184 |
+
+Both new outposts came too late to supply their capitals during the run.
+Seed 19's older colony shipped 70 t of ore. Compared with `e3b61d03`, net
+tool spending rose by 5,740 gold on seed 17 and fell by 735 on seed 19.
+The builds also differ in landing decisions. These two runs establish
+neither self-sufficiency nor the effect of the outpost estimate in isolation.
+
 ### Matched control
 
 The [control CSV](../../measurements/bench/early-draw-control.csv) uses local commit `95a6f56c`, the old behaviour with the earlier draw. All 64 games ran to minute 1,200 with five computers, level 2, Industrialists enabled, reporting every 30 minutes. Each map has 16 timings from 0 to 1,125 in steps of 75. Compare the same player, seed, phase and character with `measurements/bench/pair.py`. Timings share one starting seat per map, so treat each map as one start when assessing generality.
