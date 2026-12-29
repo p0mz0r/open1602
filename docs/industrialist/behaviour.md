@@ -29,7 +29,7 @@ Map settings, decorative exceptions, speed controls and opponent selection are p
 
 ## Decision list, 29 December
 
-"Seen" means observed in a game, "tested" means unit tests only. Nothing here has been compared with the player's seed 20 game yet.
+"Seen" means observed in a game, "tested" means unit tests only. The [seed 20 comparison](seed-20-comparison.md) adds one matched start and five ranked differences.
 
 | Area | State | Seen | Tested only or open | Left out, with the reason |
 |---|---|---|---|---|
