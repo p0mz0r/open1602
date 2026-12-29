@@ -35,6 +35,7 @@ Tests are in `tests/unit/test_ai_landing.cpp` unless named otherwise.
 | Large warships | A large yard builds the large warship | Falls back to the usual draw where the price or a commitment forbids it. The draw is still taken, so the random stream does not move | "builds the large warship when the gold allows it" |
 | Cannoneers first | At war or arming, the castle trains cannoneers before musketeers | Only with cannons to spare | "trains cannoneers first for its war" |
 | Landing sized to the defenders | Without towers too, the convoy grows until it beats the soldiers on the island with a quarter to spare | One shipload for an undefended city. If all ships are too few, the war notes the party it lacks | "sizes its landing to the soldiers on the island" |
+| Landing sized to every tower at its goals | The plan counts the towers over every market and the Kontor of the city, not only those over the straight way to the first market. Warships shell those they reach, the party is sized for the rest | Too few soldiers or ships: no attack, the war arms for the party it lacks | "sizes its landing to the towers over every market" |
 | Landing together | Loaded ships wait at home until the rest of the attack has boarded, then count the defenders again and turn back if they are too many. Only soldiers on ships ready to sail count, not those on a ship still boarding, moving or under repair | The wait ends with a ship's counter. Ships go on if own soldiers stand ashore, and at once if a ship of the attack has sailed | "troop ships leave together", "counts only the soldiers that sail with it" |
 | Hold still for defenders | A party that is at least half cannoneers gets no new order while an enemy walks between one and two times its range away | Not for a standing enemy, one already in range, or on an island with an own city. It holds only in the first minute of every two on the war's clock, so a circling enemy cannot stop it for good | "stand while a defender walks up to their range" |
 | Reinforcement | An outnumbered landing holds position even when no ship can bring more soldiers yet. Those ashore count when the next convoy is sized | When numbers are even and a ship is coming, the party still waits for the usual strength margin | "waits for the ship that reinforces it", "outnumbered party holds" |
@@ -83,9 +84,40 @@ Seeds 17, 19 and 21, phase 0, 1,200 minutes, one Industrialist among five comput
 
 One differing game says nothing about the effect on gold or units. No ship shelled towers in these games and no party was outnumbered, so **the recall and the trip home are shown by tests only**.
 
-**The landed parties fall to towers, not to soldiers.** On seed 17 no landing met a defender in the field. Of 72 ship landings, 68 were gone within two minutes in the old build, and 80 of 83 in the new one ("gone" counts fallen and boarded, but no ship fetched any). A trip home comes too late there. Why the landing is sized too small for the towers, or goes under them at all, is the next question for the landing plan.
+**The landed parties fall to towers, not to soldiers.** On seed 17 no landing met a defender in the field. Of 72 ship landings, 68 were gone within two minutes in the old build, and 80 of 83 in the new one ("gone" counts fallen and boarded, but no ship fetched any). A trip home comes too late there. The cause follows.
+
+### Landings against towers
+
+Seed 17 again, with a temporary log of every landed soldier each five seconds. The traced build at `e9aa2b99` ends with the same save hash as the untraced one, so the trace changes nothing.
+
+**Deaths, not withdrawals.** The 83 ship landings put 429 soldiers ashore. 419 were off the map within three minutes. No ship fetched any and none had an order to board. No hostile soldier was in the field. All but four landings went to city 22/1.
+
+**The first avoidable loss** is the first landing, at 35,901 s on island 14.
+
+| | Towers counted | Soldiers needed | Party |
+|---|---|---|---|
+| Plan | 1, over the straight way to the first market | 3 | 4 |
+| Orders ashore | 3, over any market or the Kontor as well | 9 | 4 |
+
+Ashore the party was therefore too weak for its own orders. Because the Industrialist has a city on that island, it was told to wait at its own Kontor across the island, and walked there past two towers. All four were dead after 55 seconds. From 37,741 s on, the plan for city 22/1 saw no tower at all, while three stood over its other markets and the Kontor. Party after party was sent straight at them. 81 of the 83 landings were below the need that the orders ashore reckon with.
+
+Plan and orders now count the same towers, for the Industrialist only. The towers are on islands it has discovered, and the orders ashore already used them.
+
+| Seed 17, 1,200 minutes | Before | After |
+|---|---|---|
+| Ship landings / soldiers landed | 83 / 429 | 20 / 105 |
+| Landings below the need | 81 | 1 |
+| City 22/1 | stands | razed from 51,482 s by ten soldiers in two ships (needs 6), then two more |
+| Cities of the attacked player at the end | 3 | 1 |
+| Industrialist at the end | 1,190 residents, 289,035 gold | 1,091 residents, 99,020 gold |
+
+Seeds 19 and 21 end byte for byte as before. **The Industrialist ends seed 17 poorer.** The course of the game differs from 28,214 s on, when the new plan first skips an attack, with six further wars instead of three. One game cannot tell whether that is the price of the change or chance.
+
+**Not solved: the ringed tower on island 14.** 16 of the 20 remaining landings go there, 4 to 6 soldiers each against one tower (needs 3 or 4). Twelve parties were ordered at a target beside the tower at 30,14, the last four at the tower itself. In the parties looked at step by step, soldiers walked to and fro between about 35,22 and 45,20, in and out of the tower's fire. The highest damage seen on the tower was 60 of 1,760. The plan does not reckon the time to cut through what surrounds a tower. Why the soldiers turn back is not established. A landing also clears the count of failed attacks, so the same attack starts again.
 
 ## Gaps
+
+* **A tower behind obstacles** is still attacked again and again, see [landings against towers](#landings-against-towers).
 
 * **The watch sees only what comes near.** Only known islands count, and only ships within 16 tiles of the island. A fleet on the open sea is not chased.
 * **A yard whose water is covered by towers for 16 tiles is not watched.**

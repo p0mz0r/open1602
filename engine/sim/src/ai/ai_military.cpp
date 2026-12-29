@@ -2172,10 +2172,13 @@ std::vector<Engine::TowerCover> Engine::covering_towers(const AiPlayer& p, const
                                                         std::pair<std::int32_t, std::int32_t> beach) const {
     // The hostile towers of the island whose own reach (their fighter's cells within range8 / 4,
     // as they shoot and as the landing log counts them) covers the landing at `beach` or a cell of
-    // the way from it to the city; the nearest to the landing first.
+    // the way from it to the city; the nearest to the landing first. The Industrialist's plan counts
+    // those over every market and the Kontor too: ashore its party is sent at them, or away from them
+    // when it is too weak (attack_orders). Planned without, 4 landed for one tower where 9 were needed
+    // for three (docs/industrialist/military-behaviour.md, landings against towers).
     const WorldIsland& isl = island_of(c.island);
     return towers_over_way(p, c, 2 * (static_cast<std::int32_t>(isl.x) + beach.first),
-                           2 * (static_cast<std::int32_t>(isl.y) + beach.second));
+                           2 * (static_cast<std::int32_t>(isl.y) + beach.second), industrialist(p));
 }
 
 // Logged with the towers a decision weighs: how many of them count only as their city has no
@@ -3815,7 +3818,8 @@ bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
             continue;
         }
         const auto towers =
-            towers_over_way(p, c, 2 * static_cast<std::int32_t>(s.x) + 1, 2 * static_cast<std::int32_t>(s.y) + 1);
+            towers_over_way(p, c, 2 * static_cast<std::int32_t>(s.x) + 1, 2 * static_cast<std::int32_t>(s.y) + 1,
+                            industrialist(p));  // as covering_towers
         if (towers.empty()) {
             continue;
         }

@@ -6055,3 +6055,51 @@ TEST_CASE("ai military: the Industrialist's party boards the ship and gets off a
     CHECK(aboard == 4);
     CHECK(home == 4);
 }
+
+TEST_CASE("ai military: the Industrialist sizes its landing to the towers over every market") {
+    // The way from the beach to the first market is free; three inland towers guard the second.
+    const auto board = [](std::uint8_t character, std::int32_t soldiers, bool towers) {
+        auto b = std::make_unique<WarBoard>(character);
+        b->a.build(kMarket, 20, 13, kHuman, 1);
+        if (towers) {
+            for (std::int32_t k = 0; k < 3; ++k) {
+                b->tower(1, 20 + k, 16, kHuman);
+            }
+        }
+        for (std::uint32_t k = 0; k < 4; ++k) {
+            b->ship(kComputer, 42, 18 + 3 * k);
+        }
+        b->soldiers(kComputer, 0, 24, 18, soldiers, 13);
+        b->start();
+        b->p.strategy.war_target = kHuman;
+        return b;
+    };
+    const auto convoy = [&](std::uint8_t character, std::int32_t soldiers, bool tower) {
+        const auto b = board(character, soldiers, tower);
+        return b->engine->attack_convoy_for(b->p, b->target());
+    };
+    CHECK(convoy(who::kIndustrialist, 4, false) == 1);
+    const std::size_t few = convoy(who::kIndustrialist, 4, true);
+    const std::size_t many = convoy(who::kIndustrialist, 16, true);
+    CHECK(few == 0);  // the war arms for the rest (note_war_party)
+    CHECK(many > 1);
+    CHECK(convoy(who::kSettler, 4, true) == 1);
+    CHECK(convoy(who::kSettler, 16, true) == 1);
+    // A ship ready with too few for it does not sail either.
+    const auto sails = [&](std::uint8_t character, bool tower) {
+        const auto b = board(character, 0, tower);
+        const std::uint32_t ship = b->p.ships[2].id;  // at the Kontor
+        for (std::size_t hold = 0; hold < 2; ++hold) {
+            b->a.world.ship(ship)->cargo[hold] = {sim::unit_ware(13), 1};
+        }
+        b->a.world.ship(ship)->order = sim::Target::city_of(0, 0);
+        b->note(ship).mission = 6;
+        b->note(ship).param = 1U << 8 | 1U;
+        b->note(ship).counter = 5;
+        b->engine->missions_for(b->p);
+        return b->note(ship).mission == 7;
+    };
+    CHECK(sails(who::kIndustrialist, false));
+    CHECK(!sails(who::kIndustrialist, true));
+    CHECK(sails(who::kSettler, true));
+}
