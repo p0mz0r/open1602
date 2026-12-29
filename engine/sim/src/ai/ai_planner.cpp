@@ -3352,8 +3352,19 @@ bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
     if (growth == Growth::Supply) {
         return industrialist && here == capital;
     }
+    // Open1602: settlers stay without alcohol, tobacco and spices. Until the first citizens the houses
+    // of a stage's order wait only for food and cloth (supplies_growth), and for the toolsmith where an
+    // own city has ore (tools_first): built before it, they put off the mine by up to an hour. Held for
+    // every good, capitals stood at 32 houses for 90 minutes and never earned the gold for those goods.
+    const auto tools = [&] {
+        const auto plan = std::ranges::find_if(
+            p.plans, [&](const CityPlan& r) { return r.island == capital->island && r.city == capital->index; });
+        return (plan != p.plans.end() && plan->slots[kSlotToolsmith].count != 0) ||
+               std::ranges::none_of(view(p).own_cities(), [&](const City* c) { return has_ore_vein(p, *c); });
+    };
+    const bool settlers = growth == Growth::ScaledOrder && population(*capital, 2) == 0 && tools();
     const auto& classes = m_buildings.resident_classes();
-    for (std::size_t k = 0; k < classes.size() && k < capital->inhabitants.size(); ++k) {
+    for (std::size_t k = 0; !settlers && k < classes.size() && k < capital->inhabitants.size(); ++k) {
         if (capital->inhabitants[k] == 0) {
             continue;
         }

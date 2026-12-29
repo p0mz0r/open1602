@@ -2714,6 +2714,70 @@ TEST_CASE("ai: Industrialist concentrates districts until the capital runs out o
     CHECK(!supply(0));
 }
 
+TEST_CASE("ai: an Industrialist's order grows its settlers' houses before their luxuries come") {
+    using namespace sim::ai;
+    LongCity g;
+    auto p = g.player();
+    p.home_valid = true;
+    p.home_island = p.island;
+    p.home_city = p.city;
+    const auto food = g.buildings.food_ware();
+    std::vector<assets::ResidentClass> classes(3);
+    classes[1].needs = {{assets::ware::kAlcohol, 100}};
+    classes[2].needs = {{assets::ware::kAlcohol, 100}};
+    g.buildings.set_resident_classes(std::move(classes));
+    auto& home = *g.world.city(0, 0);
+    home.inhabitants = {1, 2};
+    home.ensure_ware(food);
+    home.goods[food] = 60 * 32;
+    auto& plan = p.plans.emplace_back();
+    plan.city = p.city;
+    plan.land = kGrowFrom;
+    plan.stage = stage::kMain;
+    plan.slots[kSlotHouses].count = 32;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    using Growth = Engine::Growth;
+    p.strategy.character = character::kIndustrialist;
+    CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+    CHECK(!engine.district_growth_allowed(p));  // rolling districts still wait for every good
+    CHECK(!engine.district_growth_allowed(p, Growth::Frontier));
+    // With ore at hand the toolsmith comes first (tools_first).
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kOre;
+    vein.kind = 1;
+    vein.amount = 200 * kTon;
+    g.world.island(0).header.deposits.push_back(vein);
+    CHECK(!engine.district_growth_allowed(p, Growth::ScaledOrder));
+    p.plans.front().slots[kSlotToolsmith].count = 1;
+    CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+    // Food and income hold the order as before.
+    g.world.city(0, 0)->food_ratio = 127;
+    CHECK(!engine.district_growth_allowed(p, Growth::ScaledOrder));
+    g.world.city(0, 0)->food_ratio = 128;
+    sim::Production workshop;
+    workshop.x = 30;
+    workshop.y = 94;
+    workshop.enabled = true;
+    g.world.set_production(workshop);
+    g.buildings.by_id(20990)->running_cost = 100;
+    CHECK(!engine.district_growth_allowed(p, Growth::ScaledOrder));
+    g.buildings.by_id(20990)->running_cost = 0;
+    CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+    // Citizens leave without their goods.
+    g.world.city(0, 0)->inhabitants = {1, 2, 1};
+    CHECK(!engine.district_growth_allowed(p, Growth::ScaledOrder));
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        p.strategy.character = other;
+        CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+        g.world.city(0, 0)->inhabitants = {1, 2};
+        CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
+        CHECK(engine.district_growth_allowed(p) == false);
+        g.world.city(0, 0)->inhabitants = {1, 2, 1};
+    }
+}
+
 TEST_CASE("ai: district growth pauses for lost capital coverage and excludes other characters") {
     LongCity g;
     sim::Simulation s(g.world, g.buildings, g.figures);
