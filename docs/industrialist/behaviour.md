@@ -41,7 +41,7 @@ Map settings, decorative exceptions, speed controls and opponent selection are p
 | Freight | Partial | Tools to unpopulated colonies before sale, a few emergency handovers at a safe port | Urgent relief is otherwise tested only. Planned relays are not built. They pay on maps with many adjoining settlements, [hardly in the bench worlds](food-and-freight.md#relays-across-cities-with-several-kontors) | |
 | Capital and districts | Partial | A church on its plot, an open block, houses on former chapel sites | Farms can take the church plot when land is short. Industry makes way for houses only once no house site is left, as the player does it. Not seen in a game | |
 | Farms | Open | | Layouts never compared with the [farm examples](farm-atlas/fields.png) | |
-| Recovery | Partial | 3 of 64 games collapse, 17 in the control | Choice of a new capital is tested only | |
+| Recovery | Partial | [Milestone build](handoff-29-dec.md) had 5 collapses in 64 games, versus 3 with the siege order and 17 in the draw control | Choice of a new capital is tested only | |
 | Diplomacy | Done in code | | How often wars and peace occur is not measured | |
 | Defense and fleet | Partial | Raid towers, defence of outposts | Towers do not use walls, houses or trees as cover | |
 | Landing and siege | Done | Buildings clear of a tower razed first, the tower later | | The turning at a ringed tower comes from the engine shared by all characters. The player chose to leave it |

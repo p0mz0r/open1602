@@ -19,11 +19,52 @@ at `62572f97` add no gameplay changes. Multiple Kontors are opt-in for bench
 games. Keep the matched benchmark on its original settings. Planned relays
 remain open for maps with many adjacent settlements.
 
-The milestone benchmark is running under `C:/tmp/combined-1cfd1184`.
+The [milestone benchmark](../../measurements/bench/combined-1cfd1184.csv)
+finished under `C:/tmp/combined-1cfd1184`. All 64 games reached minute 1,200
+with exit zero and empty error logs. All save hashes and 320 seats checked.
 The private executable and the local warnings-as-errors build both hash to
 `0BAD8F94C0A55A816BA8EE14FEF8D01A54E8A899D12D3380544D693012886DCD`.
-Orca run `run_06e5bf62c041`, task `task_995a434b0500`, verifies the existing
-queue against the draw control and `439144bc`. Do not launch a duplicate.
+Orca run `run_06e5bf62c041`, task `task_995a434b0500`, verified the results.
+The same CSV was regenerated from raw output. See `REPORT.md` in that run
+directory for the paired comparisons. Only four starts underlie the 64 games.
+
+| Build | Industrialist collapses | Mean residents | Mean final gold | All collapses |
+|---|---|---|---|---|
+| Draw control | 17/64 | 1,002 | 185,956 | 57/320 |
+| Siege order `439144bc` | 3/64 | 1,168 | 334,189 | 43/320 |
+| Milestones `1cfd1184` | 5/64 | 1,145 | 365,499 | 53/320 |
+
+Relative to the siege order, one Industrialist collapse disappeared on seed
+17 and three appeared on seed 18. The paired change in residents was −23
+with a standard error of 40. Across all seats it was −51 with a standard
+error of 26 by game. Keep the milestone rule for the player's stated
+priority. The results leave its overall economic effect uncertain.
+
+The three new collapses are all seat 7. The first difference below refers
+to the reported city count, population, gold or economic breakdown versus
+`439144bc`. Persistent debt starts at the first negative sample followed by
+only negative samples through minute 1,200. Reports are 30 minutes apart.
+
+| Seed 18 phase | First difference | Persistent debt | Final gold before / after |
+|---|---|---|---|
+| 300 | 390 | 540 | 303,394 / −444,020 |
+| 375 | 270 | 420 | 550,059 / −232,619 |
+| 450 | 210 | 450 | 100,578 / −508,654 |
+
+Three logged replays under `C:/tmp/ind-milestone-debt/runs` reached minute
+570 with exit zero. All 19 seat 7 population and economy reports per replay
+match the corresponding benchmark samples. At the start of persistent debt,
+capital 15/0 had no cocoa on phase 300 despite demand. On phases 375 and
+450, it had no tobacco goods or spices and the ledger showed no receipts
+of either despite demand. The reported food supply ratio was 128 in all
+three. Compare freight and trade before the loss of residents with the same
+phases on `439144bc`. The shortage coincides with debt and does not establish
+which came first.
+
+No replay logged a milestone clearing an existing material lock. The rule
+can also prevent a lock from being set without logging that decision.
+Trace that branch before attributing these losses to the rule.
+
 The full suite in `build/milestone-full2.log` ran 2,413 tests with 10 skips.
 All eight failing tests and 40 failed checks match `C:/tmp/main-tests/main.log`.
 Both AI checks and the whitespace check passed against `9a0f3bc3`.
