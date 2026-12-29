@@ -5807,6 +5807,58 @@ TEST_CASE("ai military: the Industrialist's party razes exposed services before 
     CHECK(at_school(who::kSettler) == 0);
 }
 
+TEST_CASE("ai military: the Industrialist's party razes what stands far from a tower before it storms the tower") {
+    // docs/industrialist/playbook.md, siege. The tower stands over the market in the west, the party
+    // in the east beside the houses.
+    struct Look {
+        std::size_t tower = 0;
+        std::size_t other = 0;
+    };
+    struct Setup {
+        std::int32_t x = 27;  // the party
+        bool house = true;    // the houses beside it are out of the tower's reach
+        bool war = true;      // the war is its own
+        bool defender = false;
+        bool own_city = false;
+    };
+    const auto look = [](std::uint8_t character, const Setup& set) {
+        WarBoard b(character);
+        b.tower(1, 4, 10, kHuman);
+        if (set.own_city) {
+            b.a.build(kKontor, 27, 2, kComputer, 1, 2);
+        }
+        b.soldiers(kComputer, 1, set.x, 24, 12);
+        if (set.defender) {
+            b.soldiers(kHuman, 1, 8, 8, 1);
+        }
+        if (!set.house) {                       // none out of its reach
+            b.a.world.towers().front().x = 14;  // the tower reaches the houses too
+            REQUIRE(b.a.world.island(1).map.place(*b.a.buildings.by_id(kTower), 14, 10, 0, 0, kHuman, 1).ok());
+        }
+        b.start();
+        b.p.strategy.war_target = set.war ? kHuman : sim::kNoPlayer;
+        b.engine->attack_orders_for(b.p, 1, {kHuman});
+        Look out;
+        for (const sim::Soldier& s : b.a.world.soldiers()) {
+            if (s.owner == kComputer && s.target.kind == sim::Target::Kind::Building) {
+                (s.target.y == 10 ? out.tower : out.other) += 1U;
+            }
+        }
+        return out;
+    };
+    const Look far = look(who::kIndustrialist, {});
+    CHECK(far.other != 0);
+    CHECK(far.tower == 0);
+    const Look shared = look(who::kIndustrialist, {.own_city = true});
+    CHECK(shared.other != 0);
+    CHECK(shared.tower == 0);
+    CHECK(look(who::kIndustrialist, {.x = 5}).tower == 12);          // it landed at the tower
+    CHECK(look(who::kIndustrialist, {.house = false}).tower == 12);  // nothing out of its reach
+    CHECK(look(who::kIndustrialist, {.war = false}).tower == 12);
+    CHECK(look(who::kIndustrialist, {.defender = true}).tower == 12);
+    CHECK(look(who::kSettler, {}).tower == 12);
+}
+
 TEST_CASE("ai military: the Industrialist's small party waits for the ship that reinforces it") {
     const auto ordered = [](std::uint8_t character, std::uint8_t mission, std::int32_t defenders) {
         WarBoard b(character);

@@ -1328,6 +1328,10 @@ private:
     /// Adds the public buildings of `c` its residents need that no hostile tower reaches.
     void exposed_services(const AiPlayer& a, const City& c,
                           std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const;
+    /// Adds the buildings of `c` that `party` gets to and razes out of the hostile towers' reach,
+    /// the nearest first; none on an island without a hostile tower.
+    void clear_of_towers(const AiPlayer& a, const City& c, const std::vector<std::uint32_t>& party,
+                         std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const;
     /// Whether `s` stays in a fight: healthy(), the Industrialist's until 28 % of its hull is left.
     [[nodiscard]] bool fights_on(const AiPlayer& p, const Ship& s) const;
     /// Industrialist: an enemy soldier inside a city of its own on `island` that the cannons of its

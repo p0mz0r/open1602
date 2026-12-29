@@ -43,6 +43,10 @@ bool razed_stands(const Tile& t) {
     return t.prod == prod::kKontor || t.prod == prod::kMarket;
 }
 
+/// How far beyond a tower's own reach a computer's soldier still goes for it by itself, whatever its
+/// order (Military::decide), in 1/8 tiles: 8 tiles beyond the soldier's range, which is the shorter.
+constexpr std::int32_t kTowerLure8 = 64;
+
 /// The tiles around an island's rectangle within which a ship lies off it (near_island).
 constexpr std::int32_t kNearIsland = 16;
 /// Open1602 (fleet_defense): a fleet already met counts as gone only half the ring farther out, so
@@ -4821,6 +4825,15 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
             waits = waits || may_wait;  // home, or against soldiers outside that city
             continue;
         }
+        // docs/industrialist/playbook.md, siege: a tower far off waits. What the party gets to out of its
+        // reach falls first, unchallenged.
+        if (industrialist(a) && a.strategy.war_target == c.owner && island_threat(a, island) == 0) {
+            clear_of_towers(a, c, mine, goals);
+            if (!goals.empty()) {
+                hostile = &c;
+                break;
+            }
+        }
         if (may_wait) {
             const std::size_t lacking = storm_lacking(a, c, mine);
             if (lacking != 0 || a.strategy.war_party_city == city_param(c)) {
@@ -5123,6 +5136,58 @@ void Engine::exposed_services(const AiPlayer& a, const City& c,
                          2 * static_cast<std::int32_t>(isl.y + pr.y) + 1)) {
             goals.emplace_back(pr.x, pr.y);
         }
+    }
+}
+
+void Engine::clear_of_towers(const AiPlayer& a, const City& c, const std::vector<std::uint32_t>& party,
+                             std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const {
+    const bool tower = std::ranges::any_of(m_world.towers(), [&](const Tower& t) {  // ai-view: gesehen: as under_tower
+        return t.island == c.island && m_world.diplomacy().hostile(a.player, t.owner);
+    });
+    if (!tower) {
+        return;  // the usual order: markets, Kontor, services, houses
+    }
+    const WorldIsland& isl = island_of(c.island);
+    const auto w = static_cast<std::size_t>(isl.map.width());
+    const LandMap& land = m_sim.m_combat.land();
+    std::vector<std::uint8_t> seen(w * isl.map.height(), 0);
+    std::vector<std::pair<std::int32_t, std::int32_t>> open;  // the nearest first
+    const auto enter = [&](std::int32_t x, std::int32_t y, bool stands) {
+        if (!isl.map.contains(x, y)) {
+            return;
+        }
+        std::uint8_t& mark = seen[static_cast<std::size_t>(y) * w + static_cast<std::size_t>(x)];
+        const std::int32_t wx = static_cast<std::int32_t>(isl.x) + x;
+        const std::int32_t wy = static_cast<std::int32_t>(isl.y) + y;
+        if (mark != 0 || under_tower(a, c.island, 2 * wx + 1, 2 * wy + 1, kTowerLure8)) {
+            return;
+        }
+        mark = 1;
+        if (stands || land.tile(wx, wy, 0, nullptr, a.player) == LandMap::Cell::Walk) {
+            open.emplace_back(x, y);
+            return;
+        }
+        const Tile t = tile(c.island, x, y);
+        if (!t.valid() || t.city != c.index || t.owner != c.owner || t.kind == kind::kWall ||
+            t.kind == kind::kWallBeach || t.kind == kind::kGate || is_tower(t) || !destroyable(*t.type, false)) {
+            return;
+        }
+        const std::pair<std::int32_t, std::int32_t> at{t.ox, t.oy};
+        if (std::ranges::find(goals, at) == goals.end()) {
+            goals.push_back(at);
+        }
+    };
+    for (const std::uint32_t id : party) {
+        const Soldier* u = m_world.soldier(id);  // ai-view: eigen: its own soldiers
+        enter(u->cell_x() / 2 - static_cast<std::int32_t>(isl.x), u->cell_y() / 2 - static_cast<std::int32_t>(isl.y),
+              true);
+    }
+    for (std::size_t i = 0; i < open.size() && goals.size() < 16; ++i) {
+        const auto [x, y] = open[i];
+        enter(x + 1, y, false);
+        enter(x - 1, y, false);
+        enter(x, y + 1, false);
+        enter(x, y - 1, false);
     }
 }
 

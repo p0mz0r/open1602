@@ -39,6 +39,7 @@ Tests are in `tests/unit/test_ai_landing.cpp` unless named otherwise.
 | Landing together | Loaded ships wait at home until the rest of the attack has boarded, then count the defenders again and turn back if they are too many. Only soldiers on ships ready to sail count, not those on a ship still boarding, moving or under repair | The wait ends with a ship's counter. Ships go on if own soldiers stand ashore, and at once if a ship of the attack has sailed | "troop ships leave together", "counts only the soldiers that sail with it" |
 | Hold still for defenders | A party that is at least half cannoneers gets no new order while an enemy walks between one and two times its range away | Not for a standing enemy, one already in range, or on an island with an own city. It holds only in the first minute of every two on the war's clock, so a circling enemy cannot stop it for good | "stand while a defender walks up to their range" |
 | Reinforcement | An outnumbered landing holds position even when no ship can bring more soldiers yet. Those ashore count when the next convoy is sized | When numbers are even and a ship is coming, the party still waits for the usual strength margin | "waits for the ship that reinforces it", "outnumbered party holds" |
+| Far towers later | On an island with a hostile tower but no enemy soldier, the party first razes every building it can walk to while it stays 8 tiles beyond the towers' reach, the nearest first. Then it goes for the towers as before | Only the city of its war target, also beside an own city. Walls and gates are left out. The 8 tiles are the distance from which the engine's chase draws soldiers to a tower | "razes what stands far from a tower" |
 | Services before houses | With no enemy soldier left on the island, the party goes for taverns, chapels, churches, baths, theatres, schools and colleges after the market and the Kontor and before the houses | Not a building within a tower's range or out of the party's reach. The doctor, wells, gallows and palaces are left out | "razes exposed services before houses" |
 | Shared island | Beside its own city, soldiers raze the city of a settler player only if it is the target of their war plan. Otherwise those already razing stop, and all gather at the Kontor or go to the doctor | Natives as before. Enemy soldiers inside its own city are always met, those in the open only while no peace is offered. A party landed elsewhere also passes over the city of a third player on the way to its target | "beside its own city the Industrialist razes only the city of its war target" |
 | Recovery after fighting | Once peace is offered, stranded troops can board a free ship and return home | The pickup avoids hostile tower fire | "party boards the ship and gets off at home after a peace offer" |
@@ -128,6 +129,17 @@ Evidence, with saves of the old game (commit e2364174) loaded into dc047455 and 
 | Minute 840, order at the tower | 340 | stands | The tower falls |
 
 The switch was a temporary change and is not in the code. The rule applies to every computer character, and to a plain walk as well as an attack, so no such order of the Industrialist avoids it. A cure belongs into the shared engine: a soldier whose ordered target is a building would have to keep its way instead of chasing a tower. That needs its own decision, because it changes all computers.
+
+The player decided on 29 December to leave the engine as it is. The Industrialist instead razes what stands clear of the tower first (`clear_of_towers`). The same two saves, four cannoneers added at the landing site, 1,200 s, with and without the new order in otherwise the same build:
+
+| Save | Buildings with a production record of the enemy city | Own soldiers on the island, start / end (before the four are added) |
+| --- | --- | --- |
+| Minute 725, before | 16 to 16 | 6 / 0 |
+| Minute 725, now | 16 to 3 | 6 / 4 |
+| Minute 840, before | 16 to 16 | 0 / 11 |
+| Minute 840, now | 16 to 2 | 0 / 14 |
+
+The tower at 30,17 stands in all four. Later landings arrive during the runs, so the soldiers at the end are not only those from the start. One island and two saves of one game; no whole game has run with the change, and the benchmark in `C:/tmp/combined-20c37eb6` predates it.
 
 **Holding and withdrawal play no part.** No enemy soldier stands on island 14 and the Industrialist has a city of its own there, so neither the earlier withdrawal nor the hold until help comes applies. The turning is the same at dc047455 when the old saves are loaded. A new seed 17 game at dc047455 (1,080 minutes) does not reach the situation: the Industrialist declares no war and lands nowhere. These are few cases on one island, so how often the chase costs a landing elsewhere is not known.
 

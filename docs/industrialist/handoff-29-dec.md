@@ -34,12 +34,15 @@ now count towers guarding all markets and the Kontor. The [tower runs](military-
 used the older evacuation rule. The repeated
 turns at the ringed tower persist in replayed old saves. The shared engine's
 chase causes them, for every computer character, so the AI code is unchanged.
-Changing `Military::decide` needs the player's decision.
+The player decided to leave `Military::decide` alone. The Industrialist now razes
+buildings clear of the towers first and storms the tower afterwards.
+The running benchmark does not contain this change.
 
 The freight worker reran interrupted checks and reproduced both game hashes.
 Exclude the interrupted urban runs f-s18-p1125 and f-s19-p975. Their empty
 hash files do not establish completion. The full suite with game data at `e4ef1b77` ran 2,411
-tests with 8 failures and 10 skipped. The same 8 failed in the overnight run
+tests with 8 failures and 10 skipped. With the new siege order 2,412 ran, with
+the same 8 failures. They also failed in the overnight run
 (`build/fidelity-full.log`): seven savegame data tests and the History Edition
 folder test. Whether they fail on `main` was not checked. The matched
 benchmark of the current build runs in `C:/tmp/combined-20c37eb6`.
