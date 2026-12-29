@@ -775,6 +775,7 @@ public:
     /// What an attack still at home does about waiting goods; for tests.
     [[nodiscard]] bool frees_for_freight_for(AiPlayer& p, const ShipNote& n) { return frees_for_freight(p, n); }
     void missions_for(AiPlayer& p) { missions(p); }
+    void fleet_defense_for(AiPlayer& p) { fleet_defense(p); }
     [[nodiscard]] bool pirate_raid_pays_for(const AiPlayer& p, std::uint16_t island, PlayerId pirates) const {
         return pirate_raid_pays(p, island, pirates);
     }
@@ -1029,6 +1030,10 @@ public:
     /// Open1602 (feedback 22): sends `a`'s free ship nearest to `soldiers`, stranded on `island`, to
     /// fetch them (kMissionFetch), unless one is on its way.
     void fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector<std::uint32_t>& soldiers);
+    /// Whether one is on its way there, and whether `soldiers` can walk aboard `s` where it lies.
+    [[nodiscard]] bool fetches(const AiPlayer& a, std::uint16_t island) const;
+    [[nodiscard]] bool boards_here(const AiPlayer& p, const Ship& s, std::uint16_t island,
+                                   const std::vector<std::uint32_t>& soldiers) const;
     /// The fetch at the water off them: orders them aboard, then frees the ship.
     void fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n);
     /// Open1602 (F4): whether units released from `p`'s castle `e` on `island` can walk from the
@@ -1307,6 +1312,8 @@ private:
     /// gathers or lies off a yard, with no ship to fight.
     [[nodiscard]] bool sweeps(const AiPlayer& p, const ShipNote& n) const;
     [[nodiscard]] bool stands_by(const AiPlayer& p, const Ship& s, const ShipNote& n) const;
+    /// Industrialist: whether a ship of its defends an own island (fleet_defense).
+    [[nodiscard]] bool defends_home(const AiPlayer& p) const;
     /// Industrialist: whether the ship shells a settler player's city without a war of its own on it.
     [[nodiscard]] bool shelling_over(const AiPlayer& p, const ShipNote& n);
     /// Industrialist: whether an attack that has not left home yet, the shelling for it or that of a
@@ -2291,6 +2298,9 @@ private:
     /// Open1602: the healthy armed ships without a mission or troops, the strongest first.
     /// With `shelling` also the Industrialist's that shell a Kontor (raid_outpost), for the defence.
     std::vector<Ship*> free_warships(AiPlayer& p, bool shelling = false);
+    /// The Industrialist's warships that shell towers or a wall for a landing, for the defence of an
+    /// own island the free ones are too weak for.
+    std::vector<Ship*> shelling_ships(AiPlayer& p);
     /// Open1602: the first of free_warships() (breach).
     Ship* free_warship(AiPlayer& p);
     /// The strongest free armed ship that takes a party; with `near_city` (step 6: troops for a
@@ -2352,6 +2362,10 @@ private:
     /// more) while `c` is of its target.
     void arm_for_storm(AiPlayer& a, const City& c, std::size_t lacking);
     void peacetime_orders(AiPlayer& a, std::uint16_t island);
+    /// Industrialist: whether a ship brings more soldiers to its party on `island`, and whether that
+    /// party is outnumbered with none to come, or already being fetched.
+    [[nodiscard]] bool reinforced(const AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
+    [[nodiscard]] bool beaten(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
     /// Industrialist: whether its `party` ashore, half of it cannoneers or more, stands for an enemy
     /// soldier walking towards its range.
     [[nodiscard]] bool awaits_defenders(std::uint16_t island, const std::vector<std::uint32_t>& party,

@@ -5820,7 +5820,7 @@ TEST_CASE("ai military: the Industrialist's small party waits for the ship that 
     };
     CHECK(!ordered(who::kIndustrialist, 5, 6));
     CHECK(!ordered(who::kIndustrialist, sim::ai::kMissionLanding, 6));
-    CHECK(ordered(who::kIndustrialist, 0, 6));  // nobody comes
+    CHECK(ordered(who::kIndustrialist, 4, 6));  // nobody comes, nor is a ship free to fetch it
     CHECK(ordered(who::kIndustrialist, 5, 2));  // enough of them
     CHECK(ordered(who::kSettler, 5, 6));
     // Those ashore count for the party that joins them.
@@ -5852,4 +5852,206 @@ TEST_CASE("ai military: the Industrialist's ship with goods aboard joins no atta
     CHECK(convoy(who::kIndustrialist, false));
     CHECK(!convoy(who::kIndustrialist, true));
     CHECK(convoy(who::kSettler, true));
+}
+
+TEST_CASE("ai military: beside its own city the Industrialist razes only the city of its war target") {
+    // Its city and four soldiers on the human's island. What they are ordered against after one look:
+    // the human's city, a soldier or nothing.
+    struct Look {
+        std::size_t city = 0;
+        std::size_t soldier = 0;
+    };
+    struct Setup {
+        bool war = false;
+        sim::Treaty peace = sim::Treaty::None;
+        std::int32_t enemy_x = -1;  // an enemy soldier there
+        bool razing = false;        // the four already fire at the human's market
+    };
+    const auto look = [](std::uint8_t character, const Setup& set) {
+        WarBoard b(character);
+        b.a.build(kKontor, 27, 4, kComputer, 1, 2);
+        b.soldiers(kComputer, 1, 24, 5, 4);
+        if (set.razing) {
+            for (sim::Soldier& s : b.a.world.soldiers()) {
+                s.target = sim::Target::building(1, 10, 14);
+            }
+        }
+        if (set.enemy_x >= 0) {
+            b.soldiers(kHuman, 1, set.enemy_x, 10, 1);
+        }
+        b.start(set.peace);
+        b.p.strategy.war_target = set.war ? kHuman : sim::kNoPlayer;
+        b.engine->attack_orders_for(b.p, 1, {kHuman});
+        Look out;
+        for (const sim::Soldier& s : b.a.world.soldiers()) {
+            out.city += s.owner == kComputer && s.target.kind == sim::Target::Kind::Building ? 1U : 0U;
+            out.soldier += s.owner == kComputer && s.target.kind == sim::Target::Kind::Soldier ? 1U : 0U;
+        }
+        return out;
+    };
+    constexpr auto kOffered = sim::Treaty::Offered;
+    CHECK(look(who::kIndustrialist, {.war = true}).city == 4);
+    CHECK(look(who::kIndustrialist, {}).city == 0);
+    CHECK(look(who::kIndustrialist, {.peace = kOffered}).city == 0);
+    CHECK(look(who::kIndustrialist, {.razing = true}).city == 0);  // called off
+    CHECK(look(who::kIndustrialist, {.war = true, .razing = true}).city == 4);
+    // A hostile soldier in the open is met still, not one whose peace is pending.
+    CHECK(look(who::kIndustrialist, {.enemy_x = 22}).soldier != 0);
+    CHECK(look(who::kIndustrialist, {.peace = kOffered, .enemy_x = 22}).soldier == 0);
+    // The others keep to the shared rule.
+    CHECK(look(who::kSettler, {}).city == 4);
+    CHECK(look(who::kSettler, {.peace = kOffered}).city == 4);
+    CHECK(look(who::kSettler, {.razing = true}).city == 4);
+}
+
+TEST_CASE("ai military: the Industrialist's ships shelling towers come home when the free ones are too weak") {
+    struct Setup {
+        std::uint32_t enemies = 0;  // ships off its island, as strong as one of its own
+        bool raider = false;        // a soldier in its city
+        std::uint32_t idle = 0;     // free warships at home
+        bool troops = false;        // soldiers aboard those that shell
+    };
+    // How many of the two that shell still do after one look.
+    const auto shelling = [](std::uint8_t character, const Setup& set) {
+        WarBoard b(character);
+        const std::array ships{b.ship(kComputer, 50, 24), b.ship(kComputer, 50, 27)};
+        for (std::uint32_t k = 0; k < set.idle; ++k) {
+            b.ship(kComputer, 42, 18 + 3 * k);
+        }
+        for (std::uint32_t k = 0; k < set.enemies; ++k) {
+            b.ship(kHuman, 42, 30 + 3 * k);
+        }
+        if (set.raider) {
+            b.soldiers(kHuman, 0, 28, 14, 1);
+        }
+        b.tower(1, 4, 14, kHuman);
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        for (const std::uint32_t id : ships) {
+            b.note(id).mission = sim::ai::kMissionBreach;
+            b.note(id).param = 1U << 8 | 1U;
+            b.note(id).counter = 40;
+            b.a.world.ship(id)->order = sim::Target::building(1, 4, 14);
+            if (set.troops) {
+                b.a.world.ship(id)->cargo[0] = {sim::unit_ware(kSword), 1};
+            }
+        }
+        b.engine->fleet_defense_for(b.p);
+        return std::ranges::count(ships, sim::ai::kMissionBreach, [&](std::uint32_t id) { return b.note(id).mission; });
+    };
+    CHECK(shelling(who::kIndustrialist, {}) == 2);
+    CHECK(shelling(who::kIndustrialist, {.enemies = 1}) == 0);
+    CHECK(shelling(who::kIndustrialist, {.enemies = 1, .idle = 2}) == 2);  // those at home are enough
+    CHECK(shelling(who::kIndustrialist, {.enemies = 4}) == 2);             // too few with them too
+    CHECK(shelling(who::kIndustrialist, {.raider = true}) == 1);           // one against soldiers
+    CHECK(shelling(who::kIndustrialist, {.raider = true, .idle = 1}) == 2);
+    CHECK(shelling(who::kIndustrialist, {.enemies = 1, .troops = true}) == 2);
+    CHECK(shelling(who::kSettler, {.enemies = 1}) == 2);
+    CHECK(shelling(who::kSettler, {.raider = true}) == 2);
+}
+
+TEST_CASE("ai military: the Industrialist's troops wait while its warships defend an own island") {
+    // A troop ship ready to sail, a tower over the only beach, the other warship away.
+    const auto mission = [](std::uint8_t character, bool defends) {
+        WarBoard b(character);
+        const std::uint32_t troops = b.ship(kComputer, 42, 24);
+        const std::uint32_t other = b.ship(kComputer, 42, 27);
+        b.a.world.ship(troops)->cargo[0] = {sim::unit_ware(kSword), 1};
+        for (std::int32_t y = 2; y < 30; y += 6) {
+            b.tower(1, 3, y, kHuman);
+        }
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        b.note(troops).mission = 6;
+        b.note(troops).param = 1U << 8 | 1U;
+        b.note(troops).counter = 5;
+        b.a.world.ship(troops)->order = sim::Target::city_of(0, 0);
+        b.note(other).mission = defends ? sim::ai::kMissionDefend : std::uint8_t{4};
+        b.engine->missions_for(b.p);
+        return b.note(troops).mission;
+    };
+    CHECK(mission(who::kIndustrialist, true) == 6);
+    CHECK(mission(who::kIndustrialist, false) != 6);
+    CHECK(mission(who::kSettler, true) != 6);
+}
+
+TEST_CASE("ai military: the Industrialist's outnumbered party is taken home, others fight on") {
+    struct Setup {
+        std::int32_t party = 4;
+        std::int32_t defenders = 6;
+        std::int32_t home = 0;      // soldiers at the Kontor
+        std::uint32_t ship_x = 50;  // 0: no ship
+        bool tower = false;         // over the water off the party
+    };
+    struct Look {
+        bool ordered = false;
+        bool fetched = false;
+        std::size_t razing = 0;
+    };
+    const auto look = [](std::uint8_t character, const Setup& set) {
+        WarBoard b(character);
+        const std::uint32_t ship = set.ship_x != 0 ? b.ship(kComputer, set.ship_x, 30) : 0;
+        b.soldiers(kComputer, 1, 2, 20, set.party);
+        b.a.world.soldiers().back().target = sim::Target::building(1, 10, 14);
+        b.soldiers(kHuman, 1, 26, 26, set.defenders);
+        if (set.home != 0) {
+            b.soldiers(kComputer, 0, 24, 18, set.home);
+        }
+        if (set.tower) {
+            for (std::int32_t y = 2; y < 30; y += 6) {
+                b.tower(1, 3, y, kHuman);
+            }
+        }
+        b.start();
+        b.p.strategy.war_target = kHuman;
+        Look out;
+        out.ordered = b.engine->attack_orders_for(b.p, 1, {kHuman});
+        if (!out.ordered) {
+            b.engine->attack_orders_for(b.p, 1, {kHuman});  // the ship is on its way: all of them stop
+        }
+        out.fetched = set.ship_x != 0 && b.note(ship).mission == sim::ai::kMissionFetch;
+        for (const sim::Soldier& s : b.a.world.soldiers()) {
+            out.razing += s.owner == kComputer && s.target.kind == sim::Target::Kind::Building ? 1U : 0U;
+        }
+        return out;
+    };
+    const Look home = look(who::kIndustrialist, {});
+    CHECK(!home.ordered);
+    CHECK(home.fetched);
+    CHECK(home.razing == 0);                                   // the one that still fired at the market boards too
+    CHECK(look(who::kIndustrialist, {.ship_x = 57}).fetched);  // the ship still off the beach
+    CHECK(!look(who::kIndustrialist, {.defenders = 4}).fetched);
+    CHECK(!look(who::kIndustrialist, {.home = 6}).fetched);  // those at home can turn it
+    CHECK(!look(who::kIndustrialist, {.tower = true}).fetched);
+    CHECK(look(who::kIndustrialist, {.ship_x = 0}).ordered);  // nobody can fetch it: it fights on
+    const Look other = look(who::kSettler, {});
+    CHECK(other.ordered);
+    CHECK(!other.fetched);
+}
+
+TEST_CASE("ai military: the Industrialist's outnumbered party boards the ship and gets off at home") {
+    WarBoard b(who::kIndustrialist);
+    const std::uint32_t ship = b.ship(kComputer, 57, 30);
+    b.soldiers(kComputer, 1, 1, 20, 4);
+    b.soldiers(kHuman, 1, 26, 26, 6);
+    b.start();
+    b.p.strategy.war_target = kHuman;
+    // Until all four stand on its own island: the simulation's own computer player may board them again.
+    std::ptrdiff_t aboard = 0;
+    std::ptrdiff_t home = 0;
+    for (std::int32_t k = 0; k < 12 && home < 4; ++k) {
+        b.engine->attack_orders_for(b.p, 1, {kHuman});
+        b.engine->missions_for(b.p);
+        for (std::uint32_t ms = 0; ms < 10'000; ms += sim::Simulation::kTickMs) {
+            b.s->tick();
+        }
+        aboard = std::max(aboard, std::ranges::count_if(b.a.world.ship(ship)->cargo, [](const sim::CargoSlot& c) {
+                              return sim::is_soldier_ware(c.ware);
+                          }));
+        home = std::ranges::count_if(b.a.world.soldiers(), [](const sim::Soldier& s) {
+            return s.owner == kComputer && s.island == 0 && !s.away();
+        });
+    }
+    CHECK(aboard == 4);
+    CHECK(home == 4);
 }
