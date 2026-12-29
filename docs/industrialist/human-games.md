@@ -240,3 +240,69 @@ Five more autosaves (`20261227-222359` to `-223400`), read the same way. The pla
 25 minutes; the stock hid it.
 
 **What the player says about it:** the falling food went unnoticed. The answer would have been much more production on the grain island, but wood was a bottleneck as well.
+
+## Seed 20
+
+Seat 1, 28–29 December. Start at minute 1, then 68 saves from 6.014 to 335.924 by the saved game clock.
+No backwards step across the breaks. Count 116.014 and 116.064 once, using the latter. The last row rounds to 336.
+[Four new games on the same seat, decisions and rules to test](seed-20-comparison.md).
+
+| Minute | Pioneers / settlers / citizens / merchants | Gold | Taxes / building costs per minute | What changed |
+|---|---|---|---|---|
+| 6 | 0 / 0 / 0 / 0 | 9,864 | 0 / 15 | One empty Kontor on 18 |
+| 11 | 0 / 0 / 0 / 0 | 7,904 | 0 / 70 | Capital on 20, five foresters on 22 |
+| 31 | 14 / 38 / 0 / 0 | 334 | 85 / 145 | Cloth, chapel, fishing and bricks |
+| 51 | 24 / 85 / 0 / 0 | 283 | 176 / 195 | Rum on 18, none yet at home |
+| 56 | 29 / 105 / 0 / 0 | 94 | 277 / 200 | 7 t of alcohol at home, settlers taxed at 45% |
+| 61 | 21 / 132 / 0 / 0 | 9 | 317 / 205 | Building materials locked, 2 t of food |
+| 81 | 32 / 135 / 0 / 0 | 186 | 347 / 320 | Making tools, lock off, 1 t of tools in store |
+| 91 | 5 / 210 / 0 / 0 | 89 | 451 / 460 | Small shipyard |
+| 111 | 0 / 264 / 0 / 0 | 5,803 | 556 / 440 | Fourth Kontor on 10 |
+| 141 | 2 / 312 / 0 / 0 | 2,556 | 661 / 715 | Grain on 8, 54 houses at home |
+| 146 | 1 / 294 / 44 / 0 | 1,069 | 710 / 885 | School and tavern |
+| 186 | 0 / 144 / 449 / 0 | 7,486 | 1,402 / 915 | Cotton and cloth on 13, materials locked |
+| 191 | 0 / 144 / 450 / 0 | 5,968 | 1,405 / 1,020 | First deep mine |
+| 246 | 0 / 120 / 525 / 0 | 77 | 1,537 / 1,570 | Castle, seven towers at home, cocoa farm on 13 |
+| 281 | 0 / 45 / 675 / 41 | 4,491 | 1,839 / 1,795 | Bathhouse and first merchants |
+| 321 | 0 / 42 / 384 / 550 | 21,521 | 2,419 / 1,845 | Three cannoneers on 17 |
+| 336 | 0 / 42 / 390 / 550 | 30,859 | 2,433 / 1,855 | Six islands, 55 houses, large yard, five ships |
+
+Buildings below are first seen **by** the minute given. Output is the first minute interval with production in the goods ledger
+(79 means between 79 and 80). Taxes and costs use the latest closed city samples, summed over all islands, excluding
+trade, ships and troops. The player tolerated low cash with a positive balance. There were exceptions even before military costs.
+
+* **Opening.** The one small merchant ship starts with 50 t each of tools and wood and 10 t of food. Wood from 22 by 10,
+  on a route to 20 by 16. Two markets and eight houses by 16. Two sheep farms, weaving hut, third market and chapel by 21
+  (wool 18, cloth 20). Two fishers, quarry and two masons by 31 (food 28, bricks 31). Third and fourth fishers by 61 and 66.
+* **Alcohol for taxes.** The player remembers claiming 18 for tobacco and alcohol. Only sugar and rum appear there.
+  Two plantations by 46, distillery by 51 (sugar 47, alcohol 48). The wood ship includes 18 by 46. Alcohol lands in minute 51.
+  The settler rate changes from 132 to 180 (33 to 45%) between 51 and 56. Pioneers pay 48% by 21.
+* **Tools.** 123 settlers at 58 unlock mining and the small yard. The lock holds at 132 settlers through 76.
+  The mine stands by 76, smelter and first smith by 81 (ore 76, iron 78, tools 79), second smith by 86.
+  The shallow mine last produces in 156 and is gone by 161. Tools stop after 160. The second deep mine stands by 196,
+  ore resumes in 187 and tools in 189. Another smelter and a cannon foundry by 201 (cannons 199).
+* **New settlement near two hours.** On 10 a market by 111, two tobacco plantations and two vineyards by 116,
+  workshop and third vineyard by 121 (tobacco 116, tobacco goods 118, wine 119). At 116 the smiths have made 106 t,
+  8 t remain at home and a ship carries 20 t of tools, 30 wood and 16 bricks. Tobacco grows to six plantations and three workshops by 271.
+* **Food before citizens.** Food falls from 19 t at 96 to 4 at 131. Six cattle farms and three butchers at home by 131
+  (meat 129). Four grain farms on 8 by 141, two mills and a bakery by 146 (grain 142, flour 143, bread 144).
+  Two spice plantations on 22 by 151 (spices 152, first delivery 155), five by 236. Citizens pay 33% at 146 and 38% by 156.
+* **Cloth before deep mining.** Cloth falls from 33 t at 151 to 8 at 181. Two cotton plantations on 13 by 181,
+  weaving mill by 186 (raw fibre 183, cloth 184), four plantations and two mills by 201. First cocoa farm by 241,
+  output in 251, delivery in 260, three farms by 286. Merchants pay 36% by 286. Third grain mill and second bakery by 296.
+* **Trade.** At home buy tools at 90 up to 50 t by 21, again up to 60 by 56. Bid 105 at 171, 85 at 176, off by 186.
+  Offer bricks at 30 keeping none by 41, alcohol at 56 then 55 keeping 15 t by 71, tools at 97 keeping 60 by 231.
+  First recorded home sales in 40, 84 and 229 respectively. Through the end, 153 t of bricks bring 4,590 gold,
+  167 t of alcohol 9,185 and 121 t of tools 11,737 against 8,655 paid for 98 t of tools. **+3,082 on tools at home** before costs.
+* **The player also sailed to buyers** with all three goods and says no ships were sold. Gold rises from 89 to 3,007
+  from 91 to 96 with only 810 of home sales. On 20 a ship loads 8 t of tools and 20 of alcohol in the minutes ending
+  92–93. Islands 14 and 19 buy 8 and 12 in total by 96, and the new ship still has 8 alcohol. At 101 it carries 7 tools
+  and 15 alcohol. Matching purchases on 19 and 14 by 104 bring 735 and 900. These are likely matches. Buyers' ledgers
+  separate free traders but do not identify the other seller. The home figure excludes those trips.
+* **End.** Still one residential city. The first large warship joins four small merchant ships by 331.
+  Seven cannoneers stand on 17, the original rival city there is gone and the player has placed no Kontor there.
+  Still at war with seat 0, at peace with 3 again, allied with 7. The last save establishes no victory condition.
+
+**What the player says.** Before citizens, supply the present class and some of the next, each balance positive unless
+the store is full. When close to an unlock, let just enough houses rise despite shortages. Keep industry until housing needs
+the space. Relays need several Kontors per city. The [comparison](seed-20-comparison.md) checks those claims against the minute records.

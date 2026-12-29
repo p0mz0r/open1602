@@ -11,6 +11,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Founding and timber](timber-outpost.md) | First island selection, timber deliveries and conversion to crop production |
 | [Diplomacy](diplomatic-behaviour.md) | When it goes to war, makes peace, trades and shares its island, with the tests |
 | [Your own games](human-games.md) | How to play the bench maps in the Industrialist's seat and keep the saves |
+| [Seed 20 comparison](seed-20-comparison.md) | What the player and four Industrialists did at the same decisions, and five rules to test |
 | [Evidence](evidence.md) | Three saves, taxes, trade, production comparisons, the war with Blue and limits of inference |
 | [AI audit and experiments](audit.md) | Existing code, gaps, test cases and a suggested first experiment |
 | [Implementation plan](implementation-plan.md) | Shared AI upgrades, Industrialist decisions, save compatibility and release checks, with the status of each step |
