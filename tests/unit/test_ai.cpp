@@ -1362,9 +1362,17 @@ TEST_CASE("ai: an Industrialist capital without a vein gets its iron mine from a
     site.ensure_ware(tools);
     site.goods[tools] = 0;
     tons(7);  // 10 t take 21 minutes at 7 t a quarter
+    site.inhabitants = {1};
     CHECK(!saving(1));
     tons(8);
     CHECK(saving(1));
+    // Without people it waits as long as anything it lacks still comes in.
+    site.inhabitants.clear();
+    tons(1);
+    CHECK(saving(1));
+    p.strategy.character = character::kSettler;
+    CHECK(!saving(1));
+    p.strategy.character = character::kIndustrialist;
     // Nor does an unpeopled city's lock outlast its hold.
     p.island = colony;
     p.has_city = true;

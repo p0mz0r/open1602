@@ -3099,7 +3099,22 @@ bool Engine::saving_for_mine(const AiPlayer& p, const City& c, const CityPlan& r
     // Only while the mine comes within reach: an outpost that got no tools at all kept its wood for
     // one for 77 minutes.
     const auto* wanted = by_id(mine.attempts);
-    return wanted != nullptr && within_reach(p, c, r, wanted->build_cost);
+    if (wanted == nullptr) {
+        return false;
+    }
+    // A colony without people for the capital's only ore waits as long as what it lacks comes in at
+    // all: its hold ended a few tons of tools short, and a market and two plantations took them.
+    if (population(c) == 0) {
+        const auto& m = m_buildings.materials();
+        const auto comes = [&](std::uint8_t w, std::uint32_t amount) {
+            return c.available(w) >= amount || c.ledger.totals(w, GoodsLedger::kQuarterMinutes).in() != 0;
+        };
+        const auto& cost = wanted->build_cost;
+        if (comes(m.tools, cost.tools) && comes(m.wood, cost.wood) && comes(m.bricks, cost.bricks)) {
+            return true;
+        }
+    }
+    return within_reach(p, c, r, wanted->build_cost);
 }
 
 bool Engine::within_reach(const AiPlayer& p, const City& c, const CityPlan& r,
