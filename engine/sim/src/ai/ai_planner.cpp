@@ -3154,14 +3154,11 @@ bool Engine::tools_first(AiPlayer& p, const City& c, const CityPlan& r, Computer
     if (mine == nullptr || smelter == nullptr || smith == nullptr || !unlocked(p, *smith)) {
         return false;
     }
-    const bool mined = std::ranges::any_of(p.plans, [&](const CityPlan& o) {
-        const City* at = city(o.island, o.city);
-        return o.slots[kSlotIronMine].count != 0 && at != nullptr && at->owner == p.player;
-    });
     const bool vein = has_ore_vein(p, c);
-    const bool ore = mined || c.available(ware::kOre) >= kGrowStock * kTon;
-    if (!ore && !vein && ore_supplier(p) == nullptr) {
-        return false;  // no ore to be had: tools stay bought
+    const bool ore = has_iron_mine(p) || c.available(ware::kOre) >= kGrowStock * kTon;
+    if (!ore && !vein &&
+        (tool_link(c.available(ware::kIron), c.available(ware::kOre)) != kSlotIronMine || ore_supplier(p) == nullptr)) {
+        return false;  // iron in store keeps the smith at work, or no ore to be had: tools stay bought
     }
     // What the missing links cost together; a mine in another city takes that city's materials.
     assets::BuildingType::BuildCost bill;
@@ -3252,18 +3249,35 @@ const City* Engine::capital_needing_ore(const AiPlayer& p) const {
     if (!rivals() || p.pirates || p.strategy.character != character::kIndustrialist) {
         return nullptr;
     }
-    // Its tool chain waits on ore (develop_district's tool_link) while it buys tools (buy_settings).
     const City* capital = growth_capital(p);
-    const City::Trade* tools = capital ? capital->trade_of(m_buildings.materials().tools) : nullptr;
-    if (tools == nullptr || !tools->buy || has_ore_vein(p, *capital) ||
-        tool_link(capital->available(ware::kIron), capital->available(ware::kOre)) != kSlotIronMine ||
-        std::ranges::any_of(p.plans, [&](const CityPlan& r) {
-            const City* c = city(r.island, r.city);
-            return r.slots[kSlotIronMine].count != 0 && c && c->owner == p.player;
-        })) {
+    if (capital == nullptr || has_ore_vein(p, *capital)) {
         return nullptr;
     }
-    return capital;
+    if (smith_without_mine(p, *capital)) {
+        return capital;
+    }
+    // Its first tool chain waits on ore (develop_district's tool_link) while it buys tools (buy_settings).
+    const City::Trade* tools = capital->trade_of(m_buildings.materials().tools);
+    return tools != nullptr && tools->buy && !has_iron_mine(p) &&
+                   tool_link(capital->available(ware::kIron), capital->available(ware::kOre)) == kSlotIronMine
+               ? capital
+               : nullptr;
+}
+
+bool Engine::has_iron_mine(const AiPlayer& p) const {
+    return std::ranges::any_of(p.plans, [&](const CityPlan& r) {
+        const City* c = city(r.island, r.city);
+        return r.slots[kSlotIronMine].count != 0 && c != nullptr && c->owner == p.player;
+    });
+}
+
+bool Engine::smith_without_mine(const AiPlayer& p, const City& capital) const {
+    // Open1602 (docs/industrialist/early-tools.md): its vein ran out under a working toolsmith. The
+    // iron in store lasts about as long as the next mine takes, so that mine is wanted at once, not
+    // when the iron is gone, and also while the smith's output keeps the tool bid closed.
+    const auto plan = std::ranges::find_if(
+        p.plans, [&](const CityPlan& r) { return r.island == capital.island && r.city == capital.index; });
+    return plan != p.plans.end() && plan->slots[kSlotToolsmith].count != 0 && !has_iron_mine(p);
 }
 
 bool Engine::needs_ore_colony(const AiPlayer& p) const {
@@ -3511,6 +3525,13 @@ bool Engine::develop_district(AiPlayer& p, const City& c, const CityPlan& r) {
             if (queued()) {
                 return true;
             }
+        }
+    }
+    // Another vein of the capital replaces the one that ran out while its iron lasts.
+    if (industrialist(p) && &c == growth_capital(p) && has_ore_vein(p, c) && smith_without_mine(p, c)) {
+        (void)need(p, kSlotIronMine, 1);
+        if (queued()) {
+            return true;
         }
     }
     // The Industrialist's capital makes its own tools for the coming ascents: the first link

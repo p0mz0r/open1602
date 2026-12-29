@@ -1742,6 +1742,9 @@ private:
     [[nodiscard]] const City* growth_capital(const AiPlayer& p) const;
     [[nodiscard]] bool has_ore_vein(const AiPlayer& p, const City& c) const;
     [[nodiscard]] const City* capital_needing_ore(const AiPlayer& p) const;
+    [[nodiscard]] bool has_iron_mine(const AiPlayer& p) const;
+    /// The capital's toolsmith stands and no own city mines ore any longer.
+    [[nodiscard]] bool smith_without_mine(const AiPlayer& p, const City& capital) const;
     [[nodiscard]] bool needs_ore_colony(const AiPlayer& p) const;
     bool settling_district(const AiPlayer& p, const CityPlan& r) const;
     bool need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool cov);

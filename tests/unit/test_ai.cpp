@@ -1201,6 +1201,9 @@ struct SupplyTest {
     static bool tools_first(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
         return engine.tools_first(p, c, r, ComputerList::Main);
     }
+    static bool develop_district(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
+        return engine.develop_district(p, c, r);
+    }
     static bool need_chapel(Engine& engine, AiPlayer& p) { return engine.need_public(p, kSlotKapelle, 0, true); }
     static const City* growth_capital(const Engine& engine, const AiPlayer& p) { return engine.growth_capital(p); }
     static std::vector<ServiceArea> areas(Engine& engine, AiPlayer& p) { return engine.service_areas(p); }
@@ -1426,6 +1429,115 @@ TEST_CASE("ai: an Industrialist capital without a vein gets its iron mine from a
     p.strategy.character = character::kIndustrialist;
     g.world.player(kComputer)->money = 0;
     CHECK(engine.goal_crop(p) == 0);
+}
+
+TEST_CASE("ai: an Industrialist's worked-out ore vein is replaced while the iron in store lasts") {
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Werkzeug: 10\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 20605\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n  EndObj\n",
+        "    Maxlager: 30\n", "Nahrung: 1.3\n");
+    assets::ResidentClass payers;
+    payers.max_per_house = 4;
+    payers.tax = 160;
+    g.buildings.set_resident_classes({payers, payers});
+    const std::uint16_t capital = 1;
+    const auto colony = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(capital, 45, 200);
+    g.food_port(colony, 45, 100);
+    assets::IslandHeader::Deposit vein;
+    vein.ware = assets::ware::kOre;
+    vein.x = 10;
+    vein.y = 5;
+    vein.kind = 1;
+    vein.amount = 200 * kTon;
+    auto& own_veins = g.world.island(capital).header.deposits;
+    auto& colony_veins = g.world.island(colony).header.deposits;
+    own_veins.push_back(vein);
+    colony_veins.push_back(vein);
+    const auto tools = g.buildings.materials().tools;
+    auto& home = *g.world.city(capital, 0);
+    home.inhabitants = {0, 120};
+    home.ensure_ware(tools);
+    home.goods[g.buildings.food_ware()] = 60 * kTon;
+    home.goods[assets::ware::kIron] = 30 * kTon;
+    home.trade.resize(tools + 1U);
+    home.trade[tools].buy = false;  // the smith covers its needs (buy_settings)
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    g.world.player(kComputer)->money = 100'000;
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.island = p.home_island = capital;
+    p.has_city = p.home_valid = true;
+    p.budget = 10;
+    p.max_stage = stage::kMain;
+    p.strategy.character = character::kIndustrialist;
+    for (const auto island : {capital, colony}) {
+        auto& plan = p.plans.emplace_back();
+        plan.island = island;
+        plan.land = 3000;
+        plan.stage = island == capital ? stage::kCitizens : stage::kTimber;
+    }
+    auto& main = p.plans[0];
+    auto& outpost = p.plans[1];
+    main.slots[kSlotHouses].count = kDistrictHouses;
+    main.slots[kSlotSmelter].count = main.slots[kSlotToolsmith].count = 1;
+    const sim::City* ore_city = g.world.city(colony, 0);
+
+    // The capital's mine still works its vein.
+    main.slots[kSlotIronMine].count = 1;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    // Mine and vein are gone: the outpost becomes the source, with 30 t of iron left and no tool bid.
+    own_veins.clear();
+    main.slots[kSlotIronMine].count = 0;
+    CHECK(engine.ore_supplier(p) == ore_city);
+    // Without a toolsmith the iron needs no replacement.
+    main.slots[kSlotToolsmith].count = 0;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    main.slots[kSlotToolsmith].count = 1;
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        p.strategy.character = other;
+        CHECK(engine.ore_supplier(p) == nullptr);
+        CHECK(engine.goal_crop(p) != assets::ware::kOre);
+    }
+    p.strategy.character = character::kIndustrialist;
+    // The vein in the outpost is enough: no further colony. Without it one is wanted.
+    CHECK(engine.goal_crop(p) != assets::ware::kOre);
+    colony_veins.clear();
+    CHECK(engine.ore_supplier(p) == nullptr);
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    colony_veins.push_back(vein);
+    p.island = colony;
+    SupplyTest::run_stage(engine, p, *g.world.city(colony, 0), outpost);
+    CHECK(outpost.stage == stage::kColony);
+    // Its mine stands: nothing more is asked for.
+    outpost.slots[kSlotIronMine].count = 1;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    CHECK(engine.goal_crop(p) != assets::ware::kOre);
+    outpost.slots[kSlotIronMine].count = 0;
+
+    // A second vein of the capital comes first: its mine waits for the tools it lacks.
+    own_veins.push_back(vein);
+    p.island = capital;
+    CHECK(engine.ore_supplier(p) == nullptr);
+    const auto asks = [&](std::uint8_t character, bool mined) {
+        p.strategy.character = character;
+        p.stack.clear();
+        p.budget = 10;
+        main.slots[kSlotIronMine] = {};
+        outpost.slots[kSlotIronMine].count = mined ? 1 : 0;
+        (void)SupplyTest::develop_district(engine, p, home, main);
+        return main.slots[kSlotIronMine].attempts != 0;
+    };
+    CHECK(asks(character::kIndustrialist, false));
+    CHECK(!asks(character::kIndustrialist, true));  // the colony's mine supplies it
+    CHECK(!asks(character::kAggressor, false));
 }
 
 TEST_CASE("ai: the industrialist's first site counts the largest unbroken land, not land cut up by a river") {
