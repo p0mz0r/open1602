@@ -113,11 +113,29 @@ Plan and orders now count the same towers, for the Industrialist only. The tower
 
 Seeds 19 and 21 end byte for byte as before. **The Industrialist ends seed 17 poorer.** The course of the game differs from 28,214 s on, when the new plan first skips an attack, with six further wars instead of three. One game cannot tell whether that is the price of the change or chance.
 
-**Not solved: the ringed tower on island 14.** 16 of the 20 remaining landings go there, 4 to 6 soldiers each against one tower (needs 3 or 4). Twelve parties were ordered at a target beside the tower at 30,14, the last four at the tower itself. In the parties looked at step by step, soldiers walked to and fro between about 35,22 and 45,20, in and out of the tower's fire. The highest damage seen on the tower was 60 of 1,760. The plan does not reckon the time to cut through what surrounds a tower. Why the soldiers turn back is not established. A landing also clears the count of failed attacks, so the same attack starts again.
+**Not solved: the ringed tower on island 14.** 16 of the 20 remaining landings go there, 4 to 6 soldiers each against one tower (needs 3 or 4). Twelve parties were ordered at 30,14, a tree in the only way to the tower, the last four at the tower itself at 30,17. In the parties looked at step by step, soldiers walked to and fro between about 35,22 and 45,20, in and out of the tower's fire. The highest damage seen on the tower was 60 of 1,760.
+
+**Why they turn: the engine's chase, not the order.** The plan's order is right and does not change on the way. The open way to the tower leads north round the mountain, over 42,18, 40,13 and 30,12. Two rules of `Military::decide` (`soldiers.cpp`) work against each other:
+
+1. A computer's soldier without an enemy in range chases any hostile unit or tower up to 8 tiles beyond its range. That search sees 8 tiles in each direction. With the tower outside this window, it leads to the edge of the window nearest the tower: the dead end at 35,22, south of the mountain and under fire.
+2. When that search finds no way, the soldier plans to its ordered target over 22 tiles and sets out on the long way north. At its next decision the chase replaces this way again.
+
+Evidence, with saves of the old game (commit e2364174) loaded into dc047455 and four cannoneers added at the landing site for 300 s (the parties already ashore fight along):
+
+| Save | Chases of the tower | Tower | With the chase of buildings switched off for the test |
+| --- | --- | --- | --- |
+| Minute 725, order at the tree | 187 | stands | They take the north way and fell the trees, then fall to the tower |
+| Minute 840, order at the tower | 340 | stands | The tower falls |
+
+The switch was a temporary change and is not in the code. The rule applies to every computer character, and to a plain walk as well as an attack, so no such order of the Industrialist avoids it. A cure belongs into the shared engine: a soldier whose ordered target is a building would have to keep its way instead of chasing a tower. That needs its own decision, because it changes all computers.
+
+**Holding and withdrawal play no part.** No enemy soldier stands on island 14 and the Industrialist has a city of its own there, so neither the earlier withdrawal nor the hold until help comes applies. The turning is the same at dc047455 when the old saves are loaded. A new seed 17 game at dc047455 (1,080 minutes) does not reach the situation: the Industrialist declares no war and lands nowhere. These are few cases on one island, so how often the chase costs a landing elsewhere is not known.
+
+The plan also does not reckon the time to cut through what surrounds a tower, and a landing clears the count of failed attacks, so the same attack starts again.
 
 ## Gaps
 
-* **A tower behind obstacles** is still attacked again and again, see [landings against towers](#landings-against-towers).
+* **A tower that can only be reached by a detour** is still attacked again and again: the engine's chase turns the soldiers back, see [landings against towers](#landings-against-towers).
 
 * **The watch sees only what comes near.** Only known islands count, and only ships within 16 tiles of the island. A fleet on the open sea is not chased.
 * **A yard whose water is covered by towers for 16 tiles is not watched.**
