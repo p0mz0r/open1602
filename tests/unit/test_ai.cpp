@@ -1630,6 +1630,12 @@ TEST_CASE("ai: an Industrialist's ore outpost is weighed with its own bill, not 
     auto& money = g.world.player(kComputer)->money;
     money = static_cast<std::int32_t>(gold + 500);
     CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    p.strategy.goal = goal::kGold;
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    smith = 0;
+    CHECK(engine.goal_crop(p) == 0);
+    smith = 1;
+    p.strategy.goal = goal::kEconomy;
     money = static_cast<std::int32_t>(gold - 1);
     CHECK(engine.goal_crop(p) == 0);
     // Its ship under way keeps its crop, however low the purse is meanwhile.

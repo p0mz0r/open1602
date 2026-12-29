@@ -2475,13 +2475,20 @@ std::uint8_t Engine::goal_crop(const AiPlayer& p) const {
     // crop fell out of the candidates whenever a plan held, and the plan went with it.
     // An ore outpost's ship under way was weighed before it was called home. Weighed again at each
     // look, a purse low for a moment sent it to any island, with a vein or without.
-    if (p.settle.active && p.settle.crop == ware::kOre && ore_outpost_due(p)) {
+    if (!rivals() || p.pirates) {
+        return 0;
+    }
+    const bool replace_ore = ore_outpost_due(p);
+    if (replace_ore && p.settle.active && p.settle.crop == ware::kOre) {
         return ware::kOre;
     }
-    if (!rivals() || p.pirates ||
-        !can_commit(p, colony_commitment(p, ore_outpost_due(p) ? ware::kOre : std::uint8_t{0}), Spend::GoalColony,
+    if (!can_commit(p, colony_commitment(p, replace_ore ? ware::kOre : std::uint8_t{0}), Spend::GoalColony,
                     planned_colony_gold(p))) {
         return 0;
+    }
+    // The smaller bill pays only for restoring the tool chain, never for a gold colony.
+    if (replace_ore) {
+        return ware::kOre;
     }
     if (p.strategy.goal == goal::kGold && !crop_available(p, ware::kGold)) {
         return ware::kGold;
@@ -2753,7 +2760,7 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
     // G4b: an improved rival weighs it in its one colony decision (colony_plan), below.
     const bool planned = rivals() && !p.pirates;
     if (planned && p.settle.ship == 0 && !p.settle.active) {
-    } else if (!classic() && player(p).money < colony_money(p)) {
+    } else if (!classic() && player(p).money < planned_money(p)) {
         return refuse("gold");
     }
     const std::uint32_t n = p.cities;
