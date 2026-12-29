@@ -197,7 +197,7 @@ Only for the improved Industrialist, when its capital has a toolsmith and no own
 ### Saving earlier or importing
 
 * **Saving earlier** would not have helped under the old estimate. With 365 to 455 a minute against an income of about 100, the check 30 minutes ahead failed even at 7,396 gold in phase 0. It passed once, at minute 287 in phase 900. With the outpost's own bill the gold is there at minute 158 to 199 in three of four phases.
-* **Imports** arrive late because the capital asks for ore and iron only above 2,000 gold (`buy_settings`). It holds about 1,000. In three of four base games nothing came between minutes 150 and 210. At the usual price, tools from bought ore need about 34 gold of ore a ton, against 105 for bought tools, before the workshops' running costs. A lower limit looks worthwhile, but whether traders bring enough is unknown and it competes with every other purchase. Not changed here.
+* **Imports** arrive late because the capital asks for ore and iron only above 2,000 gold (`buy_settings`). It holds about 1,000. In three of four base games nothing came between minutes 150 and 210. At the usual price, tools from bought ore need about 34 gold of ore a ton, against 105 for bought tools, before the workshops' running costs. A lower limit was then tried and rejected, see [below](#rejected-buying-ore-below-2000-gold).
 
 ### Paired games
 
@@ -220,6 +220,21 @@ On seed 17 the mean rises from 176 to 208 t made and from 97 to 127 t bought. Re
 * Outposts work small veins, which last about an hour. Then the next one costs 1,300 again.
 * Bought tools rise on seed 17, because the larger city uses more.
 * Two maps and one game per cell. The effect on collapses is unknown.
+
+## Rejected: buying ore below 2,000 gold
+
+Tried on `a341a0c2`, 300 minutes, seeds 17 and 19, phases 0 and 600. The capital bid for ore up to 10 t of ore and iron together. It needed a smelter and toolsmith, no own mine and no food shortage, and spent only gold left after the colony reserve, the cushion and urgent tool purchases.
+
+Net cost is tools bought less sold from the first own output, plus ore and iron at the default prices of 67 and 97 gold a ton. The ore and iron part is an estimate, because the logs give only tons.
+
+| Seed, phase | Net cost, gold | Tools made, t | Gold at 300 | Ore outpost founded, s |
+|---|---|---|---|---|
+| 17, 0 | 16,914 to 17,272 | 256 to 374 | 851 to 2,884 | 16,181 to never |
+| 17, 600 | 18,370, rule never fired | 382 | 970 | 10,646 |
+| 19, 0 | 13,837 to 16,358 | 314 to 306 | 3,184 to 2,654 | 17,203 |
+| 19, 600 | 18,885 to 15,665 | 323 to 326 | 1,415 to 1,190 | never to 15,845 |
+
+The total fell by 0.5 %. The only cheaper game bought as much ore as its base, so the ore does not explain the saving. Part of the extra output on seed 17 phase 0 comes from a deep mine at home. With 1,090 to 1,400 gold in the gap, most bids were for 1 to 2 t. One game per cell. The code is not in this branch.
 
 ## Tests
 

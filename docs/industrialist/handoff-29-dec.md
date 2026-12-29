@@ -3,13 +3,19 @@
 Work in `D:/orca-workspaces/open1602/industrialist` on local branch
 `p0mz0r/industrialist-fidelity`. Base `43b41e2b`. Nothing pushed or released.
 
-## Daytime checkpoint at `a341a0c2`
+## Daytime checkpoint at `e4ef1b77`
+
+Monuments now avoid reserved service plots (`20c37eb6`). The three
+[town plan](town-plan.md) replays match the earlier `b1ec3c23` save hashes
+on seed 17 phases 825 and 1050 and seed 18 phase 975. They predate the fix.
+Exclude seed 18 phase zero because its hash differs for an unknown reason.
 
 The replacement ore outpost uses its own bill (`d76ca790`, `a341a0c2`).
 Both [combined openings](behaviour.md#replacement-outposts-at-a341a0c2)
-founded outposts late. Neither shipped ore by minute 300. Task
-`task_589651574641` tests the cost of buying ore while domestic supply
-is interrupted. Include iron and ore spending when evaluating the result.
+founded outposts late. Neither shipped ore by minute 300. Buying ore below
+2,000 gold while domestic supply is interrupted was
+[tested and rejected](early-tools.md#rejected-buying-ore-below-2000-gold).
+Self-sufficiency in tools is still unproven.
 
 The overnight results below describe an earlier build. Since then the first
 island search changed (`af768721`), the Industrialist's toolsmith lost its
@@ -30,9 +36,11 @@ repeated losses at the ringed tower persist with the current hold rule.
 
 The freight worker reran interrupted checks and reproduced both game hashes.
 Exclude the interrupted urban runs f-s18-p1125 and f-s19-p975. Their empty
-hash files do not establish completion. Check the urban, ore-cost and tower
-task reports before including further results. At this checkpoint 699 tests
-matching `ai` passed without game data. Repeat the full suite and the matched
+hash files do not establish completion. Check the tower task report before
+including further results. The full suite with game data at `e4ef1b77` ran 2,411
+tests with 8 failures and 10 skipped. The same 8 failed in the overnight run
+(`build/fidelity-full.log`): seven savegame data tests and the History Edition
+folder test. Whether they fail on `main` was not checked. Repeat the matched
 benchmark after the remaining changes.
 
 Read [behaviour](behaviour.md) for the evidence and [playbook](playbook.md)
@@ -76,7 +84,7 @@ starts. The earlier draw changed seats. Compare with 17/64 collapses and
 The final build led the control at minute 180 and trailed at 240. Trace this
 interval on seed 19 first. Its median final gold fell from 165,346 to 10,202.
 
-## Next investigation
+## Overnight investigation list (superseded by the daytime checkpoint)
 
 1. Start with `C:/tmp/decisions-b1ec3c23/runs`. Both timber outposts
    followed founding within 40 seconds. On seed 19 the capital itself
