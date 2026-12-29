@@ -31,17 +31,18 @@ The player's answer supersedes the earlier evacuation experiment. Keep
 reinforcement is currently impossible. Preserve shared-island targeting
 and tower recall. Do not reapply the military-gaps branch. Landing plans
 now count towers guarding all markets and the Kontor. The [tower runs](military-behaviour.md#landings-against-towers)
-used the older evacuation rule. Task `task_3e5a48aa708c` checks whether
-repeated losses at the ringed tower persist with the current hold rule.
+used the older evacuation rule. The repeated
+turns at the ringed tower persist in replayed old saves. The shared engine's
+chase causes them, for every computer character, so the AI code is unchanged.
+Changing `Military::decide` needs the player's decision.
 
 The freight worker reran interrupted checks and reproduced both game hashes.
 Exclude the interrupted urban runs f-s18-p1125 and f-s19-p975. Their empty
-hash files do not establish completion. Check the tower task report before
-including further results. The full suite with game data at `e4ef1b77` ran 2,411
+hash files do not establish completion. The full suite with game data at `e4ef1b77` ran 2,411
 tests with 8 failures and 10 skipped. The same 8 failed in the overnight run
 (`build/fidelity-full.log`): seven savegame data tests and the History Edition
-folder test. Whether they fail on `main` was not checked. Repeat the matched
-benchmark after the remaining changes.
+folder test. Whether they fail on `main` was not checked. The matched
+benchmark of the current build runs in `C:/tmp/combined-20c37eb6`.
 
 Read [behaviour](behaviour.md) for the evidence and [playbook](playbook.md)
 for intent. Compare decisions first. Use survival, population, cash and
