@@ -95,6 +95,30 @@ The relay test uses a staffed intermediate port with 100 residents consuming foo
 
 Run `o1602_tests "a further Kontor at"` for the extra-port evaluation. On the long island, the site chosen by `further_kontor_site` and approved through `need_further_kontor` reduces the southern approach estimate from 86 to 8 seconds. That is one approach, with no economic payback measurement. Keep the existing two-extra limit, level, market, affordability and rule checks.
 
+### Relays across cities with several Kontors
+
+29 December. The player relays only where cities have several Kontors: they share one stock, so cargo unloaded on one coast can be loaded on the other. The fixture above has one Kontor per city, and so had every bench game, because `Rules::more_kontors` is off by default. `bench --more-kontors` switches it on.
+
+**Distances** in tiles, shortest water way between two cities' ports, direct and over the best third city ([relay_distance.cpp](../../measurements/bench/relay_distance.cpp)). They leave out loading times, traffic and what the crossing city uses.
+
+| Save | Cities | Result |
+|---|---|---|
+| Player's Monsterland Kontor | 21, 18 with several Kontors | A crossing is shorter for 163 of 210 pairs, by more than 60 tiles for 130. Longest saving in proportion: 227 direct, 67 by relay |
+| Four bench games at minute 1,200 with several Kontors | 3 or 4 each | To the capital: 166 against 132 for one colony, 430 against 399 for another, direct is as short or shorter for all others |
+
+So relays pay on a map of many adjoining islands with many settlements, as the player uses them, and hardly matter in the benchmark's worlds. Planned relays are still not built. A test for them needs such a map.
+
+**The games themselves** (`C:/tmp/kontors-1/runs`, seeds 17 and 19, phases 0 and 600). The Industrialist builds 5 to 9 further Kontors. Against the same games with one Kontor per city:
+
+| Seed, phase | Residents | Gold | Tool gold, whole game |
+|---|---|---|---|
+| 17, 0 | 1,052 / 1,247 | 189,236 / 760,562 | +27,230 / +37,485 |
+| 17, 600 | 1,242 / 1,029 | 870,148 / 450,328 | +30,170 / +3,570 |
+| 19, 0 | 1,304 / 1,287 | 772,309 / 704,925 | +41,580 / +30,170 |
+| 19, 600 | 1,199 / 1,146 | 724,855 / 384,085 | +49,700 / -9,450 |
+
+Three of four end with fewer residents and less gold. All computers get the further Kontors, and four games cannot separate that from chance.
+
 ### Two destinations sharing a supplier
 
 Home and colony each start with 100 residents and no food. Every 12 minutes the supplier receives either 24 t at once or two 12 t batches 30 seconds apart. The fixture runs consumption and AI logistics every 10 seconds and the fleet every 50 ms for one hour. It fixes population and supply to isolate freight. The six-hold ship uses normal load slowdown and the eight-hold ship has none.
