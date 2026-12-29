@@ -193,15 +193,13 @@ std::int64_t Engine::reserved(const AiPlayer& p) const {
     }
     // G4b: and from when the colony is planned (colony_plan); the aggressor's room colony while it
     // saves for it (room_saving).
-    return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 || room_saving(p)
-               ? std::int64_t{colony_money(p)}
-               : 0;
+    return p.settle.active || p.settle.ship != 0 || p.settle.plan_crop != 0 || room_saving(p) ? planned_money(p) : 0;
 }
 
 std::int64_t Engine::planned_colony_gold(const AiPlayer& p) const {
     // As colony_plan weighs its candidates: the plan's gold is the colony's own, so is the gold the
     // aggressor saves for its room colony.
-    return rivals() && !p.pirates && (p.settle.plan_crop != 0 || room_saving(p)) ? std::int64_t{colony_money(p)} : 0;
+    return rivals() && !p.pirates && (p.settle.plan_crop != 0 || room_saving(p)) ? planned_money(p) : 0;
 }
 
 Budget Engine::spend_budget(const AiPlayer& p, Spend what, std::int64_t own) const {
@@ -444,6 +442,9 @@ Commitment Engine::colony_commitment(const AiPlayer& p, std::uint8_t crop) const
     // A colony costs its gold now and, a minute, what one of the computer's colonies costs beyond
     // its taxes (at least its Kontor's running costs); it brings what its crop's good opens in the
     // home city (gate_value), once it delivers, half the horizon from now.
+    if (crop == ware::kOre && ore_outpost_due(p)) {
+        return ore_outpost_commitment();
+    }
     Commitment c;
     c.cost = colony_money(p);
     std::int64_t kontor = 0;

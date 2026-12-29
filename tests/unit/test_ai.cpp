@@ -1201,6 +1201,10 @@ struct SupplyTest {
     static bool tools_first(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
         return engine.tools_first(p, c, r, ComputerList::Main);
     }
+    static Commitment colony_bill(const Engine& engine, const AiPlayer& p, std::uint8_t crop) {
+        return engine.colony_commitment(p, crop);
+    }
+    static bool plants(Engine& engine, AiPlayer& p) { return engine.luxury(p, 1, false); }
     static bool develop_district(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
         return engine.develop_district(p, c, r);
     }
@@ -1540,6 +1544,116 @@ TEST_CASE("ai: an Industrialist's worked-out ore vein is replaced while the iron
     CHECK(asks(character::kIndustrialist, false));
     CHECK(!asks(character::kIndustrialist, true));  // the colony's mine supplies it
     CHECK(!asks(character::kAggressor, false));
+}
+
+TEST_CASE("ai: an Industrialist's ore outpost is weighed with its own bill, not an average colony's") {
+    using namespace sim::ai;
+    constexpr std::uint8_t kPlantation = 14;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22401\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n    Kosten: 60, 20\n  EndObj\n"
+        "  Objekt: HAUS_BAUKOST\n    Money: 1000\n  EndObj\n"
+        "  @Nummer: 14\n  Id: 21507\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: " +
+            std::to_string(assets::ware::kSpices) + "\n    Rohstoff: " + std::to_string(assets::ware::kSpiceField) +
+            "\n    Kosten: 1, 1\n    Radius: 5\n  EndObj\n",
+        "    Maxlager: 30\n", "Nahrung: 1.3\n");
+    REQUIRE(g.buildings.by_id(21507)->kind == kPlantation);
+    const std::uint16_t capital = 1;
+    const auto colony = g.add_coast_island(40, 72, 50, 17);
+    g.food_port(capital, 45, 200);
+    g.food_port(colony, 45, 100);
+    g.world.island(colony).header.fertility = 0xFFFFFFFFU;
+    g.world.island(colony).explore(kComputer);
+    g.world.island(colony).discover(kComputer);
+    auto& home = *g.world.city(capital, 0);
+    home.inhabitants = {0, 120};
+    home.ensure_ware(assets::ware::kSpices);
+    home.ensure_ware(assets::ware::kIron);
+    home.goods[g.buildings.food_ware()] = 60 * kTon;
+    home.goods[assets::ware::kIron] = 30 * kTon;
+    assets::ResidentClass payers;
+    payers.max_per_house = 4;
+    payers.tax = 1600;
+    g.buildings.set_resident_classes({payers, payers});
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    home.capacity = 80 * kTon;  // the simulation recounts it from production records
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.home_island = capital;
+    p.has_city = p.home_valid = true;
+    p.budget = 10;
+    p.cities = 2;
+    p.max_stage = stage::kMain;
+    p.strategy.character = character::kIndustrialist;
+    for (const auto island : {capital, colony}) {
+        auto& plan = p.plans.emplace_back();
+        plan.island = island;
+        plan.land = 3000;
+        plan.stage = island == capital ? stage::kMain : stage::kColony;
+    }
+    auto& smith = p.plans.front().slots[kSlotToolsmith].count;
+    smith = 1;
+    const auto& table = g.buildings;
+    std::int64_t gold = 0;
+    std::int64_t upkeep = 0;
+    for (const std::uint32_t id : {assets::id::kKontor1, assets::id::kMarket, 22401U}) {
+        if (const auto* b = table.by_id(id)) {
+            gold += b->build_cost.money;
+            upkeep += b->running_cost;
+        }
+    }
+    REQUIRE(gold >= 1000);
+    REQUIRE(upkeep >= 60);
+    const auto bill = [&](std::uint8_t crop) { return SupplyTest::colony_bill(engine, p, crop); };
+    CHECK(bill(assets::ware::kOre).cost == gold);
+    CHECK(bill(assets::ware::kOre).upkeep == upkeep);
+    CHECK(bill(assets::ware::kOre).value == 0);  // no sale assumed
+    CHECK(bill(assets::ware::kSpiceField).cost == 3000);
+    // The first chain, a mine at work and the other characters keep the average colony's.
+    smith = 0;
+    CHECK(bill(assets::ware::kOre).cost == 3000);
+    smith = 1;
+    p.plans.back().slots[kSlotIronMine].count = 1;
+    CHECK(bill(assets::ware::kOre).cost == 3000);
+    p.plans.back().slots[kSlotIronMine].count = 0;
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        p.strategy.character = other;
+        CHECK(bill(assets::ware::kOre).cost == bill(assets::ware::kSpiceField).cost);
+    }
+    p.strategy.character = character::kIndustrialist;
+
+    // Wanted with the gold for that bill, not below it.
+    auto& money = g.world.player(kComputer)->money;
+    money = static_cast<std::int32_t>(gold + 500);
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    money = static_cast<std::int32_t>(gold - 1);
+    CHECK(engine.goal_crop(p) == 0);
+    // Its ship under way keeps its crop, however low the purse is meanwhile.
+    p.settle.active = true;
+    p.settle.crop = assets::ware::kOre;
+    CHECK(engine.goal_crop(p) == assets::ware::kOre);
+    p.strategy.character = character::kSettler;
+    CHECK(engine.goal_crop(p) == 0);
+    p.strategy.character = character::kIndustrialist;
+    p.settle.active = false;
+
+    // The planned colony's own gold is set aside, and no plantation takes it.
+    p.settle.plan_crop = assets::ware::kOre;
+    CHECK(engine.gold_budget_for(p).reserved == gold);
+    p.settle.plan_crop = assets::ware::kSpiceField;
+    CHECK(engine.gold_budget_for(p).reserved == 3000);
+    money = 100'000;
+    p.island = colony;
+    CHECK(SupplyTest::plants(engine, p));
+    p.stack.clear();
+    p.settle.plan_crop = assets::ware::kOre;
+    CHECK(!SupplyTest::plants(engine, p));
+    p.strategy.character = character::kSettler;
+    CHECK(SupplyTest::plants(engine, p));
 }
 
 TEST_CASE("ai: the industrialist's first site counts the largest unbroken land, not land cut up by a river") {

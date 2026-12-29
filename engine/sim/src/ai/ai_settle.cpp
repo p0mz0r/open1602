@@ -356,6 +356,36 @@ Commitment Engine::timber_commitment() const {
     return c;  // its wood spares purchases, but brings no gold the budget may count on
 }
 
+bool Engine::ore_outpost_due(const AiPlayer& p) const {
+    if (!industrialist(p) || !needs_ore_colony(p)) {
+        return false;
+    }
+    const City* capital = growth_capital(p);
+    return capital != nullptr && smith_without_mine(p, *capital);
+}
+
+Commitment Engine::ore_outpost_commitment() const {
+    // Open1602 (docs/industrialist/early-tools.md): weighed as an average colony, the outpost was
+    // charged its elder sister's plantations and workshops, four times what it costs a minute.
+    TimberBill bill;
+    const auto mine = need_def(slots(), kSlotIronMine, m_world.balance().computer_producers);
+    for (const assets::BuildingType* b :
+         {by_id(id::kKontor1), by_id(id::kMarket), mine ? by_id(mine->fixed) : nullptr}) {
+        if (b != nullptr) {
+            bill.add(*b);
+        }
+    }
+    Commitment c;
+    c.cost = bill.goods.money;
+    c.upkeep = bill.upkeep;
+    return c;  // its ore spares purchases, but brings no gold the budget may count on
+}
+
+std::int64_t Engine::planned_money(const AiPlayer& p) const {
+    return p.settle.plan_crop == ware::kOre && ore_outpost_due(p) ? ore_outpost_commitment().cost
+                                                                  : std::int64_t{colony_money(p)};
+}
+
 bool Engine::start_timber_trip(AiPlayer& p, City& c, const CityPlan& r) {
     // docs/industrialist/playbook.md, founding 3: wood from an island of its own spares the home
     // city's land. Only right after the home city's founding by ship (Settlement::last_ms is its
@@ -2443,7 +2473,14 @@ std::uint8_t Engine::goal_crop(const AiPlayer& p) const {
     // its budget carries a colony that brings nothing within the horizon (a mine pays off late).
     // Open1602: the colony plan's own gold counts for its colony, not twice: counted twice, the goal's
     // crop fell out of the candidates whenever a plan held, and the plan went with it.
-    if (!rivals() || p.pirates || !can_commit(p, colony_commitment(p, 0), Spend::GoalColony, planned_colony_gold(p))) {
+    // An ore outpost's ship under way was weighed before it was called home. Weighed again at each
+    // look, a purse low for a moment sent it to any island, with a vein or without.
+    if (p.settle.active && p.settle.crop == ware::kOre && ore_outpost_due(p)) {
+        return ware::kOre;
+    }
+    if (!rivals() || p.pirates ||
+        !can_commit(p, colony_commitment(p, ore_outpost_due(p) ? ware::kOre : std::uint8_t{0}), Spend::GoalColony,
+                    planned_colony_gold(p))) {
         return 0;
     }
     if (p.strategy.goal == goal::kGold && !crop_available(p, ware::kGold)) {
@@ -3067,7 +3104,8 @@ void Engine::continue_colony_load(AiPlayer& p) {
         }
         s.load_food = false;
     }
-    if (!load_colony_ship(p, *home, *ship, s.load_food, choose_colony_crop(p))) {
+    const std::uint8_t crop = s.plan_crop == ware::kOre && ore_outpost_due(p) ? s.plan_crop : choose_colony_crop(p);
+    if (!load_colony_ship(p, *home, *ship, s.load_food, crop)) {
         const auto& m = m_buildings.materials();
         log(p, "colony ship %u: loading, aboard wood %u tools %u bricks %u food %u, holds %zu", ship->id,
             ship->load(m.wood) / kTon, ship->load(m.tools) / kTon, ship->load(m.bricks) / kTon,

@@ -1892,7 +1892,7 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     // Open1602: an improved computer whose people want a good none of its islands grows the crop
     // for asks for the colony at every look of its home city, once the gold for it is saved
     // (colony_savings); the orders asked only at their steps, hours apart.
-    if (&c == home_city(p) && colony_savings(p) != 0 && player(p).money >= colony_money(p) &&
+    if (&c == home_city(p) && colony_savings(p) != 0 && player(p).money >= planned_money(p) &&
         want_colony(p, 3, false, false)) {
         return;
     }
@@ -4093,12 +4093,12 @@ std::int64_t Engine::colony_savings(AiPlayer& p) {
     }
     // So too while its ship goes home to load: the gold fell from 3600 to 130 in those minutes.
     if (p.settle.active || p.settle.ship != 0) {
-        return colony_money(p);
+        return planned_money(p);
     }
     // G4b: an improved rival from when the colony is planned (colony_plan); its ship is kept. The
     // aggressor too while it saves for a room colony (room_saving).
     if (rivals() && !p.pirates) {
-        return p.settle.plan_crop != 0 || room_saving(p) ? colony_money(p) : 0;
+        return p.settle.plan_crop != 0 || room_saving(p) ? planned_money(p) : 0;
     }
     // Only with a ship to sail: without one the gold lay idle (update_fleet_target orders one).
     return colony_crop_missing(p) && colony_ship_candidate(p) != 0 ? colony_money(p) : 0;
@@ -4986,6 +4986,11 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
     }
     const std::optional<std::int64_t> afford = luxury_budget(p, net_income(p), player(p).money);
     if (!afford) {
+        return false;
+    }
+    // The gold set aside for an ore outpost: two plantations of another colony took it while the ship
+    // sailed, and the Kontor could not be paid.
+    if (p.settle.plan_crop == ware::kOre && ore_outpost_due(p)) {
         return false;
     }
     const std::int64_t budget = *afford;

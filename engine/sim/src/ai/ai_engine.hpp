@@ -1229,6 +1229,12 @@ private:
     /// The timber outpost's gold, materials and running costs: its Kontor and kTimberForesters.
     [[nodiscard]] TimberBill timber_bill() const;
     [[nodiscard]] Commitment timber_commitment() const;
+    /// The Industrialist's next colony only replaces the ore of its capital's toolsmith (needs_ore_colony).
+    [[nodiscard]] bool ore_outpost_due(const AiPlayer& p) const;
+    /// The least such an outpost takes: Kontor, market and mine. The home city's goods count no gold.
+    [[nodiscard]] Commitment ore_outpost_commitment() const;
+    /// The gold kept for the planned colony: an ore outpost's own bill, else colony_money.
+    [[nodiscard]] std::int64_t planned_money(const AiPlayer& p) const;
     /// Whether the timber outpost's ship reaches the island within kTimberSailSeconds of the home city.
     [[nodiscard]] bool timber_near(AiPlayer& p, std::uint16_t island);
     /// The home city builds no further forester: its timber outpost keeps it in wood.
