@@ -5820,7 +5820,9 @@ TEST_CASE("ai military: the Industrialist's small party waits for the ship that 
     };
     CHECK(!ordered(who::kIndustrialist, 5, 6));
     CHECK(!ordered(who::kIndustrialist, sim::ai::kMissionLanding, 6));
-    CHECK(ordered(who::kIndustrialist, 4, 6));  // nobody comes, nor is a ship free to fetch it
+    CHECK(!ordered(who::kIndustrialist, 4, 6));  // outnumbered even when nobody can come yet
+    CHECK(!ordered(who::kIndustrialist, 5, 4));  // wait for the extra margin when a ship is coming
+    CHECK(ordered(who::kIndustrialist, 4, 4));
     CHECK(ordered(who::kIndustrialist, 5, 2));  // enough of them
     CHECK(ordered(who::kSettler, 5, 6));
     // Those ashore count for the party that joins them.
@@ -5975,7 +5977,7 @@ TEST_CASE("ai military: the Industrialist's troops wait while its warships defen
     CHECK(mission(who::kSettler, true) != 6);
 }
 
-TEST_CASE("ai military: the Industrialist's outnumbered party is taken home, others fight on") {
+TEST_CASE("ai military: the Industrialist's outnumbered party holds even without a reinforcement ship") {
     struct Setup {
         std::int32_t party = 4;
         std::int32_t defenders = 6;
@@ -6007,7 +6009,7 @@ TEST_CASE("ai military: the Industrialist's outnumbered party is taken home, oth
         Look out;
         out.ordered = b.engine->attack_orders_for(b.p, 1, {kHuman});
         if (!out.ordered) {
-            b.engine->attack_orders_for(b.p, 1, {kHuman});  // the ship is on its way: all of them stop
+            b.engine->attack_orders_for(b.p, 1, {kHuman});  // still holds on the next visit
         }
         out.fetched = set.ship_x != 0 && b.note(ship).mission == sim::ai::kMissionFetch;
         for (const sim::Soldier& s : b.a.world.soldiers()) {
@@ -6015,27 +6017,25 @@ TEST_CASE("ai military: the Industrialist's outnumbered party is taken home, oth
         }
         return out;
     };
-    const Look home = look(who::kIndustrialist, {});
-    CHECK(!home.ordered);
-    CHECK(home.fetched);
-    CHECK(home.razing == 0);                                   // the one that still fired at the market boards too
-    CHECK(look(who::kIndustrialist, {.ship_x = 57}).fetched);  // the ship still off the beach
-    CHECK(!look(who::kIndustrialist, {.defenders = 4}).fetched);
-    CHECK(!look(who::kIndustrialist, {.home = 6}).fetched);  // those at home can turn it
-    CHECK(!look(who::kIndustrialist, {.tower = true}).fetched);
-    CHECK(look(who::kIndustrialist, {.ship_x = 0}).ordered);  // nobody can fetch it: it fights on
+    for (const Setup set : {Setup{}, Setup{.ship_x = 57}, Setup{.home = 6}, Setup{.tower = true}, Setup{.ship_x = 0}}) {
+        const Look held = look(who::kIndustrialist, set);
+        CHECK(!held.ordered);
+        CHECK(!held.fetched);
+        CHECK(held.razing == 0);
+    }
+    CHECK(look(who::kIndustrialist, {.party = 8}).ordered);
     const Look other = look(who::kSettler, {});
     CHECK(other.ordered);
     CHECK(!other.fetched);
 }
 
-TEST_CASE("ai military: the Industrialist's outnumbered party boards the ship and gets off at home") {
+TEST_CASE("ai military: the Industrialist's party boards the ship and gets off at home after a peace offer") {
     WarBoard b(who::kIndustrialist);
     const std::uint32_t ship = b.ship(kComputer, 57, 30);
     b.soldiers(kComputer, 1, 1, 20, 4);
     b.soldiers(kHuman, 1, 26, 26, 6);
-    b.start();
-    b.p.strategy.war_target = kHuman;
+    b.start(sim::Treaty::Offered);
+    b.p.strategy.war_target = sim::kNoPlayer;
     // Until all four stand on its own island: the simulation's own computer player may board them again.
     std::ptrdiff_t aboard = 0;
     std::ptrdiff_t home = 0;

@@ -2362,10 +2362,8 @@ private:
     /// more) while `c` is of its target.
     void arm_for_storm(AiPlayer& a, const City& c, std::size_t lacking);
     void peacetime_orders(AiPlayer& a, std::uint16_t island);
-    /// Industrialist: whether a ship brings more soldiers to its party on `island`, and whether that
-    /// party is outnumbered with none to come, or already being fetched.
+    /// Industrialist: whether a ship brings more soldiers to its party on `island`.
     [[nodiscard]] bool reinforced(const AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
-    [[nodiscard]] bool beaten(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies);
     /// Industrialist: whether its `party` ashore, half of it cannoneers or more, stands for an enemy
     /// soldier walking towards its range.
     [[nodiscard]] bool awaits_defenders(std::uint16_t island, const std::vector<std::uint32_t>& party,

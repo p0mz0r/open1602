@@ -4689,7 +4689,12 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     };
     const bool no_war = std::ranges::none_of(enemies, razes);
     const bool landed = industrialist(a) && !home_island;
+    const bool fighting = landed && std::ranges::any_of(enemies, [&](PlayerId e) {
+                              return m_world.diplomacy().relation(a.player, e).peace == Treaty::None;
+                          });
     const bool boards = landed && fetches(a, island);  // those at a building go to the ship too
+    // A depleted landing holds even when no ship can bring more soldiers yet.
+    const bool hold = fighting && !boards && soldiers_on_island(a.player, island) < island_threat(a, island);
     // Open1602: a soldier whose target is a building no longer standing (a tree felled, a house
     // wrecked) stands idle with it, as a player sees: it gets the next order too. Trace trW: the
     // party that cut a forest ring under a tower's fire waited on felled trees while two of seven
@@ -4706,6 +4711,12 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
     std::vector<std::uint32_t> stale_ids;  // those with such a target
     for (const Soldier& s : m_world.soldiers()) {
         if (s.owner == a.player && s.island == island && !s.away()) {
+            if (hold) {
+                if (!s.target.empty() && s.target.kind != Target::Kind::Ship) {
+                    stale_ids.push_back(s.id);
+                }
+                continue;
+            }
             if (s.target.empty() || s.target.kind == Target::Kind::Position || s.target.kind == Target::Kind::Spot) {
                 mine.push_back(s.id);
             } else if (gone(s.target)) {
@@ -4728,32 +4739,27 @@ bool Engine::attack_orders(AiPlayer& a, std::uint16_t island, const std::vector<
             }
         }
         if (!stop.soldiers.empty()) {
-            log(a, "stops %zu soldiers on island %u whose target no longer stands: no order for them",
+            log(a,
+                hold ? "holds %zu soldiers on island %u for reinforcements"
+                     : "stops %zu soldiers on island %u whose target no longer stands: no order for them",
                 stop.soldiers.size(), island);
             execute(stop);
         }
     };
+    if (hold) {
+        stop_rest();
+        return false;
+    }
     if (mine.empty()) {
         return false;
     }
     if (landed) {
         // docs/industrialist/playbook.md: its war over, the party goes home while the peace waits for
         // the other's hand; in the war it stands while defenders come to its cannons.
-        if (std::ranges::none_of(
-                enemies, [&](PlayerId e) { return m_world.diplomacy().relation(a.player, e).peace == Treaty::None; })) {
+        if (!fighting || boards) {
             fetch_stranded(a, island, mine);
             stop_rest();
             return false;
-        }
-        // The same playbook, landing: "wait and reinforce if depleted". Outnumbered ashore, with no ship
-        // bringing more and too few at home to turn it, the party waits for a ship that takes it home;
-        // without such a ship it fights on.
-        if (beaten(a, island, enemies)) {
-            fetch_stranded(a, island, mine);
-            if (fetches(a, island)) {
-                stop_rest();
-                return false;
-            }
         }
         if ((now_ms() - a.strategy.war_since_ms) % (2 * kHoldFireMs) < kHoldFireMs &&
             awaits_defenders(island, mine, enemies)) {
@@ -5097,23 +5103,6 @@ bool Engine::fetches(const AiPlayer& a, std::uint16_t island) const {
     });
 }
 
-bool Engine::beaten(AiPlayer& a, std::uint16_t island, const std::vector<PlayerId>& enemies) {
-    // A party ashore that the enemy soldiers on the island outnumber, unless a ship brings more or
-    // those waiting at home would make it strong enough to land on (attack_ok). One a ship already
-    // fetches stays so: it does not go back to the attack while others board.
-    if (fetches(a, island)) {
-        return true;
-    }
-    const std::uint32_t ashore = soldiers_on_island(a.player, island);
-    const std::uint32_t threat = island_threat(a, island);
-    if (threat <= ashore || reinforced(a, island, enemies)) {
-        return false;
-    }
-    const City* home = home_city(a);
-    const std::size_t reserve = home != nullptr ? soldiers_near(a.player, *home, 8, 16).size() : 0;
-    return reserve < 4 || !raid_strong(ashore + reserve, threat);
-}
-
 void Engine::exposed_services(const AiPlayer& a, const City& c,
                               std::vector<std::pair<std::int32_t, std::int32_t>>& goals) const {
     const WorldIsland& isl = island_of(c.island);
@@ -5205,10 +5194,7 @@ void Engine::fetch_stranded(AiPlayer& a, std::uint16_t island, const std::vector
                                                    2 * static_cast<std::int32_t>(water->y) + 1))) {
         return;
     }
-    log(a, "ship %u fetches %zu soldiers from island %u: %s", best->id, soldiers.size(), island,
-        industrialist(a) && island_threat(a, island) > soldiers_on_island(a.player, island)
-            ? "the defenders outnumber them"
-            : "nothing hostile there they can walk to");
+    log(a, "ship %u fetches %zu stranded soldiers from island %u", best->id, soldiers.size(), island);
     ship_send(a, *best, *water, kMissionFetch, island);
 }
 
