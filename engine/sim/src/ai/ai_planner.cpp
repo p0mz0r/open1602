@@ -233,14 +233,9 @@ std::uint32_t Engine::tool_stock(const AiPlayer& p, const City& c, const CityPla
     return rivals() && !p.pirates ? tool_floor(tools, r.slots[kSlotHouses].count) : tools;
 }
 
-namespace {
-
-/// How much a city that wants `target` of a ware buys: a quarter more.
-std::uint32_t buy_limit(std::uint32_t target) {
+std::uint32_t Engine::buy_limit(std::uint32_t target) noexcept {
     return target + target / 4;
 }
-
-}  // namespace
 
 void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudget& budget) {
     const auto& materials = budget.forecast;
@@ -319,7 +314,17 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
         const auto recent = c.ledger.totals(m.tools, GoodsLedger::kQuarterMinutes);
         return recent.of(GoodsFlow::Produced) >= recent.out() + (materials.tools - stock);
     };
-    if (!smith_covers_gap()) {
+    // A colony without people waits for the own ship that brings enough. It goes on bidding while
+    // that ship is still empty and the tools for the next building are missing.
+    const auto ship_covers_gap = [&] {
+        if (!industrialist(p) || population(c) != 0) {
+            return false;
+        }
+        const Inbound in = inbound(p, c, m.tools);
+        const std::uint64_t stock = c.available(m.tools);
+        return in.total != 0 && stock + in.total >= materials.tools && stock + in.aboard >= urgent_tools;
+    };
+    if (!smith_covers_gap() && !ship_covers_gap()) {
         material(m.tools, materials.tools, urgent_tools);
     }
     material(m.wood, std::max(wood, materials.wood), budget.keep.wood);
@@ -532,6 +537,10 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
         if (w == m.tools && industrialist(p)) {
             const auto stock = c.available(w);
             if (stock <= keep || c.ledger.totals(w, GoodsLedger::kMinutes).of(GoodsFlow::Produced) == 0) {
+                return;
+            }
+            keep += tools_for_colonies(p, c);
+            if (stock <= keep) {
                 return;
             }
             // A ship already bound here has first claim on the surplus.

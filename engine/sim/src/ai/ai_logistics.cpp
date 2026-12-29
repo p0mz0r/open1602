@@ -960,6 +960,77 @@ bool Engine::awaits_first_farm(const AiPlayer& p, const City& c) const {
            std::ranges::none_of(kFieldSlots, [&](std::uint8_t slot) { return plan->slots[slot].count != 0; });
 }
 
+Engine::Inbound Engine::inbound(const AiPlayer& p, const City& to, std::uint8_t w) {
+    const Target at = Target::city_of(to.island, to.index);
+    Inbound in;
+    for (const Ship* s : own_ships(p)) {
+        const TradeRoute& route = s->route;
+        if (!route.active || s->held || s->sinking) {
+            continue;
+        }
+        bool brings = false;
+        std::uint32_t loads = 0;
+        for (std::size_t i = 0; i < route.stops.size(); ++i) {
+            const RouteStop& stop = route.stops[i];
+            const bool passed = route.one_way && i < route.current;
+            std::uint32_t amount = 0;
+            for (const RouteEntry& e : stop.entries) {
+                brings = brings || (e.ware == w && e.unload && stop.target == at && !passed);
+                amount += e.ware == w && !e.unload ? e.amount : 0U;
+            }
+            loads += still_loads(amount, s->load(w), passed);
+        }
+        if (brings) {
+            in.aboard += s->load(w);
+            in.total += s->load(w) + loads;
+        }
+    }
+    return in;
+}
+
+std::uint32_t Engine::colony_tools_short(const AiPlayer& p, const City& c) {
+    if (!industrialist(p) || is_home(p, c) || population(c) != 0 || !c.warehouse_x) {
+        return 0;
+    }
+    const auto plan =
+        std::ranges::find_if(p.plans, [&](const CityPlan& r) { return r.island == c.island && r.city == c.index; });
+    if (plan == p.plans.end() || plan->stage != stage::kColony || plan->slots[kSlotToolsmith].count != 0) {
+        return 0;
+    }
+    const std::uint32_t target = tool_stock(p, c, *plan);
+    const auto tools = m_buildings.materials().tools;
+    const std::uint32_t have = c.available(tools) + inbound(p, c, tools).total;
+    return have < target ? buy_limit(target) - have : 0U;
+}
+
+std::uint32_t Engine::tools_for_colonies(const AiPlayer& p, const City& from) {
+    // What a colony lacks is worth more than its sale: the colony buys it back from the free trader
+    // at a higher price. Only while a ship can bring it, and not for good: a colony no run has filled
+    // up for a quarter of an hour, with every ship busy elsewhere, holds no more gold back.
+    const auto tools = m_buildings.materials().tools;
+    std::uint32_t held = 0;
+    for (const City* c : view(p).own_cities()) {
+        const std::uint32_t lacks = c->island != from.island ? colony_tools_short(p, *c) : 0U;
+        if (lacks == 0) {
+            continue;
+        }
+        const auto minutes = c->ledger.last_minutes(tools);
+        const auto plan = std::ranges::find_if(
+            p.plans, [&](const CityPlan& r) { return r.island == c->island && r.city == c->index; });
+        const std::uint32_t target = tool_stock(p, *c, *plan);
+        if (minutes.size() >= GoodsLedger::kQuarterMinutes &&
+            std::all_of(minutes.end() - std::ptrdiff_t{GoodsLedger::kQuarterMinutes}, minutes.end(),
+                        [&](const GoodsLedger::Sample& m) { return m.stock < target; })) {
+            continue;
+        }
+        const auto reaches = [&](const Ship* s) {
+            return !s->held && !s->sinking && port_safe(p, *s, city_point(from)) && port_safe(p, *s, city_point(*c));
+        };
+        held += std::ranges::any_of(own_ships(p), reaches) ? lacks : 0U;
+    }
+    return held;
+}
+
 std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, std::uint8_t w, std::uint32_t* pickup,
                                                  const Ship* ship, const City* previous, std::uint32_t min_run,
                                                  std::int64_t committed) {
@@ -973,8 +1044,10 @@ std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, st
         // else the partner whose price, raised by the hours at sea, is lowest: ten minutes away
         // count as the price twice.
         const auto at = city_point(to);
-        // A colony without a farm yet gets its first materials from own cities only.
-        const bool starter = pickup && (w == m.tools || w == m.bricks || w == m.wood) && awaits_first_farm(p, to);
+        // A colony without a farm yet gets its first materials from own cities only, and the
+        // Industrialist's colony without people its tools.
+        const bool starter = pickup && (((w == m.tools || w == m.bricks || w == m.wood) && awaits_first_farm(p, to)) ||
+                                        (w == m.tools && colony_tools_short(p, to) != 0));
         // Compare both legs once a ship is assigned. A second pickup starts at the first port.
         const auto via = [&](const City& source, std::uint32_t available) {
             const auto port = city_point(source);
@@ -1544,12 +1617,15 @@ std::vector<RouteEntry> Engine::colony_freight(AiPlayer& p, const Ship& s, const
     const auto& m = m_buildings.materials();
     const auto routed = routed_wares(p, s.id, colony);
     for (const std::uint8_t w : {m.bricks, m.wood, m.tools}) {
-        if (colony.stock(w) >= kMinSupplyRun || std::ranges::count(routed, w) != 0) {
+        // The Industrialist's colony gets the tools it lacks from a small surplus too.
+        const auto lacks = w == m.tools ? colony_tools_short(p, colony) : 0U;
+        if ((lacks == 0 && colony.stock(w) >= kMinSupplyRun) || std::ranges::count(routed, w) != 0) {
             continue;
         }
-        const auto spare = city_spare(p, from, w, kMaterialReserve, kMinSupplyRun);
-        const auto free = spare != 0 ? unbooked(p, from, w, spare, kMinSupplyRun) : 0U;
-        const auto amount = std::min({free, 2 * kMinSupplyRun, colony.free_space(w)});
+        const auto least = lacks != 0 ? kEmergencyRun : kMinSupplyRun;
+        const auto spare = city_spare(p, from, w, kMaterialReserve, least);
+        const auto free = spare != 0 ? unbooked(p, from, w, spare, least) : 0U;
+        const auto amount = std::min({free, lacks != 0 ? lacks : 2 * kMinSupplyRun, colony.free_space(w)});
         if (amount >= kTon) {
             out.push_back(RouteEntry{w, false, amount});
         }
@@ -2055,6 +2131,9 @@ City* Engine::supply_destination(AiPlayer& p, City& home, std::span<const City* 
         }
         // A colony without people gets a run only for its first farm; ships that fetch what the farm
         // makes bring the rest (colony_freight). Landed without bricks, one built nothing for an hour.
+        // The Industrialist's also gets tools an own city has over, after all that runs out within
+        // kHomeFirstMinutes: an idle ship lay off the capital while that sold its tools and the
+        // colony bought some from the free trader.
         std::uint64_t need = kNoUrgency;
         if (population(c) != 0) {
             need = supply_need(p, c);
@@ -2062,6 +2141,11 @@ City* Engine::supply_destination(AiPlayer& p, City& home, std::span<const City* 
             std::uint32_t pickup = 0;
             if (std::ranges::count(routed_wares(p, 0, c), bricks) == 0 && supply_source(p, c, bricks, &pickup)) {
                 need = 0;
+            }
+        } else if (colony_tools_short(p, c) != 0) {
+            std::uint32_t pickup = 0;
+            if (supply_source(p, c, m_buildings.materials().tools, &pickup)) {
+                need = first;
             }
         }
         if (need < best_need) {
@@ -2099,6 +2183,10 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
     if (starter) {
         wares = {materials.bricks, materials.tools, materials.wood};
     }
+    const std::uint32_t tools_short = starter ? 0U : colony_tools_short(p, home);
+    if (tools_short != 0) {
+        wares = {materials.tools};
+    }
     // Wares other supply ships already bring, and the trade cart on the home island.
     const std::vector<std::uint8_t> routed = routed_wares(p, s.id, home);
     const bool own_home = &home == home_city(p);
@@ -2128,7 +2216,7 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                 if (on_way != 0 || (w != materials.bricks && supply_urgency(home, w, target) == kNoUrgency)) {
                     continue;
                 }
-            } else if (!own_home && run_urgency(p, home, w, target) == kNoUrgency) {
+            } else if (!own_home && tools_short == 0 && run_urgency(p, home, w, target) == kNoUrgency) {
                 continue;  // another city gets only what runs out there or holds its rise
             }
             std::uint32_t pickup = 0;
@@ -2153,7 +2241,9 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                     keep = std::max<std::uint32_t>(
                         keep, static_cast<std::uint32_t>(std::min<std::uint64_t>(eaten, home.capacity / 2)));
                 }
-                if (home.stock(w) >= keep || on_way >= supply_ships_for(p, home, w, need_src, seconds)) {
+                if (tools_short != 0) {
+                    keep = home.stock(w) + tools_short;
+                } else if (home.stock(w) >= keep || on_way >= supply_ships_for(p, home, w, need_src, seconds)) {
                     continue;
                 }
             }
@@ -2178,6 +2268,8 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                 }
                 if (starter) {
                     amount = std::min(amount, 2 * kMinSupplyRun);
+                } else if (tools_short != 0) {
+                    amount = std::min(amount, tools_short);
                 }
                 amount = std::min({amount, pickup, (empty - taken) * kHoldCapacity, home.free_space(w)});
                 if (amount < kTon) {

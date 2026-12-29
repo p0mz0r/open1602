@@ -1232,8 +1232,10 @@ struct SupplyTest {
     static bool rise_food_behind(const Engine& engine, const AiPlayer& p, const City& c) {
         return engine.rise_food_behind(p, c);
     }
-    static void buy_settings(Engine& engine, AiPlayer& p, City& c, CityPlan& r, std::uint32_t materials = 0) {
+    static void buy_settings(Engine& engine, AiPlayer& p, City& c, CityPlan& r, std::uint32_t materials = 0,
+                             std::uint32_t next_tools = 0) {
         Engine::MaterialBudget budget;
+        budget.keep.tools = next_tools;
         budget.forecast.tools = budget.forecast.bricks = materials;
         engine.buy_settings(p, c, r, budget);
     }
@@ -7593,6 +7595,162 @@ TEST_CASE("ai: the diagnosis of waiting cargo leaves the game as it is") {
         sum = sum * 31 + static_cast<std::uint8_t>(byte);
     }
     std::printf("cargo diagnosis state=%016llx\n", static_cast<unsigned long long>(sum));
+}
+
+namespace {
+
+/// The home city in the west makes tools; the colony in the south has nobody and no toolsmith.
+struct ToolColony : ReliefGame {
+    std::uint8_t tools = buildings.materials().tools;
+
+    explicit ToolColony(std::uint8_t character) : ReliefGame(character, 100, 0) {
+        buildings.by_id(kKontor)->max_wares = 8;
+        buildings.by_id(kKontor)->max_wares2 = 8;
+        world.player(kComputer)->set_unlocked(assets::infra::kLevel2C, true);
+        auto& plan = p.plans.emplace_back();
+        plan.island = south;
+        plan.stage = sim::ai::stage::kColony;
+        p.present[sim::ai::kSlotToolsmith] = true;
+        for (const auto island : {std::uint16_t{1}, west, south}) {
+            for (const auto w : {tools, buildings.materials().wood, buildings.materials().bricks}) {
+                at(island).ensure_ware(w);
+                at(island).goods[w] = (w == tools ? 0U : 20U) * sim::ai::kTon;
+            }
+        }
+        at(west).goods[assets::ware::kFood] = 90 * sim::ai::kTon;
+        at(west).goods[tools] = 60 * sim::ai::kTon;
+        at(west).ledger.add(tools, sim::GoodsFlow::Produced, 12 * sim::ai::kTon);
+        at(west).ledger.close_minute(at(west).goods);
+        for (auto& ship : world.ships()) {
+            ship.health = figures.get(kShipFigure)->ship.max_health;
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: an Industrialist's colony without people gets tools an own city has over") {
+    using namespace sim::ai;
+    ToolColony g(character::kIndustrialist);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    auto& home = g.at(g.west);
+    auto& colony = g.at(g.south);
+    const auto to_colony = [&] { return engine.supply_destination(g.p, home) == &colony; };
+    CHECK(to_colony());
+    colony.goods[g.tools] = 9 * kTon;
+    CHECK(to_colony());
+    colony.goods[g.tools] = 10 * kTon;
+    CHECK(!to_colony());  // what it would bid for is in store
+    colony.goods[g.tools] = 0;
+    home.goods[g.tools] = 22 * kTon;
+    CHECK(!to_colony());  // the home city keeps its 20 t
+    home.goods[g.tools] = 30 * kTon;
+    CHECK(to_colony());
+    home.goods[g.buildings.food_ware()] = 0;
+    g.at(1).goods[g.buildings.food_ware()] = 85 * kTon;
+    CHECK(!to_colony());  // people run out of food
+    home.goods[g.buildings.food_ware()] = 90 * kTon;
+    auto& plan = g.p.plans.front();
+    plan.stage = stage::kTimber;
+    CHECK(!to_colony());
+    plan.stage = stage::kColony;
+    plan.slots[kSlotToolsmith].count = 1;
+    CHECK(!to_colony());
+    plan.slots[kSlotToolsmith].count = 0;
+    g.p.strategy.character = character::kSettler;
+    CHECK(!to_colony());
+    g.p.strategy.character = character::kIndustrialist;
+    auto& ship = g.world.ships().front();
+    REQUIRE(engine.home_supply_route(g.p, ship, colony));
+    CHECK(ship.route.stops[0].target == sim::Target::city_of(g.west, 0));
+    CHECK(ship.route.stops[0].entries[1].ware == g.tools);
+    CHECK(ship.route.stops[0].entries[1].amount == 10 * kTon);
+    CHECK(ship.route.stops[0].entries[2].ware == 0);
+    CHECK(ship.route.stops[1].target == sim::Target::city_of(g.south, 0));
+    ship.route.active = false;
+    home.goods[g.tools] = 60 * kTon;
+    REQUIRE(engine.home_supply_route(g.p, ship, colony));
+    CHECK(ship.route.stops[0].entries[1].amount == 12 * kTon + kTon / 2);  // no more than it would bid for
+    CHECK(!to_colony());                                                   // under way: no second one
+}
+
+TEST_CASE("ai: an Industrialist keeps a colony's tools from sale while a ship can bring them") {
+    using namespace sim::ai;
+    // What the home city keeps of 60 t, in 1/32 t.
+    const auto keeps = [](std::uint8_t who, std::uint32_t held, bool closed, unsigned short_minutes, bool booked) {
+        ToolColony g(who);
+        if (closed) {
+            g.add_ship(kComputer, 88, 40).cannons = 6;  // what the enemy's cannons are judged by
+            for (auto& ship : g.world.ships()) {
+                ship.health = g.figures.get(kShipFigure)->ship.max_health;
+            }
+            g.enemies_off_capital(2);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& colony = g.at(g.south);
+        colony.goods[g.tools] = held * kTon;
+        colony.ledger.add(g.tools, sim::GoodsFlow::Bought, kTon);
+        for (unsigned i = 0; i < short_minutes; ++i) {
+            colony.ledger.close_minute(colony.goods);
+        }
+        if (booked) {
+            REQUIRE(engine.home_supply_route(g.p, g.world.ships().front(), colony));
+        }
+        SupplyTest::sell_tools(engine, g.p, g.at(g.west), 0);
+        const auto* trade = g.at(g.west).trade_of(g.tools);
+        return trade != nullptr && trade->sell ? trade->keep : 0U;
+    };
+    const auto usual = keeps(character::kSettler, 0, false, 0, false);
+    REQUIRE(usual != 0);
+    constexpr auto lacks = 12 * kTon + kTon / 2;
+    CHECK(keeps(character::kIndustrialist, 0, false, 0, false) == usual + lacks);
+    CHECK(keeps(character::kIndustrialist, 0, false, 0, true) == usual + lacks);  // booked: counted once
+    CHECK(keeps(character::kIndustrialist, 10, false, 0, false) == usual);        // it lacks none
+    CHECK(keeps(character::kIndustrialist, 0, true, 0, false) == usual);          // no ship gets there
+    CHECK(keeps(character::kIndustrialist, 0, false, 14, false) == usual + lacks);
+    CHECK(keeps(character::kIndustrialist, 0, false, 15, false) == usual);  // no ship has come for it
+}
+
+TEST_CASE("ai: an Industrialist's colony buys no tools while an own ship brings enough") {
+    using namespace sim::ai;
+    ToolColony g(character::kIndustrialist);
+    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    g.enlarge();
+    State state;
+    Engine engine(s, state);
+    auto& colony = g.at(g.south);
+    const auto buys = [&](std::uint32_t next = 0) {  // the tools the next building takes
+        SupplyTest::buy_settings(engine, g.p, colony, g.p.plans.front(), 10 * kTon, next);
+        const auto* trade = colony.trade_of(g.tools);
+        return trade != nullptr && trade->buy;
+    };
+    colony.goods[g.tools] = 5 * kTon;
+    CHECK(buys());
+    auto& ship = g.world.ships().front();
+    REQUIRE(engine.home_supply_route(g.p, ship, colony));
+    CHECK(!buys());
+    CHECK(!buys(5 * kTon));
+    CHECK(buys(6 * kTon));  // the next building waits, and the ship has not loaded yet
+    colony.goods[g.tools] = 0;
+    ship.route.stops[0].entries[1].amount = 12 * kTon;
+    ship.cargo[0] = {g.tools, 12 * kTon};
+    CHECK(!buys(6 * kTon));
+    ship.cargo[0].amount = 4 * kTon;
+    ship.route.current = 1;
+    CHECK(buys());  // a partial load does not cover it
+    ship.cargo[0].amount = 12 * kTon;
+    CHECK(!buys());
+    ship.route.active = false;  // it turned from a danger
+    CHECK(buys());
+    ship.route.active = true;
+    g.p.strategy.character = character::kSettler;
+    CHECK(buys());
 }
 
 TEST_CASE("ai: an Industrialist's urgent cloth sails direct, and an empty ship brings none") {

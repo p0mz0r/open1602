@@ -2012,6 +2012,19 @@ private:
     /// Improved computers: whether `c` is a colony without people, without a farm yet and without the
     /// bricks for one (kStarterRun). A supply ship brings it some, from own cities only.
     [[nodiscard]] bool awaits_first_farm(const AiPlayer& p, const City& c) const;
+    /// What own ships under way bring a city of a ware: `total` with what they still load.
+    struct Inbound {
+        std::uint32_t aboard = 0;
+        std::uint32_t total = 0;
+    };
+    [[nodiscard]] Inbound inbound(const AiPlayer& p, const City& to, std::uint8_t ware);
+    /// The Industrialist's colony without people and without a toolsmith: the tools it would bid for
+    /// (buy_settings), less what own ships bring. Ships fetch them from own cities only.
+    [[nodiscard]] std::uint32_t colony_tools_short(const AiPlayer& p, const City& c);
+    /// The tools `from` keeps from sale for such colonies a ship can reach.
+    [[nodiscard]] std::uint32_t tools_for_colonies(const AiPlayer& p, const City& from);
+    /// How much a city that wants `target` of a ware buys: a quarter more.
+    [[nodiscard]] static std::uint32_t buy_limit(std::uint32_t target) noexcept;
     /// Improved computers: whether `c` holds less of tools `ware` than a full supply run brings.
     [[nodiscard]] bool tools_critical(const City& c, std::uint8_t ware) const;
     /// Improved computers: how soon a city runs out of a ware a supply ship brings, the lower the
