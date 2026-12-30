@@ -2702,14 +2702,15 @@ private:
     /// still open the search's slot another site. Its last search before it is given up may take them.
     [[nodiscard]] bool keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1,
                                           std::int32_t y1);
-    /// Whether a search of p.search's slot that finds nothing is followed by another, with new roads.
+    /// Whether the search's slot gets another search, with more roads, should this one find nothing.
     [[nodiscard]] bool searches_again(AiPlayer& p);
-    /// The score of a house, workshop or farm site: nothing where keeps_for_services() holds, and the
-    /// least of all on reserved ground otherwise, or where a farm's `reach` takes it for its fields.
+    /// The score of a house, workshop or farm site: nothing where keeps_for_services() holds, also for
+    /// the ground a farm's `reach` takes for its fields, and the least of all on reserved ground otherwise.
     [[nodiscard]] std::int32_t spare_service_land(AiPlayer& p, std::int32_t score, std::int32_t x0, std::int32_t y0,
                                                   std::int32_t x1, std::int32_t y1, std::int32_t reach = 0);
-    /// Whether a house at (x, y) would shut itself, a house beside it or a free lot beside it off
-    /// from every tile people walk on: the middle of a block of 3 x 3 lots keeps one side open.
+    /// Whether a house (or a workshop of its size) at (x, y) would shut itself, a house beside it or a
+    /// free lot beside it off from every tile people walk on: the middle of a block of 3 x 3 lots
+    /// keeps one side open.
     [[nodiscard]] bool shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const;
     /// Whether house `h` does without service `bit`: another building in reach stands in for it (a
     /// church for a chapel, a college for a school), or fires are disabled.

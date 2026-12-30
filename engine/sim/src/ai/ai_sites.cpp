@@ -956,7 +956,9 @@ std::int32_t Engine::spare_service_land(AiPlayer& p, std::int32_t score, std::in
     if (score <= 0 || !on_service_land(p, x0 - reach, y0 - reach, x1 + reach, y1 + reach)) {
         return score;
     }
-    return keeps_for_services(p, x0, y0, x1, y1) ? 0 : 1;
+    // A farm that moves has this one search and is pulled down without a site: its fields may reach in.
+    const std::int32_t kept = p.search.move_x >= 0 ? 0 : reach;
+    return keeps_for_services(p, x0 - kept, y0 - kept, x1 + kept, y1 + kept) ? 0 : 1;
 }
 
 bool Engine::shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const {
@@ -1290,9 +1292,9 @@ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
     }
     const std::uint8_t raw = b->raw_ware;
     const TownZone* zone = !classic() && town_zone(p).valid ? &town_zone(p) : nullptr;
-    const std::vector<ServiceArea>& plots = service_areas(p);
-    const bool last_search =
-        !plots.empty() && !keeps_for_services(p, plots[0].x0, plots[0].y0, plots[0].x1, plots[0].y1);
+    const bool more_searches = searches_again(p);
+    const bool last_search = !more_searches && !service_areas(p).empty();
+    const bool open_blocks = plans_districts(p) && b->size_x == 2 && b->size_y == 2;  // the size of a lot
     for (std::int32_t visited = 1;; ++visited) {
         if (s.segment >= static_cast<std::int32_t>(p.segments.size())) {
             return true;
@@ -1349,6 +1351,10 @@ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
                 score = any_site(score);
             }
             score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1);
+            // Nor the opening of a block, which would shut in the house in its middle.
+            if (score > 0 && open_blocks && shuts_in(p, c.x0, c.y0)) {
+                score = more_searches ? 0 : 1;
+            }
             tally_site(p, acc.road, acc.market, score);
             if (acc.market && acc.road && score > s.best) {
                 s.best = score;
@@ -2094,6 +2100,8 @@ bool Engine::search_public(AiPlayer& p) {
     };
     const assets::ServiceBits bit = service_of(*b);
     const TownZone* zone = industrialist(p) && town_zone(p).valid ? &town_zone(p) : nullptr;
+    const ComputerSlot* def = computer_slot(slots(), s.slot);
+    const std::int32_t least = def != nullptr ? def->min_houses : 0;
     const auto consider = [&](const Site& c, bool reserved) {
         std::int32_t count = 0;
         std::int32_t reached = 0;
@@ -2132,7 +2140,9 @@ bool Engine::search_public(AiPlayer& p) {
             // On a farm's ground only where it serves about twice as many houses as a site off it.
             score = std::max(1, score / 2);
         }
-        if (score > s.best) {
+        // Beside the roads only a place with enough houses counts, and it beats any the runs offered.
+        const bool enough = s.phase == 0 || count >= least;
+        if (enough && (score > s.best || (s.phase != 0 && s.extra < least))) {
             s.best = score;
             s.extra = count;
             s.best_x0 = c.x0;
@@ -2169,8 +2179,93 @@ bool Engine::search_public(AiPlayer& p) {
                 (void)(along ? fits(h, w) : fits(w, h));
             }
         }
+        // The runs offer only places with a whole side along one straight run. Before the Industrialist
+        // gives its church up, it takes one at a bend, a junction or a road's end too.
+        if (s.slot == kSlotKirche && s.extra < least && industrialist(p) && !searches_again(p)) {
+            s.phase = 1;
+            s.x = 0;
+            return false;
+        }
         return true;
     };
+    // Those places a few tiles per step, as search_mine_wide() walks its rows: `phase` is the next row
+    // + 1, `x` the next column. Only the land from which the building reaches a house without the service.
+    const auto beside_roads = [&] {
+        std::int32_t lacking = 0;
+        const std::int32_t reach = b->radius + static_cast<std::int32_t>(std::max(b->size_x, b->size_y));
+        const IslandMap& map = island_of(p.island).map;
+        std::int32_t left = static_cast<std::int32_t>(map.width());
+        std::int32_t top = static_cast<std::int32_t>(map.height());
+        std::int32_t right = -1;
+        std::int32_t bottom = -1;
+        for (const House& h : houses) {
+            if (h.island == p.island && h.city == p.city && (h.services & s.service) == 0) {
+                ++lacking;
+                left = std::min(left, h.x - reach);
+                top = std::min(top, h.y - reach);
+                right = std::max(right, h.x + 1 + b->radius);
+                bottom = std::max(bottom, h.y + 1 + b->radius);
+            }
+        }
+        if (lacking < least) {
+            return true;  // no place can reach enough
+        }
+        left = std::max(left, 0);
+        right = std::min(right, static_cast<std::int32_t>(map.width()) - 1);
+        bottom = std::min(bottom, static_cast<std::int32_t>(map.height()) - 1);
+        // A road reaches a building over its sides, never over a corner (kEntrySteps).
+        const auto road = [&](std::int32_t x, std::int32_t y) {
+            const Tile t = tile(p.island, x, y);
+            return t.valid() && t.city == p.city && (t.kind == kind::kRoad || t.kind == kind::kBridge);
+        };
+        const auto touches = [&](std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h) {
+            for (std::int32_t i = 0; i < w; ++i) {
+                if (road(x + i, y - 1) || road(x + i, y + h)) {
+                    return true;
+                }
+            }
+            for (std::int32_t i = 0; i < h; ++i) {
+                if (road(x - 1, y + i) || road(x + w, y + i)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::int32_t tries = 0;
+        const auto at = [&](std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h) {
+            if (touches(x, y, w, h)) {
+                ++tries;
+                if (can_place(p, *b, x, y, w, h)) {
+                    consider(Site{x, y, x + w - 1, y + h - 1}, false);
+                }
+            }
+        };
+        const auto w = static_cast<std::int32_t>(b->size_x);
+        const auto h = static_cast<std::int32_t>(b->size_y);
+        std::int32_t y = std::max(s.phase - 1, top);
+        std::int32_t x = std::max(s.x, left);
+        // A step tries kSearchPositions places at most and passes kSearchPositions tiles for each of them.
+        constexpr std::int32_t most_tiles = kSearchPositions * kSearchPositions;
+        for (std::int32_t tiles = 0; y <= bottom && tiles < most_tiles && tries < kSearchPositions; ++tiles) {
+            const Tile t = tile(p.island, x, y);
+            if (t.valid() && t.city == p.city && (t.kind == kind::kGround || t.kind == kind::kForest)) {
+                at(x, y, w, h);
+                if (w != h) {
+                    at(x, y, h, w);
+                }
+            }
+            if (++x > right) {
+                x = left;
+                ++y;
+            }
+        }
+        s.phase = y + 1;
+        s.x = x;
+        return y > bottom;
+    };
+    if (s.phase != 0) {
+        return beside_roads();
+    }
     for (std::int32_t visited = 1;; ++visited) {
         if (s.segment >= static_cast<std::int32_t>(p.segments.size())) {
             return finish();
