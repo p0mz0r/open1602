@@ -1143,9 +1143,13 @@ private:
     /// log; nullptr without one. Retaliation for a war `b` declared since its own last war, land for
     /// a crop it lacks, or land `b` holds on the capital's full island.
     [[nodiscard]] const char* war_motive(const AiPlayer& p, PlayerId b) const;
-    /// Whether `b` declared war on it since its last war, the war is open and `b` has more than one
-    /// city it knows of: retaliation leaves a rival its last one.
+    /// Whether `b` declared war on it since its last war and the war is open, or `b` did while it fought
+    /// another (grievances, a signed peace or not) and does not offer peace now; and `b` has more than
+    /// one city it knows of: retaliation leaves a rival its last one.
     [[nodiscard]] bool retaliates(const AiPlayer& p, PlayerId b) const;
+    /// Industrialist at war: remembers every other player that declared war on it meanwhile, or whose
+    /// declared war was open already (Strategy::grievances).
+    void remember_attackers(AiPlayer& p);
     /// Whether an industrialist tolerates `b` on `island`: an ally or a partner in trade that did not
     /// declare war on it lately, while the island has room for another city (room_beside).
     [[nodiscard]] bool welcomes(const AiPlayer& p, PlayerId b, std::uint16_t island) const;

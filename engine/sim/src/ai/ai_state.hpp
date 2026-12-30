@@ -102,7 +102,10 @@ inline constexpr std::uint32_t kStateWithIndustrialist = kStateWithFleetDefense 
 /// only while there is one, so that an older Open1602 skips the computers' state (the part is
 /// optional) instead of holding a city at a stage it does not know.
 inline constexpr std::uint32_t kStateWithTimber = kStateWithIndustrialist + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithTimber;
+/// Version 32: the attackers an industrialist has yet to settle with (Strategy::grievances); written
+/// only while it has some.
+inline constexpr std::uint32_t kStateWithGrievances = kStateWithTimber + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithGrievances;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -587,6 +590,10 @@ struct Strategy {
     /// Open1602: the players that appeased the aggressor, while the peace it offered each is not
     /// signed yet: no new attack on them meanwhile, and a computer signs that offer (state 22).
     std::vector<PlayerId> appeased;
+    /// Industrialist: the players that declared war on it while it fought another, until a war of its
+    /// own with them ends. The event of the declaration does not serve: it counts only since the last
+    /// war ended (retaliates), and newer events push it out (state 32).
+    std::vector<PlayerId> grievances;
 };
 
 struct AiPlayer {

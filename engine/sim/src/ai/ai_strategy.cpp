@@ -599,6 +599,8 @@ void Engine::end_war(AiPlayer& p, const char* why) {
     Strategy& st = p.strategy;
     const PlayerId b = st.war_target;
     log(p, "ends the war on player %u: %s", b, why);
+    remember_attackers(p);  // one that declared since the last look at the treaties too
+    std::erase(st.grievances, b);
     st.war_target = kNoPlayer;
     st.raid = false;
     st.raid_until_ms = 0;
@@ -888,8 +890,33 @@ bool Engine::retaliates(const AiPlayer& p, PlayerId b) const {
     // The event of the declaration is the memory of the attack: it outlives its share of the mood. A
     // war of its own is remembered by the other side alone, and once its answer is over (war_ended_ms)
     // only a new declaration calls for another. The pirates' wars are not answered with landings.
-    return industrialist(p) && is_settler(b) && war_declared_on(p.player, b, p.strategy.war_ended_ms) &&
-           view(p).seen_city_count(b) > 1;
+    // An attack while it fought another is remembered apart (grievances) and settled later, by breaking
+    // a peace signed meanwhile too (the player, 30 December). An attacker that asks for peace now is let off.
+    if (!industrialist(p) || !is_settler(b) || view(p).seen_city_count(b) <= 1) {
+        return false;
+    }
+    const Diplomacy& d = m_world.diplomacy();  // ai-view: eigen: its own treaties
+    return war_declared_on(p.player, b, p.strategy.war_ended_ms) ||
+           (d.relation(p.player, b).peace != Treaty::Received &&
+            std::ranges::find(p.strategy.grievances, b) != p.strategy.grievances.end());
+}
+
+void Engine::remember_attackers(AiPlayer& p) {
+    Strategy& st = p.strategy;
+    if (!industrialist(p) || st.war_target == kNoPlayer) {
+        return;
+    }
+    const Diplomacy& d = m_world.diplomacy();  // ai-view: eigen: what it remembers itself
+    for (const DiplomacyEvent& e : d.events(p.player)) {
+        if (e.type != DiplomacyEventType::WarDeclared || e.partner == st.war_target || !is_settler(e.partner) ||
+            std::ranges::find(st.grievances, e.partner) != st.grievances.end()) {
+            continue;
+        }
+        if (e.time_ms >= st.war_since_ms || war_declared_on(p.player, e.partner, st.war_ended_ms)) {
+            st.grievances.push_back(e.partner);
+            log(p, "remembers the attack of player %u for after its war on player %u", e.partner, st.war_target);
+        }
+    }
 }
 
 const char* Engine::war_motive(const AiPlayer& p, PlayerId b) const {

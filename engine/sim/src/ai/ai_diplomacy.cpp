@@ -25,6 +25,10 @@ void Engine::diplomacy(AiPlayer& p) {
         return;
     }
     Diplomacy& d = m_world.diplomacy();
+    // The industrialist fights one war at a time (docs/industrialist/playbook.md): it remembers
+    // another attacker and asks it for peace, whatever its mood.
+    remember_attackers(p);
+    const bool one_war = industrialist(p) && p.strategy.war_target != kNoPlayer;
     if (p.previous_mood.size() < m_world.players().size()) {
         p.previous_mood.resize(m_world.players().size(), 0);
     }
@@ -61,8 +65,8 @@ void Engine::diplomacy(AiPlayer& p) {
                 const std::int32_t prev = p.previous_mood[bi];
                 const std::uint8_t st = stance_of(p, b);
                 const bool waging = p.strategy.war_target == b;  // its own war plan: no peace
-                if (!waging && rel.peace == Treaty::None && m >= prev && m >= 0 && st != stance::kPressure &&
-                    st != stance::kHostile) {
+                if (!waging && rel.peace == Treaty::None &&
+                    (one_war || (m >= prev && m >= 0 && st != stance::kPressure && st != stance::kHostile))) {
                     order(DiplomacyOrder::Kind::Peace, Treaty::Offered);
                     log(p, "offers peace to computer %u (mood %d)", b, m);
                 } else if (!waging && rel.peace == Treaty::Received &&
@@ -84,7 +88,7 @@ void Engine::diplomacy(AiPlayer& p) {
         const bool waging = rivals() && p.strategy.war_target == b;  // its own war plan: no peace
         switch (rel.peace) {
             case Treaty::None:
-                if (m >= prev && m > 20 && !waging) {
+                if (!waging && (one_war || (m >= prev && m > 20))) {
                     order(DiplomacyOrder::Kind::Peace, Treaty::Offered);
                 }
                 break;

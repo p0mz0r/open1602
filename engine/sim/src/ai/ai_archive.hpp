@@ -463,6 +463,9 @@ void io(A& a, AiPlayer& p) {
     if (a.version() >= kStateWithAsksMade) {
         a(p.strategy.asks_made);
     }
+    if (a.version() >= kStateWithGrievances) {
+        a(p.strategy.grievances);
+    }
 }
 
 template <class A>

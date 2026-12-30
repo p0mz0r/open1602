@@ -619,6 +619,9 @@ bool Engine::set_character(PlayerId player, std::uint8_t character) {
                 p.strategy.raid_until_ms = 0;
                 p.strategy.appeased.clear();  // only the aggressor is appeased (war_plan)
             }
+            if (character != character::kIndustrialist) {
+                p.strategy.grievances.clear();
+            }
             return true;
         }
     }
@@ -695,11 +698,12 @@ bool Engine::accepts(const State& state) const {
         const auto bad_ask = [&](const auto& h) {
             return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
         };
+        const auto bad_other = [&](PlayerId x) { return x >= seen.size() || x == p.player; };
         if (st.character > character::kIndustrialist || st.goal > goal::kLand || st.stances.size() > seen.size() ||
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
             (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
-            st.appeased.size() > seen.size() ||
-            std::ranges::any_of(st.appeased, [&](PlayerId x) { return x >= seen.size() || x == p.player; }) ||
+            st.appeased.size() > seen.size() || std::ranges::any_of(st.appeased, bad_other) ||
+            st.grievances.size() > seen.size() || std::ranges::any_of(st.grievances, bad_other) ||
             std::ranges::any_of(st.help_asks, bad_ask) || std::ranges::any_of(st.asks_made, bad_ask)) {
             return false;
         }
@@ -1649,6 +1653,9 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     // The newest first: an industrialist's game needs its version whatever else it holds (raids).
+    if (std::ranges::any_of(m_state->players, [](const auto& p) { return !p.strategy.grievances.empty(); })) {
+        return static_cast<std::uint16_t>(ai::kStateWithGrievances);
+    }
     if (std::ranges::any_of(m_state->players, ai::holds_timber)) {
         return static_cast<std::uint16_t>(ai::kStateWithTimber);
     }

@@ -3037,6 +3037,161 @@ TEST_CASE("ai war plan: an industrialist lets an attacker off that offers peace,
     CHECK(peace(ai::character::kSettler) == sim::Treaty::Received);
 }
 
+TEST_CASE("ai war plan: an industrialist at war asks a second attacker for peace and settles with it later") {
+    namespace ai = sim::ai;
+    constexpr sim::PlayerId kFirst = 2;  // whom it fights when the human (or a computer) attacks it too
+    constexpr std::uint64_t kMinute = 60'000;
+    enum class Answer : std::uint8_t { None, Signs, SignsAndAllies, SignsAndAttacks, Asks };
+    struct Case {
+        std::uint8_t character = ai::character::kIndustrialist;
+        sim::PlayerRole role = sim::PlayerRole::Human;  // the second attacker's
+        bool declares = true;                           // it attacks, else the computer began that war
+        bool before = false;                            // it attacked before the first war began
+        Answer answer = Answer::None;                   // to the peace offered
+        std::uint32_t cities = 2;                       // its cities
+        std::int32_t money = 20'000;                    // when the rest is over
+        bool wars = true;                               // Rules::computer_wars
+        std::uint8_t level = 2;
+        std::uint64_t rest = 31;  // minutes since the first war
+    };
+    struct Result {
+        sim::Treaty offer;    // towards the second attacker during the first war
+        bool remembered;      // after the first war
+        bool fights;          // after the rest
+        bool settled = true;  // forgotten once that war is over too
+    };
+    const auto play = [&](const Case& c) {
+        Treaties a(c.character, c.level);
+        std::vector<sim::Player> players = a.world.players();
+        players[kHuman].role = c.role;
+        players.push_back(players[kComputer]);
+        a.world.set_players(players);
+        a.p.strategy.stances.resize(players.size());
+        sim::Balance balance = a.world.balance();
+        balance.ai_war_units = 1;
+        a.world.set_balance(balance);
+        a.build(kKontor, 4, 26, kFirst, 1, 3);
+        // A city its soldiers and a ship could take (war_target_in_reach).
+        a.build(kMarket, 10, 14, kHuman, 1);
+        for (std::int32_t k = 0; k < 4; ++k) {
+            a.build(kHouse, 12 + 3 * k, 20, kHuman, 1);
+        }
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        a.world.add_ship(ship);
+        if (c.cities > 1) {
+            a.build(kKontor, 4, 22, kHuman, 1, 2);
+        }
+        sim::Rules rules;
+        rules.computer_wars = c.wars;
+        sim::Simulation s(a.world, a.buildings, a.figures, rules);
+        ai::State state;
+        ai::Engine engine(s, state);
+        sim::Diplomacy& d = a.world.diplomacy();
+        ai::Strategy& st = a.p.strategy;
+        const auto treaty = [&](sim::Treaty v) {
+            REQUIRE(d.set_peace(a.world, kHuman, kComputer, v, a.world.time_ms()));
+        };
+        const auto second_war = [&] {
+            c.declares ? a.war(kHuman, kComputer) : a.war(kComputer, kHuman);
+            d.relation(kComputer, kHuman).damage = 400;  // a mood below -100
+        };
+        a.world.set_time_ms(60 * kMinute);
+        if (c.before) {
+            second_war();
+        }
+        a.world.set_time_ms(61 * kMinute);
+        a.war(kFirst, kComputer);
+        st.war_target = kFirst;
+        st.war_since_ms = a.world.time_ms();
+        st.war_check_ms = ~std::uint64_t{0};
+        a.world.set_time_ms(62 * kMinute);
+        if (!c.before) {
+            second_war();
+        }
+        engine.diplomacy_for(a.p);
+        engine.war_plan_for(a.p);
+        Result r{a.towards_human().peace, false, false};
+        CHECK(st.war_target == kFirst);  // one war at a time
+        CHECK(d.relation(kComputer, kFirst).peace == sim::Treaty::None);
+        const bool signs = c.answer != Answer::None && c.answer != Answer::Asks;
+        if (signs) {
+            treaty(sim::Treaty::Signed);
+            engine.diplomacy_for(a.p);
+            engine.war_plan_for(a.p);
+            CHECK(a.towards_human().peace == sim::Treaty::Signed);  // it holds during the first war
+            CHECK(st.war_target == kFirst);
+        }
+        a.world.set_time_ms(120 * kMinute);
+        engine.end_war_for(a.p);
+        r.remembered = st.grievances == std::vector<sim::PlayerId>{kHuman};
+        CHECK((r.remembered || st.grievances.empty()));
+        if (c.answer == Answer::Asks) {
+            treaty(sim::Treaty::None);
+            treaty(sim::Treaty::Offered);
+        } else if (c.answer == Answer::SignsAndAllies) {
+            d.relation(kComputer, kHuman).alliance = sim::Treaty::Signed;
+            d.relation(kHuman, kComputer).alliance = sim::Treaty::Signed;
+        } else if (c.answer == Answer::SignsAndAttacks) {
+            treaty(sim::Treaty::None);
+        }
+        a.world.set_time_ms((120 + c.rest) * kMinute);
+        a.world.player(kComputer)->money = c.money;
+        engine.war_plan_for(a.p);
+        r.fights = st.war_target == kHuman;
+        CHECK((r.fights || (st.war_target == sim::kNoPlayer && !st.war_arming)));
+        if (signs && !r.fights) {  // not ready: no word broken
+            CHECK(a.towards_human().peace == sim::Treaty::Signed);
+        }
+        if (r.fights) {
+            CHECK(a.towards_human().peace == sim::Treaty::None);
+            engine.end_war_for(a.p);
+            r.settled = st.grievances.empty();
+            a.world.set_time_ms(a.world.time_ms() + 31 * kMinute);
+            engine.war_plan_for(a.p);
+            CHECK(st.war_target == sim::kNoPlayer);  // once is enough
+        }
+        return r;
+    };
+    const auto check = [&](const Case& c, sim::Treaty offer, bool remembered, bool fights) {
+        const Result r = play(c);
+        CHECK(r.offer == offer);
+        CHECK(r.remembered == remembered);
+        CHECK(r.fights == fights);
+        CHECK(r.settled);
+    };
+    constexpr auto kOffered = sim::Treaty::Offered;
+    for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {
+        check({.role = role}, kOffered, true, true);
+        check({.role = role, .before = true}, kOffered, true, true);  // two attackers from the start
+        check({.character = ai::character::kSettler, .role = role}, sim::Treaty::None, false, false);
+        // It asks for peace in a war it began as well, but has nothing to settle.
+        check({.role = role, .declares = false}, kOffered, false, false);
+        // A signed peace holds only until it is ready to fight again; an ally is left alone.
+        check({.role = role, .answer = Answer::Signs}, kOffered, true, true);
+        check({.role = role, .answer = Answer::Signs, .rest = 29}, kOffered, true, false);
+        check({.role = role, .answer = Answer::Signs, .cities = 1}, kOffered, true, false);
+        check({.role = role, .answer = Answer::Signs, .money = 0}, kOffered, true, false);
+        check({.role = role, .answer = Answer::SignsAndAllies}, kOffered, true, false);
+        check({.role = role, .answer = Answer::SignsAndAttacks}, kOffered, true, true);
+        check({.role = role, .answer = Answer::Asks}, kOffered, true, false);  // let off
+        check({.role = role, .rest = 29}, kOffered, true, false);              // no second war at once
+        check({.role = role, .cities = 1}, kOffered, true, false);             // nobody loses the last city
+        check({.role = role, .money = 0}, kOffered, true, false);              // solvent first
+    }
+    // The rule and the easiest level keep their word.
+    check({.role = sim::PlayerRole::Computer, .wars = false}, kOffered, true, false);
+    check({.role = sim::PlayerRole::Computer, .answer = Answer::Signs, .wars = false}, kOffered, true, false);
+    check({.answer = Answer::Signs, .level = 0}, kOffered, true, false);
+    check({.wars = false}, kOffered, true, true);
+    check({.level = 0}, kOffered, true, false);
+    check({.role = sim::PlayerRole::Computer, .level = 0}, kOffered, true, true);
+}
+
 TEST_CASE("ai diplomacy: an industrialist declares no war from its mood and keeps its trade") {
     namespace ai = sim::ai;
     const auto after = [](std::uint8_t character) {

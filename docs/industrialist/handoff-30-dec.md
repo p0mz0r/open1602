@@ -37,7 +37,7 @@ The user's rules:
 
 1. **Church and bath house (rest of the service plots).** Bricks, wood and seed 3 are traced ([toolmakers.md](toolmakers.md#where-the-bricks-and-wood-go), [selling-trips.md](selling-trips.md)). Left: "finished blocks" has not been looked at, and the merchants' goods hold the church for about 250 minutes over 12 games.
 2. Selling trips: **done**, see [selling-trips.md](selling-trips.md). Watch the collapses (5 to 8 of 80) in the next comparison.
-3. One war at a time with a remembered grudge.
+3. One war at a time with a remembered grudge. Done: [diplomacy](diplomatic-behaviour.md#one-war-at-a-time).
 4. Big shipyard more urgent under pirate pressure.
 5. Planned relays, only on a map with many adjacent settlements.
 

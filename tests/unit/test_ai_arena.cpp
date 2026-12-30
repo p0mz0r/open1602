@@ -1346,6 +1346,7 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
     CHECK(sim::ai::kStateWithFleetDefense == 29);
     CHECK(sim::ai::kStateWithIndustrialist == 30);
     CHECK(sim::ai::kStateWithTimber == 31);
+    CHECK(sim::ai::kStateWithGrievances == 32);
     CHECK(sim::ai::kMissionTakeover == 15);
     CHECK(sim::ai::kMissionDefend == 16);
     Arena a;
@@ -1384,6 +1385,7 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
         loader(loaded);
         REQUIRE(reader.ok());
         CHECK(loaded.players[0].strategy.asks_made == state.players[0].strategy.asks_made);
+        CHECK(loaded.players[1].strategy.grievances == state.players[1].strategy.grievances);
     };
     // The ally the second, the enemy the first.
     state.players[0].strategy.asks_made.emplace_back(kSecond * sim::ai::kHelpKey + kFirst, 60'000);
@@ -1400,6 +1402,35 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
     outpost.stage = sim::ai::stage::kTimber;
     state.players[1].plans.push_back(outpost);
     keeps(sim::ai::kStateWithTimber);
+    state.players[1].strategy.grievances = {kFirst};
+    keeps(sim::ai::kStateWithGrievances);
+    {
+        // Written for version 31, the state loads without them.
+        const std::vector<std::uint8_t> bytes = written(sim::ai::kStateWithTimber);
+        annokit::core::ByteReader in(bytes);
+        sim::ComputerPlayers older(s);
+        REQUIRE(older.load(in, sim::ai::kStateWithTimber).ok());
+        CHECK(older.state_version() == sim::ai::kStateWithTimber);
+        // A grievance against itself or nobody is damage.
+        for (const sim::PlayerId wrong : {kSecond, sim::PlayerId{200}}) {
+            sim::ai::State good = state;
+            state.players[1].strategy.grievances = {wrong};
+            const std::vector<std::uint8_t> bad = written(sim::ai::kStateWithGrievances);
+            annokit::core::ByteReader bad_in(bad);
+            sim::ComputerPlayers computers(s);
+            CHECK(!computers.load(bad_in, sim::ai::kStateWithGrievances).ok());
+            state = std::move(good);
+        }
+        // Another character forgets them.
+        const std::vector<std::uint8_t> now = written(sim::ai::kStateWithGrievances);
+        annokit::core::ByteReader now_in(now);
+        sim::ComputerPlayers changed(s);
+        REQUIRE(changed.load(now_in, sim::ai::kStateWithGrievances).ok());
+        REQUIRE(changed.set_character(state.players[1].player, sim::ai::character::kIndustrialist));
+        CHECK(changed.state_version() == sim::ai::kStateWithGrievances);
+        REQUIRE(changed.set_character(state.players[1].player, sim::ai::character::kSettler));
+        CHECK(changed.state_version() < sim::ai::kStateWithGrievances);
+    }
     for (const std::uint16_t trial : {std::uint16_t{27}, std::uint16_t{28}}) {
         CHECK(sim::ComputerPlayers::trial_state_version(trial));
         const std::vector<std::uint8_t> bytes = written(trial);
