@@ -31,7 +31,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Early tools](early-tools.md) | Ore mine, smelter and toolsmith before other spending, and bounded holds for a mine. Unit tested, two paired games |
 | [Early alcohol](alcohol-tax.md) | A small vineyard colony before the ore mine, and a stonemason that finds its site: 80 paired games, residents 963 to 1,083, 11 to 8 collapses, clear only on seed 20. Merged |
 | [Small later suppliers](small-suppliers.md) | Later supply colonies at the cost of their first plantation: 80 paired games, 8 to 12 collapses, residents 1,083 to 1,052. Not merged; low cash and missing islands hold the colonies back, not the flat 3,000 gold |
-| [More toolmakers](toolmakers.md) | Toolmakers for idle iron, kept running near debt: tools made 826 to 2,101 t, 80 paired games neutral (8 to 7 collapses, residents 1,083 to 1,052). Merged. Also what the first church waits for: bricks and wood more than ground |
+| [More toolmakers](toolmakers.md) | Toolmakers for idle iron, kept running near debt: tools made 826 to 2,101 t, 80 paired games neutral (8 to 7 collapses, residents 1,083 to 1,052). Merged. Smelters leave the last 10 t of wood to buildings: church earlier in 4 of 12 games, 80 paired games neutral. Merged. Also what the first church waits for: bricks and wood more than ground |
 | [Handoff, 30 December](handoff-30-dec.md) | Current state, open work in order, how to build and run the games |
 | [Decisions plan](decisions.md) | Where the Industrialist still decides as Settler, and the next strategy changes in order |
 | [Fresh games](step7.md) | Eligibility, save compatibility and the matched character draws. Final qualification remains open. |

@@ -1327,7 +1327,15 @@ void Engine::production_switches(AiPlayer& p, City& c) {
                 set(true);
             }
         };
-        if (w == ware::kIron) {
+        // The Industrialist's smelters leave the last wood to its buildings while tools are in store: seven
+        // smiths' iron burned all of it for hours, often beside 40 t of tools and more, and the church waited.
+        const bool burns_last = industrialist(p) && w == ware::kIron && b->raw2_ware == m.wood &&
+                                c.stock(m.wood) < 10 * kTon && c.stock(m.tools) >= 40 * kTon;
+        if (burns_last) {
+            if (enabled) {
+                set(false);
+            }
+        } else if (w == ware::kIron) {
             capped(60 * kTon);
         } else if (w == ware::kSwords || w == ware::kMuskets) {
             capped(10 * kTon);

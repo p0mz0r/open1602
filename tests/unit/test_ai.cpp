@@ -2640,6 +2640,43 @@ TEST_CASE("ai: the Industrialist adds a toolsmith for the iron its smiths leave 
     CHECK(!Engine::iron_waits(120 * kTon, 15 * kTon, 1, 0, minutes));
 }
 
+TEST_CASE("ai: the Industrialist's smelter leaves the last wood to its buildings while it has tools") {
+    using namespace sim::ai;
+    LongCity g;
+    const auto wood = g.buildings.materials().wood;
+    const auto tools = g.buildings.materials().tools;
+    auto* smelter = g.buildings.by_id(20701);
+    smelter->ware = assets::ware::kIron;
+    smelter->raw_ware = assets::ware::kOre;
+    smelter->raw2_ware = wood;
+    smelter->max_idle_cycles = 5;
+    g.place(20701, 20, 20);
+    sim::Production made;
+    made.x = made.y = 20;
+    made.enabled = true;
+    g.world.set_production(made);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto p = g.player();
+    auto& c = *g.world.city(0, 0);
+    c.capacity = 100 * kTon;
+    c.ensure_ware(std::max({wood, tools, assets::ware::kIron, assets::ware::kOre}));
+    c.goods[assets::ware::kOre] = 20 * kTon;
+    const auto runs = [&](std::uint8_t character, std::uint32_t wood_tons, std::uint32_t tool_tons) {
+        p.strategy.character = character;
+        c.goods[wood] = wood_tons * kTon;
+        c.goods[tools] = tool_tons * kTon;
+        SupplyTest::production_switches(engine, p, c);
+        return g.world.productions().back().enabled;
+    };
+    CHECK(runs(character::kIndustrialist, 9, 39));  // it needs the tools more
+    CHECK(!runs(character::kIndustrialist, 9, 40));
+    CHECK(!runs(character::kIndustrialist, 9, 60));  // it stays off
+    CHECK(runs(character::kIndustrialist, 10, 60));
+    CHECK(runs(character::kSettler, 0, 60));
+}
+
 TEST_CASE("ai: the Industrialist makes surplus tools above the reserve and protects booked freight") {
     using namespace sim::ai;
     LongCity g;

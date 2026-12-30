@@ -63,4 +63,38 @@ On seed 3 the plot was given up at 6,663 s. From minute 360 on no site reached 1
 
 The gold trial came before the causes were split, and gold is one of the smaller ones.
 
-**Next step.** Find where the bricks and wood go while the church waits (`track flows` in the log, wares 24 and 23), then why the planner asks so late.
+## Where the bricks and wood go
+
+30 December, later. The table above overstates bricks and wood: the log writes a "held" line only when the reason changes, so an old "materials" line counted for hours in which the planner did not ask at all. Counted again by the stock in the warehouse, in ten-minute windows with citizens and no church in reach (it costs 7 t of wood, 7 t of tools and 25 t of bricks). Same 12 games, every spend logged with its building; the sums match the city's ledger, except on seed 7, whose city fell.
+
+| Stock at the end of the window | Minutes, 12 games together |
+|---|---|
+| Enough of all three | 1,010 |
+| Short of bricks (some also of wood or tools) | 640 |
+| Short of wood (some also of bricks) | 340 |
+| Short of tools only | 110 |
+
+**Bricks.** In the windows short of bricks 3,042 t went into buildings. Houses rising to citizens took 1,902 t of them (63%). The rest is spread out: orders that begin with a road 141, cannon foundries 135, walls 132, watchtowers 120, bath houses 95, doctors 90. The citizens are what the city grows by, so there is no waste to cut here.
+
+**Wood.** In the windows short of wood workshops burned 955 t and buildings took 549 t. The smelters burn it. Seed 18 is the clear case with 220 of the minutes: up to seven toolmakers, next to no wood in the warehouse for hours, and 40 t of tools or more beside it in 19 of the 27 windows short of wood. The additional toolmakers made this worse.
+
+**Enough of everything.** 246 minutes are seed 3, which found no site. For about 250 minutes the list of the merchants' stage did not ask, because fewer than three of the merchants' goods were in stock (`luxury_in_stock`). Asking anyway changed one game of 12 and brought no church earlier: `need_public` then refuses for the same missing goods. That trial is dropped. The church waits for the merchants' goods there, not for materials.
+
+### Smelters leave the last wood to buildings
+
+**Merged.** The Industrialist's smelters stand while the city has less than 10 t of wood and at least 40 t of tools (`burns_last` in `production_switches`).
+
+In 12 logged games of 600 minutes the church came earlier in 4 (by 17, 42, 74 and 76 minutes) and later in none. Residents 960 to 969 (+9 ± 78), tools made 2,101 to 1,927 t (−173 ± 157).
+
+80 paired games of 1,200 minutes (`measurements/bench/last-wood.csv` against `toolmakers.csv`):
+
+| Industrialist | Before | After |
+|---|---|---|
+| Collapsed, of 80 | 7 | 7 (3 new, 3 gone) |
+| In debt | 7 | 7 |
+| Without residents | 4 | 3 |
+| Residents | 1,052 | 1,073 (+21 ± 38) |
+| Mean gold | 298,964 | 315,859 |
+| Median gold | 308,678 | 304,772 |
+
+**Reading.** Neutral in residents, collapses and gold. Merged because the church comes earlier. The three new collapses (seed 17 phase 1050, seed 4 phases 1050 and 150) are not traced.

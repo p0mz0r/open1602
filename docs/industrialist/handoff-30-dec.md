@@ -4,8 +4,8 @@ For a fresh agent. Replaces the 29 December handoff as the starting point. Read 
 
 ## State
 
-- Work in `D:/orca-workspaces/open1602/industrialist`, local branch `p0mz0r/industrialist-fidelity`. **Not pushed.** Last gameplay commit `249f2fbc` (toolmakers). An older Codex session may commit here too: check `git log` first.
-- Tests: 2,416 run, 8 failures, all in original-data and history-edition tests; no AI test fails. Both AI checkers are clean.
+- Work in `D:/orca-workspaces/open1602/industrialist`, local branch `p0mz0r/industrialist-fidelity`. **Not pushed.** Last gameplay commit: the smelters that leave the last wood (30 December). An older Codex session may commit here too: check `git log` first.
+- Tests: 2,417 run, 8 failures, all in original-data and history-edition tests; no AI test fails. Both AI checkers are clean.
 - No games or builds are running. The PC was shut down after this was written.
 - Upstream: stonemason fix for all improved computers, PR [#1247](https://github.com/x4rd4s/open1602/pull/1247), closes #1246, branch `p0mz0r/stonemason-road` in its own worktree. Check it for feedback.
 
@@ -29,10 +29,11 @@ The user's rules:
 | Small later supply colonies | Not merged; `p0mz0r/small-suppliers` | [small-suppliers.md](small-suppliers.md) |
 | More toolmakers | Merged; neutral over 80 paired games, 8 to 7 collapses | [toolmakers.md](toolmakers.md) |
 | Service plots | Looked into, no code merged: plots exist already, ground is rarely the block. Gold savings trial on `p0mz0r/church-savings` | [toolmakers.md](toolmakers.md#what-the-first-church-waits-for) |
+| Smelters leave the last wood | Merged; church earlier in 4 of 12 games, 80 paired games neutral, 7 to 7 collapses | [toolmakers.md](toolmakers.md#smelters-leave-the-last-wood-to-buildings) |
 
 ## Open, in order
 
-1. **Church and bath house (rest of the service plots).** Find what uses the bricks and wood while the church waits, and why the planner asks for it so late. Then seed 3: the plot was given up at 6,663 s and no other site reached 16 houses; what took it is not traced. "Finished blocks" has not been looked at.
+1. **Church and bath house (rest of the service plots).** Bricks and wood are traced ([toolmakers.md](toolmakers.md#where-the-bricks-and-wood-go)): bricks go into the rises, wood into the smelters (fixed), and half the time the materials are there. Left: seed 3, whose plot was given up at 6,663 s and where no other site reached 16 houses; what took it is not traced. "Finished blocks" has not been looked at. Then the merchants' goods, which hold the church for about 250 minutes over 12 games.
 2. **Selling trips** of alcohol, tools and bricks to other players' Kontors. The AI now has tools to sell.
 3. One war at a time with a remembered grudge.
 4. Big shipyard more urgent under pirate pressure.
@@ -63,8 +64,8 @@ Compare paired games only: same seed, same phase. Copy `build/werror/bin/*` to a
 | 80 games, 1,200 minutes, no log | `C:/tmp/smith-full/q.py`, then `python measurements/industrialist-final/summarize.py RUNS CSV` and `cmp.py` | about 1 hour |
 
 - Each script has its folder and its comparison folder written into it. Change both when copying.
-- **Baselines for the next change:** logged `C:/tmp/church3/new/runs` (same play as `249f2fbc`); 80 games `measurements/bench/toolmakers.csv` = `C:/tmp/smith-full/new.csv`. Change `old=` in `cmp.py`, which still points at the run before.
-- `C:/tmp/church3/gate.py` counts what church and bath house wait for.
+- **Baselines for the next change:** logged `C:/tmp/church6/new/runs`; 80 games `measurements/bench/last-wood.csv` = `C:/tmp/wood-full/new.csv`. Copy `C:/tmp/wood-full/cmp.py` and change `new=` and `old=`.
+- Do not add up minutes from the "held" lines, as `C:/tmp/church3/gate.py` does: they are written only when the reason changes. `C:/tmp/church4/real.py` counts by the stock; `C:/tmp/church4/instrumentation.patch` logs every spend with its building.
 - In the log, a public building held by `materials` names the ware (22 tools, 23 wood, 24 bricks); `cost` is gold, `kept` is what the rises keep. "rise value ... refused" is only logged and decides nothing.
 - 12 games are too few to judge residents: the standard error is 40 to 120.
 
