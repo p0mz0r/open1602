@@ -2891,7 +2891,7 @@ struct RestartCity : LongCity {
     static constexpr std::uint32_t kMine = 20717;
     int placed = 0;
 
-    explicit RestartCity(bool shared = false) {
+    explicit RestartCity(bool shared = false, int tobacco = 81) {
         std::string extra =
             "  @Nummer: 13\n  Id: 22103\n  Kind: 35\n  Gfx: 30\n  Size: 2, 3\n  Strandflg: 1\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 8\n    Maxlager: 30\n  EndObj\n"
@@ -2962,7 +2962,7 @@ struct RestartCity : LongCity {
         market.y = 88;
         market.enabled = true;
         world.set_production(market);
-        for (int i = 0; i < 81; ++i) {
+        for (int i = 0; i < tobacco; ++i) {
             add(i % 3 == 2 ? kWorkshop : kPlantation, shared && i % 2 == 1);
         }
     }
@@ -2976,6 +2976,38 @@ struct RestartCity : LongCity {
         pr.y = static_cast<std::uint16_t>(y);
         pr.enabled = false;
         world.set_production(pr);
+    }
+    /// The game minute's books: taxes, running costs, wood built with, and what a sale of `gold` just
+    /// now adds to the trade statistics, which then fade as the simulation has them.
+    void minute(std::int32_t taxes, std::int32_t costs, std::uint32_t built = 0) {
+        auto& c = *world.city(0, 0);
+        auto& pl = *world.player(kComputer);
+        for (int i = 0; i < 12; ++i) {
+            pl.sales = pl.sales * 179 / 180;
+        }
+        for (int i = 0; i < 6; ++i) {
+            c.sales = c.sales * 89 / 90;
+        }
+        sim::CitySample s;
+        s.set(sim::CityFigure::Taxes, taxes);
+        s.set(sim::CityFigure::RunningCosts, costs);
+        s.set(sim::CityFigure::Sales, c.sales / 480);
+        c.ledger.add(buildings.materials().wood, sim::GoodsFlow::Construction, built);
+        c.ledger.close_minute(c.goods);
+        c.history.close_minute(s);
+        pl.money += taxes - costs;
+    }
+    void sell(std::int32_t gold, bool ship = false) {
+        world.player(kComputer)->money += gold;
+        world.player(kComputer)->sales += 32 * std::int64_t{gold};
+        if (!ship) {
+            world.city(0, 0)->sales += 32 * std::int64_t{gold};
+        }
+    }
+    /// Books in which only a sale lifted a computer with little gold out of debt.
+    void after_debt() {
+        minute(0, 1080);
+        sell(10'000);
     }
     /// How many producers of record `id` run; of all but the market for 0.
     std::uint32_t running(std::uint32_t id = 0) const {
@@ -3005,6 +3037,7 @@ TEST_CASE("ai restarts: gold back out of debt does not start all of an Industria
         const bool industrialist = character == character::kIndustrialist;
         REQUIRE(SupplyTest::demand(engine, c, RestartCity::kGoods) > 0);
         REQUIRE(SupplyTest::net_income(engine, p) == -1080);
+        g.after_debt();
         const auto visit = [&](std::int32_t money) {
             g.world.player(kComputer)->money = money;
             SupplyTest::production_switches(engine, p, c);
@@ -3061,6 +3094,7 @@ TEST_CASE("ai restarts: an Industrialist starts for exports only what steady sal
             }
             c.ledger.close_minute(c.goods);
         }
+        g.after_debt();
         const auto before = SupplyTest::net_income(engine, p);
         const auto visit = [&](std::int32_t money) {
             g.world.player(kComputer)->money = money;
@@ -3092,6 +3126,7 @@ TEST_CASE("ai restarts: an Industrialist out of debt starts what its income carr
     const auto income = SupplyTest::net_income(engine, p);
     REQUIRE(income > 100);
     REQUIRE(income < 300);
+    g.after_debt();
     const auto round = [&](std::int32_t money) {
         for (std::uint8_t i = 0; i < 2; ++i) {
             g.world.player(kComputer)->money = money;
@@ -3128,6 +3163,7 @@ TEST_CASE("ai restarts: food, wood and the tools' whole chain start in debt") {
         c.capacity = 145 * kTon;
         auto p = g.player();
         p.strategy.character = character::kIndustrialist;
+        g.after_debt();
         g.world.player(kComputer)->money = money;
         const auto visit = [&] { SupplyTest::production_switches(engine, p, c); };
         const auto& m = g.buildings.materials();
@@ -3187,11 +3223,87 @@ TEST_CASE("ai restarts: a stopped weaving mill starts in debt once its city has 
             c.capacity = 145 * kTon;
             auto p = g.player();
             p.strategy.character = character::kIndustrialist;
+            g.after_debt();
             g.world.player(kComputer)->money = money;
             for (int visit = 0; visit < 3; ++visit) {
                 SupplyTest::production_switches(engine, p, c);
                 CHECK(g.running(RestartCity::kWorkshop) == 1);
                 CHECK(g.running() == 1);
+            }
+        }
+    }
+}
+
+TEST_CASE("ai restarts: a solvent new town starts its foresters and food as before") {
+    using namespace sim::ai;
+    // Seeds 3, 18 and 19 of docs/industrialist/producer-restarts.md: costs above the taxes, gold in
+    // hand that would not last an hour, room in the stores.
+    enum class Books { None, Losses, Growth, Sales };
+    for (const auto books : {Books::None, Books::Losses, Books::Growth, Books::Sales}) {
+        RestartCity g(false, 0);
+        for (int i = 0; i < 4; ++i) {
+            g.add(RestartCity::kForester);
+        }
+        g.add(RestartCity::kFisher);
+        g.buildings.by_id(20809)->running_cost = 15;
+        auto& c = *g.world.city(0, 0);
+        c.goods[g.buildings.materials().wood] = c.goods[g.buildings.food_ware()] = 10 * kTon;
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 145 * kTon;
+        auto p = g.player();
+        p.strategy.character = character::kIndustrialist;
+        for (int k = 0; k < 40 && books != Books::None; ++k) {
+            // Growth: more came in than it has left, and went into houses.
+            g.minute(books == Books::Growth ? 100 : 0, 50, books == Books::Growth && k % 5 == 0 ? 3 * kTon : 0);
+            if (books == Books::Sales && k == 35) {
+                g.sell(1500);
+            }
+        }
+        g.world.player(kComputer)->money = 769;
+        REQUIRE(SupplyTest::net_income(engine, p) == -15);
+        SupplyTest::production_switches(engine, p, c);
+        CHECK(g.running(RestartCity::kForester) == 4);
+        CHECK(g.running(RestartCity::kFisher) == 1);
+    }
+}
+
+TEST_CASE("ai restarts: a sale that lifts the Grez case out of debt starts no more than its income carries") {
+    using namespace sim::ai;
+    // docs/industrialist/grez.md, minutes 255 to 280: -2,605 gold, a loss of about 270 a minute with
+    // every plantation off, one sale of 6,208. It builds with the gold at once.
+    for (const std::uint32_t payers : {270U, 370U}) {  // 370: the taxes pay the idle costs
+        for (const bool ship : {false, true}) {
+            RestartCity g;
+            g.buildings.by_id(20809)->running_cost = 0;
+            auto& c = *g.world.city(0, 0);
+            c.inhabitants[1] = payers;
+            sim::Simulation s(g.world, g.buildings, g.figures);
+            State state;
+            Engine engine(s, state);
+            c.capacity = 145 * kTon;
+            auto p = g.player();
+            p.strategy.character = character::kIndustrialist;
+            const auto taxes = static_cast<std::int32_t>(3 * payers);
+            REQUIRE(SupplyTest::net_income(engine, p) == taxes - 1080);
+            auto& money = g.world.player(kComputer)->money;
+            money = -2605 - 20 * (taxes - 1080);
+            for (int k = 0; k < 20; ++k) {
+                g.minute(taxes, 1080);
+            }
+            REQUIRE(money == -2605);
+            g.sell(6208, ship);
+            // Seconds later, before the minute's books are closed, and after each further minute.
+            SupplyTest::production_switches(engine, p, c);
+            // An income of 30 pays for three workshops.
+            const std::uint32_t most = payers == 270 ? 0 : 3;
+            CHECK(g.running() <= most);
+            // The books hold the Kontors' sales for an hour, those of ships only while the average does.
+            for (int k = 0; k < (ship ? 6 : 38); ++k) {
+                g.minute(taxes, taxes - SupplyTest::net_income(engine, p), k == 0 && payers == 270 ? 3 * kTon : 0);
+                SupplyTest::production_switches(engine, p, c);
+                CHECK(g.running() <= most);
             }
         }
     }
