@@ -2702,6 +2702,8 @@ private:
     /// still open the search's slot another site. Its last search before it is given up may take them.
     [[nodiscard]] bool keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1,
                                           std::int32_t y1);
+    /// Whether a search of p.search's slot that finds nothing is followed by another, with new roads.
+    [[nodiscard]] bool searches_again(AiPlayer& p);
     /// The score of a house, workshop or farm site: nothing where keeps_for_services() holds, and the
     /// least of all on reserved ground otherwise, or where a farm's `reach` takes it for its fields.
     [[nodiscard]] std::int32_t spare_service_land(AiPlayer& p, std::int32_t score, std::int32_t x0, std::int32_t y0,

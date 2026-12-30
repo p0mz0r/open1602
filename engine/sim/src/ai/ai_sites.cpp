@@ -225,15 +225,11 @@ Site gen_sized(const Segment& s, std::int32_t cx, std::int32_t cy, std::int32_t 
 
 namespace {
 
-// Only a preference: a crowded island can still use the last available plot.
-// For farms measure the field belt too, so another farm cannot count the same
-// ground as its own. Shared ground is already supporting multiple farms.
-std::int32_t protect_fields(const TownZone* zone, const Site& site, std::int32_t belt, std::int32_t score) {
-    if (zone == nullptr || zone->fields.empty() || score <= 0) {
-        return score;
-    }
+// The tiles of a site and the `belt` about it on the ground the town's farms work, each counted once
+// for every farm that works it.
+std::int32_t field_overlap(const TownZone& zone, const Site& site, std::int32_t belt) {
     std::int32_t overlap = 0;
-    for (const auto& a : zone->fields) {
+    for (const auto& a : zone.fields) {
         const auto first = a.min();
         const int right = std::min(site.x1 + belt, first.x + static_cast<int>(a.width()) - 1);
         const int bottom = std::min(site.y1 + belt, first.y + static_cast<int>(a.height()) - 1);
@@ -243,6 +239,17 @@ std::int32_t protect_fields(const TownZone* zone, const Site& site, std::int32_t
             }
         }
     }
+    return overlap;
+}
+
+// Only a preference: a crowded island can still use the last available plot.
+// For farms measure the field belt too, so another farm cannot count the same
+// ground as its own. Shared ground is already supporting multiple farms.
+std::int32_t protect_fields(const TownZone* zone, const Site& site, std::int32_t belt, std::int32_t score) {
+    if (zone == nullptr || zone->fields.empty() || score <= 0) {
+        return score;
+    }
+    const std::int32_t overlap = field_overlap(*zone, site, belt);
     return overlap == 0 ? score + 2 * kZoneTier : std::max(1, score / (1 + overlap));
 }
 
@@ -614,10 +621,15 @@ const TownZone& Engine::plan_zone(const AiPlayer& p, AiPlayer* draw) {
     z.cx = mx;
     z.cy = my;
     z.radius = std::min(r, kZoneMaxRadius);
-    if (!rivals() || p.pirates || houses < static_cast<int>(kDistrictHouses)) {
+    // The Industrialist keeps its farms' ground clear from the first plan on: its towns fill the land
+    // about their first pastures long before they have a district's houses.
+    const bool district = rivals() && !p.pirates && houses >= static_cast<int>(kDistrictHouses);
+    if (district || industrialist(p)) {
+        z.fields = work_circles(p);
+    }
+    if (!district) {
         return z;
     }
-    z.fields = work_circles(p);
     // Keep the centre column(s) and row(s), including even-sized rotated buildings.
     std::vector<std::uint32_t> ids;
     const auto circles = own_circles(p, [](const assets::BuildingType& b) { return service_of(b) != 0; }, &ids);
@@ -929,9 +941,10 @@ bool Engine::on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std:
 }
 
 bool Engine::keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
-    if (!on_service_land(p, x0, y0, x1, y1)) {
-        return false;
-    }
+    return on_service_land(p, x0, y0, x1, y1) && searches_again(p);
+}
+
+bool Engine::searches_again(AiPlayer& p) {
     // Every failed search lays more roads first; only the one before the slot is given up may take it.
     const CityPlan* r = current_plan(p);
     const SlotState* s = r != nullptr && p.search.slot < r->slots.size() ? &r->slots[p.search.slot] : nullptr;
@@ -1197,6 +1210,7 @@ bool Engine::search_houses(AiPlayer& p) {
                   });
             const std::int32_t parity = std::abs(s.x - s.ref_x) + std::abs(s.y - s.ref_y);
             std::int32_t score = parity_penalty(acc.score, parity, 8);
+            const std::int32_t base = score;
             // Open1602: outside the town, keep the distance penalty without service or field bonuses.
             const auto out = zone ? zone_excess(*zone, c.x0, c.y0, c.x1, c.y1) : 0;
             if (zone != nullptr && score > 0) {
@@ -1238,7 +1252,15 @@ bool Engine::search_houses(AiPlayer& p) {
                     continue;
                 }
             }
-            if (out <= 0) {
+            const std::int32_t overlap =
+                zone != nullptr && score > 0 && industrialist(p) ? field_overlap(*zone, c, 0) : 0;
+            if (overlap != 0) {
+                // On a farm's ground the town zone counts for nothing: clear ground a little further
+                // out comes first (a lot wholly on farm ground counts as one 16 tiles outside the town).
+                // Where the roads lead past farms alone the failed searches lay new ones first; only the
+                // last search takes the lot.
+                score = searches_again(p) ? 0 : std::max(1, std::min(score, base) / (1 + 4 * overlap));
+            } else if (out <= 0) {
                 score = protect_fields(zone, c, 0, score);
             }
             score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1);
@@ -2071,6 +2093,7 @@ bool Engine::search_public(AiPlayer& p) {
         return 0;
     };
     const assets::ServiceBits bit = service_of(*b);
+    const TownZone* zone = industrialist(p) && town_zone(p).valid ? &town_zone(p) : nullptr;
     const auto consider = [&](const Site& c, bool reserved) {
         std::int32_t count = 0;
         std::int32_t reached = 0;
@@ -2105,6 +2128,9 @@ bool Engine::search_public(AiPlayer& p) {
                        return (a.services & bit) == 0 && a.overlaps(c.x0, c.y0, c.x1, c.y1);
                    })) {
             score = 1;  // the plot of another service
+        } else if (zone != nullptr && score > 0 && field_overlap(*zone, c, 0) != 0) {
+            // On a farm's ground only where it serves about twice as many houses as a site off it.
+            score = std::max(1, score / 2);
         }
         if (score > s.best) {
             s.best = score;

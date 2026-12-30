@@ -33,6 +33,7 @@
 #include "o1602/assets/text_table.hpp"
 #include "o1602/sim/climates.hpp"
 #include "o1602/sim/computer_orders.hpp"
+#include "o1602/sim/growth.hpp"
 #include "o1602/sim/houses.hpp"
 #include "o1602/sim/island_map.hpp"
 #include "o1602/sim/new_game.hpp"
@@ -609,7 +610,12 @@ void city_metrics(const sim::World& world, const assets::BuildingTable& building
                     }
                     if (grown(*t)) {
                         ++one.land;
-                        if (t->ware == b.raw_ware) {
+                        // A growing or withered field counts as the ripe crop, as the computers see it.
+                        const assets::BuildingType* ripe = t;
+                        if (t->prod_kind == prod::kGrowing) {
+                            ripe = t->withered ? sim::ripe_of_withered(buildings, *t) : sim::ripe_record(buildings, *t);
+                        }
+                        if ((ripe != nullptr ? ripe : t)->ware == b.raw_ware) {
                             ++one.fields;
                         } else {
                             ++one.by_producers;

@@ -3901,6 +3901,63 @@ TEST_CASE("ai: a workshop prefers clear ground but can use the last plot in a wo
     }
 }
 
+TEST_CASE("ai: a small Industrialist town keeps houses and services off its farms' ground") {
+    using namespace sim::ai;
+    const auto best_site = [](std::uint8_t who, bool chapel, bool alternative, bool last = true) {
+        LongCity g;
+        g.prepare_district(24);
+        g.buildings.by_id(20809)->ware = 1;
+        g.place(20701, 28, 85);
+        sim::Production worker;
+        worker.x = 28;
+        worker.y = 85;
+        g.world.set_production(worker);
+        for (const std::uint16_t y : {std::uint16_t{78}, std::uint16_t{80}}) {
+            sim::House h;
+            h.x = 24;
+            h.y = y;
+            h.city = 0;
+            g.place(20605, h.x, h.y);
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = who;
+        p.town_seed = 1;
+        p.cities = p.surveyed = 1;
+        auto& slot = p.plans.emplace_back().slots[chapel ? kSlotKapelle : kSlotHouses];
+        slot.fail_level = slot.attempts = last ? 1 : 0;
+        p.stack = {chapel ? kKapelle : kHouses};
+        p.segments = {{31, 87, 32, 87, 1, 0, 0, 1, false}};
+        if (alternative) {
+            p.segments.push_back({21, 87, 22, 87, 1, 0, 0, 1, false});
+        }
+        p.search.slot = chapel ? kSlotKapelle : kSlotHouses;
+        p.search.building = chapel ? 20803 : 20605;
+        p.search.remaining = 1;
+        p.search.service = chapel ? sim::service_of(*g.buildings.by_id(20803)) : assets::ServiceBits{0};
+        p.search.x = p.search.ref_x = 32;
+        p.search.y = p.search.ref_y = 87;
+        Engine engine(s, state);
+        CHECK(engine.land_use(p).zone.fields.size() == (who == character::kIndustrialist ? 1 : 0));
+        engine.tick(50);
+        if (alternative) {
+            engine.tick(50);
+        }
+        return p.search.best > 0 ? p.search.best_x0 : -1;
+    };
+    // Beside the market on the farm's ground, or further off on ground no farm works.
+    CHECK(best_site(character::kTrader, false, true) > 25);
+    CHECK(best_site(character::kIndustrialist, false, true) == 21);
+    CHECK(best_site(character::kIndustrialist, true, true) == 21);
+    // Roads past farms alone: a house waits for new ones first, then the last plot is still used.
+    CHECK(best_site(character::kIndustrialist, false, false, false) == -1);
+    CHECK(best_site(character::kIndustrialist, false, false) > 25);
+    CHECK(best_site(character::kIndustrialist, true, false) > 25);
+}
+
 TEST_CASE("ai: a district budgets shared buildings once and drops them as coverage arrives") {
     LongCity g;
     g.buildings.by_id(20809)->build_cost.bricks = 4 * 32;
