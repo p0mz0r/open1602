@@ -1023,8 +1023,11 @@ bool Engine::own_freight_covers(AiPlayer& p, const City& c, std::uint8_t w, std:
     const auto lasts = [&](std::uint32_t seconds) {
         return std::uint64_t{c.available(w)} * 60 >= std::uint64_t{use} * seconds;
     };
-    // A run that has the good aboard or loads it on its way here. One with a few tonnes covers nothing:
-    // they followed each other while the town ran dry.
+    // A run that has the good aboard or loads it on its way here, followed as Fleet::route_city_stop
+    // moves goods: each stop unloads first and then fills up to its amount. A booked load counts only at
+    // an own port the ship can call at, as far as other own runs leave it any: it may be used up or sold
+    // since the run was planned. A partner's goods count once aboard. A run with a few tonnes covers
+    // nothing: they followed each other while the town ran dry.
     const auto arrives = [&](const Ship& s) {
         std::pair<std::int32_t, std::int32_t> x{s.x, s.y};
         std::uint32_t seconds = 0;
@@ -1037,11 +1040,22 @@ bool Engine::own_freight_covers(AiPlayer& p, const City& c, std::uint8_t w, std:
             }
             seconds += sail_seconds(p, x, city_point(*to), &s) + loading;
             x = city_point(*to);
+            std::uint32_t unloads = 0;
+            std::uint32_t fills = 0;
             for (const RouteEntry& e : stop.entries) {
-                if (e.ware == w && e.unload && stop.target == port && load >= kMinSupplyRun) {
-                    return lasts(seconds);
+                if (e.ware == w) {
+                    (e.unload ? unloads : fills) += e.amount;
                 }
-                load = e.ware == w && !e.unload ? std::max(load, e.amount) : load;
+            }
+            unloads = std::min(unloads, load);
+            if (stop.target == port && unloads >= kMinSupplyRun) {
+                return lasts(seconds);
+            }
+            load -= unloads;
+            if (fills > load && to->owner == p.player && port_safe(p, s, x)) {
+                // unbooked() takes off this ship's own booking too.
+                const std::uint64_t own = still_loads(fills, s.load(w), false);
+                load += std::min(fills - load, unbooked(p, *to, w, to->stock(w) + own, 0));
             }
         }
         return false;

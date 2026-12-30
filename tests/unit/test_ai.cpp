@@ -9515,6 +9515,72 @@ TEST_CASE("ai: an Industrialist's town counts the own goods already under way") 
     CHECK(g.bids(engine) == 2);
 }
 
+TEST_CASE("ai: an Industrialist's town counts only what its runs can still bring") {
+    // A run for 40 t of each good sails to the colony (stop 0) and home (stop 1); the town's 42 t last until
+    // it is back. Bids after `change` to it, with `there` t left in the colony.
+    using namespace sim::ai;
+    const auto bids = [](std::uint32_t there, auto&& change) {
+        return goods_bids(GoodsTown(), 42, there, [&](GoodsTown& g) {
+            auto& route = g.world.ships().front().route;
+            route.stops[0].target = sim::Target::city_of(1, 0);
+            route.stops[1].target = sim::Target::city_of(g.south, 0);
+            for (std::size_t i = 0; i < GoodsTown::kGoods.size(); ++i) {
+                route.stops[0].entries[i] = {GoodsTown::kGoods[i], false, 40 * kTon};
+                route.stops[1].entries[i] = {GoodsTown::kGoods[i], true, 40 * kTon};
+            }
+            route.active = route.one_way = true;
+            change(g, g.world.ships().front());
+        });
+    };
+    const auto nothing = [](GoodsTown&, sim::Ship&) {};
+    const auto aboard = [](GoodsTown&, sim::Ship& ship) {
+        ship.cargo[0] = {GoodsTown::kGoods[0], 40 * kTon};
+        ship.cargo[1] = {GoodsTown::kGoods[1], 40 * kTon};
+    };
+    CHECK(bids(40, nothing) == 0);  // all that is left, booked for this run
+    CHECK(bids(12, nothing) == 0);
+    CHECK(bids(4, nothing) == 2);  // sold or used up since the run was planned
+    CHECK(bids(0, nothing) == 2);
+    CHECK(bids(0, aboard) == 0);
+    // The colony is lost, or its port closed to the ship; what is aboard still comes.
+    const auto lost = [](GoodsTown& g, sim::Ship&) { g.colony().owner = kHuman; };
+    CHECK(bids(40, lost) == 2);
+    CHECK(bids(40, [&](GoodsTown& g, sim::Ship& ship) {
+              aboard(g, ship);
+              lost(g, ship);
+          }) == 0);
+    CHECK(bids(40, [](GoodsTown& g, sim::Ship& ship) {
+              ship.cannons = 6;
+              g.enemies_off_capital(2);
+              for (auto& enemy : g.world.ships()) {
+                  if (enemy.owner == kHuman) {  // off the colony instead
+                      enemy.x = 88;
+                      enemy.y = 9;
+                  }
+              }
+          }) == 2);
+    // Another run takes the rest of the colony's goods.
+    CHECK(bids(45, [](GoodsTown& g, sim::Ship& ship) {
+              const auto route = ship.route;
+              auto& other = g.add_ship(kComputer, 80, 45);
+              other.route = route;
+              other.route.stops[1].target = sim::Target::city_of(g.west, 0);
+          }) == 2);
+    // Unloaded on the way: no planned run does so, but the ship would arrive with the rest only.
+    const auto calls = [&](std::uint32_t tons) {
+        return bids(0, [&](GoodsTown& g, sim::Ship& ship) {
+            aboard(g, ship);
+            ship.route.stops[0].target = sim::Target::city_of(g.west, 0);
+            for (std::size_t i = 0; i < GoodsTown::kGoods.size(); ++i) {
+                ship.route.stops[0].entries[i] = {GoodsTown::kGoods[i], true, tons * kTon};
+            }
+        });
+    };
+    CHECK(calls(40) == 2);
+    CHECK(calls(35) == 2);
+    CHECK(calls(20) == 0);
+}
+
 TEST_CASE("ai: an Industrialist's town lives on its colony's goods without the free trader") {
     // Offenpach's hour in small: the residents use up their goods, the idle ship runs, and a free
     // trader fills every open bid each fourth minute.
