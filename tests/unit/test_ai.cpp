@@ -1260,7 +1260,10 @@ struct SupplyTest {
     static std::size_t wall_sites(Engine& engine, AiPlayer& p) {
         const City& c = *engine.current_city(p);
         const IslandMap& map = engine.island_of(p.island).map;
-        const bool war = engine.at_war_with_a_human(p);
+        const bool war = engine.at_war_with(p, PlayerRole::Human);
+        if (!engine.builds_walls(p, war)) {
+            return 0;
+        }
         std::size_t n = 0;
         for (std::int32_t y = 0; y < static_cast<std::int32_t>(map.height()); ++y) {
             for (std::int32_t x = 0; x < static_cast<std::int32_t>(map.width()); ++x) {

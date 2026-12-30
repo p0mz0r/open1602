@@ -2496,8 +2496,8 @@ void Engine::sweep(AiPlayer& p) {
     std::int32_t cleared = 0;
     std::vector<BuildItem> rebuild;
     // Walls: at war with a human, or at peace from the citizens' level on.
-    const bool war = at_war_with_a_human(p);
-    const bool walls = war || civ_level(p) > 1;
+    const bool war = at_war_with(p, PlayerRole::Human);
+    const bool walls = builds_walls(p, war);
     const auto y = static_cast<std::int32_t>(r->sweep_y);
     while (r->sweep_x < map.width() && seen < 16 && cleared < 20) {
         const auto x = static_cast<std::int32_t>(r->sweep_x);
@@ -2642,11 +2642,12 @@ struct Border {
 
 }  // namespace
 
-bool Engine::at_war_with_a_human(const AiPlayer& p) const {
+bool Engine::at_war_with(const AiPlayer& p, PlayerRole role) const {
     const Diplomacy& d = m_world.diplomacy();
     for (std::size_t h = 0; h < m_world.players().size(); ++h) {
         const Player& other = m_world.players()[h];
-        if (other.role == PlayerRole::Human && other.status == PlayerStatus::Playing &&
+        if (h != p.player && other.role == role && other.status == PlayerStatus::Playing &&
+            (role == PlayerRole::Human || m_world.behaviour(other) == FactionBehaviour::Settlers) &&
             d.relation(p.player, static_cast<PlayerId>(h)).peace != Treaty::Signed) {
             return true;
         }
@@ -2654,22 +2655,10 @@ bool Engine::at_war_with_a_human(const AiPlayer& p) const {
     return false;
 }
 
-bool Engine::under_threat(const AiPlayer& p) const {
-    if (at_war_with_a_human(p) || threatened(p) || intruder_strength(p) != 0) {
-        return true;
+bool Engine::builds_walls(AiPlayer& p, bool war) {
+    if (war || civ_level(p) <= 1) {
+        return war;
     }
-    for (std::size_t i = 0; i < m_world.players().size(); ++i) {
-        const Player& other = m_world.players()[i];
-        if (other.role == PlayerRole::Computer && other.status == PlayerStatus::Playing &&
-            m_world.behaviour(other) == FactionBehaviour::Settlers &&
-            m_world.diplomacy().hostile(p.player, static_cast<PlayerId>(i))) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool Engine::peace_walls_affordable(AiPlayer& p) {
     const assets::BuildingType* wall = by_id(id::kWall);
     if (!rivals() || p.pirates || wall == nullptr) {
         return true;
@@ -2679,11 +2668,13 @@ bool Engine::peace_walls_affordable(AiPlayer& p) {
     Budget budget = gold_budget(p);
     budget.reserved += yard_savings(p);
     budget.net = std::min<std::int64_t>(budget.net, net_income(p));
-    // All that one sweep may order: its walls and gates are paid together, after the last look here.
+    // All that the sweep may order: its walls and gates are paid together at its end.
     const assets::BuildingType* gate = by_id(id::kGate);
     const std::int64_t each = std::max(wall->build_cost.money, gate != nullptr ? gate->build_cost.money : 0);
     const Commitment plan{std::int64_t{kSweepWalls} * each, std::int64_t{kSweepWalls} * wall->running_cost};
-    return budget.allows(plan) || under_threat(p);
+    // Defence does not wait for the budget. The pirates' war alone, which they have with everyone who
+    // does not pay, is no reason.
+    return budget.allows(plan) || at_war_with(p, PlayerRole::Computer) || threatened(p) || intruder_strength(p) != 0;
 }
 
 std::optional<BuildItem> Engine::wall_item(AiPlayer& p, const City& c, const Tile& t, std::int32_t x, std::int32_t y,
@@ -2691,9 +2682,6 @@ std::optional<BuildItem> Engine::wall_item(AiPlayer& p, const City& c, const Til
     // As in the original: enough gold, and 16 t of bricks at war or more than 40 t at peace.
     const std::uint32_t bricks = c.stock(m_buildings.materials().bricks);
     if (player(p).money <= 4000 || (war ? bricks < 16U * kTon : bricks <= 40U * kTon)) {
-        return std::nullopt;
-    }
-    if (!war && !peace_walls_affordable(p)) {
         return std::nullopt;
     }
     const auto scan = [&](std::int32_t n) {
