@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <exception>
+#include <iterator>
 #include <new>
 #include <string>
 #include <system_error>
@@ -78,6 +79,7 @@ std::optional<GraphicsPreloader::Ready> GraphicsPreloader::take_ready() {
     }
     Ready r = std::move(m_ready.front());
     m_ready.erase(m_ready.begin());
+    m_wake.notify_one();  // the next one may be made
     return r;
 }
 
@@ -89,15 +91,18 @@ annokit::core::Result<PreparedGraphics> GraphicsPreloader::take(Zoom zoom, const
         if (ready != m_ready.end()) {
             annokit::core::Result<PreparedGraphics> result = std::move(ready->second);
             m_ready.erase(ready);
+            m_wake.notify_one();  // the next one may be made
             return result;
         }
         const auto queued = std::find(m_queue.begin(), m_queue.end(), zoom);
         if (queued == m_queue.end() && m_making != zoom) {
             break;
         }
-        if (queued != m_queue.end() && queued != m_queue.begin()) {
-            m_queue.erase(queued);
-            m_queue.push_front(zoom);  // wanted now: before the others
+        if (queued != m_queue.end()) {
+            std::rotate(m_queue.begin(), queued, std::next(queued));  // wanted now: before the others
+            if (!std::exchange(m_wanted, true)) {
+                m_wake.notify_one();
+            }
         }
         lock.unlock();
         if (wait_step) {
@@ -113,13 +118,15 @@ annokit::core::Result<PreparedGraphics> GraphicsPreloader::take(Zoom zoom, const
 void GraphicsPreloader::work() {
     std::unique_lock lock(m_mutex);
     for (;;) {
-        m_wake.wait(lock, [this] { return m_stop || !m_queue.empty(); });
+        // One finished level at a time: its pages take hundreds of megabytes until they are uploaded.
+        m_wake.wait(lock, [this] { return m_stop || (!m_queue.empty() && (m_ready.empty() || m_wanted)); });
         if (m_stop) {
             return;
         }
         const Zoom zoom = m_queue.front();
         m_queue.pop_front();
         m_making = zoom;
+        m_wanted = false;
         lock.unlock();
         annokit::core::Result<PreparedGraphics> result = prepare(zoom);
         lock.lock();

@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <variant>
 #include <vector>
 
 #include "../test_framework.hpp"
@@ -23,6 +24,8 @@
 
 #include "annokit/net/enet_transport.hpp"
 #include "annokit/net/loopback.hpp"
+#include "annokit/net/relay.hpp"
+#include "annokit/net/relay_server.hpp"
 
 #include "o1602/assets/building_table.hpp"
 #include "o1602/assets/figure_table.hpp"
@@ -201,6 +204,27 @@ struct Host {
         }
         return n;
     }
+};
+
+/// A host's end whose computers have the addresses given, in the order they connect.
+class Addressed final : public annokit::net::Transport {
+public:
+    Addressed(std::unique_ptr<annokit::net::Transport> real, std::vector<std::string> addresses)
+        : m_real(std::move(real)), m_addresses(std::move(addresses)) {}
+    void poll(std::vector<annokit::net::TransportEvent>& events) override { m_real->poll(events); }
+    void send(annokit::net::LinkId link, std::span<const std::uint8_t> message) override {
+        m_real->send(link, message);
+    }
+    void flush() override { m_real->flush(); }
+    void disconnect(annokit::net::LinkId link) override { m_real->disconnect(link); }
+    [[nodiscard]] std::uint32_t round_trip_ms(annokit::net::LinkId link) const override {
+        return m_real->round_trip_ms(link);
+    }
+    [[nodiscard]] std::string address(annokit::net::LinkId link) const override { return m_addresses.at(link - 1); }
+
+private:
+    std::unique_ptr<annokit::net::Transport> m_real;
+    std::vector<std::string> m_addresses;
 };
 
 /// Time passes for the network and every computer.
@@ -402,7 +426,7 @@ TEST_CASE("net: damaged or hostile bytes give no message") {
         for (auto& b : noise) {
             b = static_cast<std::uint8_t>(r.next());
         }
-        noise[0] = static_cast<std::uint8_t>(r.below(16));
+        noise[0] = static_cast<std::uint8_t>(r.below(std::variant_size_v<net::Message>));
         if (const auto m = net::decode(noise)) {
             CHECK(net::encode(*m).size() <= noise.size() + 1024);
         }
@@ -1158,7 +1182,9 @@ TEST_CASE("net: a computer that asks only to watch gets no slot, even a free one
 
 TEST_CASE("net: without a free slot a computer watches; other data or versions are refused") {
     annokit::net::LoopbackNetwork network(5, 0);
-    Host host(network);
+    net::SessionConfig soon;
+    soon.take_over_ms = 250;
+    Host host(network, soon);
     Computer a(network, "Anna");
     Computer b(network, "Bernd");
     Computer c(network, "Clara");  // the computer's slot: Clara takes it over
@@ -1174,7 +1200,7 @@ TEST_CASE("net: without a free slot a computer watches; other data or versions a
     CHECK(host.game.world->players()[3].name == "Clara");
     CHECK(host.session->roster().size() == 5);
 
-    // Clara leaves: the computer plays her slot again.
+    // Clara leaves: the computer plays her slot again after take_over_ms.
     network.cut(*c.transport);
     run_for(network, host, {&a, &b, &c, &w}, 500);
     CHECK(host.game.world->players()[3].role == sim::PlayerRole::Computer);
@@ -1259,7 +1285,11 @@ TEST_CASE("net: the host sends the packages a computer lacks once it asks for th
         return stored.ok();
     });
     Computer unasked(network, "Unasked", 0, kContent, {}, {}, {}, true);  // nowhere to keep them
-    run_for(network, host, {&asks, &fetches, &unasked}, 1000);
+    // The host reads the files beside the game: in real time, not the network's.
+    for (int i = 0; i < 1000 && !(fetches.session->playing() && unasked.session->ended()); ++i) {
+        run_for(network, host, {&asks, &fetches, &unasked}, 100);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
 
     REQUIRE(!asks.events.empty());
     CHECK(asks.events.back().refused == net::RefuseReason::Packages);
@@ -1269,6 +1299,18 @@ TEST_CASE("net: the host sends the packages a computer lacks once it asks for th
     REQUIRE(kept.size() == 1);
     CHECK(kept[0].content() == lighthouse);
     CHECK(unasked.session->end_reason() == net::EndReason::ProtocolError);
+
+    // Back after a broken connection: not sent again.
+    network.cut(*fetches.transport);
+    net::ClientSession back(*fetches.session, [&network] { return network.connect(); });
+    for (int i = 0; i < 100; ++i) {
+        network.advance(kStepMs);
+        host.session->update(kStepMs);
+        back.update(kStepMs);
+    }
+    CHECK(!back.ended());
+    CHECK(std::ranges::none_of(
+        back.take_events(), [](const net::SessionEvent& e) { return e.kind == net::SessionEvent::Kind::PackageKept; }));
 
     // More than the host sends: refused as if it did not share.
     annokit::net::LoopbackNetwork small(5, 0);
@@ -1285,6 +1327,45 @@ TEST_CASE("net: the host sends the packages a computer lacks once it asks for th
     CHECK(late.events.back().refused == net::RefuseReason::Packages);
     CHECK(late.events.back().share_bytes == 0);
     std::filesystem::remove_all(root);
+}
+
+TEST_CASE("net: a computer takes no more packages from a host than one may send") {
+    // A host that goes on and on: more bytes than allowed, or files without end.
+    for (const bool large : {true, false}) {
+        annokit::net::LoopbackNetwork network(5, 0);
+        auto host = network.listen();
+        net::SessionConfig config;
+        config.max_share_bytes = 1000;
+        Computer guest(network, "Guest", 0, kContent, config, {}, {}, true);
+        std::size_t kept = 0;
+        guest.session->keep_packages_with([&](const assets::ContentPackage&, std::span<const assets::PackageFile>) {
+            ++kept;
+            return true;
+        });
+        net::PackageFiles message{{"lighthouse", "1", 1}, 0, 1, {}};
+        if (large) {
+            message.files.push_back({"a", std::vector<std::uint8_t>(400)});
+        } else {
+            for (std::uint32_t i = 0; i < net::kMaxPackageFiles; ++i) {
+                message.files.push_back({"f" + std::to_string(i), {}});
+            }
+        }
+        std::optional<annokit::net::LinkId> link;
+        for (int i = 0; i < 60 && !guest.session->ended(); ++i) {
+            network.advance(kStepMs);
+            std::vector<annokit::net::TransportEvent> events;
+            host->poll(events);
+            for (const annokit::net::TransportEvent& e : events) {
+                link = e.link;
+            }
+            if (link) {
+                host->send(*link, net::encode(message));
+            }
+            guest.update(kStepMs);
+        }
+        CHECK(guest.session->end_reason() == net::EndReason::ProtocolError);
+        CHECK(kept == (large ? 2U : 16U));
+    }
 }
 
 TEST_CASE("net: in the lobby the host asks for the packages it was given") {
@@ -1401,6 +1482,30 @@ TEST_CASE("net: a lagging computer gets the game anew after the same game time a
     run_for(network, host, {&a, &b}, 3000);
     CHECK(b.game.loads == 2);
     CHECK(host.count(net::SessionEvent::Kind::Desync) == 0);
+}
+
+TEST_CASE("net: a computer that catches up, however far behind, does not get the game again and again") {
+    annokit::net::LoopbackNetwork network(20, 0);
+    net::SessionConfig config;
+    config.stall_ms = 1000;
+    config.resync_behind = 20;  // its game is older than that when it has loaded it
+    Host host(network, config);
+    Computer a(network, "Anna", 0, kContent, config);
+    run_for(network, host, {&a}, 5000);
+    Computer b(network, "Bernd", 0, kContent, config);
+    // Bernd's computer stands still while it loads, then runs half as fast again as the game.
+    run_for(network, host, {&a, &b}, 100);
+    run_for(network, host, {&a}, 4000);
+    for (int i = 0; i < 40; ++i) {
+        run_for(network, host, {&a}, 100);
+        run_for(network, host, {&a, &b}, 100);
+    }
+    CHECK(b.game.loads == 1);
+    CHECK(b.session->frames() + 60 > host.session->frames());
+    // One that stops for good after that gets it anew.
+    run_for(network, host, {&a}, 10'000);
+    run_for(network, host, {&a, &b}, 2000);
+    CHECK(b.game.loads == 2);
 }
 
 TEST_CASE("net: a long session keeps its memory and its frames in step") {
@@ -1746,7 +1851,7 @@ TEST_CASE("net: a host is found by its address over real UDP") {
     REQUIRE(browser.ok());
     for (int i = 0; i < 200 && browser.value()->games().empty(); ++i) {
         if (i % 50 == 0) {
-            browser.value()->search({"127.0.0.1"});
+            browser.value()->search({"127.0.0.1:46032"});  // as remembered: where the game ran
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
         beacon.value()->update();
@@ -1821,8 +1926,10 @@ TEST_CASE("net: the computer holds an open slot until someone comes, and takes i
     CHECK(host_game.world->player(1)->name == "Anna");
     CHECK(anna->game.world->player(1)->role == sim::PlayerRole::Human);
 
-    anna.reset();  // she leaves: the computer goes on with her slot
+    anna.reset();  // she leaves: the computer goes on with her slot, once she had time to come back
     tick(3000, {});
+    CHECK(host_game.world->player(1)->role == sim::PlayerRole::Human);
+    tick(net::SessionConfig{}.take_over_ms, {});
     CHECK(host_game.world->player(1)->role == sim::PlayerRole::Computer);
     CHECK(host.lobby().seats[1].kind == net::LobbySeat::Kind::Open);
 
@@ -1892,6 +1999,53 @@ TEST_CASE("net: the host names the playing computer with the lowest slot its suc
     CHECK(!b.session->hosts_next());
     CHECK(b.session->can_migrate());
     CHECK(w.session->can_migrate());  // a spectator follows too
+}
+
+TEST_CASE("net: with players from the internet the successor is one they can reach") {
+    annokit::net::LoopbackNetwork network(10, 0);
+    Host host(network);
+    host.session.reset();  // it listens
+    host.session = std::make_unique<net::HostSession>(
+        std::make_unique<Addressed>(network.listen(), std::vector<std::string>{"192.168.1.7", "84.10.20.30"}),
+        *host.game.simulation, buildings(), 0, "Gastgeber", kContent);
+    Computer a(network, "Anna");
+    run_for(network, host, {&a}, 1500);
+    CHECK(host.session->successor_address() == "192.168.1.7");
+    Computer b(network, "Bernd");
+    run_for(network, host, {&a, &b}, 1500);
+    REQUIRE(b.session->playing());
+    CHECK(host.session->successor() == b.session->local_seat());
+    CHECK(host.session->successor_address() == "84.10.20.30");
+    CHECK(net::local_address("100.100.1.2"));
+    CHECK(!net::local_address("100.128.1.2"));
+    CHECK(!net::local_address("a.name"));
+}
+
+TEST_CASE("net: someone sent away does not keep others behind the same router from their slots") {
+    annokit::net::LoopbackNetwork network(10, 0);
+    Host host(network);
+    host.session.reset();  // it listens
+    host.session = std::make_unique<net::HostSession>(
+        std::make_unique<Addressed>(network.listen(), std::vector<std::string>(8, "84.10.20.30")),
+        *host.game.simulation, buildings(), 0, "Gastgeber", kContent);
+    Computer a(network, "Anna", Computer::Person{11});
+    auto b = std::make_unique<Computer>(network, "Bernd", Computer::Person{12});
+    run_for(network, host, {&a, b.get()}, 2000);
+    REQUIRE(b->session->playing());
+    const net::Seat bernd = b->session->local_seat();
+    const net::Seat anna = a.session->local_seat();
+    b.reset();
+    run_for(network, host, {&a}, 500);
+    host.session->kick(anna);
+    run_for(network, host, {&a}, 500);
+    REQUIRE(a.session->ended());
+    // Another program of Bernd's: without his token, known by his player ID.
+    Computer back(network, "Bernd", Computer::Person{12});
+    Computer again(network, "Anna", Computer::Person{11});
+    run_for(network, host, {&back, &again}, 2000);
+    CHECK(back.session->playing());
+    CHECK(back.session->local_seat() == bernd);
+    CHECK(again.session->ended());
 }
 
 TEST_CASE("net: the host leaves; its successor hosts on, the others follow, all games stay the same") {
@@ -2051,9 +2205,9 @@ TEST_CASE("net: after the host changed, players come back into their slots, newc
     CHECK(d.session->local_seat() == 0);
     CHECK(a.game.world->player(0)->role == sim::PlayerRole::Human);
     CHECK(b.game.world->player(0)->name == "Dora");
-    // ... and Clara's slot, the computer's at the start, goes back to it when she leaves.
+    // ... and Clara's slot, the computer's at the start, goes back to it a while after she leaves.
     c.session.reset();
-    step_moved(next, moved, {&b, &w, &d}, 1000);
+    step_moved(next, moved, {&b, &w, &d}, net::SessionConfig{}.take_over_ms + 1000);
     CHECK(a.game.world->player(3)->role == sim::PlayerRole::Computer);
     CHECK(b.game.world->player(3)->role == sim::PlayerRole::Computer);
     CHECK(moved.fingerprints_matched() == moved.fingerprints_compared());
@@ -2176,6 +2330,11 @@ TEST_CASE("net: rectangles over a whole island take frames, not one long frame (
     REQUIRE(a.session->playing());
     CHECK(net::command_work(*host.game.world, sim::DemolishOrder{1, 0, {-5, -5}, {500, 500}}) == kSide * kSide);
     CHECK(net::command_work(*host.game.world, sim::DemolishOrder{1, 7, {0, 0}, {500, 500}}) == 1);
+    sim::BlueprintOrder plans;
+    plans.items.resize(100);
+    sim::BuildOrder build;
+    build.items.resize(100);
+    CHECK(net::command_work(*host.game.world, plans) == net::command_work(*host.game.world, build));
     (void)host.game.simulation->take_command_results();
 
     for (int i = 0; i < 256; ++i) {
@@ -2205,7 +2364,9 @@ TEST_CASE("net: rectangles over a whole island take frames, not one long frame (
 
 TEST_CASE("net: an order the others could not read is not sent; a flood is dropped and told (MS-10, MS-17)") {
     annokit::net::LoopbackNetwork network(5, 0);
-    Host host(network);
+    net::SessionConfig soon;
+    soon.take_over_ms = 250;
+    Host host(network, soon);
     Computer a(network, "Anna");
     Computer b(network, "Bernd");
     Computer c(network, "Clara");
@@ -2440,7 +2601,14 @@ TEST_CASE("net: a host that vanishes without a word: after trying it again, the 
         b.update(kStepMs);
     }
     CHECK(!a.session->ended());  // still trying the host
-    for (std::uint32_t t = 0; t < 2000; t += kStepMs) {
+    for (std::uint32_t t = 0; t < 1000; t += kStepMs) {
+        network.advance(kStepMs);
+        a.update(kStepMs);
+        b.update(kStepMs);
+    }
+    CHECK(b.session->ended());
+    CHECK(!a.session->ended());  // the successor tries longer before there is a second host
+    for (std::uint32_t t = 0; t < 1500; t += kStepMs) {
         network.advance(kStepMs);
         a.update(kStepMs);
         b.update(kStepMs);
@@ -2932,4 +3100,284 @@ TEST_CASE("net: over real UDP, a game read for longer than the connection's time
     CHECK(client.frames() > 20);
     CHECK(std::chrono::steady_clock::now() - start >= std::chrono::seconds(10));
     CHECK(host.roster().size() == 2);  // the host never let it go
+}
+
+TEST_CASE("net: a computer whose simulation was built from other sources is refused as another version") {
+    CHECK(net::simulation_build() != 0);
+    annokit::net::LoopbackNetwork network(5, 0);
+    Host host(network);
+    auto link = network.connect();
+    net::Hello hello;
+    hello.content = kContent;
+    hello.name = "Fremd";
+    hello.build ^= 1;
+    std::vector<annokit::net::TransportEvent> events;
+    std::optional<net::RefuseReason> refused;
+    for (int i = 0; i < 30 && !refused; ++i) {
+        network.advance(kStepMs);
+        host.update(kStepMs);
+        events.clear();
+        link->poll(events);
+        for (const auto& e : events) {
+            if (e.kind == annokit::net::TransportEvent::Kind::Connected) {
+                link->send(0, net::encode(hello));
+            } else if (const auto m = net::decode(e.data)) {
+                if (const auto* r = std::get_if<net::Refused>(&*m)) {
+                    refused = r->reason;
+                }
+            }
+        }
+    }
+    CHECK(refused == net::RefuseReason::Version);
+}
+
+TEST_CASE("net: a game over a relay goes on with the successor when its host leaves") {
+    using annokit::net::RelayRoom;
+    annokit::net::LoopbackNetwork network(5, 0);
+    annokit::net::RelayServer relay(network.listen());
+    const annokit::net::RelayConnector connect = [&] { return network.connect(); };
+    std::uint64_t now = 0;
+
+    struct Member {
+        std::shared_ptr<RelayRoom> room = std::make_shared<RelayRoom>();
+        Game game;
+        std::unique_ptr<net::Session> session;
+    };
+    const auto start = [&](Member& m, const std::string& code, const std::string& name) {
+        m.room->code = code;
+        net::Hello hello;
+        hello.content = kContent;
+        hello.name = name;
+        m.session = std::make_unique<net::ClientSession>(
+            annokit::net::relay_join(connect, m.room), hello,
+            [&m](std::span<const std::uint8_t> save) { return m.game.load(save); }, net::SessionConfig{});
+    };
+    std::vector<Member*> everyone;
+    const auto run = [&](int steps) {
+        for (int i = 0; i < steps; ++i) {
+            now += kStepMs;
+            network.advance(kStepMs);
+            relay.update(now);
+            for (Member* m : everyone) {
+                if (m->session) {
+                    m->session->update(kStepMs);
+                }
+            }
+        }
+    };
+
+    Member host;
+    host.game = Game::fresh();
+    host.session =
+        std::make_unique<net::HostSession>(annokit::net::relay_host(connect, host.room), *host.game.simulation,
+                                           buildings(), net::Seat{0}, "Gastgeber", kContent, net::SessionConfig{});
+    everyone = {&host};
+    run(10);
+    REQUIRE(!host.room->code.empty());
+    Member a;
+    Member b;
+    start(a, host.room->code, "Anna");
+    everyone.push_back(&a);
+    run(20);
+    start(b, host.room->code, "Bernd");
+    everyone.push_back(&b);
+    run(300);
+    auto* ca = dynamic_cast<net::ClientSession*>(a.session.get());
+    auto* cb = dynamic_cast<net::ClientSession*>(b.session.get());
+    REQUIRE(ca->playing());
+    REQUIRE(cb->playing());
+    const net::Seat seat_of_b = cb->local_seat();
+    CHECK(ca->successor() == ca->local_seat());
+
+    host.session.reset();
+    run(20);
+    REQUIRE(ca->hosts_next());
+    REQUIRE(cb->can_migrate());
+    const std::uint64_t left_at = cb->frames();
+    // Bernd is faster than the successor: he tries until the room has a host again.
+    auto follows = std::make_shared<RelayRoom>();
+    follows->code = b.room->code;
+    b.session = std::make_unique<net::ClientSession>(
+        *cb, [&connect, follows] { return annokit::net::relay_join(connect, follows); });
+    run(40);
+    CHECK(follows->failure == annokit::net::RelayFailure::NoHost);
+    a.session = std::make_unique<net::HostSession>(annokit::net::relay_host(connect, a.room), *ca, buildings());
+    run(300);
+    cb = dynamic_cast<net::ClientSession*>(b.session.get());
+    CHECK(cb->playing());
+    CHECK(cb->welcomed());
+    CHECK(cb->local_seat() == seat_of_b);
+    CHECK(cb->frames() > left_at);
+    CHECK(a.room->code == host.room->code);
+    CHECK(relay.counts().broke_rules == 0);
+}
+
+namespace {
+
+/// A host and two others in a game over a relay, each with the way back that the program gives it.
+struct RelayGame {
+    struct Member {
+        std::shared_ptr<annokit::net::RelayRoom> room = std::make_shared<annokit::net::RelayRoom>();
+        Game game;
+        std::unique_ptr<net::Session> session;
+        bool dead = false;  ///< its program no longer runs
+        int reconnecting = 0;
+
+        [[nodiscard]] net::ClientSession& client() { return dynamic_cast<net::ClientSession&>(*session); }
+    };
+    annokit::net::LoopbackNetwork network{5, 0};
+    annokit::net::SecretKey secret = annokit::net::make_secret_key();
+    std::optional<annokit::net::RelayServer> relay;
+    const annokit::net::Transport* host_wire = nullptr;
+    std::uint64_t now = 0;
+    Member host;
+    Member anna;
+    Member bernd;
+
+    RelayGame() {
+        start_relay();
+        host.game = Game::fresh();
+        const auto wire = [this] {
+            auto link = network.connect();
+            host_wire = link.get();
+            return link;
+        };
+        host.session =
+            std::make_unique<net::HostSession>(annokit::net::relay_host(wire, host.room), *host.game.simulation,
+                                               buildings(), net::Seat{0}, "Gastgeber", kContent, net::SessionConfig{});
+        run(200);
+        join(anna, "Anna");
+        join(bernd, "Bernd");
+    }
+    void start_relay() { relay.emplace(network.listen(), annokit::net::RelayLimits{}, secret); }
+
+    void join(Member& m, const std::string& name) {
+        m.room->code = host.room->code;
+        const auto connect = [this, room = m.room] {
+            return annokit::net::relay_join([this] { return network.connect(); }, room);
+        };
+        net::Hello hello;
+        hello.content = kContent;
+        hello.name = name;
+        auto client = std::make_unique<net::ClientSession>(
+            connect(), hello, [&m](std::span<const std::uint8_t> save) { return m.game.load(save); },
+            net::SessionConfig{});
+        client->reconnect_with(connect, [room = m.room] {
+            using annokit::net::RelayFailure;
+            return room->failure == RelayFailure::Unreachable ? net::HostSign::NoServer
+                   : room->failure == RelayFailure::NoHost    ? net::HostSign::Away
+                                                              : net::HostSign::Unknown;
+        });
+        m.session = std::move(client);
+        run(1500);
+    }
+
+    void run(std::uint32_t ms) {
+        for (std::uint32_t t = 0; t < ms; t += kStepMs) {
+            now += kStepMs;
+            network.advance(kStepMs);
+            if (relay) {
+                relay->update(now);
+            }
+            dynamic_cast<net::HostSession&>(*host.session).hold(!host.room->open);
+            for (Member* m : {&host, &anna, &bernd}) {
+                if (m->session && !m->dead) {
+                    m->session->update(kStepMs);
+                    for (const net::SessionEvent& e : m->session->take_events()) {
+                        m->reconnecting += e.kind == net::SessionEvent::Kind::Reconnecting ? 1 : 0;
+                    }
+                }
+            }
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("net: a host that vanishes is followed sooner when the relay says that it is away") {
+    RelayGame g;
+    REQUIRE(g.anna.client().playing());
+    REQUIRE(g.bernd.client().playing());
+    REQUIRE(g.anna.client().successor() == g.anna.client().local_seat());
+    g.host.dead = true;
+    g.network.cut(*g.host_wire);
+    g.run(4000);  // it may still come back
+    CHECK(!g.anna.client().ended());
+    CHECK(!g.bernd.client().ended());
+    g.run(3000);
+    CHECK(g.anna.client().hosts_next());
+    CHECK(g.bernd.client().can_migrate());
+}
+
+TEST_CASE("net: a game goes on after the relay was away for longer than a host may be") {
+    RelayGame g;
+    REQUIRE(g.anna.client().playing());
+    REQUIRE(g.bernd.client().playing());
+    const net::Seat anna = g.anna.client().local_seat();
+    const std::string code = g.host.room->code;
+    g.relay.reset();
+    g.run(100);
+    const std::uint64_t frames = g.host.session->frames();
+    g.run(29'800);
+    CHECK(g.host.session->frames() == frames);  // it waits for the others
+    CHECK(g.host.session->waiting());
+    CHECK(!g.anna.client().ended());
+    CHECK(!g.bernd.client().ended());
+    CHECK(g.anna.reconnecting == 3);  // told again and again
+    g.start_relay();
+    g.run(500);
+    // The host asks the relay again after a second of real time.
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+    g.run(4000);
+    CHECK(g.host.room->open);
+    CHECK(g.host.room->code == code);
+    REQUIRE(g.anna.client().playing());
+    REQUIRE(g.bernd.client().playing());
+    CHECK(g.anna.client().local_seat() == anna);
+    CHECK(g.anna.client().successor() == anna);
+    g.run(6000);
+    auto& host = dynamic_cast<net::HostSession&>(*g.host.session);
+    CHECK(host.fingerprints_compared() > 0);
+    CHECK(host.fingerprints_matched() == host.fingerprints_compared());
+
+    // The successor is known to the relay again as well.
+    g.host.dead = true;
+    g.network.cut(*g.host_wire);
+    g.run(7000);
+    REQUIRE(g.anna.client().hosts_next());
+    g.anna.session = std::make_unique<net::HostSession>(
+        annokit::net::relay_host([&g] { return g.network.connect(); }, g.anna.room), g.anna.client(), buildings());
+    g.run(500);
+    CHECK(g.anna.room->open);
+    CHECK(g.anna.room->code == code);
+}
+
+TEST_CASE("net: without the relay for a minute, a game goes its own ways") {
+    RelayGame g;
+    REQUIRE(g.anna.client().playing());
+    g.relay.reset();
+    g.run(59'000);
+    const std::uint64_t frames = g.host.session->frames();
+    g.run(2'500);
+    CHECK(g.host.session->frames() > frames);  // the host plays on alone
+    CHECK(g.anna.client().ended());
+    CHECK(g.anna.client().hosts_next());
+    CHECK(g.bernd.client().ended());
+    // Following a successor who does not come, the player hears of it again and again too.
+    REQUIRE(g.bernd.client().can_migrate());
+    const auto connect = [&g] { return annokit::net::relay_join([&g] { return g.network.connect(); }, g.bernd.room); };
+    g.bernd.session = std::make_unique<net::ClientSession>(g.bernd.client(), connect);
+    g.bernd.reconnecting = 0;
+    g.run(29'000);
+    CHECK(!g.bernd.client().ended());
+    CHECK(g.bernd.reconnecting == 2);
+    // The successor has waited its minute: it plays on at once.
+    net::HostSession next(annokit::net::relay_host([&g] { return g.network.connect(); }, g.anna.room), g.anna.client(),
+                          buildings());
+    next.hold(true);
+    const std::uint64_t taken = next.frames();
+    for (int i = 0; i < 100; ++i) {
+        next.update(kStepMs);
+    }
+    CHECK(next.frames() > taken);
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <algorithm>
+#include <map>
 #include <variant>
 
 #include "../test_framework.hpp"
@@ -19,7 +20,7 @@ assets::FigureTable make_figures() {
         "Objekt: FIGUR\n"
         "  Nummer: 1\n  Kind: 1\n  Gfx: 0\n  Maxenergy: 20\n"
         "  Nummer: 9\n  Kind: 3\n  Gfx: 0\n  Maxenergy: 15\n"
-        "  Nummer: 21\n  Gfx: 0\n  Maxenergy: 40\n"
+        "  Nummer: 21\n  Gfx: 0\n  Maxenergy: 40\n  Maxware: 3\n"
         "EndObj\n"
         "Objekt: FORMATION\n"
         "  Nummer: 0\n  Offs: 0, 0, 0\n  Offs: 1, -1, 0\n  Offs: 2, 1, 0\n"
@@ -193,6 +194,82 @@ TEST_CASE("unit selection: a move keeps the shape of the group, only own units a
     CHECK(sel.move_orders(f.world, 0, 1, 1, false).empty());
 }
 
+TEST_CASE("unit selection: soldiers a ship has no hold for board the own ships beside it") {
+    Field f;
+    const auto holds = [&](const UnitRef& r, std::size_t n) { f.world.ship(r.id)->cargo.assign(n, sim::CargoSlot{}); };
+    const UnitRef far = f.ship(40, 30);
+    const UnitRef beside = f.ship(23, 20);
+    const UnitRef clicked = f.ship(20, 20);
+    const UnitRef foreign = f.ship(21, 20, 1);
+    const UnitRef cart = f.cart(20, 21);
+    for (const UnitRef& r : {far, beside, clicked, foreign, cart}) {
+        holds(r, 8);  // a ship of an older save: more entries than its three holds
+    }
+    f.world.ship(clicked.id)->cargo[0] = sim::CargoSlot{1, 32};  // goods: two holds left
+    std::vector<ui::UnitCandidate> all;
+    for (std::uint32_t k = 0; k < 6; ++k) {
+        all.push_back({f.soldier(10 + k, 10), 1});
+    }
+    // One is on its way to the ship beside already: two holds left there.
+    const UnitRef early = f.soldier(9, 10);
+    f.world.soldier(early.id)->target = sim::Target::other_ship(beside.id);
+    ui::UnitSelection sel;
+    sel.box(f.world, all, 0, false);
+    REQUIRE(sel.size() == 6);
+    const auto board = [&](const UnitRef& ship) {
+        std::map<std::uint32_t, std::size_t> n;
+        for (const sim::Command& c :
+             sel.target_orders(f.world, f.figures, 0, sim::Target::other_ship(ship.id), false, false)) {
+            const auto& o = std::get<sim::SoldierOrder>(c);
+            n[o.target.ship] += o.soldiers.size();
+        }
+        return n;
+    };
+    // Two in its free holds, two beside; the two left over go to the ship clicked on.
+    CHECK((board(clicked) == std::map<std::uint32_t, std::size_t>{{clicked.id, 4}, {beside.id, 2}}));
+    // A ship under way takes none of them.
+    f.world.ship(beside.id)->target = sim::Target::position(50, 50);
+    CHECK((board(clicked) == std::map<std::uint32_t, std::size_t>{{clicked.id, 6}}));
+    // Holds for two: four in the two left, three beside the one on its way.
+    f.figures.get(21)->ship.units_per_hold = 2;
+    f.world.ship(beside.id)->target = {};
+    CHECK((board(clicked) == std::map<std::uint32_t, std::size_t>{{clicked.id, 4}, {beside.id, 2}}));
+    f.world.ship(clicked.id)->cargo[1] = sim::CargoSlot{1, 32};
+    CHECK((board(clicked) == std::map<std::uint32_t, std::size_t>{{clicked.id, 2}, {beside.id, 4}}));
+    // Two holds left for three of one type and one of another: one goes to the ship beside.
+    f.world.ship(clicked.id)->cargo[1] = {};
+    f.world.soldier(all[3].ref.id)->figure = 9;
+    all.resize(4);
+    sel.box(f.world, all, 0, false);
+    REQUIRE(sel.size() == 4);
+    CHECK((board(clicked) == std::map<std::uint32_t, std::size_t>{{clicked.id, 3}, {beside.id, 1}}));
+}
+
+TEST_CASE("unit selection: all soldiers aboard the selected ships land with one order a ship") {
+    Field f;
+    const UnitRef a = f.ship(20, 20);
+    const UnitRef b = f.ship(24, 20);
+    const UnitRef empty = f.ship(28, 20);
+    const sim::CargoSlot soldier{sim::unit_ware(1), 32};
+    f.world.ship(a.id)->cargo = {soldier, soldier, sim::CargoSlot{}};
+    f.world.ship(b.id)->cargo = {sim::CargoSlot{1, 32}, soldier};
+    f.world.ship(empty.id)->cargo = {sim::CargoSlot{}};
+    ui::UnitSelection sel;
+    sel.box(f.world, {{a, 1}, {b, 1}, {empty, 1}}, 0, false);
+    CHECK(sel.berths(f.world, f.figures).soldiers == 3);
+    CHECK(sel.berths(f.world, f.figures).all == 5);  // the hold of goods takes no soldier
+    f.figures.get(21)->ship.units_per_hold = 2;
+    f.world.ship(a.id)->cargo[0].second = 32;
+    CHECK(sel.berths(f.world, f.figures).soldiers == 4);
+    CHECK(sel.berths(f.world, f.figures).all == 10);
+    const auto orders = sel.land_orders(f.world, 0);
+    REQUIRE(orders.size() == 2);
+    CHECK(std::get<sim::UnloadOrder>(orders[0]).ship == a.id);
+    CHECK(std::get<sim::UnloadOrder>(orders[0]).hold == 0xFF);
+    CHECK(std::get<sim::UnloadOrder>(orders[1]).ship == b.id);
+    CHECK(sel.land_orders(f.world, 1).empty());  // somebody else's ships
+}
+
 TEST_CASE("unit selection: formation, filters and groups") {
     Field f;
     const UnitRef a = f.soldier(10, 10);
@@ -226,6 +303,14 @@ TEST_CASE("unit selection: formation, filters and groups") {
     CHECK(sel.recall_group(f.world, 1));
     CHECK(sel.size() == 4);
     CHECK(!sel.recall_group(f.world, 5));
+    // Ships, carts and another's units do not go into a group of soldiers.
+    for (const UnitRef& other : {f.ship(40, 40), f.cart(42, 40), f.soldier(44, 40, 1, 1)}) {
+        sel.select(f.world, other);
+        sel.add_to_group(f.world, 1);
+        CHECK(!sel.group_of(other));
+    }
+    CHECK(sel.recall_group(f.world, 1));
+    CHECK(sel.size() == 4);
     // Saved with the game: the same groups with their shape after loading.
     const sim::UnitGroups saved = sel.saved_groups();
     CHECK(saved[1].size() == 4);

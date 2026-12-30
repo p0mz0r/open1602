@@ -148,7 +148,10 @@ struct KontorOrigin {
 /// The standing Kontors of an island, row by row. Kept per block of the map and taken again only
 /// for the blocks whose revision changed (IslandMap::block_revision()), so ships asking every tick
 /// scan no tiles while the island stands still.
-// ponytail: thread_local cache keyed by map address, never shrinks; a few KB per island ever seen.
+// shortcut: a thread's cache keyed by map address, emptied when more islands than a world's come
+// together (after many loaded games); a member of the world if it ever costs time.
+constexpr std::size_t kMaxKontorCaches = 512;
+
 const std::vector<KontorOrigin>& island_kontors(const IslandMap& map, const assets::BuildingTable& buildings) {
     struct Cache {
         const assets::BuildingTable* buildings = nullptr;
@@ -157,6 +160,9 @@ const std::vector<KontorOrigin>& island_kontors(const IslandMap& map, const asse
         std::vector<KontorOrigin> all;
     };
     thread_local std::unordered_map<const IslandMap*, Cache> caches;
+    if (caches.size() > kMaxKontorCaches && !caches.contains(&map)) {
+        caches.clear();
+    }
     Cache& c = caches[&map];
     const std::size_t count = std::size_t{map.blocks_x()} * map.blocks_y();
     if (c.buildings != &buildings || c.revisions.size() != count) {
@@ -468,6 +474,83 @@ std::size_t usable_holds(const Ship& ship, const assets::FigureTable& figures) {
     return std::min(n, ship.cargo.size());
 }
 
+std::size_t units_per_hold(const Ship& ship, const assets::FigureTable& figures) {
+    const assets::FigureType* t = figures.get(ship.figure);
+    return t != nullptr && t->ship.units_per_hold > 1 ? 2 : 1;
+}
+
+std::size_t free_berths(const Ship& ship, const assets::FigureTable& figures) {
+    const std::size_t per = units_per_hold(ship, figures);
+    std::size_t n = 0;
+    for (const CargoSlot& c : std::span<const CargoSlot>(ship.cargo.data(), usable_holds(ship, figures))) {
+        n += c.ware == 0 ? per : units_in(c) == 1 ? per - 1 : 0;
+    }
+    return n;
+}
+
+bool stow_unit(Ship& ship, std::uint32_t figure, std::uint32_t health, const assets::FigureTable& figures) {
+    const assets::FigureType* type = figures.get(figure);
+    if (type == nullptr) {
+        return false;
+    }
+    CargoSlot unit;
+    unit.amount = health;
+    if (assets::FigureTable::unit_variant(figure)) {
+        unit.ware = unit_ware(figure);
+    } else {
+        // A unit of a package: the hold shows the original's unit of its kind.
+        const auto kind = static_cast<std::size_t>(std::clamp(type->kind, 1, 4) - 1);
+        unit.ware = unit_ware(figure::kUnitFamilies[kind]);
+        unit.unit = figure;
+    }
+    const std::span<CargoSlot> holds(ship.cargo.data(), usable_holds(ship, figures));
+    if (units_per_hold(ship, figures) > 1) {
+        const auto half = std::ranges::find_if(
+            holds, [&](const CargoSlot& c) { return units_in(c) == 1 && c.ware == unit.ware && c.unit == unit.unit; });
+        if (half != holds.end()) {
+            half->second = health;
+            return true;
+        }
+    }
+    const auto empty = std::ranges::find(holds, std::uint8_t{0}, &CargoSlot::ware);
+    if (empty == holds.end()) {
+        return false;
+    }
+    *empty = unit;
+    return true;
+}
+
+std::vector<std::uint32_t> fit_aboard(const World& world, Ship ship, std::vector<std::uint32_t> soldiers,
+                                      std::size_t max, const assets::FigureTable& figures) {
+    max = std::min(max, free_berths(ship, figures));
+    if (units_per_hold(ship, figures) < 2) {
+        soldiers.resize(std::min(soldiers.size(), max));
+        return soldiers;
+    }
+    // One a half-filled hold waits for, else one with a second of its type, else the first.
+    std::vector<std::uint32_t> out;
+    const auto figure = [&](std::uint32_t id) { return world.soldier(id)->figure; };
+    while (!soldiers.empty() && out.size() < max) {
+        auto pick = std::ranges::find_if(soldiers, [&](std::uint32_t id) {
+            return std::ranges::any_of(
+                ship.cargo, [&](const CargoSlot& c) { return units_in(c) == 1 && hold_unit(c) == figure(id); });
+        });
+        if (pick == soldiers.end()) {
+            pick = std::ranges::find_if(soldiers, [&](std::uint32_t id) {
+                return std::ranges::count_if(soldiers, [&](std::uint32_t o) { return figure(o) == figure(id); }) > 1;
+            });
+        }
+        if (pick == soldiers.end()) {
+            pick = soldiers.begin();
+        }
+        if (stow_unit(ship, figure(*pick), 1, figures)) {
+            out.push_back(*pick);
+        }
+        soldiers.erase(pick);
+    }
+    return out;
+}
+
 std::size_t fullest_hold(const Ship& ship, const assets::FigureTable& figures) {
     std::size_t best = 0;
     std::uint32_t most = 0;
@@ -661,7 +744,7 @@ std::uint32_t Fleet::run_us(const Ship& ship, std::uint8_t direction, std::uint8
     for (std::size_t i = 0; i < n; ++i) {
         const CargoSlot& c = ship.cargo[i];
         if (c.ware != 0) {
-            load += is_soldier_ware(c.ware) ? c.amount / 2 : c.amount;  // soldiers weigh half
+            load += is_soldier_ware(c.ware) ? (c.amount + c.second) / 2 : c.amount;  // soldiers weigh half
         }
     }
     const std::uint64_t capacity = std::max<std::uint64_t>(1, n * std::uint64_t{kHoldCapacity});
@@ -941,23 +1024,11 @@ void Fleet::build_squares() {
     const std::vector<Ship>& ships = m_world->ships();
     m_square_cols = (m_world->width() + kSquareTiles - 1) / kSquareTiles + 1;
     m_square_rows = (m_world->height() + kSquareTiles - 1) / kSquareTiles + 1;
-    // Clear against the old dimensions before a smaller world can discard any squares.
-    for (const std::size_t index : m_occupied_squares) {
-        m_squares[index].clear();
-    }
-    m_occupied_squares.clear();
-    m_squares.resize(std::size_t{m_square_cols} * m_square_rows);
-    for (std::size_t i = 0; i < ships.size(); ++i) {
+    m_squares.rebuild(std::size_t{m_square_cols} * m_square_rows, ships.size(), [&](std::size_t i) {
         const std::uint32_t col = std::min<std::uint32_t>(ships[i].x / kSquareTiles, m_square_cols - 1);
         const std::uint32_t row = std::min<std::uint32_t>(ships[i].y / kSquareTiles, m_square_rows - 1);
-        const std::size_t index = std::size_t{row} * m_square_cols + col;
-        auto& square = m_squares[index];
-        if (square.empty()) {
-            m_occupied_squares.push_back(index);
-        }
-        square.push_back(static_cast<std::uint32_t>(i));
-    }
-    m_squared_ships = ships.size();
+        return row * m_square_cols + col;
+    });
     m_squares_valid = true;
 }
 
@@ -984,8 +1055,10 @@ void Fleet::near_ships(std::int32_t x, std::int32_t y, std::int32_t range, Visit
     m_near.clear();
     for (std::uint32_t row = r0; row <= r1; ++row) {
         for (std::uint32_t col = c0; col <= c1; ++col) {
-            const std::vector<std::uint32_t>& square = m_squares[std::size_t{row} * m_square_cols + col];
-            m_near.insert(m_near.end(), square.begin(), square.end());
+            m_squares.any(std::size_t{row} * m_square_cols + col, [&](std::uint32_t i) {
+                m_near.push_back(i);
+                return false;
+            });
         }
     }
     // In the order of the ship list, as the scans over all ships were.
@@ -995,7 +1068,7 @@ void Fleet::near_ships(std::int32_t x, std::int32_t y, std::int32_t range, Visit
             return;
         }
     }
-    for (std::size_t i = m_squared_ships; i < ships.size(); ++i) {
+    for (std::size_t i = m_squares.size(); i < ships.size(); ++i) {
         if (!ships[i].cart() && visit(ships[i])) {
             return;
         }
@@ -1094,11 +1167,7 @@ void Fleet::sink(Ship& ship, PlayerId attacker) {
     ship.route.active = false;
     ship.repairing = false;
     ship.explore_steps = 0;
-    for (CostBuilding& yard : m_world->cost_buildings()) {
-        if (yard.repair_ship == ship.id) {
-            yard.repair_ship = 0;
-        }
-    }
+    leave_yard(ship);
     ShipMotion& m = ship.motion;
     m.path.clear();
     m.path_index = 0;
@@ -1115,7 +1184,7 @@ void Fleet::sink(Ship& ship, PlayerId attacker) {
     // The score's counters: the soldiers aboard go down with the ship.
     std::uint32_t soldiers = 0;
     for (const CargoSlot& c : ship.cargo) {
-        soldiers += is_soldier_ware(c.ware) ? 1U : 0U;
+        soldiers += units_in(c);
     }
     if (ship.cart()) {
         // A destroyed trade cart is no lost or sunk ship of the score.
@@ -1252,11 +1321,6 @@ SeaCourse Fleet::probe_course(const Ship& ship, const Target& target) const {
     return m_probe.plan(m_sea, r);
 }
 
-bool Fleet::finds_way(const Ship& ship, const Target& target) const {
-    const SeaCourse course = probe_course(ship, target);
-    return !course.path.empty() && course.reached_goal;  // a ship already there is not sent
-}
-
 std::optional<std::uint32_t> Fleet::freight_seconds(Ship ship, std::span<const RouteStop> stops) const {
     std::uint64_t us = 0;
     for (const auto& stop : stops) {
@@ -1339,24 +1403,29 @@ Fleet::Planned Fleet::plan(Ship& ship, std::int32_t radius) {
             SeaPlan::Danger{tx - kTowerReach + 1, ty - kTowerReach + 1, tx + kTowerReach, ty + kTowerReach});
     }
     r.goal = goal_of(*m_world, *m_buildings, m_sea, ship.target);
-    SeaCourse course = m_planner.plan(m_sea, r);
+    // Every search counts against the tick's, also the ones that ask why there is no way.
+    const auto search = [&] {
+        m_plans_left -= std::min(m_plans_left, 1U);
+        return m_planner.plan(m_sea, r);
+    };
+    SeaCourse course = search();
     if (course.path.empty() && !course.reached_goal && !r.ships.empty() && !r.soft_ships) {
         // Ships lying still close the way, e.g. next to the goal: plan past them at once, as the
         // original does only after a failed plan and a pause (issue 928).
         r.soft_ships = true;
-        course = m_planner.plan(m_sea, r);
+        course = search();
     }
     if (course.path.empty() && !course.reached_goal && !r.ships.empty()) {
         // No way: whether only ships under way close it; they pass in a moment.
         if (std::erase_if(r.ships, [](const SeaPlan::Obstacle& o) { return o.moving; }) != 0) {
-            const SeaCourse lying = m_planner.plan(m_sea, r);
+            const SeaCourse lying = search();
             if (!lying.path.empty() || lying.reached_goal) {
                 return Planned::ShipsPassing;
             }
         }
         // Whether only the ships nearby close it, e.g. one lying in a narrow inlet (S-121).
         r.ships.clear();
-        const SeaCourse free = m_planner.plan(m_sea, r);
+        const SeaCourse free = search();
         return !free.path.empty() || free.reached_goal ? Planned::ShipsInWay : Planned::NoWay;
     }
     if (course.path.empty()) {
@@ -1705,7 +1774,6 @@ void Fleet::decide(Ship& ship) {
         return;
     }
     if (want_plan) {
-        --m_plans_left;
         const Planned planned = plan(ship, radius);
         if (planned == Planned::ShipsPassing) {
             start_wait(ship, kAheadWaitMs);  // not a failure: the way opens in a moment (issue 928)

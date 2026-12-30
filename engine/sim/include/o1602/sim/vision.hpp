@@ -23,6 +23,7 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -48,6 +49,14 @@ public:
     static constexpr std::uint16_t kStateVersion = 3;  ///< 2: the tiles remembered in the fog; 3: islands known
     static constexpr std::uint32_t kPeriodMs = 500;    ///< game time between two updates
 
+    /// Before load(): the state to come was made with `mode` and `crops_known` (reset()).
+    void expect(MapVisibility mode, bool crops_known) noexcept {
+        m_mode = mode;
+        m_crops_known = crops_known;
+        m_layers.clear();
+    }
+    /// Whether reset() or load() began a vision that tracks anything.
+    [[nodiscard]] bool started() const noexcept { return !m_layers.empty(); }
     /// Starts anew for `world` with `mode` and stamps what its human players see now. Players
     /// added later are not tracked: they see the whole map. The islands they discovered already
     /// count as known as a whole. With `crops_known` (Rules::reveal_resources) there is nothing to
@@ -113,12 +122,10 @@ public:
     [[nodiscard]] const MapCell* remembered(const World& world, PlayerId player, std::uint16_t island, std::uint32_t lx,
                                             std::uint32_t ly) const;
 
-    /// Counts the updates in which anyone explored more; changed_spans() gives the rows of the
-    /// last one (runs of first, last), for a picture of the map that follows it (the minimap).
+    /// Counts the updates in which anyone explored more; changed_spans() gives the rows of those
+    /// after `revision` (runs of first, last), for a picture of the map that follows (the minimap).
     [[nodiscard]] std::uint64_t revision() const noexcept { return m_revision; }
-    [[nodiscard]] const std::vector<std::pair<std::uint32_t, std::uint32_t>>& changed_spans() const noexcept {
-        return m_changed_spans;
-    }
+    [[nodiscard]] std::vector<std::pair<std::uint32_t, std::uint32_t>> changed_spans(std::uint64_t revision) const;
     /// Counts the updates that changed what anyone sees now (the fog of war) without exploring.
     [[nodiscard]] std::uint64_t sight_revision() const noexcept { return m_sight_revision; }
 
@@ -127,20 +134,28 @@ public:
     /// Takes the state save() wrote for `world`; unchanged and an error if it does not fit it.
     annokit::core::Status load(annokit::core::ByteReader& in, std::uint16_t version, const World& world,
                                const assets::BuildingTable& buildings);
+    /// Whether load() would take the state.
+    [[nodiscard]] static annokit::core::Status readable(annokit::core::ByteReader& in, std::uint16_t version,
+                                                        const World& world, const assets::BuildingTable& buildings);
 
 private:
     /// One bit per world tile, row by row.
     using Bits = std::vector<std::uint64_t>;
+    /// An island's tiles as a player last saw them, where they differ from m_last.
+    struct Seen {
+        std::map<std::uint32_t, MapCell> tiles;  ///< by place in the island, row by row
+        std::vector<std::uint16_t> blocks;       ///< how many of them lie in each block of the island
+    };
     struct Layer {
         Bits explored;  ///< empty: the player is not tracked
         Bits visible;
-        /// With the fog of war, by island: its tiles as last seen, row by row; empty until the
-        /// player discovered it.
-        std::vector<std::vector<MapCell>> seen;
-        /// Last revision checked for each block, by island. Rebuilt after loading.
-        std::vector<std::vector<std::uint64_t>> revisions;
+        std::vector<Seen> seen;   ///< by island, with the fog of war
         std::vector<bool> known;  ///< by island: known as a whole
     };
+    [[nodiscard]] static annokit::core::Result<std::vector<Layer>> read_layers(annokit::core::ByteReader& in,
+                                                                               std::uint16_t version,
+                                                                               const World& world,
+                                                                               const assets::BuildingTable& buildings);
     static constexpr std::uint32_t kShoreMax = 8;  ///< the widest strip of sea knowing an island reveals
 
     /// Works out shore_island() for every tile of `world` (m_shore); nothing without `buildings`.
@@ -156,8 +171,18 @@ private:
     std::vector<std::vector<std::uint64_t>> m_unowned;
     /// Each set bit covers 64 columns in a band of 16 rows where sight grew this update.
     std::vector<std::uint64_t> m_gained;
+    /// An island at the last update, the same for every player.
+    struct Island {
+        std::vector<MapCell> top;
+        std::vector<std::uint64_t> revisions;  ///< of its blocks then
+    };
+    std::vector<Island> m_last;  ///< by island, with the fog of war
+    bool m_check_all = false;    ///< after loading: the next update looks at every block
+    /// Takes the islands' tiles as they are now over into m_last.
+    void keep_islands(const World& world);
     /// Remembers what the layer's player sees now of the islands or saw at the update `before`, and what they never
     /// saw as it is. With `buildings` no part of a building is left whose other part they saw gone.
+    /// Compares with m_last: keep_islands() comes after the last player.
     void remember(const World& world, Layer& layer, const Bits& before, const assets::BuildingTable* buildings) const;
 
     [[nodiscard]] bool bit(const Bits& bits, std::uint32_t x, std::uint32_t y) const noexcept {
@@ -172,12 +197,12 @@ private:
     bool m_crops_known = false;
     std::uint32_t m_width = 0;
     std::uint32_t m_height = 0;
-    std::vector<Layer> m_layers;         ///< by player
-    std::uint64_t m_revision = 0;        ///< not saved: a picture made after loading starts anew
-    std::uint64_t m_sight_revision = 0;  ///< not saved either
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> m_changed_spans;
-    Bits m_before;                       ///< scratch: the visible bits before an update
-    std::vector<std::uint16_t> m_shore;  ///< by world tile: shore_island(); not saved, follows from the world
+    std::vector<Layer> m_layers;                ///< by player
+    std::uint64_t m_revision = 0;               ///< not saved: a picture made after loading starts anew
+    std::uint64_t m_sight_revision = 0;         ///< not saved either
+    std::vector<std::uint64_t> m_row_revision;  ///< by row: the last of m_revision that changed it; not saved
+    Bits m_before;                              ///< scratch: the visible bits before an update
+    std::vector<std::uint16_t> m_shore;         ///< by world tile: shore_island(); not saved, follows from the world
 };
 
 }  // namespace o1602::sim

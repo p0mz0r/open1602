@@ -69,6 +69,15 @@ struct BuildingType {
     /// (its costs are paid), kNoRecord for everything else.
     static constexpr std::uint32_t kNoRecord = 0xFFFFFFFFU;
     std::uint32_t land_record = kNoRecord;
+    /// Open1602's own (own_buildings.toml `upgrade_of`): the record of the one building this one
+    /// replaces in place and is only built on, kNoRecord for the original's rule (`upgrade`).
+    std::uint32_t upgrade_from = kNoRecord;
+    /// Whether an order for this building on `old` replaces it where it stands. A later package may
+    /// have given either step of a storehouse another footprint: then it does not.
+    [[nodiscard]] bool upgrades(const BuildingType& old) const noexcept {
+        return upgrade_from != kNoRecord ? old.record == upgrade_from && old.size_x == size_x && old.size_y == size_y
+                                         : upgrade && old.kreuz_base == kreuz_base && old.id != id && old.kind == kind;
+    }
     /// Randwachs (value * 128 / 100): how well crops grow on this ground, 128 =
     /// the island's full fertility; the default 100 gives 128.
     std::uint8_t edge_growth = 128;
@@ -79,6 +88,9 @@ struct BuildingType {
     /// HAUS_PRODTYP/Rauchfignr: figures shown on the building: smoke of workshops,
     /// flags of warehouses (KONTOR) and markets (MARKT), the market jugglers. 0 = none.
     std::array<std::uint16_t, 2> attached_figures{};
+    /// Open1602's own (data_fixes.hpp): how far the flag stands from its figure's place, right and
+    /// down in pixels of the largest zoom level, for each rotation of the building's picture.
+    std::array<std::array<std::int8_t, 2>, 4> flag_shift{};
     /// HAUS_PRODTYP/Maxlager: goods the building holds until a carrier collects them, in 1/32 t
     /// (the original multiplies the cod value by 32 when loading).
     std::uint32_t max_stock = 0;

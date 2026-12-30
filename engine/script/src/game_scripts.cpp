@@ -28,6 +28,7 @@ struct GameScripts::Package {
     bool stopped = false;   ///< failed at its top level or too often
     bool campaign = false;  ///< the script of a campaign's part: keeps the table `campaign`
     std::size_t errors = 0;
+    std::uint64_t instructions = 0;  ///< what its calls may still take this tick
 
     Package(std::string package, std::string script_name, annokit::script::Limits limits)
         : id(std::move(package)), name(std::move(script_name)), sandbox(limits) {}
@@ -54,6 +55,11 @@ std::optional<std::int64_t> integer(std::span<const annokit::script::Value> args
         }
     }
     return std::nullopt;
+}
+
+/// Whether a script's coordinate can be a tile's: beyond it would be cut off to another tile's.
+bool tile_number(std::int64_t v) {
+    return v >= -0xFFFF && v <= 0xFFFF;
 }
 
 /// The ware number of a trade good: a number, "anno1602:<name or number>", "<package>:<name>", or a
@@ -460,7 +466,7 @@ std::optional<PackageScript> read_scenario_script(const assets::PackageScenario&
 }
 
 GameScripts::GameScripts(std::vector<PackageScript> scripts, const sim::World& world, annokit::script::Limits limits)
-    : m_world(&world) {
+    : m_world(&world), m_limits(limits) {
     // The script of a campaign's part: the package scenario's own (scenarios.toml `script`), else
     // the one saved in its map (the editor's, kScenarioScript).
     const auto named = [&](const PackageScript& s) { return s.name.empty() ? s.package : s.name; };
@@ -483,12 +489,24 @@ GameScripts::GameScripts(std::vector<PackageScript> scripts, const sim::World& w
 
         const auto saved = std::find_if(world.script_states().begin(), world.script_states().end(),
                                         [&](const sim::ScriptState& s) { return s.package == p.name; });
-        p.random = saved != world.script_states().end() ? saved->random : new_random(world, p.name);
         p.started = saved != world.script_states().end();
 
-        if (const annokit::core::Status ran = p.sandbox.run(p.name, script.source); !ran) {
+        // The top level runs again on a computer that joins and after loading: numbers of its own
+        // that are the same each time, or what it draws would differ there. The game's come after it.
+        const std::uint64_t id = annokit::core::xxh64(bytes_of(p.name));
+        p.random = sim::Random(id, id);
+        const annokit::core::Status ran = p.sandbox.run(p.name, script.source);
+        p.random = p.started ? saved->random : new_random(world, p.name);
+        if (!ran) {
             fail(p, ran.error().message);
             p.stopped = true;
+        }
+        if (p.started) {
+            // Counted on every computer alike: one that joins must stop the script at the same call.
+            p.errors = saved->errors;
+            p.stopped = p.stopped || saved->stopped;
+        }
+        if (!ran) {
             continue;
         }
         if (saved != world.script_states().end()) {
@@ -698,7 +716,7 @@ void GameScripts::add_api(Package& package) {
                 return script_error("game.build: no such building");
             }
             if (!island || !x || !y || !rotation || *island < 0 || *island > 0xFFFF || *rotation < 0 || *rotation > 3 ||
-                std::abs(*x) > 0xFFFF || std::abs(*y) > 0xFFFF) {
+                !tile_number(*x) || !tile_number(*y)) {
                 return script_error("game.build: the island, x, y and the rotation (0 to 3) must be integers");
             }
             sim::BuildOrder order;
@@ -728,8 +746,7 @@ void GameScripts::add_api(Package& package) {
             if (!player) {
                 return script_error("game.demolish: no such player");
             }
-            if (!island || !x || !y || *island < 0 || *island > 0xFFFF || std::abs(*x) > 0xFFFF ||
-                std::abs(*y) > 0xFFFF) {
+            if (!island || !x || !y || *island < 0 || *island > 0xFFFF || !tile_number(*x) || !tile_number(*y)) {
                 return script_error("game.demolish: the island, x and y must be integers");
             }
             sim::DemolishOrder order;
@@ -750,10 +767,10 @@ void GameScripts::add_api(Package& package) {
             if (!island || !x || !y) {
                 return script_error("game.destroy: the island, x and y must be integers");
             }
-            return annokit::script::Value{
-                *island >= 0 && *island <= 0xFFFF && std::abs(*x) <= 0xFFFF && std::abs(*y) <= 0xFFFF &&
-                m_simulation->script_destroy(static_cast<std::uint16_t>(*island), static_cast<std::int32_t>(*x),
-                                             static_cast<std::int32_t>(*y))};
+            return annokit::script::Value{*island >= 0 && *island <= 0xFFFF && tile_number(*x) && tile_number(*y) &&
+                                          m_simulation->script_destroy(static_cast<std::uint16_t>(*island),
+                                                                       static_cast<std::int32_t>(*x),
+                                                                       static_cast<std::int32_t>(*y))};
         });
     add("move_ship",
         [this](std::span<const annokit::script::Value> args) -> annokit::core::Result<annokit::script::Value> {
@@ -834,7 +851,7 @@ void GameScripts::add_api(Package& package) {
             if (!player) {
                 return script_error("game.add_unit: no such player");
             }
-            if (!x || !y || std::abs(*x) > 0xFFFF || std::abs(*y) > 0xFFFF) {
+            if (!x || !y || !tile_number(*x) || !tile_number(*y)) {
                 return script_error("game.add_unit: x and y must be integers");
             }
             if (!family) {
@@ -865,7 +882,7 @@ void GameScripts::add_api(Package& package) {
             if (!player) {
                 return script_error("game.add_ship: no such player");
             }
-            if (!x || !y || std::abs(*x) > 0xFFFF || std::abs(*y) > 0xFFFF) {
+            if (!x || !y || !tile_number(*x) || !tile_number(*y)) {
                 return script_error("game.add_ship: x and y must be integers");
             }
             if (!figure) {
@@ -1081,12 +1098,22 @@ void GameScripts::after_tick(sim::Simulation& simulation, const sim::TickEvents&
     m_simulation = nullptr;
 }
 
+/// The events for a script that defines `function`, none otherwise: their tables are made only for one
+/// that reads them.
+template <typename Event>
+std::span<const Event> GameScripts::heard(const Package& package, std::string_view function,
+                                          std::span<const Event> events) {
+    return !events.empty() && !package.stopped && package.sandbox.has_function(function) ? events
+                                                                                         : std::span<const Event>();
+}
+
 void GameScripts::dispatch(Package& package, const sim::TickEvents& events) {
+    package.instructions = m_limits.instructions;
     if (!package.started) {
         package.started = true;
         call(package, "on_start");
     }
-    for (const sim::ConstructionEvent& e : events.construction) {
+    for (const sim::ConstructionEvent& e : heard(package, "on_building_placed", events.construction)) {
         if (e.kind != sim::ConstructionEvent::Kind::Placed || e.type == nullptr) {
             continue;
         }
@@ -1102,7 +1129,7 @@ void GameScripts::dispatch(Package& package, const sim::TickEvents& events) {
         })};
         call(package, "on_building_placed", args);
     }
-    for (const sim::HouseEvent& e : events.houses) {
+    for (const sim::HouseEvent& e : heard(package, "on_house_changed", events.houses)) {
         const char* kind = e.kind == sim::HouseEvent::Kind::Upgraded     ? "upgraded"
                            : e.kind == sim::HouseEvent::Kind::Downgraded ? "downgraded"
                                                                          : "abandoned";
@@ -1140,7 +1167,7 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
     const auto good = [&](std::uint8_t ware) {
         return ware != 0 ? annokit::script::Value{good_id(world, ware)} : annokit::script::Value{};
     };
-    for (const sim::CityEvent& e : events.cities) {
+    for (const sim::CityEvent& e : heard(package, "on_city", events.cities)) {
         using K = sim::CityEvent::Kind;
         const char* kind = nullptr;
         switch (e.kind) {
@@ -1188,7 +1215,7 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
         })};
         call(package, "on_city", args);
     }
-    for (const sim::DisasterEvent& e : events.disasters) {
+    for (const sim::DisasterEvent& e : heard(package, "on_disaster", events.disasters)) {
         const char* kind = e.kind == sim::DisasterEvent::Kind::Started ? "started"
                            : e.kind == sim::DisasterEvent::Kind::Ended ? "ended"
                                                                        : "burned_down";
@@ -1205,7 +1232,7 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
         })};
         call(package, "on_disaster", args);
     }
-    for (const sim::VolcanoEvent& e : events.volcanoes) {
+    for (const sim::VolcanoEvent& e : heard(package, "on_volcano", events.volcanoes)) {
         const char* kind = e.kind == sim::VolcanoEvent::Kind::Erupted ? "erupted"
                            : e.kind == sim::VolcanoEvent::Kind::Ended ? "ended"
                            : e.kind == sim::VolcanoEvent::Kind::Fire  ? "fire"
@@ -1218,7 +1245,7 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
         })};
         call(package, "on_volcano", args);
     }
-    for (const sim::IslandEvent& e : events.islands) {
+    for (const sim::IslandEvent& e : heard(package, "on_drought", events.islands)) {
         if (e.kind != sim::IslandEvent::Kind::DroughtStarted && e.kind != sim::IslandEvent::Kind::DroughtOver) {
             continue;
         }
@@ -1228,7 +1255,7 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
         })};
         call(package, "on_drought", args);
     }
-    for (const sim::ShipEvent& e : events.ships) {
+    for (const sim::ShipEvent& e : heard(package, "on_ship", events.ships)) {
         using K = sim::ShipEvent::Kind;
         const char* kind = nullptr;
         // `city` holds the other player of an attack, a sinking and a sale.
@@ -1287,7 +1314,7 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
         })};
         call(package, "on_ship", args);
     }
-    for (const sim::MilitaryEvent& e : events.military) {
+    for (const sim::MilitaryEvent& e : heard(package, "on_military", events.military)) {
         using K = sim::MilitaryEvent::Kind;
         const char* kind = e.kind == K::SoldierKilled       ? "soldier_killed"
                            : e.kind == K::BuildingDestroyed ? "building_destroyed"
@@ -1309,7 +1336,7 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
         })};
         call(package, "on_military", args);
     }
-    for (const sim::DiplomacyNotice& e : events.diplomacy) {
+    for (const sim::DiplomacyNotice& e : heard(package, "on_diplomacy", events.diplomacy)) {
         using K = sim::DiplomacyNotice::Kind;
         const char* kind = e.kind == K::PeaceBroken       ? "peace_broken"
                            : e.kind == K::PeaceOffered    ? "peace_offered"
@@ -1321,6 +1348,7 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
                            : e.kind == K::AllianceSigned  ? "alliance_signed"
                            : e.kind == K::AllianceEnded   ? "alliance_ended"
                            : e.kind == K::AllianceRefused ? "alliance_refused"
+                           : e.kind == K::WordBroken      ? "word_broken"
                            : e.kind == K::HelpAsked       ? "help_asked"
                                                           : nullptr;
         if (kind == nullptr) {
@@ -1337,10 +1365,16 @@ void GameScripts::dispatch_more(Package& package, const sim::TickEvents& events)
 }
 
 void GameScripts::call(Package& package, std::string_view function, std::span<const annokit::script::Value> args) {
-    if (package.stopped || !package.sandbox.has_function(function)) {
+    // A tick's calls share one allowance; once it is used up the script hears nothing more of this tick.
+    if (package.stopped || package.instructions == 0 || !package.sandbox.has_function(function)) {
         return;
     }
-    if (auto result = package.sandbox.call(function, args); !result) {
+    package.sandbox.limit_instructions(package.instructions);
+    const auto result = package.sandbox.call(function, args);
+    // The calls themselves count too: the sandbox counts in whole steps, a short call as nothing.
+    package.instructions -= std::min<std::uint64_t>(
+        package.instructions, package.sandbox.instructions_used() + annokit::script::Sandbox::kInstructionStep);
+    if (!result) {
         fail(package, result.error().message);
     }
 }
@@ -1366,6 +1400,8 @@ std::vector<sim::ScriptState> GameScripts::save_states() {
         sim::ScriptState state;
         state.package = package->name;
         state.random = package->random;
+        state.errors = static_cast<std::uint32_t>(package->errors);
+        state.stopped = package->stopped;
         if (auto data = package->sandbox.save_table(kStateTable)) {
             state.data = std::move(data).value();
         } else if (m_notes.size() < kMaxPendingMessages) {

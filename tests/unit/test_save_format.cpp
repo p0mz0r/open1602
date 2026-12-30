@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <span>
 #include <string>
@@ -295,8 +296,9 @@ sim::World make_world(const assets::BuildingTable& buildings, bool wide) {
             city.incoming.push_back(v.next<std::uint32_t>());
         }
         if (c == 0) {
-            city.warehouse_x = v.next<std::uint16_t>();
-            city.warehouse_y = v.next<std::uint16_t>();
+            const sim::IslandMap& map = world.islands()[city.island].map;
+            city.warehouse_x = static_cast<std::uint16_t>(v.next<std::uint16_t>() % map.width());
+            city.warehouse_y = static_cast<std::uint16_t>(v.next<std::uint16_t>() % map.height());
         }
         v(city.capacity);
         for (int k = 0; k < 3; ++k) {
@@ -653,6 +655,20 @@ sim::World make_world(const assets::BuildingTable& buildings, bool wide) {
     volcanoes.lava.push_back(lump);
 
     world.set_time_ms(v.next<std::uint32_t>() / 50 * 50);  // game time moves in ticks of 50 ms
+    {
+        // The lump as a throw of the last seconds, on a leg that ends soon: what validate() takes.
+        sim::LavaLump& p = world.volcanoes().lava.back();
+        const std::uint64_t now = world.time_ms() * 1000;
+        p.leg_end_us = now + 1 + p.leg_end_us % 250'000;
+        p.leg_start_us = now - p.leg_start_us % 250'000;
+        p.launch_us = p.leg_start_us - p.launch_us % 5'000'000;
+        for (std::int64_t* q : {&p.x, &p.y, &p.z, &p.dx, &p.dy, &p.dz}) {
+            *q %= std::int64_t{1} << 40;
+        }
+        p.speed = std::abs(p.speed % (std::int64_t{1} << 28));
+        p.heading %= 64;
+        p.tilt %= 32;
+    }
     world.set_city_name_index(v.next<std::uint32_t>());
     sim::World::GameSettings settings;
     v(settings.difficulty);
@@ -830,14 +846,14 @@ std::uint16_t section_version(const annokit::core::Bytes& bytes, std::string_vie
 constexpr Golden kSaveNarrow[] = {
     {"META", 1, 0, 37, 0x5A2EBCE3},
     {"MAPW", 2, 1, 1620, 0x46422F5B},
-    {"RULE", 1, 1, 88, 0x7735B11E},
+    {"RULE", 1, 1, 94, 0x7BBDDC6F},
     {"WRLD", 1, 1, 419, 0xC3B8D9A4},
     {"WRL2", 1, 1, 4, 0x5ADE7D82},
     {"ISLE", 1, 1, 274, 0x6FCE0641},
     {"PLAY", 1, 1, 143, 0xFF1BD500},
     {"PSTA", 1, 1, 96, 0xAE93529B},
     {"MISN", 1, 1, 302, 0xD6CFC995},
-    {"CITY", 1, 1, 474, 0x37ECCCBD},
+    {"CITY", 1, 1, 474, 0x20CA0FF4},
     {"CSTA", 1, 1, 42, 0x2AD09545},
     {"MLCK", 1, 1, 26, 0x763D1485},
     {"CPOP", 1, 1, 12, 0xB3A6798A},
@@ -849,7 +865,7 @@ constexpr Golden kSaveNarrow[] = {
     {"COST", 1, 1, 20, 0xFACEC437},
     {"ANIM", 1, 1, 20, 0x86AEF97B},
     {"DISA", 1, 1, 30, 0x5BCDD397},
-    {"VOLC", 1, 1, 122, 0x1FEE9F6C},
+    {"VOLC", 1, 1, 122, 0xFE94937D},
     {"FLEE", 1, 1, 1289, 0xCD0A3C2E},
     {"EPOC", 1, 1, 9, 0xD322D3E6},
     {"ARMY", 1, 1, 842, 0x53D74BB0},
@@ -866,14 +882,14 @@ constexpr Golden kSaveWide[] = {
     {"SRUL", 1, 0, 178, 0x22BF200E},
     {"SCNI", 1, 0, 111, 0x88CEF8A7},
     {"MAPW", 2, 1, 5724, 0x3F3E2223},
-    {"RULE", 1, 1, 88, 0xE8B1C405},
+    {"RULE", 1, 1, 94, 0xB7EA9F29},
     {"WRLD", 1, 1, 419, 0x3DED0795},
     {"WRL2", 1, 1, 4, 0x637B2D3C},
     {"ISLE", 3, 1, 484, 0x77AE4E1B},
     {"PLAY", 1, 1, 143, 0x177E459C},
     {"PSTA", 2, 1, 136, 0x25534BE0},
     {"MISN", 1, 1, 302, 0x93D421B5},
-    {"CITY", 1, 1, 473, 0x2E7EAC9E},
+    {"CITY", 1, 1, 473, 0xCF283D4B},
     {"CSTA", 1, 1, 42, 0x70987BC5},
     {"MLCK", 1, 1, 26, 0xC45417C3},
     {"CPOP", 1, 1, 12, 0x822F95B4},
@@ -885,7 +901,7 @@ constexpr Golden kSaveWide[] = {
     {"COST", 1, 1, 20, 0x5E0C98CB},
     {"ANIM", 1, 1, 20, 0x45A8858E},
     {"DISA", 1, 1, 30, 0x3FF2904C},
-    {"VOLC", 2, 1, 126, 0x3DB4583E},
+    {"VOLC", 2, 1, 126, 0x83DD04E0},
     {"FLEE", 3, 1, 2475, 0x78D4078B},
     {"EPOC", 1, 1, 11, 0xFD024085},
     {"ARMY", 1, 1, 842, 0x21ECF2E9},
@@ -902,14 +918,14 @@ constexpr Golden kSaveWide[] = {
 };
 
 constexpr Golden kChunkNarrow[] = {
-    {"RULE", 1, 1, 88, 0x7735B11E},
+    {"RULE", 1, 1, 94, 0x7BBDDC6F},
     {"WRLD", 1, 1, 419, 0xC3B8D9A4},
     {"ISLE", 1, 1, 274, 0x6FCE0641},
     {"TILE", 1, 1, 8164, 0x769F7EC8},
     {"PLAY", 1, 1, 143, 0xFF1BD500},
     {"PSTA", 1, 1, 96, 0xAE93529B},
     {"MISN", 1, 1, 302, 0xD6CFC995},
-    {"CITY", 1, 1, 474, 0x37ECCCBD},
+    {"CITY", 1, 1, 474, 0x20CA0FF4},
     {"CSTA", 1, 1, 42, 0x2AD09545},
     {"MLCK", 1, 1, 26, 0x763D1485},
     {"CPOP", 1, 1, 12, 0xB3A6798A},
@@ -922,7 +938,7 @@ constexpr Golden kChunkNarrow[] = {
     {"SHIP", 1, 0, 127, 0xDA9C5944},
     {"ANIM", 1, 1, 20, 0x86AEF97B},
     {"DISA", 1, 1, 30, 0x5BCDD397},
-    {"VOLC", 1, 1, 122, 0x1FEE9F6C},
+    {"VOLC", 1, 1, 122, 0xFE94937D},
     {"FLEE", 1, 1, 1289, 0xCD0A3C2E},
     {"EPOC", 1, 1, 9, 0xD322D3E6},
     {"ARMY", 1, 1, 842, 0x53D74BB0},
@@ -934,14 +950,14 @@ constexpr Golden kChunkNarrow[] = {
 };
 
 constexpr Golden kChunkWide[] = {
-    {"RULE", 1, 1, 88, 0xE8B1C405},
+    {"RULE", 1, 1, 94, 0xB7EA9F29},
     {"WRLD", 1, 1, 419, 0x3DED0795},
     {"ISLE", 3, 1, 484, 0x77AE4E1B},
     {"TILE", 1, 1, 34684, 0x3991F216},
     {"PLAY", 1, 1, 143, 0x177E459C},
     {"PSTA", 2, 1, 136, 0x25534BE0},
     {"MISN", 1, 1, 302, 0x93D421B5},
-    {"CITY", 1, 1, 473, 0x2E7EAC9E},
+    {"CITY", 1, 1, 473, 0xCF283D4B},
     {"CSTA", 1, 1, 42, 0x70987BC5},
     {"MLCK", 1, 1, 26, 0xC45417C3},
     {"CPOP", 1, 1, 12, 0x822F95B4},
@@ -954,7 +970,7 @@ constexpr Golden kChunkWide[] = {
     {"SHIP", 1, 0, 127, 0x0B22D35F},
     {"ANIM", 1, 1, 20, 0x45A8858E},
     {"DISA", 1, 1, 30, 0x3FF2904C},
-    {"VOLC", 2, 1, 126, 0x3DB4583E},
+    {"VOLC", 2, 1, 126, 0x83DD04E0},
     {"FLEE", 3, 1, 2475, 0x78D4078B},
     {"EPOC", 1, 1, 11, 0xFD024085},
     {"ARMY", 1, 1, 842, 0x21ECF2E9},
@@ -1039,7 +1055,7 @@ TEST_CASE("save format: who played each player comes back (version 4 of PSTA)") 
     CHECK(bare.players()[0].owner == 0);
 }
 
-TEST_CASE("save format: alliances and trust come back (versions 2 and 3 of DIPL)") {
+TEST_CASE("save format: alliances and trust come back (versions 2 to 4 of DIPL)") {
     const auto buildings = make_buildings();
     sim::World world = make_world(buildings, false);
     const annokit::core::Bytes before = save(world, buildings);
@@ -1062,6 +1078,15 @@ TEST_CASE("save format: alliances and trust come back (versions 2 and 3 of DIPL)
     REQUIRE(again.ok());
     CHECK(again->diplomacy() == world.diplomacy());
     CHECK(save(*again, buildings) == trusted);
+    world.diplomacy().relation(1, 0).alliance_ended_ms = 123'456;
+    world.diplomacy().set_word_broken_ms(2, 234'567);
+    const annokit::core::Bytes ended = save(world, buildings);
+    auto third = sim::read_game(ended, buildings, nullptr);
+    REQUIRE(third.ok());
+    CHECK(third->diplomacy() == world.diplomacy());
+    CHECK(save(*third, buildings) == ended);
+    world.diplomacy().relation(1, 0).alliance_ended_ms = 0;
+    world.diplomacy().set_word_broken_ms(2, 0);
     world.diplomacy().relation(0, 3).trust = 0;
 
     // Without one, DIPL keeps the bytes of version 1.

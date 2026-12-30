@@ -430,6 +430,7 @@ void load_ships(World& world, const assets::ChunkFile& file, const assets::Build
     constexpr std::uint8_t kFlagOneWay = 1U << 3;
     constexpr std::uint8_t kFlagForSale = 1U << 2;
     constexpr std::uint8_t kFlagRepair = 1U << 4;
+    std::unordered_set<std::uint32_t> ids;  // of the ships so far
     for (const auto& s : *records) {
         std::uint32_t at_x = s.x;
         std::uint32_t at_y = s.y;
@@ -448,7 +449,7 @@ void load_ships(World& world, const assets::ChunkFile& file, const assets::Build
         }
         Ship ship;
         ship.id = ship_id_of_slot(s.slot);
-        if (world.ship(ship.id) != nullptr) {
+        if (!ids.insert(ship.id).second) {
             ship.id = 0;  // a duplicate slot: the next free id
         }
         ship.source_slot = s.slot;
@@ -520,6 +521,7 @@ void load_ships(World& world, const assets::ChunkFile& file, const assets::Build
             }
         }
         world.add_ship(std::move(ship));
+        ids.insert(world.ships().back().id);
     }
 }
 
@@ -703,6 +705,59 @@ void fit_goodwill(World& world) {
             g = std::min(g, kMaxNativeGoodwill);
         }
     }
+}
+
+PlayerId neutral_slot(FactionBehaviour party) noexcept {
+    return party == FactionBehaviour::Pirates ? 5 : party == FactionBehaviour::Natives ? 6 : 4;
+}
+
+bool add_neutral_party(World& world, FactionBehaviour party) {
+    const PlayerId slot = neutral_slot(party);
+    const Player* now = world.player(slot);
+    if (now != nullptr && (now->status != PlayerStatus::Absent || now->role == PlayerRole::Neutral)) {
+        return false;
+    }
+    std::optional<FactionId> faction;
+    const FactionId base = base_faction(party);
+    if (base < world.factions().size() && world.factions()[base].behaviour == party) {
+        faction = base;
+    }
+    for (std::size_t f = 0; !faction && f < world.factions().size() && f < kMaxFactions; ++f) {
+        if (world.factions()[f].behaviour == party) {
+            faction = static_cast<FactionId>(f);
+        }
+    }
+    if (!faction) {
+        return false;
+    }
+    std::vector<Player> players = world.players();
+    while (players.size() <= slot) {
+        Player absent;  // holds the place of another party
+        absent.status = PlayerStatus::Absent;
+        players.push_back(std::move(absent));
+    }
+    Player p;
+    make_neutral(p, *faction);
+    p.status = PlayerStatus::Playing;
+    // The colours a new game gives them (the flags of their ships and buildings).
+    p.banner = party == FactionBehaviour::Pirates ? 4 : party == FactionBehaviour::Natives ? 5 : 6;
+    p.infra_mask = party == FactionBehaviour::Trader ? 0 : 0xFFFFFFFFU;
+    players[slot] = std::move(p);
+    // The party towards everyone as in a new game; the relations of the others stay.
+    const Diplomacy before = world.diplomacy();
+    const std::size_t known = world.players().size();
+    Diplomacy fresh;
+    fresh.reset(players, world.factions());
+    world.set_players(std::move(players));
+    for (std::size_t a = 0; a < world.players().size(); ++a) {
+        for (std::size_t b = 0; b < world.players().size(); ++b) {
+            const auto pa = static_cast<PlayerId>(a);
+            const auto pb = static_cast<PlayerId>(b);
+            const bool stays = pa != slot && pb != slot && a < known && b < known;
+            world.diplomacy().relation(pa, pb) = stays ? before.relation(pa, pb) : fresh.relation(pa, pb);
+        }
+    }
+    return true;
 }
 
 PlayerId first_human_player(const World& world) noexcept {
@@ -922,6 +977,11 @@ void load_cities(World& world, const assets::GameState& state, const WarningSink
         City* city = island ? world.city(*island, w.city) : nullptr;
         if (city == nullptr) {
             warn("warehouse of unknown city " + std::to_string(w.island) + "/" + std::to_string(w.city));
+            continue;
+        }
+        if (!world.islands()[*island].map.contains(w.x, w.y)) {
+            warn("warehouse of city " + std::to_string(w.island) + "/" + std::to_string(w.city) +
+                 " outside its island");
             continue;
         }
         city->warehouse_x = w.x;

@@ -32,6 +32,7 @@ constexpr std::pair<KeyAction, std::string_view> kNames[] = {
     {KeyAction::QuickLoad, "quick_load"},
     {KeyAction::GameMenu, "game_menu"},
     {KeyAction::Screenshot, "screenshot"},
+    {KeyAction::MapPicture, "map_picture"},
     {KeyAction::Help, "help"},
     {KeyAction::Cancel, "cancel"},
     {KeyAction::ModeBuild, "mode_build"},
@@ -68,6 +69,7 @@ constexpr std::pair<KeyAction, std::string_view> kNames[] = {
     {KeyAction::AttackMove, "attack_move"},
     {KeyAction::Stop, "stop"},
     {KeyAction::HoldPosition, "hold_position"},
+    {KeyAction::LandSoldiers, "land_soldiers"},
     {KeyAction::Patrol, "patrol"},
     {KeyAction::Formation, "formation"},
     {KeyAction::Scatter, "scatter"},
@@ -303,6 +305,16 @@ std::optional<KeyChord> KeyBindings::parse_chord(std::string_view text, const Ke
     return chord;
 }
 
+namespace {
+
+/// Whether each number of the action (KeyBinding::param) has keys of its own.
+bool numbered(KeyAction action) noexcept {
+    return action == KeyAction::GroupStore || action == KeyAction::GroupAdd || action == KeyAction::GroupRecall ||
+           action == KeyAction::EditorBookmarkSet || action == KeyAction::EditorBookmarkGo;
+}
+
+}  // namespace
+
 std::string KeyBindings::write_text(const KeyName& key_name, bool as_comments) const {
     std::string out =
         "# Open1602: key bindings (ADR 0010), UTF-8. Lines: context action [number] = key\n"
@@ -318,8 +330,7 @@ std::string KeyBindings::write_text(const KeyName& key_name, bool as_comments) c
         out += context_name(b.context);
         out += ' ';
         out += name(b.action);
-        if (b.action == KeyAction::GroupStore || b.action == KeyAction::GroupAdd ||
-            b.action == KeyAction::GroupRecall) {
+        if (numbered(b.action)) {
             out += ' ' + std::to_string(b.param);
         }
         out += " = " + chord_text(b.chord, key_name) + '\n';
@@ -356,8 +367,7 @@ std::string KeyBindings::write_changes(const KeyBindings& defaults, const KeyNam
             continue;
         }
         std::string left = std::string(context_name(s.context)) + ' ' + std::string(name(s.action));
-        if (s.param != 0 || s.action == KeyAction::GroupStore || s.action == KeyAction::GroupAdd ||
-            s.action == KeyAction::GroupRecall) {
+        if (numbered(s.action)) {
             left += ' ' + std::to_string(s.param);
         }
         if (mine.empty()) {

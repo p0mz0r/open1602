@@ -7,7 +7,7 @@ how a package describes itself, in which order packages are loaded and which pac
 **Status:** Done are the manifest `mod.toml` with name, version, description, dependencies and
 load order, the hash of a package's files, the list of packages every game keeps in its savegame,
 multiplayer games that let in only computers with the game's packages, a host that sends its
-packages to a computer that lacks them and agrees, the main menu's screen "Mods" and packages as
+packages to a computer that lacks them, the main menu's screen "Mods" and packages as
 zip archives ([below](#a-package-as-a-zip-archive)). What is still open of adding content of a
 package's own is in [open-work.md](open-work.md).
 
@@ -71,7 +71,7 @@ other.
 | files stored or packed with deflate | read |
 | other methods, encrypted files, zip64, archives in several files | not loaded, with a warning |
 | a damaged file (checksum) or a cut off archive | not loaded, with a warning |
-| a path outside the package (`../`, `C:`, `\`) or a path given twice | not loaded, with a warning |
+| a path outside the package (`../`, `C:`, `\`), a name Windows does not allow or a path given twice | not loaded, with a warning |
 | more than 16384 files or more than 1 GiB unpacked | not loaded, with a warning |
 
 A package that is not loaded is shown in the screen "Mods" with the reason, as a folder whose
@@ -144,11 +144,14 @@ not the `mods` folder, decides:
 - **Loading a savegame** loads the messages and build menu of the packages it names, and no others.
   A package that is missing, or installed with other files, is named in the status line and the
   log; the game still loads, since its factions and balance are saved with it. A savegame of a
-  version before the manifest names no packages and uses all installed ones.
+  version before the manifest names no packages and uses all installed ones. Its own buildings and
+  figures come from the installed packages where these give them the same numbers, else from exactly
+  the packages it names ([own-buildings.md](own-buildings.md#ids-and-savegames)).
 - **Multiplayer:** a computer joins only with every package of the game, with the same files. The
   host refuses one that lacks a package or has another version of it, and names the packages in
-  its message. Packages a computer has in addition are not loaded for the game, so more mods never
-  keep a player out. The host can send the missing packages, see below.
+  its message. Every computer plays with exactly the game's packages in the game's order, also one
+  that received them just now: buildings, figures, values, pictures and sounds of packages it has in
+  addition are left out until the next game, so more mods never keep a player out. The host can send the missing packages, see below.
 
 The hash covers every file of the package's folder and its subfolders, by its path, size and
 bytes. Two copies of a package compare equal only when all their files do.
@@ -158,15 +161,14 @@ bytes. Two copies of a package compare equal only when all their files do.
 A computer that lacks packages of a multiplayer game can get them from the host. The host offers
 them when it has every missing package with the game's files and they come to at most 256 MiB
 together (`SessionConfig::max_share_bytes`); only a computer that gave the right password learns
-of them. The player is asked first, with the names and the size: "This game needs mods this
-computer does not have: lighthouse 1.2 (2.4 MB). Download them from the host?" Without a yes,
-nothing is sent and the game is not joined.
-
-With a yes, the computer joins again and asks for the packages (`Hello::fetch_packages`). The host
-sends their files (`PackageFiles`, at most 16 MiB of files a message, so a single file of a
-package may not be larger), then takes the computer in as usual. The computer writes each package
+of them. The computer gets them by itself, without a question: it joins again and asks for the
+packages (`Hello::fetch_packages`), while the screen names them with their size and lets the player
+cancel. The host sends their files (`PackageFiles`, at most 16 MiB of files a message, so a single file of a
+package may not be larger), then takes the computer in as usual. A
+computer breaks off a host that sends more than those 256 MiB or more than 65,536 files. The computer writes each package
 into `<user data folder>/mods-cache/<id>-<hash>/` and keeps it only when its files have the hash
-the game names; a path that would leave that folder refuses the whole package. Packages received
+the game names; a path that would leave that folder, a name Windows does not allow (`con`, a dot or blank at the
+end) or two files whose names differ only in capital letters refuse the whole package. Packages received
 once are there for the next game that needs them.
 
 Received packages are used only by the games that name them, never by a new game of the player's

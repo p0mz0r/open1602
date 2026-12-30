@@ -31,6 +31,7 @@ constexpr std::uint32_t kKontor = 22101;
 constexpr std::uint32_t kMarket = 20809;
 constexpr std::uint32_t kHouse = 20640;
 constexpr std::uint32_t kDestroyedKontor = 22121;
+constexpr std::uint32_t kStorehouse = 23000;  // of a package (HAUPT)
 
 constexpr std::uint8_t kFlour = 5;
 constexpr std::uint8_t kBread = 10;
@@ -71,6 +72,9 @@ assets::BuildingTable make_buildings() {
         "  Wegspeed: 120, 120, 120, 100\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Ware: 1\n    Rohstoff: 1\n    Rohmenge: 1\n    Maxlager: 20\n"
         "    Figurnr: 82\n    Figuranz: 1\n    Radius: 12\n  EndObj\n"
+        "  @Nummer: +1\n  Id: 23000\n  Kind: 14\n  Gfx: 90\n  Size: 2, 2\n  Wegspeed: 120, 120, 120, 100\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 30\n    Ware: 1\n    Rohstoff: 1\n    Rohmenge: 1\n    Maxlager: 60\n"
+        "    Radius: 12\n  EndObj\n"
         "EndObj\n",
         types);
     auto table = assets::BuildingTable::from_cod(doc);
@@ -405,6 +409,28 @@ TEST_CASE("logistics: carriers fetch from the warehouse, carts bring goods there
     CHECK(logistics.stats().goods_collected == 64 + 6 * 32);
 }
 
+TEST_CASE("logistics: a package's storehouse adds its own room and hands out goods, without carts") {
+    Town town;
+    town.place(kKontor, 24, 3);
+    town.place(kStorehouse, 11, 6);
+    town.place(kBakery, 8, 6);
+    town.finish({{24, 3}, {11, 6}, {8, 6}});
+    sim::Logistics logistics(town.world, town.buildings, town.figures);
+    CHECK(town.city().capacity == 30 * 32 + 60 * 32);
+
+    logistics.handle(needs(town.index(11, 6), sim::kAllWares));
+    CHECK(logistics.walkers().size() == 0);  // no carts of its own
+
+    town.city().ensure_ware(kFlour);
+    town.city().goods[kFlour] = 200;
+    logistics.handle(needs(town.index(8, 6), kFlour));
+    REQUIRE(logistics.walkers().size() == 1);
+    CHECK(first_walker(logistics)->from_warehouse);
+    CHECK((first_walker(logistics)->source_origin == sim::TilePos{11, 6}));
+    run_until_idle(logistics);
+    CHECK(town.production(8, 6).raw == 128);
+}
+
 TEST_CASE("logistics: carts respect reservations and warehouse room (S-023, S-024)") {
     Town town;
     town.place(kMarket, 2, 2);  // 3 x 3, touches the road
@@ -625,6 +651,28 @@ TEST_CASE("logistics: a robber waits in his house and robs a cart on its way hom
     CHECK(city.goods[kCloth] == 0);     // never arrived
     CHECK(city.incoming[kCloth] == 0);  // the room it reserved is free again
     CHECK(town.production(14, 4).stock == 0);
+}
+
+TEST_CASE("logistics: a robber robs for his whole work time before he runs, however long it is") {
+    // With a work time that is no multiple of a tick he ran off in the very tick of the robbery.
+    Town town;
+    town.place(kKontor, 2, 3);
+    town.place(kWeaver, 14, 4);
+    town.place(kHouse, 8, 6);
+    town.finish({{2, 3}, {14, 4}});
+    sim::Logistics logistics(town.world, town.buildings, town.figures);
+    logistics.spawn_robber(sim::RobberSpawn{0, {8, 6}, 0});
+    town.production(14, 4).stock = 4 * 32;
+    logistics.handle(needs(town.index(2, 3), sim::kAllWares));
+    const auto robbing = [&] {
+        const sim::Walker* w = first_walker(logistics);
+        return w != nullptr && w->kind == sim::WalkerKind::Robber && w->animation == 2 && !w->returning;
+    };
+    for (int tick = 0; tick < 20'000 && logistics.stats().robberies == 0; ++tick) {
+        logistics.tick();
+    }
+    REQUIRE(logistics.stats().robberies == 1);
+    CHECK(robbing());
 }
 
 TEST_CASE("logistics: a robber without a victim gives up after half a minute") {

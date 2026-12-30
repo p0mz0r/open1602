@@ -45,6 +45,7 @@ bool sailable_building(const assets::BuildingType& building) noexcept {
 void SeaMap::rebuild(const World& world, const assets::BuildingTable& buildings) {
     m_width = world.width();
     m_height = world.height();
+    ++m_revision;
     m_cells.assign(std::size_t{m_width} * m_height, 0);
     for (std::uint32_t y = 0; y < m_height; ++y) {
         for (std::uint32_t x = 0; x < m_width; ++x) {
@@ -76,7 +77,10 @@ void SeaMap::update_island(const World& world, const assets::BuildingTable& buil
     if (index >= world.islands().size()) {
         return;
     }
-    set_island_cells(world, buildings, index, x0, y0, x1, y1);
+    if (!set_island_cells(world, buildings, index, x0, y0, x1, y1)) {
+        return;  // what is built inland leaves the water as it was
+    }
+    ++m_revision;
     // The blocks the changed tiles lie in get new regions.
     const WorldIsland& island = world.islands()[index];
     const std::int64_t wx0 = std::int64_t{island.x} + std::max(x0, 0);
@@ -91,8 +95,9 @@ void SeaMap::update_island(const World& world, const assets::BuildingTable& buil
     label_blocks(static_cast<std::uint32_t>(wx0 / kBlock), static_cast<std::uint32_t>(wy0 / kBlock), bx1, by1);
 }
 
-void SeaMap::set_island_cells(const World& world, const assets::BuildingTable& buildings, std::uint16_t index,
+bool SeaMap::set_island_cells(const World& world, const assets::BuildingTable& buildings, std::uint16_t index,
                               std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
+    bool changed = false;
     const WorldIsland& island = world.islands()[index];
     const IslandMap& map = island.map;
     const auto from_x = static_cast<std::uint32_t>(std::max(x0, 0));
@@ -109,9 +114,13 @@ void SeaMap::set_island_cells(const World& world, const assets::BuildingTable& b
             }
             const MapCell& c = map.top(lx, ly);
             const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
-            m_cells[std::size_t{wy} * m_width + wx] = b != nullptr && sailable_building(*b) ? 1 : 0;
+            const std::uint8_t sea = b != nullptr && sailable_building(*b) ? 1 : 0;
+            std::uint8_t& cell = m_cells[std::size_t{wy} * m_width + wx];
+            changed = changed || cell != sea;
+            cell = sea;
         }
     }
+    return changed;
 }
 
 void SeaMap::label_blocks(std::uint32_t bx0, std::uint32_t by0, std::uint32_t bx1, std::uint32_t by1) {
@@ -183,7 +192,7 @@ void SeaMap::label_blocks(std::uint32_t bx0, std::uint32_t by0, std::uint32_t bx
     }
 }
 
-void SeaMap::join_regions() {
+void SeaMap::join_regions() const {
     if (m_region_water.size() == regions()) {
         return;
     }
@@ -224,18 +233,24 @@ void SeaMap::join_regions() {
     }
 }
 
-std::optional<std::pair<std::int32_t, std::int32_t>> SeaMap::nearest_reachable(std::int32_t from_x, std::int32_t from_y,
-                                                                               std::int32_t x, std::int32_t y) {
+std::uint32_t SeaMap::water_at(std::int32_t x, std::int32_t y) const {
     join_regions();
-    const auto water = [&](std::int32_t tx, std::int32_t ty) {
-        const std::uint32_t r = region(tx, ty);
-        return r == kNoRegion ? kNoRegion : m_region_water[r];
-    };
-    std::uint32_t own = water(from_x, from_y);
+    const std::uint32_t r = region(x, y);
+    return r == kNoRegion ? kNoRegion : m_region_water[r];
+}
+
+std::uint32_t SeaMap::water_of_ship(std::int32_t x, std::int32_t y) const {
+    std::uint32_t own = water_at(x, y);
     // The ship's own tile can lie on land (piers): it leaves over a tile beside it.
     for (std::uint8_t dir = 0; dir < 8 && own == kNoRegion; dir += 2) {
-        own = water(from_x + step_x(dir), from_y + step_y(dir));
+        own = water_at(x + step_x(dir), y + step_y(dir));
     }
+    return own;
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> SeaMap::nearest_reachable(std::int32_t from_x, std::int32_t from_y,
+                                                                               std::int32_t x, std::int32_t y) const {
+    const std::uint32_t own = water_of_ship(from_x, from_y);
     if (own == kNoRegion) {
         return std::nullopt;
     }
@@ -243,7 +258,7 @@ std::optional<std::pair<std::int32_t, std::int32_t>> SeaMap::nearest_reachable(s
     std::optional<std::pair<std::int32_t, std::int32_t>> best;
     std::pair<std::int64_t, std::int64_t> best_d{};
     const auto look = [&](std::int32_t tx, std::int32_t ty) {
-        if (water(tx, ty) != own) {
+        if (water_at(tx, ty) != own) {
             return;
         }
         const auto square = [](std::int64_t dx, std::int64_t dy) { return dx * dx + dy * dy; };
@@ -373,10 +388,28 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
     std::optional<std::size_t> edge;  // best visited cell on the window edge towards the aim point
     std::int32_t edge_distance = sea_distance(r.aim_x - r.start_x, r.aim_y - r.start_y);
     const bool aim_outside = !inside(r.aim_x, r.aim_y);
+    // To an aim beyond the window the leg ends on the cell furthest along the route, the cheapest one
+    // of those: known beforehand how far the route gets in the window, the search ends there instead
+    // of going over all the water in it.
+    const bool routed = aim_outside && r.guided && plan_route(sea, r);
+    std::uint32_t furthest = 1;  // the start's own region is no progress
+    const auto route_step = [&](std::int32_t x, std::int32_t y) {
+        const std::uint32_t region = sea.region(x, y);  // none where the ship's own tile lies on land (piers)
+        return region != SeaMap::kNoRegion ? m_route_step[region] : 0U;
+    };
+    for (std::int32_t y = std::max(y0, 0); routed && y < world_y1; ++y) {
+        for (std::int32_t x = std::max(x0, 0); x < world_x1; ++x) {
+            furthest = std::max(furthest, route_step(x, y));
+        }
+    }
+    std::optional<std::size_t> leg;
     while (waiting != 0) {
         const Open n = pop();
         if ((m_state[n.cell] & kVisited) != 0) {
             continue;
+        }
+        if (leg && n.cost > m_cost[*leg]) {
+            break;
         }
         m_state[n.cell] |= kVisited;
         const std::int32_t cx = column(n.cell);
@@ -384,6 +417,9 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
         if (n.cell != start && r.goal && r.goal(cx, cy)) {
             goal = n.cell;
             break;
+        }
+        if (furthest > 1 && route_step(cx, cy) == furthest && (!leg || n.cell < *leg)) {
+            leg = n.cell;
         }
         if (aim_outside && (cx == x0 || cy == y0 || cx == x0 + size - 1 || cy == y0 + size - 1)) {
             const std::int32_t d = sea_distance(r.aim_x - cx, r.aim_y - cy);
@@ -420,8 +456,8 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
             }
         }
     }
-    std::optional<std::size_t> end = goal ? goal : edge;
-    if (!goal && r.guided && plan_route(sea, r)) {
+    std::optional<std::size_t> end = goal ? goal : leg ? leg : edge;
+    if (!goal && !leg && r.guided && (routed || plan_route(sea, r))) {
         // The leg ends on the visited cell furthest along the route, the cheapest one of those.
         std::uint32_t best_step = 1;  // the start's own region is no progress
         std::uint32_t best_cost = kInfinite;
@@ -432,11 +468,7 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
                 if ((m_state[c] & kVisited) == 0) {
                     continue;
                 }
-                const std::uint32_t region = sea.region(x, y);
-                if (region == SeaMap::kNoRegion) {
-                    continue;  // the ship's own tile can lie on land (piers)
-                }
-                const std::uint32_t step = m_route_step[region];
+                const std::uint32_t step = route_step(x, y);
                 if (step > best_step || (step == best_step && step > 1 && m_cost[c] < best_cost)) {
                     best_step = step;
                     best_cost = m_cost[c];
@@ -444,11 +476,11 @@ SeaCourse SeaPlanner::plan(const SeaMap& sea, const SeaPlan& r) {
                 }
             }
         }
-        clear_route();
         if (best) {
             end = best;
         }
     }
+    clear_route();
     if (!end) {
         return course;
     }

@@ -2,12 +2,15 @@
 // Sound files and the mixer (docs/formats/wav.md).
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
+#include <new>
 #include <optional>
 #include <vector>
 
@@ -21,6 +24,7 @@
 #include "o1602/assets/package_sounds.hpp"
 #include "o1602/audio/game_audio.hpp"
 #include "o1602/audio/package_music.hpp"
+#include "o1602/audio/sound_loader.hpp"
 
 using namespace o1602;
 
@@ -315,6 +319,8 @@ TEST_CASE("audio: voice messages wait in four slots and speak one at a time") {
     effects.flush();  // the fifth found no room: event.wav
     CHECK(mixer.playing_count(annokit::audio::Group::Effects) == 1);
     voices.update();
+    CHECK(!voices.speaking());  // read beside the game first
+    voices.finish_loading();
     CHECK(voices.speaking());
     CHECK(voices.waiting() == 3);
     voices.update();
@@ -343,6 +349,52 @@ TEST_CASE("audio: voice messages wait in four slots and speak one at a time") {
     CHECK(!audio::message_muted(s, 1));
     s.speech[audio::kSpeechRoutes] = true;
     CHECK(!audio::message_muted(s, audio::kSpeechRoutes));
+}
+
+TEST_CASE("audio: a voice message switched off by its own line is silent, the others of its kind speak") {
+    FakeGame fake;
+    auto game = assets::GameDirectory::open(fake.root);
+    REQUIRE(game.ok());
+    audio::SoundBank bank(*game);
+    annokit::audio::Mixer mixer(22050, 8);
+    audio::Effects effects(mixer, bank);
+    audio::Voices voices(mixer, bank, effects);
+    audio::AudioSettings s;
+    audio::toggle_line(s, 0);  // the plague
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::Partly);
+    voices.set_settings(s);
+    CHECK((voices.message(1, false) & audio::kMessageNormalSpeed) != 0);
+    CHECK(voices.waiting() == 0);
+    effects.flush();
+    CHECK(mixer.playing_count(annokit::audio::Group::Effects) == 0);  // no message sound either
+    voices.message(2, false);
+    CHECK(voices.waiting() == 1);
+}
+
+TEST_CASE("audio: the switches of a kind of voice messages and of its lines") {
+    audio::AudioSettings s;
+    const auto fire = std::size_t{1};
+    audio::toggle_kind(s, 1);
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::Off);
+    CHECK(!audio::line_on(s, fire));
+    audio::toggle_line(s, fire);  // in a kind that is off: it alone speaks
+    CHECK(audio::line_on(s, fire));
+    CHECK(!audio::line_on(s, 0));
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::Partly);
+    audio::toggle_line(s, fire);  // the last one off
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::Off);
+    audio::toggle_kind(s, 1);
+    CHECK(audio::speech_state(s, 1) == audio::SpeechState::On);
+    CHECK(s.muted_lines.none());
+    // Every message a line covers belongs to that line only.
+    for (std::size_t i = 0; i < audio::kSpeechLines.size(); ++i) {
+        for (std::size_t j = i + 1; j < audio::kSpeechLines.size(); ++j) {
+            const audio::SpeechLine& a = audio::kSpeechLines[i];
+            const audio::SpeechLine& b = audio::kSpeechLines[j];
+            CHECK((a.last < b.first || b.last < a.first));
+            CHECK(a.name != b.name);
+        }
+    }
 }
 
 TEST_CASE("audio: a message repeated about the same target speaks once, as in the original") {
@@ -508,6 +560,47 @@ TEST_CASE("audio: music by name, battle music near shots, back after 25 s with a
     music.update(27'000, 4000);
     music.finish_loading();
     CHECK(music.playing() == "b Song");
+    // Switched off, or taken off the list, while a track is decoded: it does not start.
+    const auto switched = [&](audio::AudioSettings now) {
+        s.music = true;
+        s.disabled_songs.clear();
+        music.set_settings(s);
+        music.play("c song");
+        music.set_settings(now);
+        music.finish_loading();
+        return music.playing();
+    };
+    CHECK(switched(s) == "c song");
+    audio::AudioSettings off = s;
+    off.music = false;
+    CHECK(switched(off).empty());
+    off = s;
+    off.disabled_songs = {"C Song"};
+    CHECK(switched(off).empty());
+}
+
+TEST_CASE("audio: the loader decodes in turn, skips what nobody waits for and ends in order") {
+    audio::SoundLoader loader;
+    std::promise<void> go;
+    std::atomic<int> made = 0;
+    const auto sound = [&made] {
+        ++made;
+        return annokit::core::Result<annokit::audio::Pcm>(annokit::audio::Pcm{});
+    };
+    auto first = loader.start([&go, sound] {
+        go.get_future().wait();
+        return sound();
+    });
+    CHECK(!first->ready());
+    auto dropped = loader.start(sound);
+    auto bad = loader.start([]() -> annokit::core::Result<annokit::audio::Pcm> { throw std::bad_alloc(); });
+    auto last = loader.start(sound);
+    dropped.reset();
+    go.set_value();
+    CHECK(last->take().ok());
+    CHECK(first->ready());
+    CHECK(!bad->take().ok());
+    CHECK(made == 2);
 }
 
 TEST_CASE("audio: scenery is heard no farther than in the original's view at that zoom") {

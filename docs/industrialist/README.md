@@ -17,6 +17,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Implementation plan](implementation-plan.md) | Shared AI upgrades, Industrialist decisions, save compatibility and release checks, with the status of each step |
 | [Capital supply](capital-supply.md) | Why the giant capital stopped growing, and the change that lets it order what is missing |
 | [Second merge](merge-2820.md) | Merge at `2820bfde`, measured on equal maps; seeds give other maps since #1063 |
+| [Third merge](merge-3e69.md) | Merge at `3e691eed`: new save, rule and mission numbers, saves of unreleased builds that cannot be told apart, tests and gaps |
 | [Wood colony](wood-colony.md) | A second island for wood at the start: measured with 5 and 3 foresters, not merged |
 | [Main stage exit and raids](main-gate.md) | Leaving the main stage earlier: not merged. The base's 6 of 32 was luck (17 of 64), sudden collapses are small raids |
 | [Own goods first](own-goods.md) | Holding ascents until the computer makes its citizens' goods: not merged, 40 % fewer residents. In the base 10 of 11 sudden falls have an enemy landing |

@@ -30,6 +30,7 @@
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
 #include "o1602/render/unit_tint.hpp"
+#include "o1602/render/wide_roads.hpp"
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/world.hpp"
 
@@ -124,7 +125,8 @@ struct BuildingFigure {
                                                                    const assets::BuildingTable& buildings,
                                                                    const assets::FigureTable& figures);
 /// Whether a building's windows are lit at night: houses, markets, Kontors, towers, public
-/// buildings, the castle and the stone workshops of iron, tools and arms, but not their ruins.
+/// buildings (not the theatre, it has no real windows), the castle, the stone workshops of iron, tools and arms and
+/// the pirates' houses (drawn_windows), but not their ruins.
 [[nodiscard]] bool lit_at_night(const assets::BuildingType& b) noexcept;
 /// The same for one island, appended to `out` (to bring a list up to date after building there).
 void collect_island_building_figures(const sim::World& world, const assets::BuildingTable& buildings,
@@ -253,10 +255,12 @@ inline constexpr std::uint8_t kDimBrightness = 158;
 
 /// Colour of the dashed border of a catchment circle.
 inline constexpr assets::Rgba kCircleOutline{255, 230, 0, 255};
-/// Colour of the dashed border around what the player's buildings of the type being placed reach.
-inline constexpr assets::Rgba kCoverageOutline{90, 190, 255, 255};
-/// The darker dashes one pixel row below them, so that the border stands out from snow too.
-inline constexpr assets::Rgba kCoverageShadow{0, 30, 110, 255};
+/// Colour of the solid border around what the player's buildings of the type being placed reach.
+inline constexpr assets::Rgba kCoverageOutline{90, 190, 255, 210};
+/// Its darker rim, one pixel above and below, so that the border stands out from snow too.
+inline constexpr assets::Rgba kCoverageShadow{0, 30, 110, 150};
+/// Height of that border in pixels, without the rim: one pixel gets lost between houses and trees.
+inline constexpr std::uint8_t kCoverageRows = 2;
 
 /// Tiles drawn darker, as the original does while the player builds (the fourth byte of its world
 /// map cells picks a shading table): only the land the player can build on stays lit. A clicked
@@ -415,6 +419,23 @@ private:
     return 2 * std::uint64_t{island.y} + island.map.height() >= world.height();
 }
 
+/// Whether `island` has the tropics' dry and rainy season and its blossoms: one of a southern climate
+/// in the southern half. A northern one there keeps the original's look all year.
+[[nodiscard]] inline bool tropical(const sim::World& world, const sim::WorldIsland& island) noexcept {
+    return (island.header.climate & 1U) != 0 && snow_free(world, island);
+}
+
+/// What the land in view makes of the weather.
+struct LandWeather {
+    int land = 0;          ///< tiles looked at that lie on an island
+    int snow_free = 0;     ///< of these, on snow-free islands
+    int tropical = 0;      ///< of these, on tropical ones
+    bool drought = false;  ///< one of the islands has a drought (until its last trace is gone): no rain falls
+
+    /// Counts the tile (x, y); open sea and places off the map count for nothing.
+    void add(const sim::World& world, std::uint32_t x, std::uint32_t y) noexcept;
+};
+
 struct WorldLayers {
     SpriteExtent extent;
     /// Ships with their player flags. Needs the figure table and an atlas containing SHIP.BSH of the
@@ -449,11 +470,17 @@ struct WorldLayers {
     /// Winter and autumn: the tiles of the islands in the southern half (snow_free) drawn from their
     /// copy of the terrain without snow (WorldGraphics::south).
     SouthTerrain south;
+    /// The same for the tropical ones among them (WorldGraphics::tropics); none: drawn as `south`.
+    SouthTerrain tropics;
     /// The river mouths' pictures for a dock behind them (WorldGraphics::docked_mouths).
     const DockedMouthTable* docked_mouths = nullptr;
+    /// The roads' pictures where they lie side by side (WorldGraphics::wide_roads).
+    const WideRoadTable* wide_roads = nullptr;
     /// The flowers on the northern islands' meadows (WorldGraphics::flowers) and how far their season
     /// has replaced the last one (season_progress).
     const FlowerTable* flowers = nullptr;
+    /// The blossoms on the tropical islands' (WorldGraphics::tropical_flowers).
+    const FlowerTable* tropical_flowers = nullptr;
     float season_progress = 1.0F;
     /// Flags, smoke and status icons of buildings (collect_building_figures). Smoke and icons need
     /// the atlas bases of their sheets (`sheet_base`) and follow the buildings' production state.
@@ -503,8 +530,10 @@ struct DrawListScratch {
     std::vector<std::pair<std::uint64_t, TileMark>> marks;  ///< by island and tile
     std::vector<DrawCommand> marked;
     std::vector<DrawCommand> outline;
+    std::vector<DrawCommand> coverage;
     std::vector<DrawCommand> flowers;
     std::vector<std::int8_t> flower_ground;  ///< per tile of the veil's grid: forest or river, -1 not looked at yet
+    std::vector<std::int32_t> high;          ///< the tiles of a row its second pass has something to draw for
     std::vector<std::int16_t> veil;          ///< the veil's brightness of the tiles drawn, -1 not worked out yet
 };
 

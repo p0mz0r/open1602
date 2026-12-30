@@ -59,12 +59,13 @@ information fit in and the controls follow today's real-time strategy games (202
 | F10 | the side panel's settings with save, load and quit, as in the original |
 | Escape (when there is nothing to cancel) | the window "Settings" with save, load and quit (Open1602) |
 | F12, Print Screen | screenshot |
+| Shift+F12 | picture of the whole map (Open1602) |
 | F1 | help for the window under the mouse |
 | Ctrl+F / Ctrl+K | frame rate / coordinates of the tile under the mouse in the map's corner (History Edition) |
 | Ctrl+B | fertility view: the tiles of the island tinted green where the selected farm's crop bears and red where not (Open1602; with a field, plantation or farm in the build tool, for its crop; never on by itself) |
 | M | unit identification: the coat of arms on a pole over each own land unit, on / off (History Edition; none over ships or other players' units) |
 | Double-click (or a second click) on an own building with a catchment | the circles of all own buildings of its type on the island lit together, also while building (Open1602; one click: its own circle, as in the original) |
-| Placing a public building (tavern, chapel, doctor, ...) | besides the yellow border of its own circle, a blue border around what the player's others of its type on the island reach (Open1602) |
+| Placing a public building (tavern, chapel, doctor, ...) | besides the yellow border of its own circle, a solid blue border around what the player's others of its type on the island reach (Open1602) |
 
 **Windows**
 
@@ -87,6 +88,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | R | rotate building |
 | Shift+R | rotate building the other way (History Edition) |
 | hold Shift | keep building after placing |
+| Shift + drag with the paved road | pave every dirt road of the own cities in the rectangle, wooden bridges become stone ones once unlocked; everything else stays as it is (Open1602). Also as the second of two clicks |
 | C | pipette: the building under the mouse as the building order (a grown house as the first house); also outside the build menu, which it opens (Open1602), unless units are selected |
 | Delete | demolish tool |
 | Ctrl+C | copy tool (Open1602): drag over a piece of the own city, or click a building, and it hangs at the mouse to be built again elsewhere; R turns it |
@@ -112,7 +114,8 @@ takes its place. A click on a blueprint opens its window: its costs and those of
 its city, "Build", "Build all in this city", whether the city builds them by itself (every 5 s of
 game time, as far as it can pay, in the order they were placed) and "Remove". Every change is a
 command, so all computers of a multiplayer game keep the same blueprints; they are saved with the
-game.
+game. With the setting "Blueprint if means are missing" (off by default) the build menu's buildings, roads
+and fields work like a copied piece: what can be paid is built at once, the rest becomes blueprints.
 
 The fourth entry is the move tool (as later Anno games; the game setting "Moving buildings"): a
 click picks up one of the player's buildings, which then hangs at the mouse by its middle, turns
@@ -127,9 +130,14 @@ The fifth entry, in a row above the tools, opens the templates (as later Anno ga
 copy tool picked up, kept under a name with Ctrl+S to be built again in any game. Their window by
 the side panel lists each with a small view from above, its size, number of buildings and costs;
 "Take" puts it into the copy tool's hand, "Rename" types a new name in its row, "Delete" asks once
-more. Each template is a small text file in the folder "templates" of the user's data folder, so
+more. "Icon" chooses which of the build menu's icons stands for it; without a choice it is that of
+the building the template holds most of. Each template is a small text file in the folder "templates" of the user's data folder, so
 players can pass them on; they are never part of a savegame or a multiplayer game. Buildings the
 game does not know (a mod not loaded) are left out when a template is taken.
+
+With at least one template, a small button below the right turning arrow opens them as a pop-up of
+icons like the buildings' (up to 24, the first by name; all are in the window). The name of the one
+under the mouse stands in the status bar, a click puts it in hand.
 
 The sixth entry, beside the templates in the row above the tools, is the pipette of the key C: the
 building under the mouse is tinted, and a click on it puts it in hand to be built again.
@@ -167,6 +175,8 @@ building under the mouse is tinted, and a click on it puts it in hand to be buil
 | Ctrl + left-click | with own units selected: like right-click, a tree or field included (original: Ctrl + click); e.g. wounded soldiers onto an own doctor, who heals them |
 | H | stop (German „Halt“) |
 | G | hold position (does not pursue) |
+| Ctrl+U | land all soldiers aboard the selected ships; the button with the soldier in the window of a ship or fleet does the same and shows how many places are taken (Open1602) |
+| right-click on an own ship with soldiers selected | they board it; those it has no free hold for board own ships at rest beside it (Open1602) |
 | P + click | patrol |
 | C | change formation (line, column, block) |
 | Shift+C | spread out |
@@ -176,6 +186,7 @@ building under the mouse is tinted, and a click on it puts it in hand to be buil
 | R | edit trade route (ship selected) |
 | Delete | disband unit / sink ship (with confirmation) |
 | Shift + click on the castle's send-out arrow | all trained units leave and line up in a block around the spot clicked next; units in training stay |
+| Shift + click on a soldier in a ship's hold | all soldiers aboard land; without Shift only the one clicked |
 | Shift + click on a ship's cannons in a hold | as many cannons mounted as there are free places and cannons on board |
 | Shift + click on a ship's mounted cannons or the button that takes one off | as many cannons back into the holds as they have room for (a hold with cannons first, then an empty one) |
 | Shift + click on a city window's trade cart button | another trade cart, up to one per Kontor and market of the player on the island (setting „Trade carts per island“); without Shift the button jumps from cart to cart, the nearest first |
@@ -297,6 +308,7 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 | Y / LB+Y | the quick build menu (see below) / the build menu |
 | RB / LB tapped alone or LB+RB | rotate view right / left; while building: rotate building / the other way |
 | RB / LB tapped in a window with tabs | the next / previous tab |
+| LT / RT in the window "Warenbilanz" / while exchanging goods | the previous / next island / less or more per press |
 | LT / RT | zoom out / in evenly while held; let go at once, by the step of a zoom key |
 | D-pad up / down / left / right | goods balance / military mode / ship list / city list; while building the pointer to the next tile up right / down left / up left / down right, again and again while held |
 | LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
@@ -323,8 +335,18 @@ left before, the pointer goes back to its button there (`app::PadTrail`, `Hud::w
 
 On the map the controller shows what A would select: yellow corners around a unit, a building's tiles
 tinted. A stick is less exact than a mouse, so a unit close by counts too where there is nothing else to
-click. With own units selected A orders where there is nothing to select, as X does everywhere; B
-deselects.
+click. With own units selected A orders where there is nothing to select; B deselects. X attacks,
+whichever mouse button the player gives orders with: what it is on, in the info mode as in the military
+one (an enemy at war is marked red instead of yellow), on free ground the units go there fighting on the
+way. Its other orders stay: aboard one's own ship, to a trade partner's Kontor.
+
+**Exchanging goods with the controller** (2026-12-26, issue #898). With one ship selected, A on a
+Kontor it may use sends it there. Once it lies there, A on the Kontor, or Y anywhere, opens the ship's
+page for the exchange of goods or the trade in the side panel, and the controller works in it as in a
+window (`Hud::open_exchange`): the stick or the D-pad goes from good to good, A on a good loads it at
+once, A on a hold unloads it (`PanelContext::quick`), LT and RT choose the amount, LB and RB the group
+of goods, B goes back to the map with the pointer where it was. It is the page the mouse uses, not a
+window of its own; a move of the mouse makes it that page again.
 
 The D-pad's next button is the next clickable widget of a `ui::Form` or `ui::Panel` in that direction:
 up and down the nearest row, then the button least to the side; left and right the same row first.
@@ -361,6 +383,18 @@ window. A key of a real keyboard hides it.
   an offset per unit.
 - Deviations from the original in the controls are not bugs in the sense of ADR 0006, but
   interface settings; the simulation is not affected by them.
+
+## Voice messages one by one (2026-12-28)
+
+The voice options of the side panel (issue #1217) keep the original's kinds, and a kind with more than
+one message opens in place: its messages stand below it, each with a lamp (`audio::kSpeechLines`; a
+new line there needs its text `options.speech.line.<name>`). One kind is open at a time, and the list
+scrolls. Some messages off light half of the kind's lamp; a click on that lamp switches the whole kind.
+Everything is on by default, as in the original. A message switched off by itself is silent and keeps
+its text and icon; a kind switched off sounds the message sound instead, as in the original. The
+messages about ships and soldiers of one's own, which only the original's master switch mutes, belong
+to „Kommandos“, a kind without messages in the original. `muted_speech` in settings.cfg names the
+messages that are off.
 
 ## Orders with the left button (2026-12-25)
 

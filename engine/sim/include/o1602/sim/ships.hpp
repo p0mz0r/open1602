@@ -29,6 +29,7 @@
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/rules.hpp"
 #include "o1602/sim/sea_paths.hpp"
+#include "o1602/sim/square_lists.hpp"
 #include "o1602/sim/world.hpp"
 
 namespace o1602::sim {
@@ -405,6 +406,17 @@ class Combat;
 /// the original's files keep its eight slots; the ones beyond the type's stay empty. Everything
 /// that puts goods or soldiers into a hold looks only at these.
 [[nodiscard]] std::size_t usable_holds(const Ship& ship, const assets::FigureTable& figures);
+/// The units of one type a hold of the ship takes: 1, or 2 (figures.toml `units_per_hold`).
+[[nodiscard]] std::size_t units_per_hold(const Ship& ship, const assets::FigureTable& figures);
+/// The units that still fit aboard, if they are of the types the half-filled holds want.
+[[nodiscard]] std::size_t free_berths(const Ship& ship, const assets::FigureTable& figures);
+/// Puts a unit of red figure `figure` with `health` (kFullHold: unhurt) aboard: beside one of its
+/// type in a half-filled hold, else into the first empty one. False if none takes it.
+bool stow_unit(Ship& ship, std::uint32_t figure, std::uint32_t health, const assets::FigureTable& figures);
+/// Of the soldiers with these ids, at most `max` who fit aboard `ship` together: the first ones, or
+/// with two units to a hold as many pairs of one type as there are.
+[[nodiscard]] std::vector<std::uint32_t> fit_aboard(const World& world, Ship ship, std::vector<std::uint32_t> soldiers,
+                                                    std::size_t max, const assets::FigureTable& figures);
 /// Gives a ship at least `holds` holds (a game played with more holds for its type than it was
 /// saved with, Rules::large_ship_holds) and moves goods of the holds beyond them into empty ones
 /// it uses; what does not fit stays where it is rather than being lost. Slots are never taken away.
@@ -488,9 +500,6 @@ public:
     [[nodiscard]] const SeaMap& sea() const noexcept { return m_sea; }
     /// Speed of a ship in tiles per second times 1000 (for the display).
     [[nodiscard]] std::uint32_t speed_milli(const Ship& ship) const;
-    /// Whether a course search from `ship` reaches `target`, as an ordinary plan with no other ships
-    /// in the way (the computer players ask before they send a ship to a nearby water).
-    [[nodiscard]] bool finds_way(const Ship& ship, const Target& target) const;
     /// One-way freight with distinct wares per stop. Assumes successful transfers and clear water.
     /// No estimate when a leg extends past the local course search.
     [[nodiscard]] std::optional<std::uint32_t> freight_seconds(Ship ship, std::span<const RouteStop> stops) const;
@@ -574,6 +583,8 @@ private:
     void stop_exploring(Ship& ship);
     /// The ship goes to `owner` as it lies (bought, or given to the pirates).
     void change_owner(Ship& ship, PlayerId owner);
+    /// The shipyard that repairs the ship is free again.
+    void leave_yard(const Ship& ship);
     void finish_order(Ship& ship);
     /// A ship gave up its way to the Kontor of `target` (with 1).
     void gave_up_city(const Target& target);
@@ -664,7 +675,7 @@ private:
     const Rules* m_rules;
     SeaMap m_sea;
     SeaPlanner m_planner;
-    mutable SeaPlanner m_probe;  ///< finds_way()'s searches, apart from the ships' own
+    mutable SeaPlanner m_probe;  ///< freight_seconds()'s searches, apart from the ships' own
     PathFinder m_cart_paths;
     // Ships by squares of kSquareTiles tiles, built at the start of a tick (TB-4): index into
     // World::ships(). Ships move less than kSquareSlack tiles in a tick; ships added since are
@@ -672,11 +683,9 @@ private:
     static constexpr std::int32_t kSquareTiles = 8;
     static constexpr std::int32_t kSquareSlack = 4;
     friend struct FleetGridTest;
-    std::vector<std::vector<std::uint32_t>> m_squares;
-    std::vector<std::size_t> m_occupied_squares;
+    SquareLists m_squares;
     std::uint32_t m_square_cols = 0;
     std::uint32_t m_square_rows = 0;
-    std::size_t m_squared_ships = 0;
     bool m_squares_valid = false;
     mutable std::vector<std::uint32_t> m_near;  ///< scratch of near_ships()
     std::uint32_t m_plans_left = 0;             ///< course searches still allowed in this tick (TB-1)

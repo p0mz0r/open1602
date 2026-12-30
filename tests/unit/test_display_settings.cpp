@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// How the game is shown (engine/app/src/display_settings.hpp, display_menu.hpp): the display.*
+// How the game is shown (engine/app/menus/src/display_settings.hpp, display_menu.hpp): the display.*
 // lines of settings.cfg, the window sizes and interface sizes offered, the window "Einstellungen".
 
 #include <algorithm>
@@ -32,6 +32,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     s.display.event_speed = app::EventSpeed::Attacks;
     s.display.offscreen_orders = false;
     s.display.plant_fields = true;
+    s.display.unpaid_blueprints = true;
     s.display.click_roads = false;
     s.display.original_mouse = true;
     s.display.quick_build = false;
@@ -198,6 +199,9 @@ TEST_CASE("display menu: each row chooses its next value") {
     CHECK(app::DisplayMenu::value_text(model, Item::PlantFields) == "off");
     CHECK(app::DisplayMenu::choose_next(model, Item::PlantFields));
     CHECK(model.settings.plant_fields);
+    CHECK(app::DisplayMenu::value_text(model, Item::UnpaidBlueprints) == "off");
+    CHECK(app::DisplayMenu::choose_next(model, Item::UnpaidBlueprints));
+    CHECK(model.settings.unpaid_blueprints);
     CHECK(app::DisplayMenu::value_text(model, Item::Graphics) == "modern");
     CHECK(app::DisplayMenu::choose_next(model, Item::Graphics));
     CHECK(model.settings.classic_graphics);

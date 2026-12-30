@@ -12,6 +12,7 @@
 
 #include "o1602/assets/game_content.hpp"
 #include "o1602/assets/original_names.hpp"
+#include "o1602/ui/localization.hpp"
 #include "o1602/ui/package_icons.hpp"
 #include "o1602/ui/panel.hpp"
 
@@ -90,6 +91,11 @@ const BuildCategory* BuildMenuDefinition::category_of(std::uint32_t id) const no
         }
     }
     return nullptr;
+}
+
+const BuildButton* BuildMenuDefinition::button_of(std::uint32_t id) const noexcept {
+    const BuildCategory* c = category_of(id);
+    return c != nullptr ? c->button_at(c->index_of(id).value_or(0)) : nullptr;
 }
 
 namespace {
@@ -196,6 +202,7 @@ std::string apply_table(BuildMenuDefinition& menu, const annokit::core::DataTabl
     std::optional<std::int64_t> category;
     std::optional<std::int64_t> row;
     std::optional<std::int64_t> position;
+    std::string preview;
     std::optional<std::int64_t> icon;
     std::optional<std::string> picture;
     std::optional<std::string> name;
@@ -209,6 +216,12 @@ std::string apply_table(BuildMenuDefinition& menu, const annokit::core::DataTabl
                 return field + "names no icon of a package (icons.toml, <package>:<name>)";
             }
             picture = *icon_id;
+        } else if (e.key == "preview") {
+            const std::string* preview_id = e.value.string();
+            if (preview_id == nullptr || !package_icon_sprite(*preview_id)) {
+                return field + "names no icon of a package (icons.toml, <package>:<name>)";
+            }
+            preview = *preview_id;
         } else if (e.key == "id" || e.key == "category" || e.key == "row" || e.key == "position" || e.key == "icon") {
             if (n == nullptr || *n < 0 || *n > std::numeric_limits<std::int32_t>::max()) {
                 return field + "is a number from 0";
@@ -235,7 +248,7 @@ std::string apply_table(BuildMenuDefinition& menu, const annokit::core::DataTabl
             if (e.value.string() == nullptr) {
                 return field + "is a string";
             }
-            name = annokit::core::utf8_to_cp1252(*e.value.string());
+            name = from_utf8(*e.value.string());
         } else if (e.key == "remove") {
             if (e.value.boolean() == nullptr) {
                 return field + "is true or false";
@@ -279,6 +292,9 @@ std::string apply_table(BuildMenuDefinition& menu, const annokit::core::DataTabl
     }
     if (to == nullptr) {
         return here + "there is no category " + std::to_string(*category) + " with buildings";
+    }
+    if (!preview.empty()) {
+        button.preview = preview;
     }
     if (icon) {
         button.icon = static_cast<std::int32_t>(*icon);

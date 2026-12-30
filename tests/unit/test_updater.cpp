@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The updates from the GitHub releases (engine/app/src/updater.hpp): where a copy was unpacked, the
+// The updates from the GitHub releases (engine/app/menus/src/updater.hpp): where a copy was unpacked, the
 // check of the signed update information and the install of a package, all against a fake HTTPS
 // client and a key of the tests.
 
@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <new>
 #include <string>
 #include <thread>
 #include <vector>
@@ -61,7 +62,7 @@ const update::KeyPair& test_key() {
 
 constexpr const char* kManifestUrl = "https://example.org/latest/update.toml";
 constexpr const char* kSignatureUrl = "https://example.org/latest/update.toml.sig";
-constexpr const char* kPackageUrl = "https://example.org/v0.6.0/open1602-0.6.0-windows-x64.zip";
+constexpr const char* kPackageUrl = "https://example.org/v0.6.0/open1602-0.6.0-windows-x64.zip?download=1";
 
 /// A fake server with release 0.6.0 and its signed update information.
 std::shared_ptr<FakeHttp> server(const std::vector<std::uint8_t>& package, const std::string& version = "0.6.0") {
@@ -121,6 +122,10 @@ std::string text_of(const fs::path& file) {
 
 }  // namespace
 
+TEST_CASE("updater: the program knows its release key") {
+    CHECK(app::release_keys().size() == 1);
+}
+
 TEST_CASE("updater: a copy updates itself only from a release package it may write") {
     const fs::path base = test::temp_path("o1602-test-update-target");
     fs::remove_all(base);
@@ -163,7 +168,7 @@ TEST_CASE("updater: a copy updates itself only from a release package it may wri
     CHECK(m.installation.layout == update::InstallLayout::Tree);
     CHECK(m.package_folder == "Open1602.app");
     CHECK(m.restart_program == fs::path("/usr/bin/open"));
-    REQUIRE(m.restart_arguments.size() == 2);
+    REQUIRE(m.restart_arguments.size() == 3);
     CHECK(m.restart_arguments[0] == "-n");
 
     // A marker without a platform counts as none.
@@ -192,6 +197,13 @@ TEST_CASE("updater: the check believes only update information signed with the r
         updater.check(false);
         CHECK(settle(updater).phase == Updater::Phase::UpToDate);
     }
+    {  // A version of its own, perhaps newer than the release: nothing is offered.
+        Updater::Config c = config(server(package));
+        c.current = "0.6.0-dev";
+        Updater updater(std::move(c));
+        updater.check(false);
+        CHECK(settle(updater).phase == Updater::Phase::UpToDate);
+    }
     {  // Changed after signing.
         auto http = server(package);
         http->files[kManifestUrl].back() = ' ';
@@ -214,6 +226,13 @@ TEST_CASE("updater: the check believes only update information signed with the r
         Updater updater(config(http));
         updater.check(false);
         CHECK(settle(updater).problem == Updater::Problem::NoRelease);
+    }
+    {  // No memory: the check fails, the game goes on.
+        Updater::Config c = config(server(package));
+        c.client = []() -> annokit::core::Result<std::unique_ptr<update::HttpClient>> { throw std::bad_alloc(); };
+        Updater updater(std::move(c));
+        updater.check(false);
+        CHECK(settle(updater).phase == Updater::Phase::Failed);
     }
     {  // No connection.
         auto http = std::make_shared<FakeHttp>();
@@ -263,6 +282,7 @@ TEST_CASE("updater: a release package is installed over the copy, which keeps th
     CHECK(updater.restore_previous().ok());
     CHECK(text_of(root / "open1602.exe") == "old game");
     CHECK(!fs::exists(root / "data" / "new.txt"));
+    CHECK(!updater.previous_version());
     updater.clean_up();
     fs::remove_all(root);
 }

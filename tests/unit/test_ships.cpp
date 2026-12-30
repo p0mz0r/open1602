@@ -12,6 +12,7 @@
 #include "o1602/assets/cod.hpp"
 #include "o1602/assets/figure_table.hpp"
 #include "o1602/assets/game_data.hpp"
+#include "o1602/sim/construction.hpp"
 #include "o1602/sim/diplomacy.hpp"
 #include "o1602/sim/mission.hpp"
 #include "o1602/sim/save_game.hpp"
@@ -140,15 +141,46 @@ namespace o1602::sim {
 struct FleetGridTest {
     static void check(Fleet& fleet, std::size_t occupied) {
         fleet.build_squares();
-        CHECK(fleet.m_occupied_squares.size() == occupied);
         std::size_t count = 0;
-        for (const auto& square : fleet.m_squares) {
-            CHECK(std::is_sorted(square.begin(), square.end()));
-            count += square.size();
+        std::size_t used = 0;
+        for (std::size_t square = 0; square < std::size_t{fleet.m_square_cols} * fleet.m_square_rows; ++square) {
+            std::vector<std::uint32_t> in;
+            fleet.m_squares.any(square, [&](std::uint32_t i) {
+                in.push_back(i);
+                return false;
+            });
+            CHECK(std::is_sorted(in.begin(), in.end()));
+            count += in.size();
+            used += in.empty() ? 0U : 1U;
         }
+        CHECK(used == occupied);
         CHECK(count == fleet.m_world->ships().size());
     }
 };
+
+TEST_CASE("ships: the lists of who is in which square keep everyone who moves") {
+    SquareLists lists;
+    lists.rebuild(4, 5, [](std::size_t i) { return static_cast<std::uint32_t>(i % 2); });
+    const auto in = [&](std::size_t square) {
+        std::vector<std::uint32_t> out;
+        lists.any(square, [&](std::uint32_t i) {
+            out.push_back(i);
+            return false;
+        });
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    lists.move(2, 3);  // from the middle of its square
+    lists.move(1, 3);
+    lists.move(1, 3);  // where it is already
+    CHECK((in(0) == std::vector<std::uint32_t>{0, 4}));
+    CHECK(in(1) == std::vector<std::uint32_t>{3});
+    CHECK((in(3) == std::vector<std::uint32_t>{1, 2}));
+    CHECK(lists.any(0, [](std::uint32_t) { return true; }));
+    lists.rebuild(4, 1, [](std::size_t) { return 2U; });
+    CHECK((in(0).empty() && in(1).empty() && in(3).empty()));
+    CHECK(in(2) == std::vector<std::uint32_t>{0});
+}
 
 }  // namespace o1602::sim
 
@@ -164,14 +196,6 @@ TEST_CASE("ships: rebuilding the grid forgets moved and removed ships even acros
     sim::FleetGridTest::check(fleet, 0);
     sea.add(1, 1);
     sim::FleetGridTest::check(fleet, 1);
-}
-
-TEST_CASE("ships: the course probe reaches the edge of its window but not water beyond it") {
-    Sea sea;
-    const sim::Ship& ship = sea.add(10, 10);
-    sim::Fleet fleet(sea.world, sea.buildings, sea.figures, sea.rules);
-    CHECK(fleet.finds_way(ship, sim::Target::position(90, 10)));
-    CHECK(!fleet.finds_way(ship, sim::Target::position(91, 10)));
 }
 
 TEST_CASE("ships: a course over open sea runs in steps of one or two tiles") {
@@ -1267,6 +1291,26 @@ TEST_CASE("ships: with more than four players a trader also comes to a Kontor fa
     CHECK(choices <= 14);
 }
 
+TEST_CASE("ships: a shipyard moved while its pack donkey is on its way asks for another one at its new place") {
+    Sea sea(true);
+    REQUIRE(sea.world.island(0).map.place(*sea.buildings.by_id(20104), 3, 0, 0, 0, 0, 0).ok());
+    sea.world.add_cost_building(sim::CostBuilding{sim::CostBuilding::Kind::Shipyard, 0, 3, 0, true});
+    sea.world.cost_buildings()[0].fetching = true;
+    sim::MoveOrder order;
+    order.player = 0;
+    order.island = 0;
+    order.from = {3, 0};
+    order.x = 3;
+    order.y = 6;
+    order.orient_to_road = false;
+    std::vector<sim::ConstructionEvent> events;
+    REQUIRE(sim::execute_move(sea.world, sea.buildings, order, false, 0, &events).moved);
+    REQUIRE(sea.world.cost_buildings().size() == 1);
+    CHECK(sea.world.cost_buildings()[0].y == 6);
+    CHECK(sea.world.cost_buildings()[0].enabled);
+    CHECK(!sea.world.cost_buildings()[0].fetching);  // the donkey brings nothing to the old place
+}
+
 TEST_CASE("ships: a shipyard builds a ship from wood and cloth and repairs one lying in reach") {
     Sea sea(true);
     sim::World::GameSettings quiet = sea.world.game_settings();
@@ -1332,6 +1376,20 @@ TEST_CASE("ships: a shipyard builds a ship from wood and cloth and repairs one l
     CHECK(sea.world.ship(id)->health == 50 * kTon);
     CHECK(!sea.world.ship(id)->repairing);
     CHECK(repaired == 1);
+    // Sold while it is repaired, it leaves the yard: that works on nothing of another player's.
+    sea.world.ship(id)->health = 20 * kTon;
+    REQUIRE(fleet.shipyard(sim::ShipyardOrder{0, 0, 3, 0, Op::Repair, 0, true, id}));
+    REQUIRE(sea.world.cost_buildings()[0].repair_ship == id);
+    sea.world.player(1)->money = 10000;
+    sim::ShipCommand sale;
+    sale.ship = id;
+    sale.player = 0;
+    sale.op = sim::ShipCommand::Op::OfferForSale;
+    REQUIRE(fleet.command(sale));
+    sale.player = 1;
+    sale.op = sim::ShipCommand::Op::Buy;
+    REQUIRE(fleet.command(sale));
+    CHECK(sea.world.cost_buildings()[0].repair_ship == 0);
 }
 
 TEST_CASE("ships: a shipyard builds a package's ship beside the original's of its type, a savegame keeps the order") {

@@ -25,6 +25,9 @@ The editor has a frame of its own around the map instead of the game's panel:
   placeholder; land, water and tidy coast; the terrain pieces' brush, random fill, fill, replace,
   pipette, area and paste; buildings, building templates, ships, land units, resources, territory and remove.
   The mouse over a symbol shows the tool's name and key in the status line.
+- **The seasons** beside the minimap: spring, summer, autumn and winter. A click shows the map in that season's
+  colours (southern islands in their dry or rainy season). Only the view changes, nothing of it is saved; a map
+  opens in summer.
 - **The column** on the right: the minimap at its top, below it the page of the tool chosen or of
   the command (its settings, or what is selected).
 - **The status line** below the map: what happened last (saved, or why something was refused), and
@@ -49,14 +52,14 @@ the original. The menu bar's commands and the tools:
 | Save | Saves the map as an Open1602 scenario (`.o1602`). A map that has no such file yet asks for a name first. |
 | Save as | Saves under a new name in the folder of own scenarios (`scenarios` in Open1602's user data folder), which the scenario list of the main menu shows. A name an own scenario has already replaces it. |
 | Undo, Redo | Takes the last change back, or does it again. |
-| Edit islands | New islands: one of the original's templates (or a package's, from `islands.toml`) or one of its own shape, north, south or of a package's climate (`climates.toml`; a placeholder only north or south), in the five sizes of the templates (30 × 30 up to 100 × 90); Another one picks the next template, the panel saying which (its number, or a package's island by name), or another shape. Place puts it in hand: its outline follows the mouse, green where it fits on open sea and red where not; a left click puts it down, a right click or Cancel puts it back. Load island lists the islands saved with Save (below) and the original's island files (`.scp`) put into the folder `islands` in Open1602's user data folder, and puts the one chosen in hand the same way; an `.scp` file, which does not tell its climate, gets the climate chosen on the page. |
-| Placeholders | A scenario of the original that makes its islands when a game starts has a world plan: each of its islands is a placeholder, drawn as a yellow outline of its size class with its name. The shape Placeholder on Edit islands sets a new one (north or south, a size class, its template drawn when the game starts); a click on a placeholder selects it (below). Islands cannot be put on a placeholder. When a game of the scenario starts, the world keeps what the editor left (its islands, cities, players and ships) and only the placeholders become islands; what is beyond the original's limits does not start with it. |
+| Edit islands | New islands: one of the original's templates (or a package's, from `islands.toml`) or one of its own shape, north, south or of a package's climate (`climates.toml`; a placeholder: north, south or by its place), in the five sizes of the templates (30 × 30 up to 100 × 90); Another one picks the next template, the panel saying which (its number, or a package's island by name), or another shape. Place puts it in hand: its outline follows the mouse, green where it fits on open sea and red where not; a left click puts it down, a right click or Cancel puts it back. Load island lists the islands saved with Save (below) and the original's island files (`.scp`) put into the folder `islands` in Open1602's user data folder, and puts the one chosen in hand the same way; an `.scp` file, which does not tell its climate, gets the climate chosen on the page. |
+| Placeholders | A scenario of the original that makes its islands when a game starts has a world plan: each of its islands is a placeholder, drawn as a yellow outline of its size class with its name. The shape Placeholder on Edit islands sets a new one (north, south or by its place on the map, a size class, its template drawn when the game starts); a click on a placeholder selects it (below). Islands cannot be put on a placeholder. When a game of the scenario starts, the world keeps what the editor left (its islands, cities, players and ships) and only the placeholders become islands, whatever the number of players and also with what is beyond the original's limits. A map without the natives gets them with the first village a placeholder brings. |
 | Terrain tools | Land, water, tidy coast and the pieces' tools (below). |
 | Object tools | Buildings, templates, ships, land units, resources, remove (below). |
 | Change map size | Makes the map larger or smaller in steps of 50 tiles, or fits it to its content with some sea around. It grows or is cut at the right and the bottom, so everything keeps its place, and it cannot be cut below the islands, ships, land units and markers. |
 | Overlays | What the map shows over the world: the players' land in their colours, the numbers of the islands, the coordinates of the tile under the mouse. |
 | Music and sound | The game's music and effects in the editor: each switched on or off, its volume by the slider or by "-" and "+", and a test sound. The same settings as the game's music page, so a change holds in the game too. |
-| Check | The check list: what keeps the scenario from being saved (the world must hold together, its description and markers be right), and what the original cannot have (its map size, more islands, cities, ships, land units, towers or players with a start than it holds, more than 7 cities on an island, larger islands, more ore deposits, content of a package, a script). With two starts or more, the start areas: for each player, the islands up to 60 tiles around its start (its first warehouse, else its first ship), their land, the crops they are fertile for, their ore and gold, and how far the nearest rival starts; a warning where a start has much less land than the richest (below 70 percent), or lacks a crop, ore or gold that others have. The original's limits are a fault only for a scenario that is to keep to them. A click on a line leads to what it is about: the island on the map, or the dialog of the description, the goals (on the mission), the players or the map size. |
+| Check | The check list: what keeps the scenario from being saved (the world must hold together, its description and markers be right), and what the original cannot have (its map size, more islands, cities, ships, land units, towers or players with a start than it holds, more than 7 cities on an island, larger islands, more ore deposits, content of a package, a script, two land units in a hold, allies). With two starts or more, the start areas: for each player, the islands up to 60 tiles around its start (its first warehouse, else its first ship), their land, the crops they are fertile for, their ore and gold, and how far the nearest rival starts; a warning where a start has much less land than the richest (below 70 percent), or lacks a crop, ore or gold that others have. The original's limits are a fault only for a scenario that is to keep to them. A click on a line leads to what it is about: the island on the map, or the dialog of the description, the goals (on the mission), the players or the map size. |
 | Leave the editor | Back to the main menu. |
 
 New map, Open and Leave the editor ask before changes that are not saved are lost.
@@ -74,10 +77,11 @@ A selected island has six more buttons:
 | Turn | Turns the island a quarter clockwise about its centre, with its deposits, volcano, deer and growing trees. |
 | Copy | A copy in hand, with a number of its own: a left click puts it down. Nobody knows the copy yet. |
 | Delete | Takes the island out; the islands after it get the numbers one lower. |
-| Crops | Which of the six crops (tobacco, spices, sugar cane, cotton, wine, cocoa) grow fully on the island. Unticked, the crops of its climate grow half (tobacco, sugar cane and wine in the north, spices, cotton and cocoa in the south, a package's climate those it names), the others not at all. Each tick is a step of undo. |
+| Crops | How well each of the six crops (tobacco, spices, sugar cane, cotton, wine, cocoa) grows on the island: 100, 50 or 0 percent, on with the left button and back with the right one. A new island grows the crops of its climate half (tobacco, sugar cane and wine in the north, spices, cotton and cocoa in the south, a package's climate those it names), the others not at all; the original knows no other 50 or 0 percent, which the check list tells. Each click is a step of undo. |
 | Save | Saves the island alone into the folder `islands` (Island 1, Island 2, ...), with its tiles, deposits and fertility, for Load island. |
 
-A selected placeholder has Move and Delete, and its climate (north, south, or by its place on the
+A selected placeholder has Move and Delete, **Place another**, which puts one of the same climate
+and size class in hand, and its climate (north, south, or by its place on the
 map, as the original's plans have it) and size class as two buttons that go through their values.
 Each change is a step of undo.
 
@@ -202,7 +206,7 @@ Resources lie where a new game puts them, and nobody knows them at first:
 | Deer | A spot in a forest where deer live, at most 8 on an island. |
 
 A mountain holds one vein; a click anywhere on it puts the vein where the mines look for it. While the
-page is open the map names the veins, treasures and deer of every island.
+page is open the map names the veins, treasures and deer of every island, an iron vein with its size.
 
 ## Cities
 
@@ -219,12 +223,20 @@ buttons on the Selection page, each change one step of undo:
 A selected ship has the button **Cargo**: a row for each hold it has in a game of the map (the
 rule "Large ships" of the page "Rules", else the player's own setting for scenarios: the large
 merchant ship 8 instead of 6, the large warship 6 instead of 8), with the ware in it (a click
-the next trade good, the right button the one before, and empty), and + and - for its tons, by
+shows the icons of all it can take, the right button takes the one before), and + and - for its tons, by
 10 t, with the right button by 1 t, up to the 50 t a hold takes. A ware chosen for an empty hold
 fills it. After the trade goods come the four land units of the castle (not on a trade cart): a
-unit fills a hold at full health and lands where its ship unloads it in the game. A ship that
+unit fills a hold at full health and lands where its ship unloads it in the game. Where the rule
+"Troops on warships" lets a hold take two units of a type, + and - add and take away the second. A ship that
 carries cannons has a row **Cannons** below the holds: + and - mount one more or one fewer, with
 the right button as many as the ship takes or none. Each change is one step of undo.
+
+**Move** takes the ship in hand: a left click puts it down on other water, a right click leaves it.
+**Copy** does the same with another ship set up alike (owner, cargo, cannons, offer for sale, route),
+which gets a name of its own when the game starts. **Owner** gives the ship with all on board to the
+next human or computer, or to the natives or the pirates where the map has them (the right button:
+the one before). The free trader's ship stays his; a trade cart, which belongs to its city, has none
+of the three.
 
 **Name** types a new name for the ship or trade cart, up to 40 characters, as its owner may give it
 (a ship without one is named from the ship names when the game starts). **For sale** offers a
@@ -272,9 +284,11 @@ page **Place objects**.
 
 The tab **Diplomacy** shows how the players stand with each other when the game starts, as a
 table: the players down its left and, by their numbers, along its top. A click on a cell steps it
-from war to peace to peace with a trade treaty and back to war; the right button goes the other
-way. A change applies to both sides, and clears what
-the two remember of each other (tribute, trade, damage). A trade treaty needs peace; war ends it.
+from war to peace, to peace with a trade treaty, to an alliance with one and back to war; the right
+button goes the other way. A change applies to both sides, and clears what
+the two remember of each other (tribute, trade, damage). A trade treaty and an alliance need peace; war ends them.
+Allied computers start with some trust in each other and keep to the alliance or end it as in any game.
+A game with the original's computer players has no alliances, so it starts with peace in their place.
 Adding a player keeps the relations of the others; the new one starts at peace with everyone.
 
 The tab **Others** (in a narrow window the button "Other parties" on the page Players)
@@ -396,6 +410,10 @@ original** sets every one as in the original, **Open1602** as Open1602 has them.
 to its next value with the left button and back with the right one; one that does not matter with
 the others as they are is greyed out. The settings stand in two columns, each beside its name. Each change is one step of undo.
 
+The editor places fields by these settings too: with **Barren patches** on "Fertile" every tile takes a
+field its island grows fully, and the ground view (Ctrl+B) shows all ground green. Without rules of the
+map's own, the player's count.
+
 When a player starts the scenario, the start dialog begins from its own rules; the player can still
 change them, and they are not kept as the player's own for the next scenario.
 
@@ -500,12 +518,12 @@ there and selects it.
 ## Test play
 
 **Test play** (menu File, F5) starts a game of the map as it is now, as the scenario list would
-start it from its file: with the scenario's rules, its random elements rolled, the missions held
+start it from its file: with the scenario's rules (else the player's), its random elements rolled, the missions held
 as set. Nothing has to be saved first. In the test game F5 (the quick save's key) leads back to
 the editor as it was: the same map, its undo and the same view. The main menu's **Editor** leads
 back too, also after another game was loaded meanwhile. The test game is not saved automatically, and ending it in the game's menu leads back to the editor without keeping it as `lastgame`. Test play needs a human player.
 
-**Save map as picture** (menu File) writes the map as a PNG into the screenshots folder: two pixels a tile, in the colours of the new game's preview, with the players' starts as white squares.
+**Save map as picture** (menu File) writes the map as a PNG into the screenshots folder: two pixels a tile, in the colours of the new game's preview, with the players' starts as white squares. **Shift+F12** saves it as the game draws it, in high resolution ([playing.md](playing.md#running)).
 
 ## Saved games
 

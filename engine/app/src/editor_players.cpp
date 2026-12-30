@@ -73,9 +73,10 @@ void MapViewer::editor_players_model(EditorModel& m) const {
         // "example:league"): the table has little room. A saved game's factions have no names: the
         // installed packages' have.
         const sim::Faction& faction = world.faction(p);
-        const auto installed = std::find_if(m_factions.begin(), m_factions.end(),
+        const auto installed = std::find_if(m_mods.rules.factions.begin(), m_mods.rules.factions.end(),
                                             [&](const sim::Faction& f) { return f.id == faction.id; });
-        const auto& names = !faction.names.empty() || installed == m_factions.end() ? faction.names : installed->names;
+        const auto& names =
+            !faction.names.empty() || installed == m_mods.rules.factions.end() ? faction.names : installed->names;
         e.faction_name =
             p.faction == sim::faction::kSettlers
                 ? ui::tr("editor.players.settlers")
@@ -85,7 +86,7 @@ void MapViewer::editor_players_model(EditorModel& m) const {
     for (EditorPlayer& e : m.player_slots) {
         for (const EditorPlayer& other : m.player_slots) {
             const editor::Relations r = editor::relations(world, e.slot, other.slot);
-            e.relations.push_back(EditorPlayer::Standing{r.peace, r.trade});
+            e.relations.push_back(EditorPlayer::Standing{r.peace, r.trade, r.alliance});
         }
     }
     for (const editor::Neutral party : editor::neutral_parties(world)) {
@@ -129,7 +130,7 @@ void MapViewer::editor_players_request(const EditorRequest& request) {
         }
         const EditorPlayer::Standing s = request.player.relations.front();
         auto op = editor::set_relations(world, request.player.slot, static_cast<sim::PlayerId>(request.index),
-                                        editor::Relations{s.peace, s.trade});
+                                        editor::Relations{s.peace, s.trade, s.alliance});
         if (!op) {
             editor_notice(ui::tr("editor.relations.refused"), true, op.error().message);
             return;

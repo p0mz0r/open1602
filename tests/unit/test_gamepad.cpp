@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// What a gamepad's buttons and sticks do in the game (engine/app/src/gamepad.hpp).
+// What a gamepad's buttons and sticks do in the game (engine/app/menus/src/gamepad.hpp).
 
 #include <cmath>
 #include <string>
@@ -90,14 +90,14 @@ TEST_CASE("gamepad: a trigger is a button pulled past half and let go below a th
     CHECK(pad.trigger(true, 0.4, KeyContext::General, 0).empty());
     auto out = pad.trigger(true, 0.6, KeyContext::General, 0, app::PadPlace::Window);
     REQUIRE(out.size() == 1);
-    CHECK(out[0].action == KeyAction::ZoomIn);
+    CHECK(out[0].direction == PadDirection::Right);
     CHECK(pad.trigger(true, 0.4, KeyContext::General, 0).empty());  // still held
     CHECK(pad.trigger(true, 0.2, KeyContext::General, 0).empty());  // let go: a key needs no release
     out = pad.trigger(true, 0.9, KeyContext::General, 0, app::PadPlace::Window);
     REQUIRE(out.size() == 1);
     out = pad.trigger(false, 1.0, KeyContext::General, 0, app::PadPlace::Window);
     REQUIRE(out.size() == 1);
-    CHECK(out[0].action == KeyAction::ZoomOut);
+    CHECK(out[0].direction == PadDirection::Left);
 }
 
 TEST_CASE("gamepad: the dead zone, the pointer's speed and the fraction kept") {
@@ -181,6 +181,17 @@ TEST_CASE("gamepad: the D-pad takes the pointer to the nearest button that way")
     CHECK(!app::pad_navigate(0, 0, PadDirection::Down, {}));
 }
 
+TEST_CASE("pointer targets: the text field typed in tells the system's input method its place") {
+    ui::Form form;
+    form.set_scale(2.0);
+    form.field(1, ui::Rect{10, 20, 30, 10}, "a");
+    form.field(2, ui::Rect{10, 40, 30, 10}, "b");
+    form.set_focus(2);
+    ui::begin_pointer_targets(310, 205);
+    (void)form.mouse(10, 5, false);
+    CHECK((ui::typing_area() == ui::Rect{321, 281, 60, 20}));
+}
+
 TEST_CASE("gamepad: a form's buttons as targets on the screen, from the mouse's place in its region") {
     ui::Form form;
     form.set_scale(2.0);
@@ -192,7 +203,7 @@ TEST_CASE("gamepad: a form's buttons as targets on the screen, from the mouse's 
     (void)form.mouse(10, 5, false);
     (void)form.mouse(10, 5, false);  // seen twice: once in the list
     REQUIRE(ui::pointer_targets().size() == 1);
-    CHECK((ui::pointer_targets()[0] == ui::Rect{320, 240, 60, 20}));
+    CHECK((ui::pointer_targets()[0] == ui::Rect{321, 241, 60, 20}));  // where it is drawn
     ui::begin_pointer_targets(0, 0);
     CHECK(ui::pointer_targets().empty());
     ui::cover_pointer_targets({0, 0, 100, 100});  // the keyboard on the screen, over a window's buttons
@@ -419,12 +430,6 @@ TEST_CASE("gamepad: a trigger held zooms evenly until let go, a short pull by a 
     CHECK(std::abs(pad.frame(100, 720).zoom - 1.0) < 1e-9);
     (void)pad.trigger(false, 0.0, KeyContext::General, 0);
     CHECK(pad.frame(16, 720).zoom == 0.0);
-
-    // In a window the trigger is a plain key.
-    const auto out = pad.trigger(true, 1.0, KeyContext::General, 0, app::PadPlace::Window);
-    REQUIRE(out.size() == 1);
-    CHECK(out[0].action == KeyAction::ZoomIn);
-    CHECK(pad.frame(100, 720).zoom == 0.0);
 }
 
 TEST_CASE("gamepad: in a window RB and LB tapped turn the tabs, unless RB clicks") {
@@ -447,6 +452,23 @@ TEST_CASE("gamepad: in a window RB and LB tapped turn the tabs, unless RB clicks
     out = pad.button(PadButton::RightShoulder, true, KeyContext::General, 0, PadPlace::Window);
     REQUIRE(out.size() == 1);
     CHECK(out[0].kind == PadOutput::Kind::MouseDown);
+}
+
+TEST_CASE("gamepad: in a window a zoom button turns to its next value, over the map it zooms") {
+    using app::PadPlace;
+    app::GamepadMapper pad;
+    auto out = pad.trigger(true, 1.0, KeyContext::General, 0, PadPlace::Window);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Turn);
+    CHECK(out[0].direction == PadDirection::Right);
+    CHECK(pad.frame(100, 1000, PadPlace::Window).zoom == 0.0);
+    CHECK(pad.trigger(true, 0.0, KeyContext::General, 50, PadPlace::Window).empty());
+    out = pad.trigger(false, 1.0, KeyContext::General, 100, PadPlace::Window);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].direction == PadDirection::Left);
+    (void)pad.trigger(false, 0.0, KeyContext::General, 150, PadPlace::Window);
+    CHECK(pad.trigger(true, 1.0, KeyContext::General, 200).empty());
+    CHECK(pad.frame(100, 1000).zoom < 0.0);
 }
 
 TEST_CASE("gamepad: a form's tabs, the next and the one before round at the ends") {

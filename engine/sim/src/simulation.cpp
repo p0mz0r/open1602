@@ -66,6 +66,7 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     world.set_original_bugs(m_rules.bugs);
     world.set_fertile_fields(m_rules.fertile_fields);
     world.set_more_kontors(m_rules.more_kontors);
+    world.set_stricken_stay(m_rules.stricken_stay);
     m_rules.cities_per_island = std::clamp<std::uint32_t>(m_rules.cities_per_island, 1, kMaxCitiesPerIsland);
     world.set_cities_per_island(m_rules.cities_per_island);
 }
@@ -74,6 +75,9 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
                        Rules rules)
     : Simulation(world, buildings, figures, rules, Parts{}) {
     recount_disasters(world);
+    if (m_rules.bugs.classic_ai) {
+        world.diplomacy().drop_alliances();  // no player could end one there
+    }
     // As the original after loading: a city holds no more of a good than its warehouse takes. A city
     // without a warehouse (capacity 0) keeps what it has.
     for (const City& c : world.cities()) {
@@ -87,19 +91,26 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     if (m_rules.reveal_resources) {
         world.explore_islands();
     }
-    // What the human players see from the start; a game saved by Open1602 brings its own below.
-    m_vision.reset(world, m_rules.map_visibility, m_rules.reveal_resources, m_figures, m_buildings);
+    // What the human players see from the start, unless a game saved by Open1602 brings its own.
+    m_vision.expect(m_rules.map_visibility, m_rules.reveal_resources);
+    const auto start_vision = [&] {
+        m_vision.reset(world, m_rules.map_visibility, m_rules.reveal_resources, m_figures, m_buildings);
+    };
     if (const std::vector<std::uint8_t> state = world.take_simulation_state(); !state.empty()) {
         // Each part loads whole or not at all, but a later part may fail after an earlier one
         // was taken over: then all go back to how they are now, fresh.
         annokit::core::ByteWriter fresh;
         save_state(fresh);
         if (restore_state(state)) {
+            if (m_vision.active() && !m_vision.started()) {
+                start_vision();
+            }
             return;  // a game saved by Open1602 continues where it was
         }
         m_state_damaged = true;
         (void)restore_state(fresh.take());
     }
+    start_vision();
     // As the original after every load: the computer players look at the world anew.
     m_ai.reset();
     // As when the original loads a game: every deer spot gets its deer.
@@ -114,8 +125,14 @@ annokit::core::Status Simulation::state_readable(World& world, const assets::Bui
     if (world.simulation_state().empty()) {
         return annokit::core::Ok{};
     }
+    // The tables may still hold the values of the game before (Balance::figures): what the probe fits
+    // to them, such as the ships' holds and health or the room of the warehouses, must not stay in
+    // the world.
+    World::Probed before = world.before_probe();
     Simulation probe(world, buildings, figures, Rules::open1602(), Parts{});
-    return probe.restore_state(world.simulation_state());
+    auto status = probe.restore_state(world.simulation_state());
+    world.after_probe(std::move(before));
+    return status;
 }
 
 std::uint64_t Simulation::state_hash() const {
@@ -321,7 +338,8 @@ annokit::core::Status Simulation::restore_state(const std::vector<std::uint8_t>&
                 break;
             case kComputersPart:
                 slot = &computers;
-                max_version = ComputerPlayers::max_state_version();
+                max_version =
+                    ComputerPlayers::trial_state_version(*part_version) ? 0 : ComputerPlayers::max_state_version();
                 break;
             case kVisionPart:
                 slot = &vision;
@@ -387,9 +405,11 @@ annokit::core::Status Simulation::restore_state(const std::vector<std::uint8_t>&
     } else {
         m_ai.reset();  // a later version's plans, or none: the computers look at the world anew
     }
-    if (vision && m_vision.active()) {
+    if (vision) {
+        // A probe (state_readable) has no vision of its own, and only looks whether it can be read.
         const auto load_vision = [&](annokit::core::ByteReader& r, std::uint16_t v) {
-            return m_vision.load(r, v, *m_world, *m_buildings);
+            return m_vision.active() ? m_vision.load(r, v, *m_world, *m_buildings)
+                                     : Vision::readable(r, v, *m_world, *m_buildings);
         };
         if (auto s = load_part(vision->body, kVisionPart, vision->version, load_vision); !s) {
             return s;
@@ -592,6 +612,7 @@ CommandResult Simulation::execute(const Command& command) {
             for (std::size_t i = 0; i < result.build->items.size() && i < build->items.size(); ++i) {
                 if (short_of_means(result.build->items[i].refusal)) {
                     unpaid.items.push_back(build->items[i]);
+                    unpaid.items.back().rotation = result.build->items[i].rotation;  // turned towards the road
                 }
             }
             if (!unpaid.items.empty()) {
@@ -612,9 +633,13 @@ CommandResult Simulation::execute(const Command& command) {
         clear.to = demolish->to;
         execute_blueprints(*m_world, *m_buildings, clear, m_city_names, nullptr);
     } else if (const auto* order = std::get_if<ShipOrder>(&command)) {
-        result.accepted = m_fleet.order(*order);
-        if (result.accepted && order->attack) {
-            if (const Ship* ship = m_world->ship(order->ship)) {
+        const Ship* ship = order->attack ? m_world->ship(order->ship) : nullptr;
+        const bool own = ship != nullptr && (order->player == kNoPlayer || ship->owner == order->player);
+        if (own && m_military.war_barred(ship->owner, order->target)) {
+            m_military.declare_war_by_attack(ship->owner, order->target);  // tells the player why not
+        } else {
+            result.accepted = m_fleet.order(*order);
+            if (result.accepted && ship != nullptr) {
                 m_military.declare_war_by_attack(ship->owner, order->target);
             }
         }
@@ -1395,6 +1420,8 @@ void Simulation::players_tick() {
             return;
         }
     }
+    const std::vector<std::uint32_t> workers =
+        victory.goals() ? city_workers(*m_world, *m_buildings) : std::vector<std::uint32_t>{};
     for (std::size_t i = 0; i < m_world->players().size(); ++i) {
         const auto id = static_cast<PlayerId>(i);
         Player* player = m_world->player(id);
@@ -1409,7 +1436,7 @@ void Simulation::players_tick() {
             accomplish(id);
             return;
         }
-        if (victory.goals() && check_victory(*m_world, *m_buildings, *m_figures, victory, id).won) {
+        if (victory.goals() && check_victory(*m_world, *m_buildings, *m_figures, victory, id, workers).won) {
             accomplish(id, victory_message, true);
             return;
         }
@@ -1546,7 +1573,8 @@ std::optional<std::int64_t> Simulation::script_goods(std::uint16_t island, std::
         c->goods[ware] += added;
         return std::int64_t{added};
     }
-    const auto taken = static_cast<std::uint32_t>(std::min<std::int64_t>(-amount, c->available(ware)));
+    const std::uint32_t there = c->available(ware);
+    const auto taken = static_cast<std::uint32_t>(-std::max<std::int64_t>(amount, -std::int64_t{there}));
     c->goods[ware] -= taken;
     return -std::int64_t{taken};
 }
@@ -1634,6 +1662,7 @@ void Simulation::accomplish(PlayerId winner, std::uint16_t message, bool co_winn
             GameEvent{GameEvent::Kind::MissionAccomplished, id, kNoPlayer, GameEvent::Reason::None, text});
     };
     win(winner, message);
+    const std::vector<std::uint32_t> workers = city_workers(*m_world, *m_buildings);
     for (std::size_t i = 0; i < m_world->players().size() && co_winners; ++i) {
         const auto id = static_cast<PlayerId>(i);
         if (id == winner || !m_world->players()[i].active()) {
@@ -1642,7 +1671,7 @@ void Simulation::accomplish(PlayerId winner, std::uint16_t message, bool co_winn
         if (check_mission(*m_world, *m_buildings, *m_figures, id).won) {
             const Mission* m = m_world->mission_of(m_world->players()[i]);
             win(id, m != nullptr ? m->success_message : std::uint16_t{0});
-        } else if (victory.goals() && check_victory(*m_world, *m_buildings, *m_figures, victory, id).won) {
+        } else if (victory.goals() && check_victory(*m_world, *m_buildings, *m_figures, victory, id, workers).won) {
             win(id, message);
         }
     }

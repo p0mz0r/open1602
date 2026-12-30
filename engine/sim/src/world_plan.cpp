@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
-#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -318,10 +317,10 @@ std::int32_t Planner::gap() const noexcept {
 
 Dims Planner::own_dims(std::int32_t side) {
     // The other side by the outline: round islands up to a sixth shorter or longer, long ones
-    // a half to a third as wide, turned either way.
+    // 0.38 to 0.72 as wide, turned either way.
     std::int32_t other = side;
     if (m_s.landscape.outline == WorldSettings::Landscape::Outline::Long) {
-        other = side * static_cast<std::int32_t>(34 + m_random.below(20)) / 100;
+        other = side * static_cast<std::int32_t>(38 + m_random.below(35)) / 100;
     } else {
         other = side * static_cast<std::int32_t>(84 + m_random.below(33)) / 100;
     }
@@ -637,7 +636,7 @@ void Planner::grow_islands() {
     const auto hi =
         std::int64_t{std::clamp<std::uint16_t>(l.max_side, static_cast<std::uint16_t>(lo), shapes::kMaxSide)};
     // The mean rectangle of draw_dims(), over its draws u = 0..1000: the side squared, times the
-    // other side's share (own_dims: round about as long, long ones about 0.44 as wide).
+    // other side's share (own_dims: round about as long, long ones about 0.55 as wide).
     const std::int64_t span = hi - lo;
     std::int64_t sum = 0;
     for (std::int64_t u = 0; u <= 1000; ++u) {
@@ -662,7 +661,7 @@ void Planner::grow_islands() {
     }
     std::int64_t mean = sum / (1001 * 7);
     if (l.outline == WorldSettings::Landscape::Outline::Long) {
-        mean = mean * 44 / 100;
+        mean = mean * 55 / 100;
     }
     // A share of the islands a world has: the rest for the islands near the starts, and room for
     // the islands that miss their place in the first try.
@@ -1171,7 +1170,7 @@ annokit::core::Result<WorldPlan> Planner::run() {
         return annokit::core::make_error(annokit::core::ErrorCode::LimitExceeded,
                                          "1 to " + std::to_string(kMaxPlayers) + " players");
     }
-    if (m_templates.empty()) {
+    if (m_templates.empty() && !free_sizes()) {
         return annokit::core::make_error(annokit::core::ErrorCode::NotFound,
                                          "no island templates in the game directory");
     }
@@ -1223,10 +1222,13 @@ annokit::core::Result<WorldPlan> Planner::run() {
 
 std::uint16_t WorldSettings::Landscape::fill() const {
     // 560 per mille (the templates' middle) up to 25 % land, then 9 more for each percent: at 45 %
-    // the rectangles take about 61 % of the map. Branched islands have 120 less.
+    // the rectangles take about 61 % of the map. Branched islands have 120 less. Long ones, whose
+    // spine bends within the rectangle, 90 less, but as much where the map is full.
     const int l = std::clamp<int>(land, kMinLand, kMaxLand);
-    const int compact = 560 + 9 * std::max(0, l - 25);
-    return static_cast<std::uint16_t>(outline == Outline::Branched ? compact - 120 : compact);
+    const int above = std::max(0, l - 25);
+    return static_cast<std::uint16_t>(outline == Outline::Branched ? 440 + 9 * above
+                                      : outline == Outline::Long   ? 470 + 27 * above / 2
+                                                                   : 560 + 9 * above);
 }
 
 namespace {
@@ -1481,9 +1483,14 @@ WorldSettings settings_for_players(std::uint8_t players) {
     WorldSettings settings;
     settings.players = players;
     if (players > kOriginalPlayers) {
-        const double scale = std::sqrt(static_cast<double>(players) / kOriginalPlayers);
-        settings.width = static_cast<std::uint32_t>(std::lround(settings.width * scale));
-        settings.height = static_cast<std::uint32_t>(std::lround(settings.height * scale));
+        // A side times the root of players / 4, rounded, in whole numbers: the root of side^2 players
+        // is twice that. The game asks for it while it runs (trader_count).
+        static_assert(kOriginalPlayers == 4);
+        const auto scaled = [&](std::uint32_t side) {
+            return static_cast<std::uint32_t>((isqrt(std::int64_t{side} * side * players) + 1) / 2);
+        };
+        settings.width = scaled(settings.width);
+        settings.height = scaled(settings.height);
     }
     return settings;
 }

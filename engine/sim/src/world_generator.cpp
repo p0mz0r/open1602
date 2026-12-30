@@ -18,10 +18,12 @@
 
 #include "o1602/assets/chunk_writer.hpp"
 #include "o1602/assets/island.hpp"
+#include "o1602/sim/climates.hpp"
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/island_map.hpp"
 #include "o1602/sim/island_shapes.hpp"
 #include "o1602/sim/island_templates.hpp"
+#include "o1602/sim/parallel.hpp"
 #include "o1602/sim/pathfinding.hpp"
 #include "o1602/sim/volcanoes.hpp"
 
@@ -71,9 +73,6 @@ using templates::template_path;
 // Fertility bit 0 is the first crop, the treasure the last ware with a bit.
 constexpr std::uint8_t kFirstCrop = ware::kCornField;
 constexpr std::uint8_t kLastCrop = ware::kTreasure;
-
-// Every generated island grows grain, grass, trees and fish.
-constexpr std::uint32_t kBaseFertility = 0x1181;
 
 // Amounts of a new deposit, 1/32 t; a treasure is money.
 constexpr std::uint16_t kBigIron = 0x1E00;     // 240 t
@@ -718,14 +717,7 @@ void Generator::make_own_shapes(std::vector<Slot>& slots) const {
     constexpr unsigned kMostThreads = 8;
     const unsigned threads = static_cast<unsigned>(
         std::min<std::size_t>(std::clamp(std::thread::hardware_concurrency(), 1U, kMostThreads), work.size()));
-    std::vector<std::thread> helpers;
-    for (unsigned t = 1; t < threads; ++t) {
-        helpers.emplace_back(make);
-    }
-    make();
-    for (std::thread& t : helpers) {
-        t.join();
-    }
+    run_parallel(threads, make);
 }
 
 void Generator::give_own_shape(Slot& slot) {

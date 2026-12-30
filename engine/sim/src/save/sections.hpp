@@ -37,8 +37,9 @@ enum class Origin : std::uint8_t { Keep, Leave };
                                                    const Simulation* simulation, TileMode tiles,
                                                    std::span<const std::uint8_t> before, Origin origin = Origin::Keep);
 /// The same, appended to `out`. With `block_hashes` (TileMode::Full only), MAPW holds the hashes of
-/// the tiles block by block instead of the tiles: the fingerprint of the game (Simulation::state_hash()),
-/// which takes again only the blocks that changed since it was last taken with the same hashes.
+/// the tiles block by block instead of the tiles, and GLDG only what the cities booked last: the
+/// fingerprint of the game (Simulation::state_hash()), which takes again only the blocks that changed
+/// since it was last taken with the same hashes.
 void encode_sections(annokit::core::ByteWriter& out, const World& world, const assets::BuildingTable& buildings,
                      const Simulation* simulation, TileMode tiles, std::span<const std::uint8_t> before,
                      Origin origin = Origin::Keep, std::vector<std::vector<BlockHash>>* block_hashes = nullptr);
@@ -50,6 +51,9 @@ void encode_sections(annokit::core::ByteWriter& out, const World& world, const a
 
 /// The META section, if the sections (or their head) begin with it.
 [[nodiscard]] std::optional<SaveMeta> read_meta(std::span<const std::uint8_t> sections);
+
+/// The packages the sections name (PACK), if they do and are sound.
+[[nodiscard]] std::optional<std::vector<assets::ContentPackage>> packages_of(std::span<const std::uint8_t> sections);
 
 /// Reads every section and, only if all of them are sound and fit the world, applies them.
 /// Sections of a later version that are not required are skipped and reported in `warnings`.

@@ -61,17 +61,25 @@ std::optional<std::uint32_t> View::fertility(std::uint16_t island, std::uint8_t 
     return island_fertility(m_engine.m_world, m_engine.m_world.islands()[island], ware);
 }
 
+bool View::ally_fights(PlayerId ally, PlayerId enemy) const {
+    const Diplomacy& d = m_engine.m_world.diplomacy();
+    return d.allied(m_viewer.player, ally) && d.relation(ally, enemy).peace == Treaty::None;
+}
+
+bool View::ally_bound(PlayerId ally, PlayerId other) const {
+    const Diplomacy& d = m_engine.m_world.diplomacy();
+    return d.allied(m_viewer.player, ally) && d.war_barred(ally, other, m_engine.now_ms());
+}
+
 bool View::grows(std::uint16_t island, std::uint8_t crop) const {
     const std::uint32_t f = fertility(island, crop).value_or(0);
     return crop == ware::kOre ? f >= 64 : f == 128;
 }
 
 std::uint32_t View::full_crops(std::uint16_t island) const {
-    // Open1602 TODO(PM): a fixed list of the six luxury field wares, not the goods table.
     std::uint32_t n = 0;
-    for (const std::uint8_t w : {ware::kSpiceField, ware::kTobaccoField, ware::kWineField, ware::kCottonField,
-                                 ware::kCocoaField, ware::kSugarField}) {
-        n += fertility(island, w).value_or(0) == 128 ? 1U : 0U;
+    for (const Crop& c : m_engine.m_crops) {
+        n += fertility(island, c.field).value_or(0) == 128 ? 1U : 0U;
     }
     return n;
 }

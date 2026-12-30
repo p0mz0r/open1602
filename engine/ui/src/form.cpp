@@ -196,6 +196,12 @@ void Form::swatch(Rect r, std::int32_t colour) {
     m_widgets.push_back(std::move(w));
 }
 
+void Form::icon(Rect r, std::int32_t gfx) {
+    Widget w = make(Widget::Kind::Icon, -1, r);
+    w.gfx = gfx;
+    m_widgets.push_back(std::move(w));
+}
+
 void Form::label(Rect r, std::string text, Align align, Tone tone) {
     Widget w = make(Widget::Kind::Label, -1, r, std::move(text));
     w.align = align;
@@ -331,14 +337,18 @@ double Form::slider_position(const Widget& slider, std::int32_t x) const noexcep
     return std::clamp((x / m_scale - slider.rect.x - kKnob / 2.0) / room, 0.0, 1.0);
 }
 
+Rect Form::on_screen(const Rect& r) const noexcept {
+    const std::int32_t left = to_pixels(r.x, m_scale);
+    const std::int32_t top = to_pixels(r.y, m_scale);
+    return Rect{left, top, to_pixels(r.x + r.w, m_scale) - left, to_pixels(r.y + r.h, m_scale) - top};
+}
+
 std::optional<Form::Id> Form::hit(std::int32_t x, std::int32_t y, MouseButton button) const {
-    // In design units; the last widget laid out is on top. The right button passes through the
-    // widgets it does not click.
-    const auto dx = static_cast<std::int32_t>(x / m_scale);
-    const auto dy = static_cast<std::int32_t>(y / m_scale);
+    // The last widget laid out is on top: a widget that takes no click now, or not this button's,
+    // keeps it from the ones below.
     for (auto it = m_widgets.rbegin(); it != m_widgets.rend(); ++it) {
-        if (it->id >= 0 && it->enabled && it->rect.contains(dx, dy)) {
-            if (button == MouseButton::Right && !it->cycles) {
+        if (it->id >= 0 && on_screen(it->rect).contains(x, y)) {
+            if (!it->enabled || (button == MouseButton::Right && !it->cycles)) {
                 return std::nullopt;
             }
             return it->id;
@@ -354,8 +364,10 @@ void Form::add_targets(std::int32_t x, std::int32_t y) const {
             if (w.kind == Widget::Kind::Slider) {
                 part = knob(w, w.position);  // pressed there it does not jump
             }
-            const Rect r{static_cast<std::int32_t>(part.x * m_scale), static_cast<std::int32_t>(part.y * m_scale),
-                         static_cast<std::int32_t>(part.w * m_scale), static_cast<std::int32_t>(part.h * m_scale)};
+            const Rect r = on_screen(part);
+            if (w.kind == Widget::Kind::Field && m_focus == w.id) {
+                set_typing_area(x, y, r);
+            }
             if (w.tab) {
                 add_pointer_tab(x, y, r, w.on);
             } else {
@@ -483,6 +495,17 @@ std::vector<DrawItem> Form::draw(const std::array<const Font*, kFontSlots>& font
             case Widget::Kind::Swatch:
                 fill(w.rect, w.colour);
                 break;
+            case Widget::Kind::Icon: {
+                DrawItem d;
+                d.kind = DrawItem::Kind::Sprite;
+                d.gfx = w.gfx;
+                d.x = px(w.rect.x);
+                d.y = px(w.rect.y);
+                d.w = px(w.rect.x + w.rect.w) - d.x;
+                d.h = px(w.rect.y + w.rect.h) - d.y;
+                out.push_back(std::move(d));
+                break;
+            }
             case Widget::Kind::Label:
                 text(w.rect, w.text, w.align, colour_of(w.tone));
                 break;

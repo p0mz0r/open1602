@@ -53,6 +53,8 @@ Engine::Engine(Simulation& sim, State& state)
         }
     }
     m_package_needs = ai::package_needs(m_buildings, m_sheet);
+    m_crops = crops_of(m_buildings);
+    m_crop_goods = crop_goods(m_crops);
 }
 
 CommandResult Engine::execute(const Command& command) {
@@ -69,7 +71,7 @@ CommandResult Engine::execute(const Command& command) {
     m_census.valid = false;  // a command may add, move or remove units
     m_upgrade_ready.clear();
     m_supply.clear();
-    m_city_costs.clear();  // A command may change a building or its owner.
+    m_flows.valid = false;  // A command may change a building or its owner.
     return m_sim.execute(command);
 }
 
@@ -205,7 +207,7 @@ void Engine::track(const AiPlayer& p) const {
         military_cost(p), static_cast<long long>(kontors), static_cast<long long>(trade_balance(player(p)) - kontors),
         static_cast<long long>(young_colonies_gap(p)), static_cast<unsigned long long>(sold),
         static_cast<unsigned long long>(bought));
-    const auto& costs = city_costs();
+    const std::vector<std::int32_t>& costs = flows().costs;
     for (std::size_t index = 0; index < m_world.cities().size(); ++index) {
         const City& c = m_world.cities()[index];
         if (c.owner != p.player) {
@@ -554,9 +556,6 @@ Commitment Engine::logged_commitment(const AiPlayer& p, std::uint8_t crop) const
 
 void Engine::reset() {
     m_state.players.clear();
-    m_overviews.clear();
-    m_budgets.clear();
-    m_free_land.clear();
     for (std::size_t i = 0; i < m_world.players().size(); ++i) {
         const Player& pl = m_world.players()[i];
         if (!built_in(pl)) {
@@ -651,7 +650,18 @@ bool Engine::accepts(const State& state) const {
     // a list (a negative road segment crashed the first step) or make a computer act twice a tick.
     constexpr std::int32_t kMaxSpan = 1 << 16;  // far beyond any road or distance on a 4096 map
     std::vector<bool> seen(m_world.players().size(), false);
+    // 0 is also the value of what is not set yet, in a world without islands too.
+    const std::size_t islands = m_world.islands().size();
+    const auto known = [islands](std::size_t island) { return island == 0 || island < islands; };
+    const auto left_known = [&](const auto& left) { return known(left.first); };
     for (const AiPlayer& p : state.players) {
+        if (!known(p.island) || !known(p.home_island) || !known(p.yard_island) || !known(p.castle_island.value_or(0)) ||
+            !std::ranges::all_of(p.left_islands, left_known) || !std::ranges::all_of(p.strategy.freed_islands, known) ||
+            !known(p.reserved.island) || !std::ranges::all_of(p.plans, known, &CityPlan::island) ||
+            !std::ranges::all_of(p.ships, known, &ShipNote::patrol_island) || p.settle.island < -1 ||
+            !known(static_cast<std::size_t>(std::max(p.settle.island, 0)))) {
+            return false;
+        }
         if (p.player >= seen.size() || seen[p.player]) {
             return false;
         }
@@ -661,7 +671,7 @@ bool Engine::accepts(const State& state) const {
         }
         for (std::size_t i = 0; i < p.stack.size(); ++i) {
             const std::uint8_t task = p.stack[i];
-            if (task < kSettleArea || task > kKontorMore ||
+            if (task < kSettleArea || task > kStorehouse ||
                 std::find(p.stack.begin(), p.stack.begin() + static_cast<std::ptrdiff_t>(i), task) !=
                     p.stack.begin() + static_cast<std::ptrdiff_t>(i)) {
                 return false;
@@ -669,7 +679,8 @@ bool Engine::accepts(const State& state) const {
         }
         const Search& s = p.search;
         const bool own_public = s.slot > kOwnPublicSlot - kMaxOwnPublic && s.slot <= kOwnPublicSlot;
-        if (s.segment < 0 || (s.slot >= kSlots + m_package_needs.size() && !own_public) || s.remaining < -kMaxSpan ||
+        if (s.segment < 0 || s.phase < 0 || s.phase > kMaxSpan ||
+            (s.slot >= kSlots + m_package_needs.size() && !own_public) || s.remaining < -kMaxSpan ||
             s.remaining > kMaxSpan || s.extra < -kMaxSpan || s.extra > kMaxSpan || s.target_x < -1 ||
             s.target_x > kMaxSpan || s.target_y < -1 || s.target_y > kMaxSpan || s.move_x < -1 || s.move_x > kMaxSpan ||
             s.move_y < -1 || s.move_y > kMaxSpan) {
@@ -681,18 +692,30 @@ bool Engine::accepts(const State& state) const {
             }
         }
         const Strategy& st = p.strategy;
+        const auto bad_ask = [&](const auto& h) {
+            return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
+        };
         if (st.character > character::kIndustrialist || st.goal > goal::kLand || st.stances.size() > seen.size() ||
             std::any_of(st.stances.begin(), st.stances.end(), [](std::uint8_t x) { return x > stance::kHostile; }) ||
             (st.war_target != kNoPlayer && (st.war_target >= seen.size() || st.war_target == p.player)) ||
             st.appeased.size() > seen.size() ||
             std::ranges::any_of(st.appeased, [&](PlayerId x) { return x >= seen.size() || x == p.player; }) ||
-            std::ranges::any_of(st.help_asks, [&](const auto& h) {
-                return h.first / kHelpKey >= seen.size() || h.first % kHelpKey >= seen.size();
-            })) {
+            std::ranges::any_of(st.help_asks, bad_ask) || std::ranges::any_of(st.asks_made, bad_ask)) {
             return false;
         }
     }
     return true;
+}
+
+void Engine::drop_lost_cities() {
+    if (m_world.cities().size() == m_cities_kept) {
+        return;
+    }
+    m_cities_kept = m_world.cities().size();
+    const auto lost = [&](const auto& entry) { return city(entry.first.first, entry.first.second) == nullptr; };
+    std::erase_if(m_free_land, lost);
+    std::erase_if(m_cart_reach, lost);
+    std::erase_if(m_city_scans, [&](const CityScans& s) { return city(s.island, s.city) == nullptr; });
 }
 
 void Engine::tick(std::uint32_t dt_ms) {
@@ -707,7 +730,8 @@ void Engine::tick(std::uint32_t dt_ms) {
     m_census.valid = false;
     m_upgrade_ready.clear();
     m_supply.clear();
-    m_city_costs.clear();
+    m_flows.valid = false;
+    drop_lost_cities();
     m_budgets.clear();  // gold_budget's flows are worked out anew in each step
     m_value_baselines.clear();
     m_in_tick = true;
@@ -717,6 +741,7 @@ void Engine::tick(std::uint32_t dt_ms) {
             e.m_in_tick = false;
             e.m_census.valid = false;
             e.m_upgrade_ready.clear();
+            e.m_flows.valid = false;
         }
     } leave{*this};
     island_controller();
@@ -829,8 +854,12 @@ bool Engine::directs(std::uint32_t ship) const {
 void Engine::step(AiPlayer& p) {
     const std::uint8_t id = top(p);
     run_task(p);
-    if (id != kRoot && !p.pirates) {
-        target_scan(p);  // one foreign city after every step
+    // One foreign city after every step; an improved computer looks at one about every half second,
+    // each computer in a step of its own, as a look can take long. An odd number of steps: the root
+    // task often has every other one.
+    constexpr std::uint64_t kScanSteps = 11;
+    if (id != kRoot && !p.pirates && (classic() || (now_ms() / kStepMs + p.player) % kScanSteps == 0)) {
+        target_scan(p);
     }
     m_state.max_score = std::max(m_state.max_score, p.score);
 }
@@ -904,6 +933,9 @@ void Engine::run_task(AiPlayer& p) {
         case kKontorMore:
             task_kontor_more(p);
             break;
+        case kStorehouse:
+            task_storehouse(p);
+            break;
         case kPirateHouses:
             if (p.pirates) {
                 task_pirate_houses(p);
@@ -936,7 +968,7 @@ namespace {
 /// Whether `task` works on the player's one site search and reservation (start_search, reserve):
 /// the building tasks, as the dispatcher above runs them, and the Kontor upgrade.
 bool holds_search(std::uint8_t task) noexcept {
-    return task == kClaimLand || (task >= kOwnPublicFirst && task <= kOwnPublicLast) ||
+    return task == kClaimLand || task == kStorehouse || (task >= kOwnPublicFirst && task <= kOwnPublicLast) ||
            (task >= kWoodcutter && task <= kDenkmal && task != kPaving && task != kAbandon);
 }
 
@@ -1285,9 +1317,12 @@ void Engine::land_freed(std::uint16_t island) {
             continue;
         }
         // Open1602 (Merlin, 2026-11-24): an island freed while the computer's soldiers fought
-        // there is its war's gain; it may settle it above its city limit (beyond_limit). The
-        // industrialist's only when it needs the island: retaliation alone leaves it empty.
-        if (rivals() && (!industrialist(p) || needs_island(p, island)) &&
+        // there is its war's gain; it may settle it above its city limit (beyond_limit). Not when it
+        // gave up a city of its own there. The industrialist's only when it needs the island:
+        // retaliation alone leaves it empty.
+        const bool own = std::ranges::any_of(
+            p.plans, [&](const CityPlan& r) { return r.island == island && city(island, r.city) == nullptr; });
+        if (rivals() && !own && (!industrialist(p) || needs_island(p, island)) &&
             std::ranges::any_of(
                 m_world.soldiers(),
                 [&](const Soldier& u) { return u.owner == p.player && u.island == island && !u.away(); }) &&
@@ -1316,7 +1351,9 @@ void Engine::help_asked(PlayerId asker, PlayerId ally, PlayerId enemy) {
     }
     for (AiPlayer& p : m_state.players) {
         if (p.player == ally && !p.pirates) {
-            p.strategy.help_asks.emplace_back(std::uint32_t{asker} * kHelpKey + enemy, now_ms());
+            const std::uint32_t key = std::uint32_t{asker} * kHelpKey + enemy;
+            std::erase_if(p.strategy.help_asks, [&](const auto& ask) { return ask.first == key; });
+            p.strategy.help_asks.emplace_back(key, now_ms());
             log(p, "its ally %u asks for help against player %u", asker, enemy);
         }
     }
@@ -1488,7 +1525,7 @@ void Engine::report(AiPlayer& p) {
     log(p, "report: gold %d, civil %d, net %d, earned %d, stage %u, last need kind %d slot %d", player(p).money,
         civil_income(p), net_income(p), earned_income(p), unsigned{p.max_stage}, need < 0 ? -1 : need >> 8,
         need < 0 ? -1 : need & 0xFF);
-    const auto& costs = city_costs();
+    const std::vector<std::int32_t>& costs = flows().costs;
     for (const CityPlan& r : p.plans) {
         const City* c = city(r.island, r.city);
         if (c == nullptr || c->owner != p.player) {
@@ -1576,7 +1613,9 @@ void Engine::log_supply() {
 // ComputerPlayers
 
 ComputerPlayers::ComputerPlayers(Simulation& simulation)
-    : m_state(std::make_unique<ai::State>()), m_engine(std::make_unique<ai::Engine>(simulation, *m_state)) {}
+    : m_simulation(simulation),
+      m_state(std::make_unique<ai::State>()),
+      m_engine(std::make_unique<ai::Engine>(simulation, *m_state)) {}
 
 ComputerPlayers::~ComputerPlayers() = default;
 
@@ -1585,6 +1624,7 @@ void ComputerPlayers::tick(std::uint32_t dt_ms) {
 }
 
 void ComputerPlayers::reset() {
+    m_engine = std::make_unique<ai::Engine>(m_simulation, *m_state);  // nothing remembered of another game
     m_engine->reset();
 }
 
@@ -1598,6 +1638,10 @@ void ComputerPlayers::forbid_raw_colonies(bool on) {
 
 std::uint16_t ComputerPlayers::max_state_version() noexcept {
     return static_cast<std::uint16_t>(ai::kStateVersion);
+}
+
+bool ComputerPlayers::trial_state_version(std::uint16_t version) noexcept {
+    return version >= ai::kFirstTrialVersion && version <= ai::kLastTrialVersion;
 }
 
 std::uint16_t ComputerPlayers::state_version() const noexcept {
@@ -1616,6 +1660,9 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
         if (std::ranges::any_of(p.ships, [](const ai::ShipNote& n) { return n.mission == ai::kMissionDefend; })) {
             return static_cast<std::uint16_t>(ai::kStateWithFleetDefense);
         }
+    }
+    if (std::ranges::any_of(m_state->players, [](const auto& p) { return !p.strategy.asks_made.empty(); })) {
+        return static_cast<std::uint16_t>(ai::kStateWithAsksMade);
     }
     for (const ai::AiPlayer& p : m_state->players) {
         if (std::ranges::any_of(p.plans, [](const ai::CityPlan& c) {
@@ -1732,7 +1779,7 @@ void ComputerPlayers::save(annokit::core::ByteWriter& out) const {
 }
 
 annokit::core::Status ComputerPlayers::load(annokit::core::ByteReader& in, std::uint16_t version) {
-    if (version < ai::kFirstStateVersion || version > ai::kStateVersion) {
+    if (version < ai::kFirstStateVersion || version > ai::kStateVersion || trial_state_version(version)) {
         return annokit::core::make_error(annokit::core::ErrorCode::Unsupported,
                                          "AIST: version " + std::to_string(version));
     }
@@ -1759,6 +1806,7 @@ annokit::core::Status ComputerPlayers::load(annokit::core::ByteReader& in, std::
                                          "AIST: the computers' state does not fit the world");
     }
     *m_state = std::move(state);
+    m_engine = std::make_unique<ai::Engine>(m_simulation, *m_state);  // nothing remembered of the state before
     return annokit::core::Ok{};
 }
 

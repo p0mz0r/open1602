@@ -41,7 +41,7 @@ script defines when something happens:
 | `on_drought(e)` | `e.kind` (`"started"`, `"over"`), `e.island` |
 | `on_ship(e)` | something happened to a ship: `e.kind` (below), `e.ship` (its id, as `game.ships` has it), `e.player` (its owner) |
 | `on_military(e)` | `e.kind` (below), `e.player` (who acted), `e.owner` (whom it happened to) |
-| `on_diplomacy(e)` | a treaty changed or was offered: `e.kind` (`"peace_offered"`, `"peace_signed"`, `"peace_broken"`, `"trade_offered"`, `"trade_signed"`, `"trade_ended"`, `"alliance_offered"`, `"alliance_signed"`, `"alliance_ended"`, `"alliance_refused"`, `"help_asked"` with `e.against`, the enemy), `e.from` (who acted), `e.to` |
+| `on_diplomacy(e)` | a treaty changed or was offered: `e.kind` (`"peace_offered"`, `"peace_signed"`, `"peace_broken"`, `"trade_offered"`, `"trade_signed"`, `"trade_ended"`, `"alliance_offered"`, `"alliance_signed"`, `"alliance_ended"`, `"alliance_refused"`, `"help_asked"` with `e.against`, the enemy, `"word_broken"` with `e.against`, the former ally `e.from` declared war on, once for every player `e.to`), `e.from` (who acted), `e.to` |
 
 The kinds of `on_city`:
 
@@ -169,7 +169,8 @@ The game saves the table `state` of each script with the game, and the script's 
 on where they stopped. When the game is loaded, the game runs the script's top level again and then
 sets `state` to what was saved; `on_start` is not called again. So everything a game has to remember
 belongs in `state`; other globals are made anew from the top level, and a computer that joins a
-multiplayer game later starts from `state` too.
+multiplayer game later starts from `state` too. For this `math.random` gives the top level the same
+numbers every time, in every game: draw a game's own numbers in `on_start` and keep them in `state`.
 
 `state` keeps booleans, numbers, strings and tables of them (keys that are booleans, numbers or
 strings). Functions and coroutines in it are not saved, nor tables nested deeper than 32. The
@@ -179,7 +180,7 @@ fingerprint that computers of a multiplayer game compare includes `state`.
 
 A failed script is reported in the status line and in the log with its package, line and cause; the
 game goes on. A script whose top level fails is not called for the rest of the game, and neither is
-one that failed 10 times. What a script prints goes to the log.
+one that failed 10 times (counted on after loading). What a script prints goes to the log.
 
 ## The language
 
@@ -204,24 +205,27 @@ What differs from plain Lua:
 - **Random numbers from the game.** `math.random()`, `math.random(m)`, `math.random(m, n)` and
   `math.random(0)` work as in Lua 5.4, but draw from the game's generator, so they are the same on
   every computer.
-- **The order of `pairs`** over keys that are strings, numbers or booleans is the same on every
-  computer for the same steps (the string hash seed is fixed). Over keys that are tables or functions
-  it may differ; keep such things in an array and walk it with `ipairs`.
-- **Prefer integers.** Integer arithmetic is exact everywhere. Floating point is too for `+`, `-`,
-  `*`, `/` and `math.sqrt`, but `^`, `math.exp`, `math.log`, `math.sin` and the other functions of
-  the C library may differ in the last bit between systems. Do not let a decision of the game hang
-  on such a bit.
+- **The order of `pairs` and `next`** is fixed: `false`, `true`, numbers by value, strings by their
+  bytes. It does not depend on how the table was filled, so a computer that joins a game goes through
+  a table as the others do. Tables and functions as keys have no such order: `pairs` and `next` fail
+  over a table with one; keep such things in an array and walk it with `ipairs`.
+- **The same mathematics everywhere.** `^`, `math.exp`, `math.log`, `math.sin` and the like are the
+  game's own and give the same digits on every system. They may differ from other programs' in the
+  last one, so do not compare their results with `==`.
 
 ## Limits
 
 | What | Limit | When it is reached |
 |---|---|---|
 | memory of each package's script | 32 MiB | the script stops with "the script needs more than ... bytes of memory" |
-| instructions per call from the game (the top level, each `on_...`) | 10 million | the script stops with "the script ran too long"; a `pcall` in the script cannot catch it for good |
+| instructions of the top level, and of all `on_...` calls of a tick together | 10 million | the script stops with "the script ran too long"; a `pcall` in the script cannot catch it for good. The script hears no more events of that tick |
 | arguments of a call from the game | 200 | the call fails |
+| what a script gives one of the game's functions | 4 MiB, a table held several times counts each time | the call fails with "too much was given at once" |
 
 A failed script reports its name, its line and the cause, for example `quests:2: no ships`. The game
 goes on; the script's globals keep what they held before the error.
 
-The instruction limit counts the script's own instructions; time spent inside a single library
-function, such as a pattern search of `string.find` on a long text, is not counted.
+The instruction limit counts the script's own instructions, 1000 for each call and one for each key
+`pairs` and `next` look at. Work inside a library function counts too: every step of a pattern search
+(`string.find` and its like), every element that `table.insert` at a position, `remove`, `move`,
+`unpack`, `concat` and `sort` go through, and 16 bytes of a long string made or compared as one.

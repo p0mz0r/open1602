@@ -7,6 +7,7 @@ small framework of its own ([test_framework.hpp](test_framework.hpp)).
 - `unit/`: unit tests. They need no original game data and run everywhere, including CI.
 - `data/`: tests against the original game data and real savegames. Their names start with `data:`.
   They skip themselves when the data is missing.
+- `fuzz/`: fuzzers, built only on request, see [below](#fuzzing).
 - `sdl/`: tests of the window on `annokit::platform` and of `engine/render/sdl` (`o1602_sdl_tests`), see
   [below](#tests-of-the-sdl-layer).
 
@@ -22,7 +23,7 @@ ctest knows these tests:
 
 | ctest test | Runs | Command |
 |---|---|---|
-| `unit` | every test whose name does not start with `data:` | `o1602_tests --no-data` |
+| `unit:1` ... `unit:8` | every test whose name does not start with `data:`, in eight parts side by side | `o1602_tests --no-data --shard 1/8` ... |
 | `data` | only the `data:` tests (time limit one hour: some play whole games) | `o1602_tests --only-data` |
 | `tool:*` | smoke tests of `o1602-tool` (built with the tools): its commands on small synthetic files | see below |
 | `sdl` | the tests of the SDL layer (built with the game), on SDL's dummy drivers | `o1602_sdl_tests` |
@@ -31,8 +32,9 @@ The executable returns 0 when everything selected passed, 1 when a test failed o
 filter, and 77 when every selected test skipped. ctest reports exit code 77 as "Skipped", so without
 the original data the `data` test shows as skipped rather than passed.
 
-The executable can also be started directly. Any argument that is not `--no-data` or `--only-data`
-is a filter: only tests whose name contains that text run.
+The executable can also be started directly, `o1602_tests --no-data` for all unit tests one after the
+other. Any argument that is not `--no-data`, `--only-data` or `--shard I/N` is a filter: only tests
+whose name contains that text run.
 
 ```sh
 ./build/debug/tests/o1602_tests                       # everything
@@ -61,7 +63,7 @@ ctest --preset debug -R tool:
 ## Coverage
 
 The `coverage` preset is a Debug build with `O1602_COVERAGE=ON` (gcov instrumentation, GCC or
-Clang). CI's coverage job builds it with GCC, runs `o1602_tests --no-data` and reports the lines and
+Clang). CI's coverage job builds it with GCC and with the game, runs `o1602_tests --no-data` and `o1602_sdl_tests`, and reports the lines and
 branches of `engine/` with [gcovr](https://gcovr.com); the summary is on the job's page, the HTML
 report in its `coverage` artifact. Locally:
 
@@ -70,6 +72,21 @@ cmake --preset coverage && cmake --build --preset coverage
 ./build/coverage/tests/o1602_tests --no-data
 mkdir -p coverage && gcovr --root . --object-directory build/coverage --filter 'engine/' --html-details coverage/index.html --print-summary
 ```
+
+## Fuzzing
+
+`fuzz/` has a [libFuzzer](https://llvm.org/docs/LibFuzzer.html) program for each kind of data that
+comes from outside: savegames, network messages, files of an installation or a package, scripts and
+the settings file. They need Clang. CI runs each for ten minutes a day and uploads what it finds.
+
+```sh
+cmake --preset asan -DO1602_BUILD_FUZZERS=ON -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+cmake --build --preset asan
+tests/fuzz/run.sh build/asan/tests/fuzz corpus 60           # all, 60 seconds each
+./build/asan/tests/fuzz/fuzz_save findings/save-crash-...   # one finding again
+```
+
+A finding gets a unit test with the smallest input that shows it.
 
 ## Tests of the SDL layer
 

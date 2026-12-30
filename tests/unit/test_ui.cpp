@@ -195,7 +195,8 @@ TEST_CASE("ui: regions of the screen and the original's rounding") {
     // Text takes the largest fonts that are not shrunk at its scale.
     CHECK(ui::text_art_size(2.0) == ui::ArtSize::Large);
     CHECK(ui::text_art_size(1.0) == ui::ArtSize::Large);
-    CHECK(ui::text_art_size(0.99) == ui::ArtSize::Medium);
+    CHECK(ui::text_art_size(720.0 / 768.0) == ui::ArtSize::Large);
+    CHECK(ui::text_art_size(0.85) == ui::ArtSize::Medium);
     CHECK(ui::text_art_size(600.0 / 768.0) == ui::ArtSize::Medium);
     CHECK(ui::text_art_size(0.7) == ui::ArtSize::Small);
     CHECK(ui::text_art_size(480.0 / 768.0) == ui::ArtSize::Small);
@@ -595,6 +596,7 @@ TEST_CASE("ui: key bindings: the settings file changes only the actions it names
     keys.bind(ui::KeyContext::Units, {'f'}, ui::KeyAction::AttackMove);
     keys.bind(ui::KeyContext::Units, {'h'}, ui::KeyAction::Stop);
     keys.bind(ui::KeyContext::General, {'1', true}, ui::KeyAction::GroupStore, 0);
+    keys.bind(ui::KeyContext::General, {'2', true}, ui::KeyAction::EditorBookmarkSet, 1);
     keys.bind(ui::KeyContext::General, {0x40000000}, ui::KeyAction::Help);
     keys.bind(ui::KeyContext::General, {7, false, false, false, true}, ui::KeyAction::ScrollRight);
     const std::string text = keys.write_text(name);
@@ -604,6 +606,7 @@ TEST_CASE("ui: key bindings: the settings file changes only the actions it names
     // Written and read back: the same table.
     ui::KeyBindings copy;
     CHECK(copy.read_text(text, from_name).empty());
+    CHECK(copy.keys(ui::KeyAction::EditorBookmarkSet, 1) == keys.keys(ui::KeyAction::EditorBookmarkSet, 1));
     CHECK(copy.all().size() == keys.all().size());
     CHECK(copy.find(ui::KeyContext::Units, {'f'})->action == ui::KeyAction::AttackMove);
     // Saved by an editor that puts a byte order mark first: the same.
@@ -681,6 +684,35 @@ TEST_CASE("ui: a form of Open1602's own: clicks, focus, cut texts and the scale"
     CHECK(texts[0].back() == '_');
     CHECK(texts[0].size() < std::string("eine sehr lange Adresse_").size());
     CHECK(texts[1] == "******");
+}
+
+TEST_CASE("ui: a form takes clicks just where it draws a button, at any scale and left of its origin") {
+    for (const double scale : {1.0, 1.25, 1.5, 2.0, 3.0}) {
+        for (const std::int32_t left : {-300, 10}) {
+            ui::Form form;
+            form.set_scale(scale);
+            form.button(1, ui::Rect{left, 10, 100, 30}, "");
+            form.button(2, ui::Rect{left + 100, 10, 100, 30}, "");
+            const std::int32_t edge = ui::to_pixels(left + 100, scale);
+            const std::int32_t y = ui::to_pixels(10, scale);
+            (void)form.mouse(edge - 1, y, false);
+            CHECK(form.hovered() == std::optional<ui::Form::Id>(1));
+            (void)form.mouse(edge, y, false);
+            CHECK(form.hovered() == std::optional<ui::Form::Id>(2));
+            (void)form.mouse(edge, y - 1, false);
+            CHECK(!form.hovered().has_value());
+        }
+    }
+}
+
+TEST_CASE("ui: a button that takes no click keeps it from what lies below") {
+    ui::Form form;
+    form.row(1, ui::Rect{0, 0, 200, 30}, false);
+    form.button(2, ui::Rect{100, 0, 50, 30}, "off", false);
+    CHECK(!form.mouse(120, 10, true));
+    CHECK(!form.mouse(120, 10, false));
+    CHECK(!form.mouse(20, 10, true));
+    CHECK(form.mouse(20, 10, false) == std::optional<ui::Form::Id>(1));
 }
 
 TEST_CASE("ui: a form's field is edited at its caret: arrows, Home, End, Delete and a selection by Shift") {

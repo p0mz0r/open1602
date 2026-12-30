@@ -2,16 +2,19 @@
 //
 // The viewer's side of a multiplayer game (ADR 0011): the session, its menu (multiplayer_menu.hpp),
 // the search on the local network, and the games the host makes from its lobby.
+#include <SDL3/SDL_clipboard.h>
 #include <algorithm>
 #include <cstdio>
-#include <ctime>
 #include <memory>
 #include <random>
 
+#include "local_time.hpp"
 #include "map_viewer.hpp"
 
 #include "annokit/core/file.hpp"
 #include "annokit/core/text.hpp"
+#include "annokit/net/enet_transport.hpp"
+#include "annokit/net/relay.hpp"
 #include "annokit/platform/window.hpp"
 
 #include "o1602/assets/game_content.hpp"
@@ -67,7 +70,7 @@ void MapViewer::close_lobby() {
 annokit::core::Status MapViewer::start_multiplayer() {
     const ViewerOptions::Multiplayer& mp = *m_options.multiplayer;
     if (mp.role == ViewerOptions::Multiplayer::Role::Host) {
-        auto transport = annokit::net::enet_listen(mp.port);
+        auto transport = listen(mp.port, mp.internet);
         if (!transport) {
             return transport.error();
         }
@@ -88,18 +91,135 @@ annokit::core::Status MapViewer::start_multiplayer() {
         host_session()->share_packages(shared_packages());
         m_command_sink.set_session(m_session.get());
         m_command_sink.submit(sim::PlayerRename{m_local_player, name});
-        std::fprintf(stderr, "multiplayer: hosting on UDP port %u as player %u\n", static_cast<unsigned>(mp.port),
-                     static_cast<unsigned>(m_local_player));
+        if (mp.internet) {
+            std::fprintf(stderr, "multiplayer: hosting over the relay server as player %u\n",
+                         static_cast<unsigned>(m_local_player));
+        } else {
+            std::fprintf(stderr, "multiplayer: hosting on UDP port %u as player %u\n", static_cast<unsigned>(mp.port),
+                         static_cast<unsigned>(m_local_player));
+        }
         return annokit::core::Ok{};
     }
-    std::fprintf(stderr, "multiplayer: joining %s:%u\n", mp.address.c_str(), static_cast<unsigned>(mp.port));
-    return join_game(mp.address, mp.port, mp.password);
+    if (!mp.code) {
+        std::fprintf(stderr, "multiplayer: joining %s:%u\n", mp.address.c_str(), static_cast<unsigned>(mp.port));
+    }
+    return join_game({mp.address, mp.port, mp.code}, mp.password);
+}
+
+// --- Connections: by address, or over the relay server ---
+
+namespace {
+
+/// What the relay said of the host at the last attempt; nothing for a game without one (`room` null).
+std::function<net::HostSign()> host_sign(std::shared_ptr<annokit::net::RelayRoom> room) {
+    if (!room) {
+        return {};
+    }
+    return [room = std::move(room)] {
+        using annokit::net::RelayFailure;
+        switch (room->failure) {
+            case RelayFailure::Unreachable:
+                return net::HostSign::NoServer;
+            case RelayFailure::NoHost:
+            case RelayFailure::NoRoom:
+                return net::HostSign::Away;
+            default:
+                return net::HostSign::Unknown;
+        }
+    };
+}
+
+}  // namespace
+
+std::optional<annokit::net::RelayConnector> MapViewer::relay_connector() const {
+    const auto address =
+        annokit::net::parse_relay_address(m_options.relay.empty() ? m_app_settings.relay : m_options.relay);
+    return address ? std::optional(annokit::net::relay_connector(*address)) : std::nullopt;
+}
+
+annokit::core::Result<std::unique_ptr<annokit::net::Transport>> MapViewer::listen(
+    std::uint16_t port, bool internet, std::shared_ptr<annokit::net::RelayRoom> room) {
+    m_relay_open.reset();
+    m_relay_gone = false;
+    if (!internet) {
+        m_relay_room.reset();
+        return annokit::net::enet_listen(port);
+    }
+    auto connector = relay_connector();
+    if (!connector) {
+        return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "no relay server is set");
+    }
+    m_relay_room = room ? std::move(room) : std::make_shared<annokit::net::RelayRoom>();
+    m_relay_room->failure = annokit::net::RelayFailure::None;  // that of a member, whose host left, is over
+    return annokit::net::relay_host(std::move(*connector), m_relay_room);
+}
+
+net::ClientSession::Connect MapViewer::connect_to(const HostAddress& host) {
+    if (host.code) {
+        const auto connector = relay_connector();
+        if (!connector) {
+            return [] { return nullptr; };
+        }
+        m_relay_room = std::make_shared<annokit::net::RelayRoom>();
+        m_relay_room->code = host.address;
+        return [connector = *connector, room = m_relay_room]() -> std::unique_ptr<annokit::net::Transport> {
+            // A room that is gone does not come back, and asking on would use up the attempts the
+            // relay allows an address, also those of the others behind the same router.
+            return room->failure == annokit::net::RelayFailure::NoRoom ? nullptr
+                                                                       : annokit::net::relay_join(connector, room);
+        };
+    }
+    m_relay_room.reset();
+    return [host]() -> std::unique_ptr<annokit::net::Transport> {
+        auto transport = annokit::net::enet_connect(host.address, host.port);
+        return transport ? std::move(transport).value() : nullptr;
+    };
+}
+
+/// The host is told again that the relay is away: the message goes, and the others are still missing.
+constexpr std::uint64_t kRelayNoticeMs = 10'000;
+
+void MapViewer::watch_relay() {
+    using annokit::net::RelayFailure;
+    if (!m_relay_room || host_session() == nullptr || m_relay_gone) {
+        return;
+    }
+    host_session()->hold(!m_relay_room->open);
+    const RelayFailure failure = m_relay_room->failure;
+    if (m_relay_room->open && m_relay_open != true) {
+        m_relay_open = true;
+        const std::string code = annokit::net::format_room_code(m_relay_room->code);
+        std::fprintf(stderr, "multiplayer: others join with the invite code %s\n", code.c_str());
+        // Said again after a break: whoever dropped out may need it.
+        session_line(mp_text(MpText::CodeNotice, code), {});
+    }
+    const bool never_open = m_relay_room->code.empty();
+    if (failure == RelayFailure::None ||
+        (!never_open && failure != RelayFailure::NoRoom && failure != RelayFailure::Version)) {
+        // In the room, on the way there, or trying again.
+        // (HostThere: the relay has yet to notice that the host this computer follows is gone.)
+        if (failure != RelayFailure::None && failure != RelayFailure::HostThere &&
+            (m_relay_open != false || annokit::platform::ticks_ms() - m_relay_lost_ms >= kRelayNoticeMs)) {
+            m_relay_open = false;
+            m_relay_lost_ms = annokit::platform::ticks_ms();
+            session_line(MpText::RelayLost);
+        }
+        return;
+    }
+    m_relay_gone = true;
+    host_session()->hold(false);
+    const std::string why = never_open ? mp_text(failure) : mp_text(MpText::RelayRoomGone);
+    if (host_session()->started()) {
+        session_line(why, never_open ? "the relay server did not open a room" : "the relay server forgot the room");
+    } else {
+        leave_session(why);  // a lobby nobody can come into
+    }
 }
 
 sim::Simulation* MapViewer::load_from_host(std::span<const std::uint8_t> save) {
     std::vector<std::string> warnings;
-    auto world = sim::read_game(save, m_buildings, &warnings, &m_figures);
-    return start_host_game(std::move(world), warnings);
+    auto game = read_saved(save, warnings, GamePackages::OfGame);
+    return start_host_game(std::move(game), warnings);
 }
 
 net::ClientSession::Finish MapViewer::prepare_host_game(std::vector<std::uint8_t> save) {
@@ -107,17 +227,22 @@ net::ClientSession::Finish MapViewer::prepare_host_game(std::vector<std::uint8_t
     // the program goes on and keeps the connection. It only reads the game's tables, which change
     // only when a game starts on the game thread (make_state), not before this one is finished.
     auto warnings = std::make_shared<std::vector<std::string>>();
-    auto world = std::make_shared<annokit::core::Result<sim::World>>(
-        sim::read_game(save, m_buildings, warnings.get(), &m_figures));
+    auto game = std::make_shared<annokit::core::Result<LoadedGame>>(read_saved(save, *warnings, GamePackages::OfGame));
     save = {};  // the bytes are no longer needed: freed here, not on the game thread
     // The rest on the game thread, where the game starts.
-    return [this, world, warnings] { return start_host_game(std::move(*world), *warnings); };
+    return [this, game, warnings] { return start_host_game(std::move(*game), *warnings); };
 }
 
-sim::Simulation* MapViewer::start_host_game(annokit::core::Result<sim::World> world,
+sim::Simulation* MapViewer::start_host_game(annokit::core::Result<LoadedGame> game,
                                             const std::vector<std::string>& warnings) {
-    if (!world) {
-        std::fprintf(stderr, "multiplayer: the host's game cannot be loaded: %s\n", world.error().message.c_str());
+    if (!game) {
+        std::fprintf(stderr, "multiplayer: the host's game cannot be loaded: %s\n", game.error().message.c_str());
+        return nullptr;
+    }
+    // With other packages than the host's this game would soon differ from it.
+    if (const auto& named = game->world.packages();
+        named && *named != (game->mods ? game->mods->packages : m_mods.packages)) {
+        std::fprintf(stderr, "multiplayer: a package of the host's game is not here\n");
         return nullptr;
     }
     for (const auto& w : warnings) {
@@ -125,9 +250,12 @@ sim::Simulation* MapViewer::start_host_game(annokit::core::Result<sim::World> wo
     }
     // After the host changed it is the same game: the view stays where it was.
     const render::Camera view = m_camera;
-    if (const auto replaced = replace_world(std::move(world).value()); !replaced) {
+    if (const auto replaced = replace_world(std::move(game->world), {}, nullptr, std::move(game->mods)); !replaced) {
         std::fprintf(stderr, "multiplayer: %s\n", replaced.error().message.c_str());
         return nullptr;
+    }
+    if (m_scripts_failed) {
+        return nullptr;  // without them this game would soon differ from the host's
     }
     if (m_migrating) {
         m_camera = view;
@@ -178,11 +306,12 @@ void MapViewer::update_chat() {
         return;
     }
     ChatModel model;
-    if (m_session && m_session->lobby().started && (host_session() != nullptr || m_host_game_loaded)) {
+    // Who follows a successor has no lobby yet, or never gets one, and reads what happens all the same.
+    if (m_session && (host_session() != nullptr ? m_session->lobby().started : m_host_game_loaded)) {
         const net::Lobby& lobby = m_session->lobby();
         const sim::PlayerId me = m_session->local_seat();
         model.available = true;
-        model.may_write = me != sim::kNoPlayer || lobby.spectators_chat;
+        model.may_write = lobby.started && (me != sim::kNoPlayer || lobby.spectators_chat);
         for (std::size_t s = 0; s < lobby.seats.size() && me != sim::kNoPlayer; ++s) {
             const net::LobbySeat& seat = lobby.seats[s];
             if (seat.kind == net::LobbySeat::Kind::Human && s != me) {
@@ -228,13 +357,13 @@ void MapViewer::announce_take_overs() {
 }
 
 void MapViewer::apply_session_events() {
+    watch_relay();
+    if (!m_session) {
+        return;
+    }
     const auto who = [](const net::SessionEvent& e) { return e.name.empty() ? std::to_string(e.seat) : e.name; };
     std::optional<std::string> ended;
     bool host_left = false;
-    struct PackageOffer {
-        std::vector<assets::ContentPackage> packages;
-        std::uint64_t bytes = 0;
-    };
     std::optional<PackageOffer> offer;
     for (const net::SessionEvent& e : m_session->take_events()) {
         switch (e.kind) {
@@ -243,7 +372,7 @@ void MapViewer::apply_session_events() {
                              e.seat == sim::kNoPlayer ? "spectator" : ("player " + std::to_string(e.seat)).c_str());
                 if (const net::ClientSession* client = client_session();
                     client != nullptr && e.seat != sim::kNoPlayer) {
-                    m_rejoin = Rejoin{m_host_address, m_host_port, e.seat, client->token()};
+                    m_rejoin = Rejoin{m_host_at, e.seat, client->token()};
                 }
                 if (m_hud && m_hud->multiplayer_open() &&
                     m_hud->multiplayer()->screen() == MultiplayerMenu::Screen::Connecting) {
@@ -252,6 +381,9 @@ void MapViewer::apply_session_events() {
                 break;
             case net::SessionEvent::Kind::Loaded:
                 m_host_game_loaded = true;
+                if (std::exchange(m_reconnecting, false) && !m_migrating) {
+                    session_line(MpText::Reconnected);
+                }
                 if (m_migrating) {
                     m_migrating = false;
                     session_line(MpText::HostMoved, m_successor_name);
@@ -287,9 +419,13 @@ void MapViewer::apply_session_events() {
                 std::fprintf(stderr, "multiplayer: %s\n",
                              e.reason == net::EndReason::Refused ? net::describe(e.refused) : net::describe(e.reason));
                 ended = e.reason == net::EndReason::Refused ? mp_text(e.refused, e.packages) : mp_text(e.reason);
+                if (e.reason == net::EndReason::ConnectFailed && m_relay_room &&
+                    m_relay_room->failure != annokit::net::RelayFailure::None) {
+                    ended = mp_text(m_relay_room->failure);
+                }
                 host_left = e.reason == net::EndReason::HostLeft;
                 if (e.reason == net::EndReason::Refused && e.refused == net::RefuseReason::Packages &&
-                    e.share_bytes != 0 && !m_fetching_packages) {
+                    e.share_bytes != 0 && !m_fetching) {
                     offer = PackageOffer{e.packages, e.share_bytes};
                 }
                 break;
@@ -302,20 +438,27 @@ void MapViewer::apply_session_events() {
                 session_line(MpText::Dropped, std::to_string(e.count), e.seat);
                 break;
             case net::SessionEvent::Kind::Reconnecting:
-                session_line(MpText::Reconnecting);
+                m_reconnecting = true;
+                if (m_migrating) {
+                    session_line(MpText::HostMoving, m_successor_name);
+                } else {
+                    session_line(MpText::Reconnecting);
+                }
                 break;
             case net::SessionEvent::Kind::SpeedRefused:
                 session_line(MpText::SpeedRefused);
                 break;
             case net::SessionEvent::Kind::PackageKept:
-                session_line(MpText::PackageKept,
-                             annokit::core::utf8_to_cp1252(assets::package_label(e.packages.at(0))));
+                session_line(MpText::PackageKept, ui::from_utf8(assets::package_label(e.packages.at(0))));
                 break;
         }
     }
     if (ended && offer && m_hud && m_hud->multiplayer_open()) {
-        // The host would send the packages it refused this computer for: the person decides.
-        offer_packages(offer->packages, offer->bytes, *ended);
+        // The host sends the packages it refused this computer for: joined again with them.
+        end_session();
+        if (auto status = join_game(m_host_at, m_join_password, std::move(offer), m_join_watch); !status) {
+            leave_session(mp_text(MpText::CannotConnect, status.error().message));
+        }
         return;
     }
     // A session that ends before its game ran: back to the search with the reason. One that ends
@@ -340,31 +483,36 @@ bool MapViewer::migrate() {
     std::string successor;  // the value of the text, if it has one
     MpText text = MpText::HostMovedYou;
     if (client->hosts_next()) {
-        auto transport = annokit::net::enet_listen(m_host_port);
+        auto transport = listen(m_host_at.port, m_relay_room != nullptr, m_relay_room);
         if (!transport) {
             std::fprintf(stderr, "multiplayer: cannot host the game on: %s\n", transport.error().message.c_str());
             return false;
         }
-        std::fprintf(stderr, "multiplayer: the host left; hosting the game on UDP port %u\n",
-                     static_cast<unsigned>(m_host_port));
+        if (m_relay_room) {
+            std::fprintf(stderr, "multiplayer: the host left; hosting the game over the relay server\n");
+        } else {
+            std::fprintf(stderr, "multiplayer: the host left; hosting the game on UDP port %u\n",
+                         static_cast<unsigned>(m_host_at.port));
+        }
         m_session = std::make_unique<net::HostSession>(std::move(transport).value(), *client, m_buildings);
         host_session()->share_packages(shared_packages());
     } else {
-        // A successor the host saw on its own computer is on the computer this one joined.
-        std::string address = client->successor_address();
-        if (address.starts_with("127.")) {
-            address = m_host_address;
+        if (m_relay_room) {
+            // The successor takes over the room: the same code leads to it.
+            std::fprintf(stderr, "multiplayer: the host left; following its successor over the relay server\n");
+        } else {
+            // A successor the host saw on its own computer is on the computer this one joined.
+            if (const std::string address = client->successor_address(); !address.starts_with("127.")) {
+                m_host_at.address = address;
+            }
+            std::fprintf(stderr, "multiplayer: the host left; following %s:%u\n", m_host_at.address.c_str(),
+                         static_cast<unsigned>(m_host_at.port));
         }
-        m_host_address = address;
-        const std::uint16_t port = m_host_port;
-        std::fprintf(stderr, "multiplayer: the host left; following %s:%u\n", address.c_str(),
-                     static_cast<unsigned>(port));
         m_successor_name = client->successor_name();
-        m_session = std::make_unique<net::ClientSession>(*client,
-                                                         [address, port]() -> std::unique_ptr<annokit::net::Transport> {
-                                                             auto transport = annokit::net::enet_connect(address, port);
-                                                             return transport ? std::move(transport).value() : nullptr;
-                                                         });
+        const net::ClientSession::Connect connect = connect_to(m_host_at);
+        auto follower = std::make_unique<net::ClientSession>(*client, connect);
+        follower->reconnect_with(connect, host_sign(m_relay_room));
+        m_session = std::move(follower);
         m_migrating = true;
         text = MpText::HostMoving;
         successor = m_successor_name;
@@ -392,7 +540,7 @@ void MapViewer::save_after_host_left() {
     for (sim::Player* p : others) {
         p->role = sim::PlayerRole::Human;
     }
-    const std::string file = utf8_to_cp1252(annokit::core::path_to_utf8(path.filename()));
+    const std::string file = ui::from_utf8(annokit::core::path_to_utf8(path.filename()));
     // error_text() logs what went wrong in English.
     const std::string text = status ? mp_text(MpText::HostLeftSaved, file)
                                     : ui::tr("notice.save_failed", {ui::error_text(status.error(), "save")});
@@ -482,6 +630,8 @@ void MapViewer::apply_multiplayer_menu() {
         model.hosting = host != nullptr;
         model.everyone_ready = host != nullptr && host->everyone_ready();
         model.port = m_hosted ? m_hosted->port : net::kDefaultPort;
+        model.internet = relay_connector().has_value();
+        model.code = host != nullptr && m_relay_room ? std::optional(m_relay_room->code) : std::nullopt;
         join_to_model();
     };
     session_to_model();
@@ -501,8 +651,10 @@ void MapViewer::join_to_model() {
     MultiplayerModel& model = m_hud->multiplayer_model();
     const net::ClientSession* client = client_session();
     model.join = client != nullptr ? client->join_stage() : net::ClientSession::JoinStage::None;
-    model.join_received = client != nullptr ? client->received_bytes() : 0;
-    model.join_total = client != nullptr ? client->total_bytes() : 0;
+    const bool fetching = client != nullptr && !client->welcomed() && m_fetching;
+    model.fetching = fetching ? mp_fetching(m_fetching->packages, m_fetching->bytes) : std::string{};
+    model.join_received = client == nullptr ? 0 : fetching ? client->package_bytes() : client->received_bytes();
+    model.join_total = client == nullptr ? 0 : fetching ? m_fetching->bytes : client->total_bytes();
 }
 
 void MapViewer::handle_multiplayer(const MultiplayerEvent& e) {
@@ -533,7 +685,7 @@ void MapViewer::handle_multiplayer(const MultiplayerEvent& e) {
             break;
         case MultiplayerEvent::Kind::Join:
             keep_name();
-            if (auto status = join_game(e.address, e.port, e.password, false, e.watch); !status) {
+            if (auto status = join_game({e.address, e.port, e.code}, e.password, std::nullopt, e.watch); !status) {
                 menu->open(mp_text(MpText::CannotConnect, status.error().message));
             }
             break;
@@ -565,6 +717,11 @@ void MapViewer::handle_multiplayer(const MultiplayerEvent& e) {
         case MultiplayerEvent::Kind::Start:
             if (auto status = start_hosted_game(); !status) {
                 session_line(MpText::StartFailed, status.error().message);
+            }
+            break;
+        case MultiplayerEvent::Kind::CopyCode:
+            if (m_relay_room) {
+                (void)SDL_SetClipboardText(annokit::net::format_room_code(m_relay_room->code).c_str());
             }
             break;
         case MultiplayerEvent::Kind::StartNow:
@@ -623,12 +780,14 @@ void MapViewer::update_lan_beacon() {
 
 void MapViewer::end_session() {
     m_session.reset();
+    m_reconnecting = false;
     m_host_game_loaded = false;
     m_migrating = false;
+    m_relay_room.reset();
     m_command_sink.set_session(nullptr);
     m_lan_beacon.reset();
     m_hosted.reset();
-    m_hosted_world.reset();
+    m_hosted_game.reset();
     m_lan_search_ms = 0;
     if (m_hud) {
         m_hud->multiplayer_model().session = nullptr;
@@ -656,7 +815,7 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
     net::Lobby lobby;
     lobby.title = setup.title;
     lobby.game = setup.file_name;
-    std::optional<sim::World> world;
+    std::optional<LoadedGame> game;
     if (setup.kind == HostSetup::Kind::Endless) {
         // A slot per player, the world is made at the start.
         lobby.seats = endless_seats(setup.players);
@@ -667,7 +826,8 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
         // A scenario starts anew with numbers of its own; a savegame goes on with its own.
         auto loaded = read_world(
             path, nullptr,
-            setup.kind == HostSetup::Kind::Scenario ? std::optional<std::uint64_t>(start_seed()) : std::nullopt);
+            setup.kind == HostSetup::Kind::Scenario ? std::optional<std::uint64_t>(start_seed()) : std::nullopt,
+            GamePackages::OfGame);
         if (!loaded) {
             return loaded.error();
         }
@@ -679,12 +839,12 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
                 return annokit::core::make_error(annokit::core::ErrorCode::NotFound,
                                                  "no scenario " + setup.package_scenario);
             }
-            for (const std::string& w : make_package_scenario(*loaded, *scenario)) {
+            for (const std::string& w : make_package_scenario(loaded->world, *scenario)) {
                 std::fprintf(stderr, "warning: %s\n", w.c_str());
             }
         }
         // The slots of the humans and computers of the game; human ones are open for whoever comes.
-        const std::vector<sim::Player>& players = loaded->players();
+        const std::vector<sim::Player>& players = loaded->world.players();
         std::size_t count = 0;
         const auto playable = [&](std::size_t s) {
             const sim::Player& p = players[s];
@@ -713,12 +873,15 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
         if (setup.kind == HostSetup::Kind::Scenario) {
             lobby.banners = player_banners();
         }
-        world = std::move(loaded).value();
+        game = std::move(loaded).value();
+        // What this computer really plays it with (another version of a package may be installed):
+        // the others need the same.
+        game->world.set_packages(game->mods ? game->mods->packages : m_mods.packages);
     }
     // The settings for everyone to see; a savegame keeps those it was started with.
     if (setup.kind == HostSetup::Kind::Savegame) {
         EndlessSetup saved;
-        saved.rules = world->saved_rules().value_or(m_options.rules);
+        saved.rules = game->world.saved_rules().value_or(m_options.rules);
         lobby.setup = lobby_setup(saved, SetupScope::Savegame);
     } else {
         lobby.setup = lobby_setup(setup.game_settings(), setup.scope(), setup.level);
@@ -740,7 +903,15 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
             open = std::find_if(lobby.seats.begin(), lobby.seats.end(),
                                 [](const net::LobbySeat& s) { return s.kind == net::LobbySeat::Kind::Open; });
         }
-        seat = static_cast<sim::PlayerId>(open != lobby.seats.end() ? open - lobby.seats.begin() : 0);
+        if (open == lobby.seats.end()) {
+            // All are computers: in place of the first of them, never of the pirates or the natives.
+            open = std::find_if(lobby.seats.begin(), lobby.seats.end(),
+                                [](const net::LobbySeat& s) { return s.kind == net::LobbySeat::Kind::Computer; });
+        }
+        if (open == lobby.seats.end()) {
+            return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "the game has no player slots");
+        }
+        seat = static_cast<sim::PlayerId>(open - lobby.seats.begin());
     }
     net::SessionConfig config;
     config.pack_wait_ms = kPackWaitMs;
@@ -753,7 +924,7 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
     config.computer_takes_over = setup.computer_takes_over;
     config.host_controls_speed = setup.host_controls_speed;
     config.spectators_speed = setup.spectators_speed;
-    auto transport = annokit::net::enet_listen(setup.port);
+    auto transport = listen(setup.port, setup.internet);
     if (!transport) {
         return transport.error();
     }
@@ -761,12 +932,13 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
     m_session = std::make_unique<net::HostSession>(std::move(transport).value(), std::move(lobby), seat, name,
                                                    content_fingerprint(), config);
     // A computer needs the packages of the game to join: a savegame's own, else those installed here.
-    host_session()->set_packages(world && world->packages() ? *world->packages() : assets::content_of(m_packages));
+    host_session()->set_packages(game && game->world.packages() ? *game->world.packages()
+                                                                : assets::content_of(m_packages));
     host_session()->share_packages(shared_packages());
     m_command_sink.set_session(m_session.get());
     m_hosted = setup;
-    m_hosted_world = std::move(world);
-    if (setup.lan) {
+    m_hosted_game = std::move(game);
+    if (setup.lan && !setup.internet) {
         if (auto beacon = net::LanBeacon::open()) {
             m_lan_beacon = std::move(beacon).value();
         } else {
@@ -774,7 +946,11 @@ annokit::core::Status MapViewer::host_lobby(const HostSetup& setup) {
             std::fprintf(stderr, "multiplayer: not shown on the local network: %s\n", beacon.error().message.c_str());
         }
     }
-    std::fprintf(stderr, "multiplayer: lobby on UDP port %u\n", static_cast<unsigned>(setup.port));
+    if (setup.internet) {
+        std::fprintf(stderr, "multiplayer: lobby over the relay server\n");
+    } else {
+        std::fprintf(stderr, "multiplayer: lobby on UDP port %u\n", static_cast<unsigned>(setup.port));
+    }
     if (m_hud) {
         m_hud->multiplayer_model().chat.clear();
         m_hud->multiplayer()->show_lobby();
@@ -791,6 +967,7 @@ annokit::core::Status MapViewer::start_hosted_game() {
     const net::Lobby lobby = host->lobby();
     const sim::PlayerId own = host->local_seat();
     std::optional<sim::World> world;
+    SharedMods mods;
     // The settings the host chose (ADR 0008); they reach the others with the game.
     const EndlessSetup settings = setup.game_settings();
     const sim::Rules* rules = setup.kind == HostSetup::Kind::Savegame ? nullptr : &settings.rules;
@@ -818,25 +995,25 @@ annokit::core::Status MapViewer::start_hosted_game() {
             o.custom = settings.world_settings();
         }
         std::random_device device;
-        const std::time_t now = std::time(nullptr);
-        if (const std::tm* t = std::localtime(&now)) {
-            o.game_id = sim::new_game_id(static_cast<std::uint32_t>(t->tm_year + 1900),
-                                         static_cast<std::uint32_t>(t->tm_mon + 1),
-                                         static_cast<std::uint32_t>(t->tm_mday), static_cast<std::uint32_t>(t->tm_hour),
-                                         static_cast<std::uint32_t>(t->tm_min), device());
-        }
+        o.game_id = new_game_id_now(device());
         std::vector<std::string> notes;
-        auto made = sim::start_new_game(m_game, m_buildings, *texts, o, &notes);
+        auto installed = installed_mods();
+        if (!installed) {
+            return installed.error();
+        }
+        mods = std::move(installed).value();
+        auto made = sim::start_new_game(m_game, mods ? mods->buildings : m_buildings, *texts, o, &notes);
         if (!made) {
             return made.error();
         }
-        give_mod_content(*made);
+        give_mod_content(*made, mods);
         log_world_notes(notes);
         world = std::move(made).value();
         name_more_players(*world);
-    } else if (m_hosted_world) {
-        world = std::move(*m_hosted_world);
-        m_hosted_world.reset();
+    } else if (m_hosted_game) {
+        world = std::move(m_hosted_game->world);
+        mods = std::move(m_hosted_game->mods);
+        m_hosted_game.reset();
     } else {
         return annokit::core::make_error(annokit::core::ErrorCode::NotFound, "the game of the lobby is gone");
     }
@@ -886,7 +1063,7 @@ annokit::core::Status MapViewer::start_hosted_game() {
                 break;  // made closed above
         }
     }
-    if (auto replaced = replace_world(std::move(*world), {}, rules); !replaced) {
+    if (auto replaced = replace_world(std::move(*world), {}, rules, std::move(mods)); !replaced) {
         return replaced;
     }
     host->start(m_state->simulation, m_buildings);
@@ -902,35 +1079,39 @@ annokit::core::Status MapViewer::start_hosted_game() {
 
 // --- Joining ---
 
-annokit::core::Status MapViewer::join_game(const std::string& address, std::uint16_t port, const std::string& password,
-                                           bool fetch_packages, bool watch) {
+annokit::core::Status MapViewer::join_game(const HostAddress& host, const std::string& password,
+                                           std::optional<PackageOffer> fetch, bool watch) {
     if (m_session && m_session->ended()) {
         end_session();  // one that ended in its game stood only to show the game
     }
     if (m_session) {
         return annokit::core::make_error(annokit::core::ErrorCode::Unsupported, "a multiplayer game runs already");
     }
-    auto transport = annokit::net::enet_connect(address, port);
+    const net::ClientSession::Connect connect = connect_to(host);
+    auto transport = connect();
     if (!transport) {
-        return transport.error();
+        return annokit::core::make_error(annokit::core::ErrorCode::PlatformError,
+                                         host.code ? "no relay server is set" : "cannot open a UDP socket");
     }
-    m_host_address = address;
-    m_host_port = port;
-    // The host joined by address comes first in the search next time.
-    const std::string remembered = port == net::kDefaultPort ? address : address + ":" + std::to_string(port);
-    std::vector<std::string>& hosts = m_app_settings.remembered_hosts;
-    std::erase(hosts, remembered);
-    hosts.insert(hosts.begin(), remembered);
-    hosts.resize(std::min(hosts.size(), AppSettings::kMaxHosts));
-    save_settings();
+    m_host_at = host;
+    if (!host.code) {
+        // The host joined by address comes first in the search next time.
+        const std::string remembered =
+            host.port == net::kDefaultPort ? host.address : host.address + ":" + std::to_string(host.port);
+        std::vector<std::string>& hosts = m_app_settings.remembered_hosts;
+        std::erase(hosts, remembered);
+        hosts.insert(hosts.begin(), remembered);
+        hosts.resize(std::min(hosts.size(), AppSettings::kMaxHosts));
+        save_settings();
+    }
 
     net::Hello hello;
     hello.content = content_fingerprint();
     hello.packages = assets::content_of(known_packages());  // the host asks for those of its game
-    hello.fetch_packages = fetch_packages;
+    hello.fetch_packages = fetch.has_value();
     hello.watch = watch;
     m_join_watch = watch;
-    m_fetching_packages = fetch_packages;
+    m_fetching = std::move(fetch);
     m_join_password = password;
     // The name typed in the menu; joining from the command line, the one given there.
     std::string name = m_hud && m_hud->multiplayer() != nullptr ? m_hud->multiplayer()->name() : std::string{};
@@ -940,7 +1121,7 @@ annokit::core::Status MapViewer::join_game(const std::string& address, std::uint
     hello.name = name.empty() ? ui::tr("menu.default_name") : name;
     hello.password = password;
     hello.player = m_app_settings.player_id;  // the host knows the slot this person played before
-    if (!watch && m_rejoin && m_rejoin->address == address && m_rejoin->port == port) {
+    if (!watch && m_rejoin && m_rejoin->host == host) {
         // Back to the host this computer played at: its own slot, not the next free one (MS-4).
         hello.seat = m_rejoin->seat;
         hello.token = m_rejoin->token;
@@ -950,17 +1131,13 @@ annokit::core::Status MapViewer::join_game(const std::string& address, std::uint
     config.pack_wait_ms = kPackWaitMs;  // for when this computer hosts next
     config.player = m_app_settings.player_id;
     auto client = std::make_unique<net::ClientSession>(
-        std::move(transport).value(), hello,
-        [this](std::span<const std::uint8_t> save) { return load_from_host(save); }, config);
+        std::move(transport), hello, [this](std::span<const std::uint8_t> save) { return load_from_host(save); },
+        config);
     client->load_in_background([this](std::vector<std::uint8_t> save) { return prepare_host_game(std::move(save)); });
     // A broken connection: back to this host first; only if it cannot be reached, on to the
     // successor (MS-2).
-    client->reconnect_with([address, port]() -> std::unique_ptr<annokit::net::Transport> {
-        auto again = annokit::net::enet_connect(address, port);
-        return again ? std::move(again).value() : nullptr;
-    });
-    // Packages the host sends, which the person agreed to: into the cache, before the game that uses
-    // them is loaded.
+    client->reconnect_with(connect, host_sign(m_relay_room));
+    // Packages the host sends: into the cache, before the game that uses them is loaded.
     client->keep_packages_with(
         [this](const assets::ContentPackage& package, std::span<const assets::PackageFile> files) {
             auto kept = assets::store_package(data_folder() / "mods-cache", package, files);
@@ -977,29 +1154,14 @@ annokit::core::Status MapViewer::join_game(const std::string& address, std::uint
     m_command_sink.set_session(m_session.get());
     if (m_hud && m_hud->multiplayer() != nullptr) {
         m_hud->multiplayer_model().chat.clear();
-        m_hud->multiplayer()->show_connecting(address + ":" + std::to_string(port));
+        m_hud->multiplayer()->show_connecting(
+            host.code ? mp_text(MpText::CodeJoining, annokit::net::format_room_code(host.address))
+                      : host.address + ":" + std::to_string(host.port));
     }
     return annokit::core::Ok{};
 }
 
 // --- Packages a host sends ---
-
-void MapViewer::offer_packages(std::span<const assets::ContentPackage> packages, std::uint64_t bytes,
-                               std::string refusal) {
-    end_session();
-    m_fetch_offer = FetchOffer{m_host_address, m_host_port, m_join_password, std::move(refusal), m_join_watch};
-    m_hud->ask(mp_package_offer(packages, bytes));
-}
-
-void MapViewer::answer_package_offer(bool yes) {
-    const FetchOffer offer = std::move(*m_fetch_offer);
-    m_fetch_offer.reset();
-    if (!yes) {
-        leave_session(offer.refusal);
-    } else if (auto status = join_game(offer.address, offer.port, offer.password, true, offer.watch); !status) {
-        leave_session(mp_text(MpText::CannotConnect, status.error().message));
-    }
-}
 
 std::vector<net::SharedPackage> MapViewer::shared_packages() const {
     std::vector<net::SharedPackage> out;

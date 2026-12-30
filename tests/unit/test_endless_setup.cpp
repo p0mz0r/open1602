@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -242,7 +243,7 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(!s.rules.large_ship_holds);
     CHECK(s.rules.revised_bread);
     CHECK(s.rules.wider_hunting);
-    CHECK(app::balance_summary(s.rules) == ui::tr("setup.balance.some", {"3", "4"}));
+    CHECK(app::balance_summary(s.rules) == ui::tr("setup.balance.some", {"4", "5"}));
     CHECK(app::write_setup(s).find("endless.large_ship_holds = original\n") != std::string::npos);
     app::read_setup(read, app::write_setup(s));
     CHECK(!read.rules.large_ship_holds);
@@ -269,6 +270,12 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(read.rules.cities_per_island == 12);
     app::choose(s, SetupItem::CitiesPerIsland, 0);
     CHECK(s.rules.cities_per_island == 7);
+    CHECK(value_of(s, SetupItem::BalanceTroops) == ui::tr("setup.balance.troops.pairs"));
+    app::choose(s, SetupItem::BalanceTroops, 0);
+    CHECK(!s.rules.warship_troops);
+    CHECK(app::write_setup(s).find("endless.warship_troops = original\n") != std::string::npos);
+    app::read_setup(read, app::write_setup(s));
+    CHECK(!read.rules.warship_troops);
     CHECK(app::balance_summary(s.rules) == ui::tr("setup.balance.original"));
     s.rules = app::open1602_balance(s.rules);
     CHECK(s.rules.revised_bread);
@@ -304,6 +311,17 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(!read.rules.more_carts);
     CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::TradeCarts));
     CHECK(!EndlessSetup::original().rules.more_carts);
+    // Wars among computers: on by default, off in the original; only improved computers have them.
+    CHECK(s.rules.computer_wars);
+    CHECK(app::setup_item_used(EndlessSetup::defaults(), SetupItem::ComputerWars));
+    app::choose(s, SetupItem::ComputerWars, 0);
+    CHECK(!s.rules.computer_wars);
+    CHECK(app::write_setup(s).find("endless.computer_wars = off\n") != std::string::npos);
+    CHECK(app::read_setup_line(read, "computer_wars", "off"));
+    CHECK(!read.rules.computer_wars);
+    CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::ComputerWars));
+    CHECK(!EndlessSetup::original().rules.computer_wars);
+    CHECK(!app::setup_item_used(EndlessSetup::original(), SetupItem::ComputerWars));
     // Kontors per city: one by default and in the original, several on choice; a file without the
     // key keeps one.
     CHECK(!s.rules.more_kontors);
@@ -338,7 +356,7 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.all"));
     kontors = app::original_balance(s.rules);
     kontors.more_kontors = true;
-    CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.some", {"1", "5"}));
+    CHECK(app::balance_summary(kontors) == ui::tr("setup.balance.some", {"1", "6"}));
     CHECK(!EndlessSetup::original().rules.more_kontors);
     CHECK(!EndlessSetup::defaults().rules.more_kontors);
     app::choose(s, SetupItem::Kontors, 0);
@@ -354,6 +372,21 @@ TEST_CASE("endless setup: the values reach the rules and the world") {
     CHECK(app::open1602_balance(s.rules).fire_over_at_towers);
     CHECK(!app::original_balance(s.rules).fire_over_at_towers);
     app::choose(s, SetupItem::TowerFire, 0);
+    // Burning and plague-struck buildings that cannot be demolished: an opt-in on the same page.
+    CHECK(!EndlessSetup::defaults().rules.stricken_stay);
+    CHECK(!EndlessSetup::original().rules.stricken_stay);
+    CHECK(value_of(s, SetupItem::StrickenStay) == ui::tr("setup.stricken_stay.original"));
+    app::choose(s, SetupItem::StrickenStay, 1);
+    CHECK(s.rules.stricken_stay);
+    CHECK(value_of(s, SetupItem::StrickenStay) == ui::tr("setup.stricken_stay.on"));
+    CHECK(app::write_setup(s).find("endless.stricken_stay = on\n") != std::string::npos);
+    CHECK(app::read_setup_line(read, "stricken_stay", "on"));
+    CHECK(read.rules.stricken_stay);
+    CHECK(app::balance_item(SetupItem::StrickenStay));
+    CHECK(app::setup_item_offered(app::SetupScope::Scenario, SetupItem::StrickenStay));
+    CHECK(app::open1602_balance(s.rules).stricken_stay);
+    CHECK(!app::original_balance(s.rules).stricken_stay);
+    app::choose(s, SetupItem::StrickenStay, 0);
     // Fertile fields: by the island by default and in the original, every field where the crop grows on choice.
     CHECK(!s.rules.fertile_fields);
     CHECK(value_of(s, SetupItem::FertileFields) == ui::tr("setup.fertile_fields.original"));
@@ -1508,7 +1541,7 @@ TEST_CASE("game setup: the page of the balance changes, each on its own") {
                 }
                 if (d.text.size() > 20 && hint.compare(0, 20, d.text, 0, 20) == 0) {
                     hint_y = std::min(hint_y, d.y);
-                } else if (d.text == app::setup_label(SetupItem::CitiesPerIsland)) {
+                } else if (d.text == app::setup_label(SetupItem::StrickenStay)) {
                     lowest = std::max(lowest, d.y);
                 }
             }
@@ -1516,7 +1549,7 @@ TEST_CASE("game setup: the page of the balance changes, each on its own") {
             CHECK(lowest < hint_y);
 
             CHECK(menu.back());
-            const std::string some = ui::tr("setup.balance.open", {ui::tr("setup.balance.some", {"2", "4"})});
+            const std::string some = ui::tr("setup.balance.open", {ui::tr("setup.balance.some", {"3", "5"})});
             CHECK(find_text(menu, some).has_value());
             (void)click(menu, some);
             REQUIRE(menu.balance_page());
@@ -1611,4 +1644,19 @@ TEST_CASE("game settings: a setting the mouse rests on shows its explanation unt
     (void)menu.mouse(1000, 20, false);
     (void)menu.draw(kNoFonts);
     CHECK(menu.tooltip().empty());
+}
+
+TEST_CASE("game setup: the defaults of a game for several players have the cheats off") {
+    // The dialog's defaults, also for a scenario; alone they stay the original's.
+    for (const auto& [scope, mode, cheats] :
+         {std::tuple{app::SetupScope::Scenario, app::GameSettingsMenu::Mode::Apply, sim::Cheats::Off},
+          std::tuple{app::SetupScope::MultiplayerEndless, app::GameSettingsMenu::Mode::Apply, sim::Cheats::Off},
+          std::tuple{app::SetupScope::Scenario, app::GameSettingsMenu::Mode::Start, sim::Cheats::Code}}) {
+        app::GameSettingsMenu settings(ui::FormStyle{});
+        EndlessSetup start;
+        start.rules.cheats = sim::Cheats::Start;
+        settings.open(start, scope, mode);
+        (void)click(settings, ui::tr("setup.defaults"));
+        CHECK(settings.setup().rules.cheats == cheats);
+    }
 }

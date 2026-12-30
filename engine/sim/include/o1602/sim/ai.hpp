@@ -41,7 +41,8 @@ public:
     /// One tick of game time (Simulation::kTickMs).
     void tick(std::uint32_t dt_ms);
 
-    /// Rebuilds the state of every computer player from the world (AI_Init).
+    /// Rebuilds the state of every computer player from the world (AI_Init). This and load() end the
+    /// two settings for measurements below.
     void reset();
     /// For measurements only (o1602-tool bench --ai-phase): each computer's first step comes
     /// `steps` steps later, so that runs of the same world show what chance alone moves. No game
@@ -74,9 +75,13 @@ public:
     void help_asked(PlayerId asker, PlayerId ally, PlayerId enemy);
 
     /// The version save() writes, the section AIST of the running game's state (DS-3): the oldest
-    /// that holds the state. load() reads every version from the first to max_state_version().
+    /// that holds the state. load() reads every version from the first to max_state_version(), but
+    /// for those of unreleased trial builds (trial_state_version).
     [[nodiscard]] std::uint16_t state_version() const noexcept;
     [[nodiscard]] static std::uint16_t max_state_version() noexcept;
+    /// Versions 27 and 28 of unreleased builds with the industrialist: a game skips such a state as
+    /// one of a later version, and its computers look at the world anew.
+    [[nodiscard]] static bool trial_state_version(std::uint16_t version) noexcept;
     void save(annokit::core::ByteWriter& out) const;
     /// Restores what save() of `version` wrote; an error if the data is damaged or the computers'
     /// engine cannot take it (nothing changed then).
@@ -134,6 +139,7 @@ public:
     [[nodiscard]] std::vector<LandUseView> land_use();
 
 private:
+    Simulation& m_simulation;
     std::unique_ptr<ai::State> m_state;
     std::unique_ptr<ai::Engine> m_engine;
 };

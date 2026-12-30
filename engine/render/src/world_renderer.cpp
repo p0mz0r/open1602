@@ -10,6 +10,7 @@
 #include "o1602/assets/figure_looks.hpp"
 #include "o1602/assets/game_data.hpp"
 #include "o1602/assets/package_flags.hpp"
+#include "o1602/render/drawn_windows.hpp"
 #include "o1602/sim/disasters.hpp"
 #include "o1602/sim/houses.hpp"
 #include "o1602/sim/ships.hpp"
@@ -547,6 +548,8 @@ constexpr std::uint16_t kFigureShowGold = assets::figure::kShowGold;
 /// DrawCommand::self_lit of flames, which shine by themselves, and of units, so they can be seen in the dark.
 constexpr std::uint8_t kFireSelfLit = 255;
 constexpr std::uint8_t kUnitSelfLit = 128;
+/// Posoffs of the original's flat land.
+constexpr std::int32_t kLandPosoffs = 20;
 
 const sim::CostBuilding* shipyard_at(const sim::World& world, std::uint16_t island, std::uint16_t x, std::uint16_t y) {
     const auto& yards = world.cost_buildings();
@@ -614,9 +617,12 @@ bool lit_at_night(const assets::BuildingType& b) noexcept {
     if (b.destroyed) {
         return false;  // ruins stay dark
     }
+    if (b.prod_kind == prod::kTheater) {
+        return false;  // it has no real windows
+    }
     return b.prod_kind == prod::kHouse || b.prod_kind == prod::kMarket || b.prod_kind == prod::kKontor ||
-           b.prod_kind == prod::kTower || b.prod_kind == prod::kSchloss ||
-           (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule) ||
+           b.prod_kind == prod::kTower || !drawn_windows(b.id, 0).empty() || b.prod_kind == prod::kSchloss ||
+           b.prod_kind == prod::kHaupt || (b.prod_kind >= prod::kWirt && b.prod_kind <= prod::kHochschule) ||
            (b.prod_kind == prod::kWorkshop &&
             (b.ware == assets::ware::kTools || b.ware == assets::ware::kSwords || b.ware == assets::ware::kMuskets ||
              b.ware == assets::ware::kCannons || b.ware == assets::ware::kIron));
@@ -682,6 +688,8 @@ void collect_island_building_figures(const sim::World& world, const assets::Buil
                     if (b.prod_kind == assets::prod::kMarket) {
                         add(BuildingFigureRole::MarketFire, kFigureBrandMarkt);
                     }
+                } else if (b.prod_kind == assets::prod::kHaupt) {
+                    add(BuildingFigureRole::MarketFire, kFigureBrandMarkt);
                 } else if (b.prod_kind == assets::prod::kHouse) {
                     add(BuildingFigureRole::Disaster, kFigureSensenmann);
                 } else if (b.prod_kind == assets::prod::kShipyard) {
@@ -931,6 +939,14 @@ bool building_figure_sprites(const BuildingFigure& figure, const sim::World& wor
         return false;
     }
     place_display_figure(view, r, *fig, figure.x, figure.y, z, c, out);
+    if (figure.role == BuildingFigureRole::Flag && figure.island < world.islands().size()) {
+        const sim::MapCell& cell = world.islands()[figure.island].map.top(figure.origin_x, figure.origin_y);
+        if (const assets::BuildingType* b = buildings.by_sprite(cell.sprite)) {
+            const auto& shift = b->flag_shift[(cell.rotation + view.rotation) & 3U];
+            c.x -= floor_div(-shift[0] * tile_width(view.zoom), 64);  // rounded up: beside the mast, not over it
+            c.y += shift[1] * tile_width(view.zoom) / 64;
+        }
+    }
     if (figure.role == BuildingFigureRole::Status) {
         // The icon's own depth ends in the front row of a 4x4 building (the large shipyard), whose
         // front tile would cover it: sort it at least one row in front of the building.
@@ -1195,9 +1211,13 @@ struct TileDrawer {
     /// The cell world tile (wx, wy) shows (shown_cell). A preview's tiles show the live map in the fog
     /// too: the building being placed stands there now, not what was last seen.
     [[nodiscard]] const sim::MapCell* shown(std::uint32_t wx, std::uint32_t wy, const sim::World::Cell& wc) const {
-        const bool preview = (preview_checker != nullptr && preview_checker->contains(wx, wy)) ||
-                             (preview_tints != nullptr && preview_tints->contains(wx, wy));
-        return shown_cell(world, local_player, wc, preview ? nullptr : veil);
+        return shown_cell(world, local_player, wc, preview(wx, wy) ? nullptr : veil);
+    }
+
+    /// Whether world tile (wx, wy) shows a building being placed or a blueprint, not one that stands.
+    [[nodiscard]] bool preview(std::uint32_t wx, std::uint32_t wy) const {
+        return (preview_checker != nullptr && preview_checker->contains(wx, wy)) ||
+               (preview_tints != nullptr && preview_tints->contains(wx, wy));
     }
 
     /// What world tile (wx, wy) draws in the flat pass or the Highflg pass of its row; (sx,
@@ -1445,8 +1465,17 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     const bool borders = layers.lighting != nullptr && layers.lighting->foreign_borders_shown();
     std::vector<DrawCommand>& outline = scratch.outline;
     outline.clear();
+    std::vector<DrawCommand>& coverage = scratch.coverage;
+    coverage.clear();
+    const auto elevation_of = [&](const sim::MapCell* cell) {
+        const assets::BuildingType* b = cell != nullptr && !cell->empty() ? buildings.by_sprite(cell->sprite) : nullptr;
+        return b != nullptr ? b->posoffs * tw / 64 : sea_elevation;
+    };
+    // The coverage border runs at the height of the land over the sea too: following the ground, it
+    // would jump at every coast.
+    const std::int32_t land_elevation = kLandPosoffs * tw / 64;
     const auto add_edges = [&](std::int32_t vx, std::int32_t vy, std::int32_t sx, std::int32_t row_bottom,
-                               const sim::MapCell* cell, bool coverage, const auto& inside) {
+                               std::int32_t elevation, std::vector<DrawCommand>& out, const auto& inside) {
         const auto outside = [&](std::int32_t nx, std::int32_t ny) {
             if (nx < 0 || ny < 0 || nx >= view_w || ny >= view_h) {
                 return true;
@@ -1464,28 +1493,19 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         if (edges == 0) {
             return;
         }
-        const assets::BuildingType* b = cell != nullptr && !cell->empty() ? buildings.by_sprite(cell->sprite) : nullptr;
-        const std::int32_t elevation = b != nullptr ? b->posoffs * tw / 64 : sea_elevation;
         DrawCommand c{DrawCommand::kOverlayOutline, sx, row_bottom - elevation, kCircleOutline,
                       static_cast<std::uint8_t>(tw)};
         c.edges = static_cast<std::uint8_t>(edges);
-        if (coverage) {
-            c.tint = kCoverageShadow;
-            ++c.y;
-            outline.push_back(c);
-            c.tint = kCoverageOutline;
-            --c.y;
-        }
-        outline.push_back(c);
+        out.push_back(c);
     };
     const auto add_outline = [&](std::int32_t vx, std::int32_t vy, std::uint32_t wx, std::uint32_t wy, std::int32_t sx,
                                  std::int32_t row_bottom, const sim::MapCell* cell) {
         if (covered && layers.lighting->in_covered(wx, wy)) {
-            add_edges(vx, vy, sx, row_bottom, cell, true,
+            add_edges(vx, vy, sx, row_bottom, land_elevation, coverage,
                       [&](std::uint32_t ox, std::uint32_t oy) { return layers.lighting->in_covered(ox, oy); });
         }
         if (circle && layers.lighting->in_outline(wx, wy)) {
-            add_edges(vx, vy, sx, row_bottom, cell, false,
+            add_edges(vx, vy, sx, row_bottom, elevation_of(cell), outline,
                       [&](std::uint32_t ox, std::uint32_t oy) { return layers.lighting->in_outline(ox, oy); });
         }
     };
@@ -1494,7 +1514,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         if (!layers.lighting->foreign(cell)) {
             return;
         }
-        add_edges(vx, vy, sx, row_bottom, cell, false, [&](std::uint32_t ox, std::uint32_t oy) {
+        add_edges(vx, vy, sx, row_bottom, elevation_of(cell), outline, [&](std::uint32_t ox, std::uint32_t oy) {
             const sim::World::Cell& other = world.cell(ox, oy);
             const sim::MapCell* o = other.island == wc.island ? drawer.shown(ox, oy, other) : nullptr;
             return o != nullptr && o->owner == cell->owner && o->city == cell->city;
@@ -1516,7 +1536,15 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     std::int32_t grid_x0 = 0;
     std::int32_t grid_y0 = 0;
     std::int32_t grid_w = 0;
-    const bool flowering = layers.flowers != nullptr && !layers.flowers->offsets.empty();
+    const auto grows = [](const FlowerTable* table) { return table != nullptr && !table->offsets.empty(); };
+    const bool flowering = grows(layers.flowers) || grows(layers.tropical_flowers);
+    // The flowers of an island, none in this season: nullptr.
+    const auto flowers_of = [&](const sim::WorldIsland& island) -> const FlowerTable* {
+        const FlowerTable* table = !snow_free(world, island) ? layers.flowers
+                                   : tropical(world, island) ? layers.tropical_flowers
+                                                             : nullptr;
+        return grows(table) ? table : nullptr;
+    };
     if (layers.veil != nullptr || flowering) {
         std::int32_t x_lo = view_w;
         std::int32_t x_hi = -1;
@@ -1607,10 +1635,37 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         return b != nullptr && b->kind == assets::kind::kPier &&
                (layers.sprite_tints == nullptr || !layers.sprite_tints->contains(x, y));
     };
+    // The corners of the road tile at view tile (vx, vy) that lie amid a square of 2 x 2 tiles of the
+    // same road.
+    const auto wide_road_corners = [&](std::int32_t vx, std::int32_t vy, const assets::BuildingType& road,
+                                       std::uint32_t seen_rotation) {
+        const auto same_road = [&](std::int32_t x, std::int32_t y) {
+            if (x < 0 || y < 0 || x >= view_w || y >= view_h) {
+                return false;
+            }
+            std::uint32_t wx = 0;
+            std::uint32_t wy = 0;
+            rw.to_world(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y), wx, wy);
+            const sim::MapCell* c = drawer.shown(wx, wy, world.cell(wx, wy));
+            const assets::BuildingType* b = c != nullptr && !c->empty() ? buildings.by_sprite(c->sprite) : nullptr;
+            return b != nullptr && b->kind == road.kind && b->kreuz_base == road.kreuz_base;
+        };
+        const std::uint32_t open = open_road_corners(road, seen_rotation);
+        std::uint32_t wide = 0;
+        for (std::uint32_t i = 0; i < std::size(kRoadCorners); ++i) {
+            const auto [dx, dy] = kRoadCorners[i];
+            if ((open & 1U << i) != 0 && same_road(vx + dx, vy + dy) && same_road(vx + dx, vy) &&
+                same_road(vx, vy + dy)) {
+                wide |= 1U << i;
+            }
+        }
+        return wide;
+    };
     // The flowers of the row, drawn after its flat tiles: they lie on other pages of the atlas.
     std::vector<DrawCommand>& flowers = scratch.flowers;
     flowers.clear();
-    // Whether view tile (vx, vy) is forest or a river, looked at once a frame like the veil.
+    std::vector<std::int32_t>& high = scratch.high;
+    // Whether view tile (vx, vy) is forest or a river (not one only previewed), looked at once a frame like the veil.
     const auto forest_or_river = [&](std::int32_t vx, std::int32_t vy) {
         if (vx < grid_x0 || vx >= grid_x0 + grid_w || vx >= view_w || vy < grid_y0 || vy >= view_h) {
             return false;
@@ -1627,14 +1682,13 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
             rw.to_world(static_cast<std::uint32_t>(vx), static_cast<std::uint32_t>(vy), x, y);
             const sim::MapCell* c = drawer.shown(x, y, world.cell(x, y));
             const assets::BuildingType* b = c != nullptr && !c->empty() ? buildings.by_sprite(c->sprite) : nullptr;
-            kept = b != nullptr && flowers_grow_beside(*b) ? 1 : 0;
+            kept = b != nullptr && flowers_grow_beside(buildings, *b) && !drawer.preview(x, y) ? 1 : 0;
         }
         return kept != 0;
     };
     // The flowers of the meadow at view tile (vx, vy), world tile (wx, wy), drawn as `meadow`.
     const auto add_flowers = [&](std::int32_t vx, std::int32_t vy, std::uint32_t wx, std::uint32_t wy,
-                                 const DrawCommand& meadow) {
-        const FlowerTable& table = *layers.flowers;
+                                 const DrawCommand& meadow, const FlowerTable& table) {
         if (!table.drawn[FlowerTable::picture(wx, wy, kFlowerSteps, false)]) {
             return;
         }
@@ -1650,7 +1704,7 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         if (distance > 2) {
             return;
         }
-        const std::uint32_t step = flower_step(table.season, layers.season_progress, wx, wy);
+        const std::uint32_t step = flower_step(table.season, layers.season_progress, wx, wy, table.tropical);
         const bool thin = distance == 2;
         // The few flowers of a thin picture come and go together.
         if (step == 0 || (thin && 2 * step < kFlowerSteps)) {
@@ -1665,9 +1719,13 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
     for (std::int32_t d = d_begin; d <= d_end; ++d) {
         const std::int32_t row_bottom = d * half_h + th - 1;
         const auto [vx_lo, vx_hi] = row_tiles(d);
+        high.clear();
         for (int pass = 0; pass < 2; ++pass) {
             const bool high_pass = pass == 1;
-            for (std::int32_t vx = vx_lo; vx <= vx_hi; ++vx) {
+            // The second pass goes over the tiles with something high only, as the first one found them.
+            const std::int32_t tiles = high_pass ? static_cast<std::int32_t>(high.size()) : vx_hi - vx_lo + 1;
+            for (std::int32_t tile = 0; tile < tiles; ++tile) {
+                const std::int32_t vx = high_pass ? high[static_cast<std::size_t>(tile)] : vx_lo + tile;
                 const std::int32_t vy = d - vx;
                 const std::int32_t sx = (vx - vy + view_h - 1) * half_w;
                 std::uint32_t wx = 0;
@@ -1681,6 +1739,13 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 const auto veiled = static_cast<std::uint8_t>(layers.veil != nullptr ? veil_tile(vx, vy) : kLit);
                 if (wc.island != sim::World::kSea) {
                     map = &world.islands()[wc.island].map;
+                    if (!high_pass) {
+                        const assets::BuildingType* b =
+                            cell != nullptr && !cell->empty() ? buildings.by_sprite(cell->sprite) : nullptr;
+                        if ((b != nullptr && b->high) || layers.ghost_cells != nullptr) {
+                            high.push_back(vx);
+                        }
+                    }
                 }
                 if (!high_pass && (circle || covered)) {
                     add_outline(vx, vy, wx, wy, sx, row_bottom, cell);
@@ -1729,13 +1794,16 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 }
                 const TileSprites drawn = drawer.tile(wx, wy, wc, sx, row_bottom, high_pass);
                 commands.insert(commands.end(), drawn.parts.begin(), drawn.parts.begin() + drawn.count);
+                const FlowerTable* const table =
+                    flowering && !high_pass && drawn.count != 0 && cell != nullptr && !cell->empty()
+                        ? flowers_of(world.islands()[wc.island])
+                        : nullptr;
                 bool flowered = false;
-                if (flowering && !high_pass && drawn.count != 0 && cell != nullptr && !cell->empty() &&
-                    !snow_free(world, world.islands()[wc.island])) {
+                if (table != nullptr) {
                     const assets::BuildingType* ground = buildings.by_sprite(cell->sprite);
                     if (ground != nullptr && flowers_grow_on(*ground)) {
                         const std::size_t before = commands.size();
-                        add_flowers(vx, vy, wx, wy, drawn.parts[drawn.count - 1U]);
+                        add_flowers(vx, vy, wx, wy, drawn.parts[drawn.count - 1U], *table);
                         flowered = commands.size() > before;
                     }
                 }
@@ -1753,9 +1821,25 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                 if (commands.size() == first) {
                     continue;
                 }
-                if (layers.south.count != 0 && map != nullptr && snow_free(world, world.islands()[wc.island])) {
+                if (layers.south.count + layers.tropics.count != 0 && map != nullptr &&
+                    snow_free(world, world.islands()[wc.island])) {
+                    const bool own = layers.tropics.count != 0 && tropical(world, world.islands()[wc.island]);
+                    const SouthTerrain& terrain = own ? layers.tropics : layers.south;
                     for (std::size_t k = first; k < commands.size(); ++k) {
-                        commands[k].sprite = layers.south.sprite(commands[k].sprite);
+                        commands[k].sprite = terrain.sprite(commands[k].sprite);
+                    }
+                }
+                if (layers.wide_roads != nullptr && cell != nullptr && !cell->empty()) {
+                    const assets::BuildingType* road = buildings.by_sprite(cell->sprite);
+                    if (road != nullptr && road->kind == assets::kind::kRoad) {
+                        if (const std::uint32_t corners =
+                                wide_road_corners(vx, vy, *road, cell->rotation + std::uint32_t{view.rotation});
+                            corners != 0) {
+                            const std::uint32_t look = road_look(wx, wy);
+                            for (std::size_t k = first; k < commands.size(); ++k) {
+                                commands[k].sprite = layers.wide_roads->sprite(commands[k].sprite, corners, look);
+                            }
+                        }
                     }
                 }
                 if (layers.docked_mouths != nullptr && cell != nullptr && !cell->empty()) {
@@ -1827,11 +1911,9 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
                     }
                 }
                 if (flowered) {
-                    const auto at =
-                        std::find_if(commands.begin() + static_cast<std::ptrdiff_t>(first), commands.end(),
-                                     [&](const DrawCommand& c) {
-                                         return c.sprite - layers.flowers->first < layers.flowers->offsets.size();
-                                     });
+                    const auto at = std::find_if(
+                        commands.begin() + static_cast<std::ptrdiff_t>(first), commands.end(),
+                        [&](const DrawCommand& c) { return c.sprite - table->first < table->offsets.size(); });
                     if (at != commands.end()) {  // else hidden by the veil
                         flowers.push_back(*at);
                         commands.erase(at);
@@ -1853,6 +1935,19 @@ void build_world_draw_list(const sim::World& world, const assets::BuildingTable&
         }
     }
     commands.insert(commands.end(), marked.begin(), marked.end());
+    // All of the coverage border's rim before its line, so that no tile's rim darkens its neighbour's
+    // line; the circle at the mouse on top.
+    const auto add_coverage_lines = [&](std::int32_t dy, std::uint8_t height, const assets::Rgba& tint) {
+        for (DrawCommand c : coverage) {
+            c.y += dy;
+            c.solid_rows = height;
+            c.tint = tint;
+            commands.push_back(c);
+        }
+    };
+    add_coverage_lines(-1, 1, kCoverageShadow);
+    add_coverage_lines(kCoverageRows, 1, kCoverageShadow);
+    add_coverage_lines(0, kCoverageRows, kCoverageOutline);
     commands.insert(commands.end(), outline.begin(), outline.end());
 }
 
@@ -1904,6 +1999,21 @@ void tiles_at_pixel(const sim::World& world, const assets::BuildingTable& buildi
             }
         }
     }
+}
+
+void LandWeather::add(const sim::World& world, std::uint32_t x, std::uint32_t y) noexcept {
+    if (!world.contains(x, y)) {
+        return;
+    }
+    const std::uint16_t index = world.cell(x, y).island;
+    if (index >= world.islands().size()) {
+        return;  // open sea
+    }
+    const sim::WorldIsland& island = world.islands()[index];
+    ++land;
+    snow_free += render::snow_free(world, island) ? 1 : 0;
+    tropical += render::tropical(world, island) ? 1 : 0;
+    drought = drought || island.drought.strength != 0;
 }
 
 }  // namespace o1602::render

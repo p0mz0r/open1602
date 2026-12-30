@@ -78,9 +78,26 @@ std::vector<std::pair<std::string, std::filesystem::path>> files_of(const std::f
     return files;
 }
 
+char lower(char c) noexcept {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+/// Whether Windows opens a device for a file or folder of this name, whatever its extension.
+bool reserved_name(std::string_view name) noexcept {
+    std::string stem(name.substr(0, std::min(name.find('.'), name.size())));
+    while (!stem.empty() && stem.back() == ' ') {
+        stem.pop_back();
+    }
+    std::transform(stem.begin(), stem.end(), stem.begin(), lower);
+    if (stem.size() == 4 && (stem.starts_with("com") || stem.starts_with("lpt"))) {
+        return stem[3] >= '0' && stem[3] <= '9';
+    }
+    return stem == "con" || stem == "prn" || stem == "aux" || stem == "nul";
+}
+
 /// Whether `id` can be a package's id and so the start of a folder's name.
 bool valid_package_id(std::string_view id) noexcept {
-    if (id.empty() || id.size() > kMaxPackageIdLength || id == "." || id == "..") {
+    if (id.empty() || id.size() > kMaxPackageIdLength || id.back() == '.' || id.back() == ' ' || reserved_name(id)) {
         return false;
     }
     return std::none_of(id.begin(), id.end(), [](char c) {
@@ -93,20 +110,21 @@ bool valid_package_id(std::string_view id) noexcept {
 /// Whether `path` names a package that is a zip archive.
 bool is_archive(const std::filesystem::path& path) {
     std::string extension = annokit::core::path_to_utf8(path.extension());
-    std::transform(extension.begin(), extension.end(), extension.begin(),
-                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+    std::transform(extension.begin(), extension.end(), extension.begin(), lower);
     return extension == kPackageArchiveExtension && !path.stem().empty();
 }
 
-/// What package_hash gives for these files, ordered by their paths.
-std::uint64_t files_hash(std::span<const PackageFile> files) {
-    std::uint64_t h = hash_number(files.size(), 0);
+/// A path two of `files` have where a system does not tell capital letters from small ones, or
+/// nothing: one of them would replace the other there.
+std::string same_name(std::span<const PackageFile> files) {
+    std::vector<std::string> names;
+    names.reserve(files.size());
     for (const PackageFile& f : files) {
-        h = hash_text(f.path, h);
-        h = hash_number(f.bytes.size(), h);
-        h = annokit::core::xxh64(f.bytes, h);
+        std::transform(f.path.begin(), f.path.end(), std::back_inserter(names.emplace_back()), lower);
     }
-    return h;
+    std::sort(names.begin(), names.end());
+    const auto twice = std::adjacent_find(names.begin(), names.end());
+    return twice != names.end() ? *twice : std::string();
 }
 
 /// Whether `name` is that of an unpacked archive or a received package: <id>-<16 hex digits>.
@@ -124,6 +142,28 @@ std::string hex16(std::uint64_t value) {
         out[15 - i] = kDigits[(value >> (4 * i)) & 0xFU];
     }
     return out;
+}
+
+/// The end of the names of unpacked_note().
+constexpr std::string_view kUnpackedNote = ".unpacked";
+
+/// The file that notes which archive of a package was unpacked last (file_stamp) and the hash of what
+/// was in it.
+std::filesystem::path unpacked_note(const std::filesystem::path& unpacked, const std::string& id) {
+    return unpacked / annokit::core::path_from_utf8(id + std::string(kUnpackedNote));
+}
+
+/// A file's size and time of change as text, empty if it cannot be read.
+std::string file_stamp(const std::filesystem::path& path) {
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    if (ec) {
+        return {};
+    }
+    const auto time = std::filesystem::last_write_time(path, ec);
+    return ec ? std::string()
+              : std::to_string(size) + " " +
+                    std::to_string(static_cast<std::int64_t>(time.time_since_epoch().count())) + " ";
 }
 
 }  // namespace
@@ -181,6 +221,21 @@ annokit::core::Status unpack_package(ModPackage& package, const std::filesystem:
     if (!valid_package_id(package.id)) {
         return fail("a name that cannot be a package's");
     }
+    // The archive as it was when it was last unpacked: nothing to unpack, however large it is. Whether
+    // the files are still what they were, load_mod_packages sees by their hash.
+    const std::filesystem::path note = unpacked_note(unpacked, package.id);
+    const std::string stamp = file_stamp(package.archive);
+    std::error_code ec;
+    if (const auto noted = annokit::core::read_file(note); noted && !stamp.empty()) {
+        const std::string_view text(reinterpret_cast<const char*>(noted->data()), noted->size());
+        if (text.size() == stamp.size() + 16 && text.starts_with(stamp)) {
+            package.folder =
+                unpacked / annokit::core::path_from_utf8(package.id + "-" + std::string(text.substr(stamp.size())));
+            if (std::filesystem::is_directory(package.folder, ec)) {
+                return annokit::core::Ok{};
+            }
+        }
+    }
     auto bytes = annokit::core::read_file(package.archive);
     if (!bytes) {
         return fail(bytes.error().message);
@@ -216,9 +271,8 @@ annokit::core::Status unpack_package(ModPackage& package, const std::filesystem:
     if (twice != files.end()) {
         return fail(twice->path + " is in the archive twice");
     }
-    const ContentPackage content{package.id, {}, files_hash(files)};
+    const ContentPackage content{package.id, {}, package_hash(files)};
     const std::filesystem::path folder = cached_package_folder(unpacked, content);
-    std::error_code ec;
     if (!std::filesystem::is_directory(folder, ec) || package_hash(folder) != content.hash) {
         auto stored = store_package(unpacked, content, files);
         if (!stored) {
@@ -226,6 +280,10 @@ annokit::core::Status unpack_package(ModPackage& package, const std::filesystem:
         }
     }
     package.folder = folder;
+    const std::string text = stamp + hex16(content.hash);
+    // Without the note the archive is only read again the next time.
+    (void)annokit::core::write_file(
+        note, std::span(reinterpret_cast<const std::uint8_t*>(text.data()), stamp.empty() ? 0 : text.size()));
     return annokit::core::Ok{};
 }
 
@@ -397,6 +455,16 @@ annokit::core::Status read_manifest(ModPackage& package, std::string_view utf8, 
     return annokit::core::Ok{};
 }
 
+std::uint64_t package_hash(std::span<const PackageFile> files) {
+    std::uint64_t h = hash_number(files.size(), 0);
+    for (const PackageFile& f : files) {
+        h = hash_text(f.path, h);
+        h = hash_number(f.bytes.size(), h);
+        h = annokit::core::xxh64(f.bytes, h);
+    }
+    return h;
+}
+
 std::uint64_t package_hash(const std::filesystem::path& folder) {
     const auto files = files_of(folder);
     std::uint64_t h = hash_number(files.size(), 0);
@@ -422,7 +490,7 @@ std::vector<ModPackage> read_mod_packages(const std::filesystem::path& mods, std
         }
     };
     const std::filesystem::path unpacked = unpacked_packages_folder(mods);
-    std::set<std::filesystem::path> unpacked_in_use;
+    std::set<std::filesystem::path> unpacked_in_use;  // folders and notes
     for (ModPackage& package : mod_packages(mods)) {
         if (package.id.size() > kMaxPackageIdLength) {
             unreadable(package,
@@ -435,6 +503,7 @@ std::vector<ModPackage> read_mod_packages(const std::filesystem::path& mods, std
                 continue;
             }
             unpacked_in_use.insert(package.folder.filename());
+            unpacked_in_use.insert(unpacked_note(unpacked, package.id).filename());
         }
         const std::filesystem::path manifest = package.folder / kManifestFile;
         std::error_code ec;
@@ -462,7 +531,7 @@ std::vector<ModPackage> read_mod_packages(const std::filesystem::path& mods, std
         if (text.ends_with(".incoming")) {
             text.resize(text.size() - 9);
         }
-        if (is_hashed_name(text) && unpacked_in_use.count(name) == 0) {
+        if ((is_hashed_name(text) || text.ends_with(kUnpackedNote)) && unpacked_in_use.count(name) == 0) {
             unused.push_back(it->path());
         }
     }
@@ -476,10 +545,28 @@ std::vector<ModPackage> load_mod_packages(const std::filesystem::path& mods, std
                                           std::span<const std::string> disabled,
                                           std::vector<PackageProblem>* problems) {
     std::vector<PackageProblem> found;
-    std::vector<ModPackage> packages =
-        order_packages(read_mod_packages(mods, warnings, &found), warnings, disabled, &found);
-    for (ModPackage& package : packages) {
-        package.hash = package_hash(package.folder);
+    std::vector<ModPackage> packages;
+    const std::size_t warned = warnings.size();
+    const std::filesystem::path unpacked = unpacked_packages_folder(mods);
+    // Whether every archive's unpacked files are what the archive holds; the others are unpacked again
+    // the next time they are read.
+    const auto read = [&] {
+        warnings.resize(warned);
+        found.clear();
+        packages = order_packages(read_mod_packages(mods, warnings, &found), warnings, disabled, &found);
+        bool whole = true;
+        for (ModPackage& package : packages) {
+            package.hash = package_hash(package.folder);
+            if (!package.archive.empty() && package.folder != cached_package_folder(unpacked, package.content())) {
+                std::error_code ec;
+                std::filesystem::remove(unpacked_note(unpacked, package.id), ec);
+                whole = false;
+            }
+        }
+        return whole;
+    };
+    if (!read()) {
+        read();
     }
     if (problems != nullptr) {
         problems->insert(problems->end(), found.begin(), found.end());
@@ -749,7 +836,9 @@ bool safe_package_path(std::string_view path) noexcept {
     while (start <= path.size()) {
         const std::size_t end = std::min(path.find('/', start), path.size());
         const std::string_view part = path.substr(start, end - start);
-        if (part.empty() || part == "." || part == "..") {
+        // Every system names the file alike: Windows drops blanks and dots at the end and keeps some
+        // names for devices.
+        if (part.empty() || part.back() == '.' || part.back() == ' ' || reserved_name(part)) {
             return false;
         }
         start = end + 1;
@@ -797,8 +886,12 @@ annokit::core::Result<ModPackage> store_package(const std::filesystem::path& cac
     for (const PackageFile& f : files) {
         if (!safe_package_path(f.path)) {
             return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
-                                             package.id + ": a file outside the package");
+                                             package.id + ": the file name \"" + f.path + "\" is not allowed");
         }
+    }
+    if (const std::string twice = same_name(files); !twice.empty()) {
+        return annokit::core::make_error(annokit::core::ErrorCode::InvalidFormat,
+                                         package.id + ": two files named " + twice);
     }
     const std::filesystem::path folder = cached_package_folder(cache, package);
     std::filesystem::path incoming = folder;

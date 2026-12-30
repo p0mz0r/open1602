@@ -8,6 +8,7 @@
 #include "o1602/assets/island.hpp"
 #include "o1602/editor/document.hpp"
 #include "o1602/editor/terrain.hpp"
+#include "o1602/sim/climates.hpp"
 #include "o1602/sim/island_shapes.hpp"
 #include "o1602/sim/island_templates.hpp"
 #include "o1602/sim/save_game.hpp"
@@ -20,10 +21,6 @@ namespace {
 
 using annokit::core::ErrorCode;
 using annokit::core::make_error;
-
-/// Every new island grows grain, grass, trees and fish, as the world generator's (bits from the
-/// first crop on).
-constexpr std::uint32_t kNewFertility = 0x1181;
 
 /// The first island of an island file of the original (a template, an .scp file).
 annokit::core::Result<assets::Island> first_island(const assets::ChunkFile& file, const std::string& name) {
@@ -57,39 +54,44 @@ annokit::core::Result<std::unique_ptr<Operation>> edit(sim::World after, std::st
 
 }  // namespace
 
-WorldEdit::WorldEdit(sim::World after, std::string_view kind)
-    : m_other(std::move(after)), m_kind(kind), m_memory(sizeof(*this) + world_memory(m_other)) {}
+WorldEdit::WorldEdit(sim::World after, std::string_view kind) : m_other(std::move(after)), m_kind(kind) {}
 
 void WorldEdit::apply(sim::World& world) {
+    m_other.take_dropped_tiles(world);
     std::swap(world, m_other);
 }
 
 void WorldEdit::revert(sim::World& world) {
-    std::swap(world, m_other);
+    apply(world);
 }
 
 void FertilityEdit::apply(sim::World& world) {
     if (m_island < world.islands().size()) {
-        world.island(m_island).header.fertility = m_after;
+        sim::WorldIsland& island = world.island(m_island);
+        island.header.fertility = m_after.full;
+        island.swapped_crops = m_after.swapped;
     }
 }
 
 void FertilityEdit::revert(sim::World& world) {
     if (m_island < world.islands().size()) {
-        world.island(m_island).header.fertility = m_before;
+        sim::WorldIsland& island = world.island(m_island);
+        island.header.fertility = m_before.full;
+        island.swapped_crops = m_before.swapped;
     }
 }
 
 annokit::core::Result<std::unique_ptr<Operation>> set_fertility(const sim::World& world, std::size_t index,
-                                                                std::uint32_t fertility) {
+                                                                std::uint32_t fertility, std::uint32_t swapped) {
     if (index >= world.islands().size()) {
         return make_error(ErrorCode::NotFound, "no island " + std::to_string(index + 1));
     }
-    const std::uint32_t before = world.islands()[index].header.fertility;
-    if (before == fertility) {
+    const FertilityEdit::Crops before{world.islands()[index].header.fertility, world.islands()[index].swapped_crops};
+    const FertilityEdit::Crops after{fertility, swapped};
+    if (before == after) {
         return make_error(ErrorCode::InvalidFormat, "the island grows these crops already");
     }
-    return std::unique_ptr<Operation>(std::make_unique<FertilityEdit>(index, before, fertility));
+    return std::unique_ptr<Operation>(std::make_unique<FertilityEdit>(index, before, after));
 }
 
 void RandomFertilityEdit::apply(sim::World& world) {
@@ -268,13 +270,24 @@ annokit::core::Result<std::unique_ptr<Operation>> remove_placeholder(const sim::
 }
 
 std::size_t world_memory(const sim::World& world) noexcept {
-    std::size_t n = sizeof(sim::World) + std::size_t{world.width()} * world.height() * sizeof(sim::World::Cell);
+    std::size_t n = sizeof(sim::World) +
+                    (world.has_cells() ? std::size_t{world.width()} * world.height() * sizeof(sim::World::Cell) : 0);
     for (const sim::WorldIsland& island : world.islands()) {
-        const std::size_t tiles = std::size_t{island.map.width()} * island.map.height();
+        const std::size_t tiles = island.map.has_tiles() ? std::size_t{island.map.width()} * island.map.height() : 0;
         n += sizeof(island) + 2 * tiles * sizeof(sim::MapCell) +
              std::size_t{island.map.blocks_x()} * island.map.blocks_y() * sizeof(std::uint64_t);
     }
+    const auto add = [&n](const auto&... list) { ((n += list.size() * sizeof(list[0])), ...); };
+    add(world.cities(), world.ships(), world.soldiers(), world.animals(), world.towers(), world.building_damage(),
+        world.productions(), world.houses(), world.markers(), world.simulation_state(), world.editor_state(),
+        world.scenario_script());
     return n;
+}
+
+void add_done_step(std::vector<std::unique_ptr<Operation>>& steps, std::unique_ptr<Operation> done) {
+    if (steps.empty() || dynamic_cast<const WorldEdit*>(steps.back().get()) == nullptr) {
+        steps.push_back(std::move(done));
+    }
 }
 
 namespace {
@@ -289,7 +302,7 @@ annokit::core::Result<sim::WorldIsland> finish_island(assets::Island made, const
     made.header.pos_y = 0;
     made.header.deposits.clear();
     made.header.craters.clear();
-    made.header.fertility = kNewFertility;
+    made.header.fertility = sim::kBaseFertility;
     made.header.explored = 0;
     made.header.discovered = 0;
     made.header.drought_strength = 0;
@@ -530,7 +543,7 @@ annokit::core::Result<std::unique_ptr<Operation>> add_sea_island(const sim::Worl
     header.width = static_cast<std::uint16_t>(width);
     header.height = static_cast<std::uint16_t>(height);
     header.climate = static_cast<std::uint8_t>(climate & 1U);
-    header.fertility = kNewFertility;
+    header.fertility = sim::kBaseFertility;
     header.stored_complete = true;
     return add_island(world, sim::WorldIsland{header, std::move(map), 0, 0}, x, y, buildings);
 }

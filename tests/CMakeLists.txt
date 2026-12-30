@@ -85,6 +85,7 @@ add_executable(o1602_tests
     unit/test_keys_menu.cpp
     unit/test_screen_keyboard.cpp
     unit/test_selection.cpp
+    unit/test_minimap_picture.cpp
     unit/test_minimap_sweep.cpp
     unit/test_selection_panels.cpp
     unit/test_side_panels.cpp
@@ -140,6 +141,7 @@ add_executable(o1602_tests
     unit/test_world_generator.cpp
     unit/test_new_game.cpp
     unit/test_ai.cpp
+    unit/test_ai_crops.cpp
     unit/test_ai_arena.cpp
     unit/test_ai_military.cpp
     unit/test_ai_landing.cpp
@@ -185,11 +187,16 @@ elseif(MSVC)
     target_compile_options(o1602_tests PRIVATE /wd4242 /wd4244)
 endif()
 
-# Two ctest entries: the unit tests, and the tests against the original game data, which skip
-# without ANNO1602_DIR. Exit code 77 means every selected test skipped; ctest shows "Skipped".
-add_test(NAME unit COMMAND o1602_tests --no-data)
+# The unit tests in parts that ctest runs side by side, and the tests against the original game
+# data, which skip without ANNO1602_DIR. Exit code 77 means every selected test skipped; ctest shows
+# "Skipped".
+set(_parts 8)
+foreach(_part RANGE 1 ${_parts})
+    add_test(NAME unit:${_part} COMMAND o1602_tests --no-data --shard ${_part}/${_parts})
+    set_tests_properties(unit:${_part} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
 add_test(NAME data COMMAND o1602_tests --only-data)
-set_tests_properties(unit data PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(data PROPERTIES SKIP_RETURN_CODE 77)
 set_tests_properties(data PROPERTIES TIMEOUT 3600)  # it plays whole games of the original
 
 # The SDL layer has its own executable, built with the game (tests/sdl).
@@ -263,6 +270,9 @@ if(TARGET o1602-tool)
     o1602_tool_test(bsh-export 0
         STDOUT "^wrote [^\\n]*sprites_sheet.png \\(4x2, 1 sprites\\)\\n$"
         ARGS bsh-export "${_files}/sprites.bsh" "${_files}/sprites" --palette "${_files}/palette.col" --sheet)
+    o1602_tool_test(bsh-export-too-large 1
+        STDERR "^error: sheet too large. use --first and --count for a part of it\\n$"
+        ARGS bsh-export "${_files}/wide.bsh" "${_files}/wide" --palette "${_files}/palette.col" --sheet)
     # set-rules: an unknown value, a file not of Open1602's, an output that exists (never overwritten).
     o1602_tool_test(set-rules-usage 2 STDERR "^usage:\\n" ARGS set-rules "${_files}/world.gam" "${_files}/out.o1602"
         --more-kontors maybe)
@@ -276,7 +286,7 @@ if(TARGET o1602-tool)
         ARGS aggressor "${_files}/world.gam")
     o1602_tool_test(aggressor-exists 1 STDERR "^error: [^\\n]*world.gam exists; pass --overwrite"
         ARGS aggressor "${_files}/haeuser.cod" "${_files}/world.gam")
-    o1602_tool_test(aggressor-unknown-option 2 STDERR "^usage:\\n"
+    o1602_tool_test(aggressor-unknown-option 2 STDERR "^error: aggressor has no option --plyer\\n$"
         ARGS aggressor "${_files}/world.gam" "${_files}/aggressor-out.o1602" --plyer 2)
     # Commands that need the installation say so.
     o1602_tool_test(new-world-without-data 1
@@ -329,9 +339,18 @@ if(TARGET o1602-tool)
         STDERR "^error: [^\\n]*does not look like an Anno 1602 installation \\(missing haeuser.cod\\)\\n$"
         ARGS scenario check "${_files}/world.gam")
     set_tests_properties(tool:scenario-check-without-data PROPERTIES ENVIRONMENT "ANNO1602_DIR=${_files}/no-installation")
+    # An option of another command, and one that is only the start of an option.
+    o1602_tool_test(foreign-option 2 STDERR "^error: state has no option --minutes\\n$"
+        ARGS state "${_files}/world.gam" --minutes 5)
+    o1602_tool_test(cut-option 2 STDERR "^error: bench has no option --reload\\n$" ARGS bench --reload 5)
     o1602_tool_test(bench-two-files 2 STDERR "^usage:\\n" ARGS bench a.gam b.gam)
     # Arguments: a number that is none, an option without its value, a flag before a file.
     o1602_tool_test(bad-number 2 STDERR "^error: --minutes: '6O' is not a whole number\\n$" ARGS bench --minutes 6O)
+    foreach(_pair 120x 120 x80 120x80x 120,80)
+        o1602_tool_test(bad-pair-${_pair} 2
+            STDERR "^error: --world: '${_pair}' is not two whole numbers with 'x' between them\\n$"
+            ARGS new-world out.gam --world ${_pair})
+    endforeach()
     o1602_tool_test(missing-value 2 STDERR "^error: --seed needs a value\\n$" ARGS new-world out.gam --seed)
-    o1602_tool_test(flag-before-file 0 STDOUT "\\n4 chunks\\n$" ARGS chunks --owners "${_files}/world.gam")
+    o1602_tool_test(flag-before-file 0 STDOUT "^player 0: " ARGS state --wares "${_files}/world.gam")
 endif()

@@ -123,8 +123,8 @@ struct BuildOrder {
     /// An item the gold or goods do not reach is left out without stopping the rest of the order
     /// (otherwise everything after it stays unbuilt): copied pieces and blueprints being built.
     bool skip_unpaid = false;
-    /// A copied piece of a city: the simulation places what the gold or goods did not reach as
-    /// the player's blueprints (Simulation::execute).
+    /// A copied piece of a city, or any building with the player's setting for it: the simulation
+    /// places what the gold or goods did not reach as the player's blueprints (Simulation::execute).
     bool unpaid_as_blueprints = false;
 };
 
@@ -252,9 +252,15 @@ struct DemolishOrder {
 /// Origins of the buildings an order removes: only the player's own, no Kontor while
 /// its city has other buildings; a rectangle larger than one tile leaves real buildings (houses,
 /// workshops, towers, mines, Kontors, shipyards, mills) standing and only clears roads, walls,
-/// fields, trees and ruins.
+/// fields, trees and ruins. None that a disaster keeps (kept_by_disaster).
 [[nodiscard]] std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTable& buildings,
                                                  const DemolishOrder& order);
+
+/// Whether the building with origin `origin` cannot be demolished now because it burns or has the
+/// plague (Rules::stricken_stay) and its owner `player` has unlocked what ends that: the fire
+/// brigade for a fire, the doctor for a plague.
+[[nodiscard]] bool kept_by_disaster(const World& world, const assets::BuildingTable& buildings, PlayerId player,
+                                    std::uint16_t island, TilePos origin);
 
 /// Shows on the map what a demolition would leave, for a preview while the order is still being
 /// dragged: the ground comes back where execute_demolish would lay it, nothing else changes.
@@ -432,19 +438,19 @@ std::size_t take_peaceful_neutrals(World& world, const assets::BuildingTable& bu
 /// The order of the key "Plant all farm fields" (Open1602, after the History Edition's text 757,
 /// which has no key and whose code is not known): the building at `origin` is a farm, plantation,
 /// pasture or woodcutter of `player`, and `field` is the field it harvests; the order puts that
-/// field on every tile of open ground in its catchment, the nearest first. A crop also goes on the
+/// field on every tile of open ground and every ruin in its catchment, the nearest first. A crop also goes on the
 /// forest there (building over it clears the trees); a woodcutter's trees only go on open ground,
-/// so the forest it fells stays. A pasture has no order here: its key takes its trees down
-/// (pasture_clearing). Roads and buildings are never touched. Building it
-/// places what fits and what the player can pay. Nothing if the building is not the player's or no
-/// farm. Trees take one of their variants per tile, drawn from `seed` and the tile, as the build
-/// tool's do.
+/// so the forest it fells stays. Withered fields are planted anew where the farm's crop grows now,
+/// but for another crop's that comes back after the drought. A pasture has no order here: its key
+/// takes its trees and ruins down (pasture_clearing). Roads and buildings are never touched. Building it places what
+/// fits and what the player can pay. Nothing if the building is not the player's or no farm. Trees take one of their
+/// variants per tile, drawn from `seed` and the tile, as the build tool's do.
 [[nodiscard]] std::optional<BuildOrder> plant_fields_order(const World& world, const assets::BuildingTable& buildings,
                                                            PlayerId player, std::uint16_t island, TilePos origin,
                                                            std::uint32_t field, std::uint32_t seed = 0);
 
-/// The key "Plant all farm fields" at a pasture (Open1602, feedback 21): the trees of its catchment
-/// on the player's land, young ones too, the nearest first, each to be demolished as the player
+/// The key "Plant all farm fields" at a pasture (Open1602, feedback 21): the trees, young ones
+/// too, and the ruins of its catchment on the player's land, the nearest first, each to be demolished as the player
 /// would by hand (a DemolishOrder on its tile), so the ground comes back as after any felling.
 /// Empty if the building at `origin` is not a pasture of `player`.
 [[nodiscard]] std::vector<TilePos> pasture_clearing(const World& world, const assets::BuildingTable& buildings,
@@ -459,7 +465,8 @@ std::size_t take_peaceful_neutrals(World& world, const assets::BuildingTable& bu
 [[nodiscard]] std::uint32_t climate_crops(std::span<const Climate> climates, const WorldIsland& island) noexcept;
 
 /// How fertile an island is for a ware: crops and resources 45..58 from the
-/// fertility mask (128) or the climate's own crops (64); ore by its deposits (big 128, small 64).
+/// fertility mask (128) or the climate's own crops (64, WorldIsland::swapped_crops the other way
+/// round); ore by its deposits (big 128, small 64).
 [[nodiscard]] std::uint32_t island_fertility(std::span<const Climate> climates, const WorldIsland& island,
                                              std::uint8_t ware) noexcept;
 /// The same with the climates of `world`.

@@ -224,6 +224,24 @@ TEST_CASE("graphics: graphics.toml numbers the images of the packages") {
     CHECK(images[2].count == 2);
 }
 
+TEST_CASE("graphics: an image names its winter picture, declared before it and as long") {
+    need_zlib();
+    const auto png = annokit::core::encode_png_rgba(4 * 64, 2 * 32, grid(4, 2, 64, 32));  // 8 sprites
+    const auto folder = package_folder("o1602-test-winter", {{"a.png", png}});
+    std::vector<assets::PackageImage> images;
+    std::vector<std::string> warnings;
+    const std::string rest = "image = \"a.png\"\nwidth = 64\nheight = 32\n";
+    assets::apply_graphics_file(images, "p", folder,
+                                "[snowy]\n" + rest + "[house]\nwinter = \"p:snowy\"\n" + rest + "[few]\ncount = 3\n" +
+                                    rest + "[short]\nwinter = \"p:few\"\n" + rest + "[lost]\nwinter = \"p:later\"\n" +
+                                    rest,
+                                warnings);
+    CHECK(warnings.size() == 2);  // too few sprites; no such image
+    REQUIRE(images.size() == 3);
+    CHECK(images[0].winter == 0);
+    CHECK(images[1].winter == images[0].first);
+}
+
 TEST_CASE("graphics: a table that is wrong is passed over with a warning") {
     need_zlib();
     const auto large = annokit::core::encode_png_rgba(4 * 64, 32, grid(4, 1, 64, 32));
@@ -241,6 +259,15 @@ TEST_CASE("graphics: a table that is wrong is passed over with a warning") {
                                 "[f]\nimage = \"tower.png\"\nwidth = 2000\nheight = 32\nframes = 2\n",
                                 warnings);
     CHECK(images.empty());
+    // A smaller image needs only the sprites used, not all cells of the large one.
+    std::vector<assets::PackageImage> trimmed;
+    std::vector<std::string> none;
+    assets::apply_graphics_file(trimmed, "lights", folder,
+                                "[d]\nimage = \"tower.png\"\nimage_medium = \"small.png\"\nwidth = 64\nheight = 32\n"
+                                "count = 1\n",
+                                none);
+    CHECK(none.empty());
+    CHECK(trimmed.size() == 1);
     REQUIRE(warnings.size() == 8);
     CHECK(warnings[0] ==
           "lights/graphics.toml line 1: [Tower]: an image's name holds only lower case letters, digits and '_'");

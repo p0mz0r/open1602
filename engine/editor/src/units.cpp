@@ -117,7 +117,8 @@ void forget_everywhere(sim::World& world, sim::Target::Kind kind, std::uint32_t 
 
 }  // namespace
 
-UnitRefusal ship_fits(const sim::World& world, const assets::BuildingTable& buildings, std::int64_t x, std::int64_t y) {
+UnitRefusal ship_fits(const sim::World& world, const assets::BuildingTable& buildings, std::int64_t x, std::int64_t y,
+                      std::uint32_t moving) {
     if (!on_map(world, x, y)) {
         return UnitRefusal::Outside;
     }
@@ -133,7 +134,8 @@ UnitRefusal ship_fits(const sim::World& world, const assets::BuildingTable& buil
         }
     }
     for (const sim::Ship& s : world.ships()) {
-        if (!s.cart() && std::abs(std::int64_t{s.x} - x) <= 1 && std::abs(std::int64_t{s.y} - y) <= 1) {
+        if (!s.cart() && (moving == 0 || s.id != moving) && std::abs(std::int64_t{s.x} - x) <= 1 &&
+            std::abs(std::int64_t{s.y} - y) <= 1) {
             return UnitRefusal::Taken;
         }
     }
@@ -304,6 +306,97 @@ annokit::core::Result<std::unique_ptr<Operation>> place_ship(const sim::World& w
     return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "ship_place"));
 }
 
+namespace {
+
+/// Ship `id` where it can be put on (x, y) anew, itself (`moving`) or a copy of it.
+annokit::core::Result<const sim::Ship*> ship_for(const sim::World& world, const assets::BuildingTable& buildings,
+                                                 std::uint32_t id, std::int64_t x, std::int64_t y, bool moving) {
+    const sim::Ship* ship = world.ship(id);
+    if (ship == nullptr) {
+        return make_error(ErrorCode::NotFound, "no such ship");
+    }
+    if (ship->cart()) {
+        return make_error(ErrorCode::Unsupported, "a trade cart belongs to its city");
+    }
+    if (const UnitRefusal refused = ship_fits(world, buildings, x, y, moving ? id : 0U); refused != UnitRefusal::None) {
+        return make_error(ErrorCode::InvalidFormat, refusal_name(refused));
+    }
+    return ship;
+}
+
+/// `ship` on (x, y), lying still there: what it planned from its old place is gone.
+void put_ship(sim::Ship& ship, std::int64_t x, std::int64_t y) {
+    ship.place(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+    ship.motion = {};
+    ship.near_island = 0xFFFF;
+    ship.explore_steps = 0;
+}
+
+}  // namespace
+
+annokit::core::Result<std::unique_ptr<Operation>> move_ship(const sim::World& world,
+                                                            const assets::BuildingTable& buildings, std::uint32_t id,
+                                                            std::int64_t x, std::int64_t y) {
+    if (auto ship = ship_for(world, buildings, id, x, y, true); !ship) {
+        return ship.error();
+    }
+    sim::World after = world;
+    put_ship(*after.ship(id), x, y);
+    return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "ship_move"));
+}
+
+annokit::core::Result<std::unique_ptr<Operation>> copy_ship(const sim::World& world,
+                                                            const assets::BuildingTable& buildings, std::uint32_t id,
+                                                            std::int64_t x, std::int64_t y) {
+    auto from = ship_for(world, buildings, id, x, y, false);
+    if (!from) {
+        return from.error();
+    }
+    // What the ship is set up with; nothing of what a running game did with the one copied.
+    const sim::Ship& ship = **from;
+    sim::Ship copy = sim::make_ship(std::string(), static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                                    ship.figure, ship.owner, ship.direction);
+    copy.health = ship.health;
+    copy.cannons = ship.cannons;
+    copy.cargo = ship.cargo;
+    copy.route = ship.route;
+    if (ship.route.active) {
+        copy.target = ship.target;
+    }
+    copy.for_sale = ship.for_sale;
+    copy.sale_factor = ship.sale_factor;
+    copy.trader = ship.trader;
+    copy.trader_goods = ship.trader_goods;
+    sim::World after = world;
+    after.add_ship(std::move(copy));
+    return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "ship_copy"));
+}
+
+bool ship_transferable(const sim::World& world, std::uint32_t id) {
+    const sim::Ship* ship = world.ship(id);
+    return ship != nullptr && !ship->cart() && !ship->trader && ship->figure != assets::figure::kTrader;
+}
+
+annokit::core::Result<std::unique_ptr<Operation>> set_ship_owner(const sim::World& world, std::uint32_t id,
+                                                                 sim::PlayerId owner) {
+    const sim::Ship* ship = world.ship(id);
+    if (ship == nullptr) {
+        return make_error(ErrorCode::NotFound, "no such ship");
+    }
+    if (!ship_transferable(world, id) || ship->owner == owner) {
+        return make_error(ErrorCode::Unsupported, "the ship stays its owner's");
+    }
+    if (!owner_ok(world, owner)) {
+        return make_error(ErrorCode::InvalidFormat, refusal_name(UnitRefusal::NoOwner));
+    }
+    sim::World after = world;
+    forget_everywhere(after, sim::Target::Kind::Ship, id);
+    sim::Ship& s = *after.ship(id);
+    s.owner = owner;
+    s.original_job.reset();  // the job a computer gave it
+    return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "ship_owner"));
+}
+
 annokit::core::Result<std::unique_ptr<Operation>> place_unit(const sim::World& world,
                                                              const assets::BuildingTable& buildings,
                                                              const assets::FigureTable& figures, sim::PlayerId owner,
@@ -338,23 +431,37 @@ annokit::core::Result<std::unique_ptr<Operation>> place_unit(const sim::World& w
     return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "unit_place"));
 }
 
-std::size_t game_holds(const sim::World& world, const assets::FigureTable& figures, const sim::Rules& rules,
-                       std::uint16_t figure) {
-    const assets::FigureType* type = figures.get(figure);
-    std::size_t holds = type != nullptr ? type->ship.cargo_slots : 0U;
-    // The map's own value (a package's) wins over the rule's.
-    const auto sets = [figure](const sim::FigureValue& v) {
-        return v.number == figure && v.field == sim::FigureField::Holds;
-    };
+namespace {
+
+/// The value `field` of `figure` in a game started with `rules`: the map's own (a package's), else
+/// the rule's, else `own`, the figure's.
+std::size_t game_value(const sim::World& world, const sim::Rules& rules, std::uint16_t figure, sim::FigureField field,
+                       std::size_t own) {
+    const auto sets = [&](const sim::FigureValue& v) { return v.number == figure && v.field == field; };
     if (std::any_of(world.balance().figures.begin(), world.balance().figures.end(), sets)) {
-        return holds;
+        return own;
     }
     for (const sim::FigureValue& v : sim::rule_figure_values(rules)) {
         if (sets(v)) {
-            holds = v.value;
+            own = v.value;
         }
     }
-    return holds;
+    return own;
+}
+
+}  // namespace
+
+std::size_t game_holds(const sim::World& world, const assets::FigureTable& figures, const sim::Rules& rules,
+                       std::uint16_t figure) {
+    const assets::FigureType* type = figures.get(figure);
+    return game_value(world, rules, figure, sim::FigureField::Holds, type != nullptr ? type->ship.cargo_slots : 0U);
+}
+
+std::size_t game_units_per_hold(const sim::World& world, const assets::FigureTable& figures, const sim::Rules& rules,
+                                std::uint16_t figure) {
+    const assets::FigureType* type = figures.get(figure);
+    return game_value(world, rules, figure, sim::FigureField::UnitsPerHold,
+                      type != nullptr ? type->ship.units_per_hold : 1U);
 }
 
 annokit::core::Result<std::unique_ptr<Operation>> set_ship_cargo(const sim::World& world, std::uint32_t id,
@@ -391,6 +498,21 @@ annokit::core::Result<std::unique_ptr<Operation>> set_ship_cargo(const sim::Worl
         hold.ware = ware;
         hold.amount = amount;
     }
+    return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "ship_cargo"));
+}
+
+annokit::core::Result<std::unique_ptr<Operation>> set_hold_units(const sim::World& world, std::uint32_t id,
+                                                                 std::size_t slot, std::uint32_t units,
+                                                                 std::size_t per_hold) {
+    const sim::Ship* ship = world.ship(id);
+    if (ship == nullptr || slot >= ship->cargo.size() || sim::units_in(ship->cargo[slot]) == 0) {
+        return make_error(ErrorCode::NotFound, "no such ship or no unit in the hold");
+    }
+    if (units != 1 && (units != 2 || per_hold < 2)) {
+        return make_error(ErrorCode::OutOfRange, "a hold of the ship takes " + std::to_string(per_hold) + " units");
+    }
+    sim::World after = world;
+    after.ship(id)->cargo[slot].second = units == 2 ? sim::kHoldCapacity : 0U;
     return std::unique_ptr<Operation>(std::make_unique<WorldEdit>(std::move(after), "ship_cargo"));
 }
 

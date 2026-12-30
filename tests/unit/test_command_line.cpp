@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The command line of open1602 (engine/app/src/command_line.hpp, BT-2).
+// The command line of open1602 (engine/app/menus/src/command_line.hpp, BT-2).
 
+#include <algorithm>
 #include <array>
+#include <filesystem>
 #include <initializer_list>
 #include <string>
 #include <vector>
@@ -130,6 +132,22 @@ TEST_CASE("command line: a new game with its own world, and the player's name") 
     CHECK(error_of({"--new-game", "0", "--island-shapes", "round"}) == "bad value for --island-shapes: round");
 }
 
+TEST_CASE("command line: games over the relay server") {
+    const std::string relay = "example.org:16022/" + std::string(64, 'a');
+    const auto host = parse({"--host-internet", "--relay", relay.c_str()});
+    REQUIRE(static_cast<bool>(host));
+    REQUIRE(host->options.multiplayer.has_value());
+    CHECK(host->options.multiplayer->role == app::ViewerOptions::Multiplayer::Role::Host);
+    CHECK(host->options.multiplayer->internet);
+    CHECK(host->options.relay == relay);
+    const auto join = parse({"--join-code", "abcd-ef0l"});
+    REQUIRE(static_cast<bool>(join));
+    REQUIRE(join->options.multiplayer.has_value());
+    CHECK(join->options.multiplayer->code);
+    CHECK(join->options.multiplayer->address == "ABCDEF01");
+    CHECK(!join->options.menu);
+}
+
 TEST_CASE("command line: the player's name alone is the multiplayer menu's for this run") {
     const auto c = parse({"--name", "Merlin"});
     REQUIRE(static_cast<bool>(c));
@@ -164,6 +182,8 @@ TEST_CASE("command line: wrong values are named, not taken in part") {
     CHECK(error_of({"--frames", "12abc"}) == "bad value for --frames: 12abc");
     CHECK(error_of({"--seed", "1x"}) == "bad value for --seed: 1x");
     CHECK(error_of({"--zoom", "3"}) == "bad value for --zoom: 3");
+    CHECK(error_of({"--join-code", "ABCD"}) == "bad value for --join-code: ABCD");
+    CHECK(error_of({"--relay", "example.org"}) == "bad value for --relay: example.org");
     CHECK(error_of({"--join", "host:0"}) == "bad value for --join: host:0");
     const std::string too_many = std::to_string(sim::kMaxPlayers + 1);
     CHECK(error_of({"--players", too_many.c_str()}) == "bad value for --players: " + too_many);
@@ -240,4 +260,23 @@ TEST_CASE("command line: --editor starts the editor, with the file after it or a
     CHECK(!parse({"--editor", "--scenario", "a.szs"}).ok());
     CHECK(!parse({"--editor", "--no-panel"}).ok());
     CHECK(!parse({"--editor", "--new-game", "1"}).ok());
+}
+
+TEST_CASE("command line: a restart keeps how the program runs, not what it opened") {
+    const std::vector<const char*> argv{"open1602", "--game-dir", "anno",       "--load",  "x.o1602",
+                                        "--size",   "800x600",    "--language", "de",      "--no-sound",
+                                        "--join",   "host",       "--input",    "key 1@2", "--no-intro"};
+    const auto kept = [&](std::string_view without) {
+        return app::arguments_for_restart(static_cast<int>(argv.size()), argv.data(), without);
+    };
+    const auto all = kept({});
+    REQUIRE(all.size() == 8);
+    CHECK(all[0] == "--game-dir");
+    CHECK(std::filesystem::path(all[1]).is_absolute());
+    CHECK(std::filesystem::path(all[1]).filename() == "anno");
+    const std::vector<std::string> rest{"--size", "800x600", "--language", "de", "--no-sound", "--no-intro"};
+    CHECK(std::vector(all.begin() + 2, all.end()) == rest);
+    const auto language = kept("--language");
+    CHECK(language.size() == 6);
+    CHECK(std::ranges::find(language, "--language") == language.end());
 }
