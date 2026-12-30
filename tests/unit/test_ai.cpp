@@ -2860,6 +2860,330 @@ TEST_CASE("ai: the Industrialist makes surplus tools above the reserve and prote
     CHECK(!g.world.productions().back().enabled);
 }
 
+namespace {
+
+/// LongCity as Zurich of the Gigantes game (docs/industrialist/grez.md): 54 plantations and 27
+/// workshops for tobacco, all switched off, and people who smoke little. Running costs 30 and 20 a
+/// minute, idle 15 and 10: all of them started cost 1,080 more.
+struct RestartCity : LongCity {
+    static constexpr std::uint32_t kTon = assets::kStockUnitsPerTon;
+    static constexpr std::uint8_t kLeaves = assets::ware::kTobacco;
+    static constexpr std::uint8_t kGoods = assets::ware::kTobaccoGoods;
+    static constexpr std::uint32_t kPlantation = 20711;
+    static constexpr std::uint32_t kWorkshop = 20712;
+    static constexpr std::uint32_t kFisher = 20713;
+    static constexpr std::uint32_t kForester = 20714;
+    static constexpr std::uint32_t kSmith = 20715;
+    static constexpr std::uint32_t kSmelter = 20716;
+    static constexpr std::uint32_t kMine = 20717;
+    int placed = 0;
+
+    explicit RestartCity(bool shared = false) {
+        std::string extra =
+            "  @Nummer: 13\n  Id: 22103\n  Kind: 35\n  Gfx: 30\n  Size: 2, 3\n  Strandflg: 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 8\n    Maxlager: 30\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20809\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n  EndObj\n"
+            "  @Nummer: 15\n  Id: 20990\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n";
+        for (std::uint32_t i = 0; i < 7; ++i) {
+            extra +=
+                "  @Nummer: " + std::to_string(16 + i) + "\n  Id: " + std::to_string(kPlantation + i) +
+                "\n  Kind: 14\n  Gfx: " + std::to_string(100 + 10 * i) +
+                "\n  Size: 2, 2\n  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Interval: 60\n    Maxlager: 4\n  EndObj\n";
+        }
+        buildings = make_buildings(extra, "    Maxlager: 30\n", "Nahrung: 1.3\n");
+        const auto& m = buildings.materials();
+        const auto type = [&](std::uint32_t id, std::int32_t kind, std::uint8_t ware, std::uint8_t raw,
+                              std::uint32_t running, std::uint32_t idle) {
+            auto* b = buildings.by_id(id);
+            b->prod_kind = kind;
+            b->ware = ware;
+            b->raw_ware = raw;
+            b->produce_amount = b->raw_amount = kTon;
+            b->max_idle_cycles = 5;
+            b->running_cost = running;
+            b->idle_cost = idle;
+        };
+        namespace pk = assets::prod;
+        type(kPlantation, pk::kFarm, kLeaves, assets::ware::kTobaccoField, 30, 15);
+        type(kWorkshop, pk::kWorkshop, kGoods, kLeaves, 20, 10);
+        type(kFisher, pk::kFisher, buildings.food_ware(), assets::ware::kFish, 5, 0);
+        type(kForester, pk::kFarm, m.wood, assets::ware::kTree, 5, 0);
+        type(kSmith, pk::kWorkshop, m.tools, assets::ware::kIron, 25, 10);
+        type(kSmelter, pk::kWorkshop, assets::ware::kIron, assets::ware::kOre, 25, 10);
+        buildings.by_id(kSmelter)->raw2_ware = m.wood;
+        buildings.by_id(kSmelter)->raw2_amount = kTon;
+        type(kMine, pk::kMine, assets::ware::kOre, assets::ware::kOreMountain, 60, 20);
+        assets::ResidentClass smokers;
+        smokers.share = 128;
+        smokers.max_per_house = 2;
+        smokers.needs = {{kGoods, 50}};
+        assets::ResidentClass payers = smokers;
+        payers.needs.clear();
+        payers.tax = 16;  // 3 gold a minute each
+        buildings.set_resident_classes({smokers, payers});
+        if (shared) {  // a second city on the island's lower half
+            for (std::uint32_t y = 55; y < 75; ++y) {
+                for (std::uint32_t x = 0; x <= 36; ++x) {
+                    world.island(0).map.set_city(x, y, 1, kComputer);
+                }
+            }
+            sim::City c = *world.city(0, 0);
+            c.index = 1;
+            world.add_city(c);
+        }
+        for (std::uint8_t i = 0; i < (shared ? 2 : 1); ++i) {
+            auto& c = *world.city(0, i);
+            c.inhabitants = {40, 0};
+            c.satisfaction = {128, 128};
+            c.tax_rate = {128, 128};
+            c.ensure_ware(assets::ware::kBricks);
+            for (const std::uint8_t w :
+                 {buildings.food_ware(), m.tools, m.wood, assets::ware::kIron, assets::ware::kOre, kLeaves, kGoods}) {
+                c.goods[w] = 50 * kTon;
+            }
+        }
+        // The market's costs stand for all the others of the empire.
+        sim::Production market;
+        market.x = 32;
+        market.y = 88;
+        market.enabled = true;
+        world.set_production(market);
+        for (int i = 0; i < 81; ++i) {
+            add(i % 3 == 2 ? kWorkshop : kPlantation, shared && i % 2 == 1);
+        }
+    }
+    void add(std::uint32_t id, bool second = false) {
+        const int x = 2 * (placed % 17);
+        const int y = 2 * (placed / 17) + (second ? 56 : 20);
+        ++placed;
+        REQUIRE(world.island(0).map.place(*buildings.by_id(id), x, y, 0, 0, kComputer, second ? 1 : 0).ok());
+        sim::Production pr;
+        pr.x = static_cast<std::uint16_t>(x);
+        pr.y = static_cast<std::uint16_t>(y);
+        pr.enabled = false;
+        world.set_production(pr);
+    }
+    /// How many producers of record `id` run; of all but the market for 0.
+    std::uint32_t running(std::uint32_t id = 0) const {
+        std::uint32_t n = 0;
+        for (const sim::Production& pr : world.productions()) {
+            const auto* b = buildings.by_sprite(world.islands()[0].map.top(pr.x, pr.y).sprite);
+            n += pr.used && pr.enabled && b != nullptr && b->id != 20809 && (id == 0 || b->id == id) ? 1U : 0U;
+        }
+        return n;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai restarts: gold back out of debt does not start all of an Industrialist's idle producers") {
+    using namespace sim::ai;
+    for (const auto character : {character::kIndustrialist, character::kSettler}) {
+        RestartCity g;
+        g.buildings.by_id(20809)->running_cost = 0;
+        auto& c = *g.world.city(0, 0);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 145 * kTon;
+        auto p = g.player();
+        p.strategy.character = character;
+        const bool industrialist = character == character::kIndustrialist;
+        REQUIRE(SupplyTest::demand(engine, c, RestartCity::kGoods) > 0);
+        REQUIRE(SupplyTest::net_income(engine, p) == -1080);
+        const auto visit = [&](std::int32_t money) {
+            g.world.player(kComputer)->money = money;
+            SupplyTest::production_switches(engine, p, c);
+            return g.running();
+        };
+        // A sale takes the gold past -1,000 and past 0. The store covers the city.
+        CHECK(visit(-3000) == 0);
+        CHECK(visit(-900) == (industrialist ? 0U : 81U));
+        for (int i = 0; i < 6; ++i) {
+            CHECK(visit(i % 2 == 0 ? 600 : -900) == (industrialist ? 0U : 81U));
+        }
+        // Used up, the goods are made again, by no more than the city needs, and no later visit
+        // adds to them or stops them, whichever side of the limits the gold is on.
+        c.goods[RestartCity::kGoods] = c.goods[RestartCity::kLeaves] = 2 * kTon;
+        const auto needed = visit(600);
+        if (industrialist) {
+            CHECK(g.running(RestartCity::kPlantation) > 0);
+            CHECK(g.running(RestartCity::kWorkshop) > 0);
+            CHECK(needed == 6);
+            for (const std::int32_t money : {-900, 600, -3000, -3000, 600, -900}) {
+                CHECK(visit(money) == needed);
+            }
+            CHECK(SupplyTest::net_income(engine, p) == -1080 - 3 * 15 - 3 * 10);
+        }
+        // Gold for hours carries all of them.
+        c.goods[RestartCity::kLeaves] = 50 * kTon;
+        CHECK(visit(1'000'000) == 81);
+    }
+}
+
+TEST_CASE("ai restarts: an Industrialist starts for exports only what steady sales pay for") {
+    using namespace sim::ai;
+    enum class Sales { None, Once, Cheap, Steady };
+    for (const auto sales : {Sales::None, Sales::Once, Sales::Cheap, Sales::Steady}) {
+        RestartCity g;
+        auto& c = *g.world.city(0, 0);
+        c.inhabitants = {0, 0};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 145 * kTon;
+        c.goods[RestartCity::kGoods] = 5 * kTon;
+        auto p = g.player();
+        p.strategy.character = character::kIndustrialist;
+        const auto sell = [&](std::uint32_t tons, std::uint32_t gold) {
+            c.ledger.add(RestartCity::kGoods, sim::GoodsFlow::Sold, tons * kTon);
+            c.ledger.add(RestartCity::kGoods, sim::GoodsFlow::SoldValue, gold);
+        };
+        for (int minute = 0; minute < 60; ++minute) {
+            if (sales == Sales::Once && minute == 58) {
+                sell(52, 6208);
+            } else if (sales == Sales::Cheap || sales == Sales::Steady) {
+                sell(1, sales == Sales::Cheap ? 10 : 100);
+            }
+            c.ledger.close_minute(c.goods);
+        }
+        const auto before = SupplyTest::net_income(engine, p);
+        const auto visit = [&](std::int32_t money) {
+            g.world.player(kComputer)->money = money;
+            SupplyTest::production_switches(engine, p, c);
+            return g.running();
+        };
+        const auto started = visit(600);
+        CHECK((started != 0) == (sales == Sales::Steady));
+        CHECK(before - SupplyTest::net_income(engine, p) <= (sales == Sales::Steady ? 100 : 0));
+        // They earn their keep in debt too.
+        CHECK(visit(-3000) == started);
+        CHECK(visit(600) == started);
+    }
+}
+
+TEST_CASE("ai restarts: an Industrialist out of debt starts what its income carries, over all visits and cities") {
+    using namespace sim::ai;
+    RestartCity g(true);
+    g.buildings.by_id(20809)->running_cost = 0;
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    for (std::uint8_t i = 0; i < 2; ++i) {
+        g.world.city(0, i)->capacity = 145 * kTon;
+    }
+    g.world.city(0, 0)->inhabitants[1] = 427;  // taxes for 1,281
+    auto p = g.player();
+    p.strategy.character = character::kIndustrialist;
+    const auto income = SupplyTest::net_income(engine, p);
+    REQUIRE(income > 100);
+    REQUIRE(income < 300);
+    const auto round = [&](std::int32_t money) {
+        for (std::uint8_t i = 0; i < 2; ++i) {
+            g.world.player(kComputer)->money = money;
+            SupplyTest::production_switches(engine, p, *g.world.city(0, i));
+        }
+        return g.running();
+    };
+    CHECK(round(-900) == 0);  // the surplus pays the debt first
+    const auto started = round(600);
+    CHECK(started > 0);
+    CHECK(SupplyTest::net_income(engine, p) >= 0);
+    CHECK(SupplyTest::net_income(engine, p) < 15);
+    for (int i = 0; i < 5; ++i) {
+        CHECK(round(600) == started);
+    }
+    // Better taxes start more of them.
+    g.world.city(0, 0)->inhabitants[1] += 100;
+    CHECK(round(600) > started);
+    CHECK(SupplyTest::net_income(engine, p) >= 0);
+}
+
+TEST_CASE("ai restarts: food, wood and the tools' whole chain start in debt") {
+    using namespace sim::ai;
+    for (const std::int32_t money : {-3000, -900, 600}) {
+        RestartCity g;
+        for (const auto id : {RestartCity::kFisher, RestartCity::kForester, RestartCity::kSmith, RestartCity::kSmelter,
+                              RestartCity::kMine}) {
+            g.add(id);
+        }
+        auto& c = *g.world.city(0, 0);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        Engine engine(s, state);
+        c.capacity = 145 * kTon;
+        auto p = g.player();
+        p.strategy.character = character::kIndustrialist;
+        g.world.player(kComputer)->money = money;
+        const auto visit = [&] { SupplyTest::production_switches(engine, p, c); };
+        const auto& m = g.buildings.materials();
+        visit();
+        CHECK(g.running() == 0);  // the stores are full
+        for (const std::uint8_t w :
+             {g.buildings.food_ware(), m.wood, m.tools, assets::ware::kIron, assets::ware::kOre}) {
+            c.goods[w] = 0;
+        }
+        visit();
+        CHECK(g.running(RestartCity::kFisher) == 1);
+        CHECK(g.running(RestartCity::kForester) == 1);
+        CHECK(g.running(RestartCity::kMine) == 1);
+        CHECK(g.running(RestartCity::kSmelter) == 0);  // nothing to smelt yet
+        // Each link starts as its raw material arrives.
+        c.goods[assets::ware::kOre] = c.goods[m.wood] = 2 * kTon;
+        visit();
+        CHECK(g.running(RestartCity::kSmelter) == 1);
+        c.goods[assets::ware::kIron] = 2 * kTon;
+        visit();
+        CHECK(g.running(RestartCity::kSmith) == 1);
+        CHECK(g.running() == 5);  // and none of the tobacco
+    }
+}
+
+TEST_CASE("ai restarts: a stopped weaving mill starts in debt once its city has no cloth") {
+    using namespace sim::ai;
+    for (const bool shipped : {false, true}) {
+        for (const std::int32_t money : {-20000, -3000, -900, 600}) {
+            RestartCity g;
+            auto* mill = g.buildings.by_id(RestartCity::kWorkshop);
+            mill->ware = assets::ware::kCloth;
+            mill->raw_ware = assets::ware::kWool;
+            auto classes = g.buildings.resident_classes();
+            classes[0].needs = {{assets::ware::kCloth, 15}};
+            g.buildings.set_resident_classes(std::move(classes));
+            // Off, a mill keeps the statistics of its last good minutes.
+            for (sim::Production& pr : g.world.productions()) {
+                if (!pr.enabled) {
+                    pr.elapsed = 120;
+                    pr.produced = 2 * kTon;
+                }
+            }
+            auto& c = *g.world.city(0, 0);
+            c.ensure_ware(assets::ware::kCloth);
+            c.ensure_ware(assets::ware::kWool);
+            c.goods[assets::ware::kCloth] = 0;
+            c.goods[assets::ware::kWool] = 114 * kTon;
+            // What ships landed before is gone too.
+            for (int minute = 0; minute < 60; ++minute) {
+                c.ledger.add(assets::ware::kCloth, sim::GoodsFlow::ShippedIn, shipped ? kTon : 0);
+                c.ledger.close_minute(c.goods);
+            }
+            sim::Simulation s(g.world, g.buildings, g.figures);
+            State state;
+            Engine engine(s, state);
+            c.capacity = 145 * kTon;
+            auto p = g.player();
+            p.strategy.character = character::kIndustrialist;
+            g.world.player(kComputer)->money = money;
+            for (int visit = 0; visit < 3; ++visit) {
+                SupplyTest::production_switches(engine, p, c);
+                CHECK(g.running(RestartCity::kWorkshop) == 1);
+                CHECK(g.running() == 1);
+            }
+        }
+    }
+}
+
 TEST_CASE("ai: an Industrialist near debt makes the tools and bricks it would else buy") {
     using namespace sim::ai;
     for (const bool brick : {false, true}) {

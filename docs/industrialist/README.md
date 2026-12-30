@@ -9,6 +9,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Decision guide](playbook.md) | The eleven interview rounds condensed into decisions, exceptions and examples |
 | [Behaviour checks](behaviour.md) | Decisions to test against the player's games, controls and implementation evidence |
 | [Grez and Zurich](grez.md) | Why housing stalled at 40 houses while the Industrialist kept expanding tobacco production |
+| [Restarting idle producers](producer-restarts.md) | One sale out of debt restarted everything: now what is needed, then what the income carries. Unit tested, no games run |
 | [Founding and timber](timber-outpost.md) | First island selection, timber deliveries and conversion to crop production |
 | [Diplomacy](diplomatic-behaviour.md) | When it goes to war, makes peace, trades and shares its island, with the tests |
 | [Your own games](human-games.md) | How to play the bench maps in the Industrialist's seat and keep the saves |

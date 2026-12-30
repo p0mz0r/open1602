@@ -1211,6 +1211,11 @@ private:
     [[nodiscard]] bool restores_kontor(const AiPlayer& p) const;
     void sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials);
     void production_switches(AiPlayer& p, City& c);
+    /// By World::productions: which producers of its cities, running or idle, `p` needs now, down each
+    /// chain (production_switches): for what its people use, building material, weapons in war, and
+    /// exports that sell steadily and pay for themselves. Not what the stores still cover. `upkeep`:
+    /// what starting the idle ones among them costs a minute beyond standing idle.
+    [[nodiscard]] std::vector<bool> wanted_producers(const AiPlayer& p, std::int64_t& upkeep) const;
     /// heading_for_debt with the gold and net income of `p`.
     [[nodiscard]] bool heading_for_debt(const AiPlayer& p) const;
     /// Heading for debt: tears down the city's producers of wares none of the computer's cities needs.
