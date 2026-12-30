@@ -53,7 +53,7 @@ std::size_t living_classes(const City& c, std::size_t classes) {
 // Task 5
 
 void Engine::task_develop(AiPlayer& p) {
-    if (now_ms() - p.refresh_ms >= kRefreshMs) {
+    if (now_ms() - p.refresh_ms >= kRefreshMs && refresh_turn(p)) {
         refresh_city(p);
         return;  // the task stays; the next step runs the stage handler
     }
@@ -146,6 +146,37 @@ void Engine::log_disasters(const AiPlayer& p, const City& c) {
         log(p, "city %u/%u: disasters: %u fires, %u plagues (inhabitants %llu, fire brigades %u, doctors %u)", c.island,
             c.index, fires, plagues, static_cast<unsigned long long>(population(c)), brigades, doctors);
     }
+}
+
+bool Engine::refresh_turn(AiPlayer& p) {
+    // Open1602: the cities share one clock (refresh_ms). While nothing changes, their visits take the
+    // same steps each time, and where these fit kRefreshMs one city took every refresh: the others
+    // kept their prices, taxes and producers for minutes (docs/industrialist/refresh-turns.md).
+    CityPlan* here = rivals() && !p.pirates ? current_plan(p) : nullptr;
+    if (here == nullptr) {
+        return true;
+    }
+    // A lost city's plan stays until the next new start, and one given up is never developed.
+    const auto waits = [&](const CityPlan& r) {
+        const City* c = city(r.island, r.city);
+        return !r.refreshed && (r.flags & city_flag::kAbandon) == 0 && c != nullptr && c->owner == p.player;
+    };
+    const auto end_round = [&] {
+        for (CityPlan& r : p.plans) {
+            r.refreshed = false;
+        }
+    };
+    if (here->refreshed) {
+        if (std::ranges::any_of(p.plans, waits)) {
+            return false;
+        }
+        end_round();  // the cities it waited for are gone
+    }
+    here->refreshed = true;
+    if (std::ranges::none_of(p.plans, waits)) {
+        end_round();
+    }
+    return true;
 }
 
 void Engine::refresh_city(AiPlayer& p) {

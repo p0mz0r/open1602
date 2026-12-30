@@ -105,7 +105,10 @@ inline constexpr std::uint32_t kStateWithTimber = kStateWithIndustrialist + 1;
 /// Version 32: the attackers an industrialist has yet to settle with (Strategy::grievances); written
 /// only while it has some.
 inline constexpr std::uint32_t kStateWithGrievances = kStateWithTimber + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithGrievances;
+/// Version 33: the towns an improved computer refreshed in the round under way (CityPlan::refreshed);
+/// written only while a round is under way.
+inline constexpr std::uint32_t kStateWithRefreshRound = kStateWithGrievances + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithRefreshRound;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -333,6 +336,7 @@ struct CityPlan {
     /// its next building (relocate_farm), its tile; -1 none.
     std::int32_t move_x = -1;
     std::int32_t move_y = -1;
+    bool refreshed = false;  ///< Open1602: had its refresh in the round under way (refresh_turn)
 };
 
 /// A straight run of road of the current city (task 7).

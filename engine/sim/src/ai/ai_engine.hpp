@@ -1190,6 +1190,9 @@ private:
     // ---- ai_planner.cpp ----
     void task_develop(AiPlayer& p);
     void refresh_city(AiPlayer& p);
+    /// Whether the current city may take the refresh that is due (improved computers: each city once
+    /// a round), and notes that it did.
+    bool refresh_turn(AiPlayer& p);
     /// Logs the fires and plagues of the city when they change (only the log).
     void log_disasters(const AiPlayer& p, const City& c);
     /// Open1602 (p48): opens the doctor again while a house the plague can break out in lacks one.

@@ -1653,6 +1653,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     // The newest first: an industrialist's game needs its version whatever else it holds (raids).
+    for (const ai::AiPlayer& p : m_state->players) {
+        if (std::ranges::any_of(p.plans, &ai::CityPlan::refreshed)) {
+            return static_cast<std::uint16_t>(ai::kStateWithRefreshRound);
+        }
+    }
     if (std::ranges::any_of(m_state->players, [](const auto& p) { return !p.strategy.grievances.empty(); })) {
         return static_cast<std::uint16_t>(ai::kStateWithGrievances);
     }

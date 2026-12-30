@@ -4,7 +4,7 @@
 
 ## Cause
 
-`production_switches` runs for one city at each refresh (`refresh_city`, its only caller, at most every 5.1 seconds). Below −1,000 gold with a negative income it stops full producers (`lean`), and while the gold runs out it stops what no city needs (`saving`). Both holds depend on the gold and income of that moment:
+`production_switches` runs for one city at each refresh (`refresh_city`, its only caller, at most every 5.1 seconds, the towns [in turn](refresh-turns.md)). Below −1,000 gold with a negative income it stops full producers (`lean`), and while the gold runs out it stops what no city needs (`saving`). Both holds depend on the gold and income of that moment:
 
 - Once a sale lifts the gold past −1,000, `lean` ends, and wares that sold in the last hour or that the next class will want count as needed again.
 - When everything is off, the income without the running costs can reach zero, which ends `saving` as well.

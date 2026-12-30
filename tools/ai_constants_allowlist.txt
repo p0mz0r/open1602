@@ -234,6 +234,7 @@ kTimberMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the ten minutes
 kFirstScoutMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the player's second island by minute 5 (docs/industrialist/human-games.md)
 kStateWithTimber | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 31 (kStateWithIndustrialist + 1)
 kStateWithGrievances | engine/sim/src/ai/ai_state.hpp | derived from: the next state version, one above kStateWithTimber, for Strategy::grievances
+kStateWithRefreshRound | engine/sim/src/ai/ai_state.hpp | derived from: the next state version, one above kStateWithGrievances, for CityPlan::refreshed
 kTimber | engine/sim/src/ai/ai_state.hpp | derived from: a stage number no city stage has, between 0x01 and 0x14
 0x02 | engine/sim/src/ai/ai_state.hpp | derived from: kTimber
 5 | engine/sim/src/ai/ai_tables.hpp | derived from: kTimberForesters and kFirstScoutMinutes

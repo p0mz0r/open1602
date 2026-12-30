@@ -1347,6 +1347,7 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
     CHECK(sim::ai::kStateWithIndustrialist == 30);
     CHECK(sim::ai::kStateWithTimber == 31);
     CHECK(sim::ai::kStateWithGrievances == 32);
+    CHECK(sim::ai::kStateWithRefreshRound == 33);
     CHECK(sim::ai::kMissionTakeover == 15);
     CHECK(sim::ai::kMissionDefend == 16);
     Arena a;
@@ -1404,6 +1405,9 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
     keeps(sim::ai::kStateWithTimber);
     state.players[1].strategy.grievances = {kFirst};
     keeps(sim::ai::kStateWithGrievances);
+    state.players[1].plans.back().refreshed = true;
+    keeps(sim::ai::kStateWithRefreshRound);
+    state.players[1].plans.back().refreshed = false;
     {
         // Written for version 31, the state loads without them.
         const std::vector<std::uint8_t> bytes = written(sim::ai::kStateWithTimber);

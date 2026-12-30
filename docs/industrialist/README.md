@@ -12,6 +12,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Houses during a deficit](deficit-housing.md) | A bounded district of houses for a rich, supplied capital whose taxes fall short. Unit tested, no games run |
 | [Crop capacity](crop-capacity.md) | Plantations and their workshops follow the need and proven sales, and spare ones go in lasting losses. Synthetic tests only, no game played yet |
 | [Restarting idle producers](producer-restarts.md) | One sale out of debt restarted everything: now what is needed, then what the income carries. Unit tested, no games run |
+| [Every town gets its refresh](refresh-turns.md) | One town could take every refresh while the others kept old prices, taxes and producers for minutes. Now each gets one a round. Unit tested and one replay, no paired games |
 | [Founding and timber](timber-outpost.md) | First island selection, timber deliveries and conversion to crop production |
 | [Diplomacy](diplomatic-behaviour.md) | When it goes to war, makes peace, trades and shares its island, with the tests |
 | [Your own games](human-games.md) | How to play the bench maps in the Industrialist's seat and keep the saves |

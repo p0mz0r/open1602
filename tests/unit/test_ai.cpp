@@ -4,10 +4,12 @@
 // computer, keep their state through a savegame and ignore the players that are not theirs.
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -14246,4 +14248,229 @@ TEST_CASE("ai crop capacity: the Industrialist keeps running producers, its last
     CHECK(left(10, true, 0) == std::pair(6U, 3U));    // at work
     CHECK(left(0, false, 170) == std::pair(6U, 3U));  // sold every minute
     CHECK(left(10, false, 0, 100'000) == std::pair(6U, 3U));
+}
+
+namespace {
+
+/// Three towns with nothing to build: two whose visits end at once and one that takes all the calls of
+/// its visit. The refresh interval ends at the same town each time.
+struct QuietTowns {
+    static constexpr std::uint64_t kStep = 50;
+    Game g{false, 1000, false, 26, 160};
+    std::array<std::uint16_t, 3> islands{};
+    sim::Simulation s;
+    sim::ai::State state;
+    std::unique_ptr<sim::ai::Engine> engine;
+
+    explicit QuietTowns(bool classic = false) : s(g.world, g.buildings, g.figures, rules(classic)) {
+        islands = {1, g.add_coast_island(40, 72, 50, 17), g.add_coast_island(100, 72, 50, 17)};
+        auto balance = g.world.balance();
+        balance.computer_orders.clear();
+        for (const auto list : {sim::ComputerList::Colony, sim::ComputerList::ColonyMaterials, sim::ComputerList::Main,
+                                sim::ComputerList::MainRich}) {
+            balance.computer_orders.push_back({list, {}});
+        }
+        g.world.set_balance(balance);
+        state.initialised = true;
+        auto& p = state.players.emplace_back();
+        for (const std::uint16_t at : islands) {
+            g.food_port(at, 45, 0);
+            auto& plan = p.plans.emplace_back();
+            plan.island = at;
+            plan.stage = at == islands[1] ? sim::ai::stage::kMain : sim::ai::stage::kColony;
+        }
+        p.player = kComputer;
+        p.cities = p.surveyed = 3;
+        p.home_valid = true;
+        p.home_island = islands[0];
+        p.strategy.character = sim::ai::character::kIndustrialist;
+        p.strategy.next_ms = std::numeric_limits<std::uint64_t>::max();
+        engine = std::make_unique<sim::ai::Engine>(s, state);
+    }
+    static sim::Rules rules(bool classic) {
+        sim::Rules r;
+        r.bugs.classic_ai = classic;
+        return r;
+    }
+    sim::ai::AiPlayer& p() { return state.players[0]; }
+    sim::ai::CityPlan& plan(std::size_t k) { return p().plans[k]; }
+    std::size_t marked() {
+        return static_cast<std::size_t>(std::ranges::count(p().plans, true, &sim::ai::CityPlan::refreshed));
+    }
+    /// Plays on until a round has begun, one town refreshed; that town's place in `islands`.
+    std::size_t begin_round() {
+        for (int n = 0; n < 2000 && marked() != 1; ++n) {
+            (void)step();
+        }
+        REQUIRE(marked() == 1);
+        return static_cast<std::size_t>(std::ranges::find(p().plans, true, &sim::ai::CityPlan::refreshed) -
+                                        p().plans.begin());
+    }
+    std::vector<std::uint8_t> save(std::uint32_t version) {
+        annokit::core::ByteWriter out;
+        sim::ai::Saver saver(out, version);
+        saver(state);
+        return out.take();
+    }
+    void load(const std::vector<std::uint8_t>& bytes, std::uint32_t version) {
+        annokit::core::ByteReader in(bytes);
+        sim::StateIn reader(in);
+        sim::ai::Loader loader(reader, version);
+        engine.reset();
+        state = {};
+        loader(state);
+        REQUIRE(reader.ok());
+        engine = std::make_unique<sim::ai::Engine>(s, state);
+    }
+    /// One step of the planner; the island whose town it refreshed.
+    std::optional<std::uint16_t> step() {
+        g.world.set_time_ms(g.world.time_ms() + kStep);
+        engine->tick(static_cast<std::uint32_t>(kStep));
+        return p().refresh_ms == g.world.time_ms() ? std::optional{p().island} : std::nullopt;
+    }
+    /// The refreshes of the next `ms`: when and which town.
+    std::vector<std::pair<std::uint64_t, std::uint16_t>> play(std::uint64_t ms) {
+        std::vector<std::pair<std::uint64_t, std::uint16_t>> out;
+        for (std::uint64_t t = 0; t < ms; t += kStep) {
+            if (const auto town = step()) {
+                out.emplace_back(g.world.time_ms(), *town);
+            }
+        }
+        return out;
+    }
+    /// The longest time `island` went without a refresh in the next `ms`.
+    std::uint64_t longest_wait(std::uint16_t island, std::uint64_t ms) {
+        std::uint64_t last = g.world.time_ms();
+        std::uint64_t longest = 0;
+        for (const auto& [at, town] : play(ms)) {
+            if (town == island) {
+                longest = std::max(longest, at - last);
+                last = at;
+            }
+        }
+        return std::max(longest, g.world.time_ms() - last);
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai refresh: every town of an improved computer gets its turn, whatever steps the visits take") {
+    QuietTowns t;
+    std::array<std::size_t, 3> refreshes{};
+    const auto seen = t.play(1'200'000);
+    for (const auto& [at, town] : seen) {
+        ++refreshes[static_cast<std::size_t>(std::ranges::find(t.islands, town) - t.islands.begin())];
+    }
+    CHECK(std::ranges::min(refreshes) + 1 >= std::ranges::max(refreshes));
+    for (const std::uint16_t island : t.islands) {
+        CHECK(t.longest_wait(island, 1'200'000) < 40'000);
+    }
+}
+
+TEST_CASE("ai refresh: the original's computers and a computer's only town keep the plain clock") {
+    QuietTowns original(true);
+    std::size_t due = 0;
+    for (int n = 0; n < 12'000; ++n) {
+        const auto& p = original.p();
+        const bool develops = !p.stack.empty() && p.stack.back() == sim::ai::kDevelop &&
+                              original.g.world.time_ms() + QuietTowns::kStep - p.refresh_ms >= 5100;
+        due += develops ? 1U : 0U;
+        CHECK(original.step().has_value() == develops);  // whichever town is visited then
+        CHECK(original.marked() == 0);
+    }
+    CHECK(due > 100);
+    QuietTowns one;
+    for (const std::uint16_t lost : {one.islands[1], one.islands[2]}) {
+        one.g.world.city(lost, 0)->owner = kHuman;
+    }
+    one.p().cities = 1;
+    std::size_t refreshes = 0;
+    for (int n = 0; n < 12'000; ++n) {
+        const auto town = one.step();
+        refreshes += town ? 1U : 0U;
+        CHECK((!town || *town == one.islands[0]));
+        CHECK(one.marked() == 0);
+    }
+    CHECK(refreshes > 100);
+}
+
+TEST_CASE("ai refresh: a town lost or given up in the middle of a round does not hold the others up") {
+    enum class End : std::uint8_t { Lost, Destroyed, GivenUp, Both };
+    for (const End end : {End::Lost, End::Destroyed, End::GivenUp, End::Both}) {
+        for (const bool waiting : {true, false}) {  // a town that still waits, or the one that had its turn
+            QuietTowns t;
+            const std::size_t first = t.begin_round();
+            const std::size_t gone = waiting ? (first + 1) % 3 : first;
+            const auto drop = [&](std::size_t k, End how) {
+                sim::City& c = *t.g.world.city(t.islands[k], 0);
+                if (how == End::Lost) {
+                    c.owner = kHuman;
+                } else if (how == End::Destroyed) {
+                    t.g.world.remove_city(t.islands[k], 0);
+                } else {
+                    t.plan(k).flags |= sim::ai::city_flag::kAbandon;
+                }
+            };
+            drop(gone, end == End::Both ? End::Lost : end);
+            if (end == End::Both) {
+                drop((gone + 1) % 3, End::GivenUp);
+            }
+            const std::size_t last = (gone + 2) % 3;
+            CHECK(t.longest_wait(t.islands[last], 120'000) < 40'000);
+            if (end != End::Both) {
+                CHECK(t.longest_wait(t.islands[(gone + 1) % 3], 120'000) < 40'000);
+            }
+        }
+    }
+}
+
+TEST_CASE("ai refresh: a new town joins the round, the hourly new start begins one") {
+    QuietTowns founded;
+    founded.p().plans.pop_back();  // not visited yet
+    CHECK(founded.longest_wait(founded.islands[2], 120'000) < 40'000);
+    CHECK(founded.p().plans.size() == 3);
+    QuietTowns t;
+    (void)t.begin_round();
+    t.g.world.set_time_ms(t.g.world.time_ms() + 4'000'000);
+    const std::uint64_t before = t.p().init_ms;
+    for (int n = 0; n < 100 && t.p().init_ms == before; ++n) {
+        (void)t.step();
+    }
+    REQUIRE(t.p().init_ms != before);
+    CHECK(t.marked() == 0);
+    for (const std::uint16_t island : t.islands) {
+        CHECK(t.longest_wait(island, 120'000) < 40'000);
+    }
+}
+
+TEST_CASE("ai refresh: a game saved in the middle of a round goes on as the unsaved one") {
+    using sim::ai::kStateWithRefreshRound;
+    QuietTowns on;
+    QuietTowns back;
+    REQUIRE(on.begin_round() == back.begin_round());
+    const std::vector<std::uint8_t> bytes = on.save(kStateWithRefreshRound);
+    REQUIRE(back.save(kStateWithRefreshRound) == bytes);
+    back.load(bytes, kStateWithRefreshRound);
+    CHECK(back.marked() == 1);
+    CHECK(back.play(600'000) == on.play(600'000));
+    CHECK(back.save(kStateWithRefreshRound) == on.save(kStateWithRefreshRound));
+
+    // The game writes the version only in a round, and an older save begins a new one.
+    const auto version = [&](const std::vector<std::uint8_t>& state, std::uint32_t written) {
+        annokit::core::ByteReader in(state);
+        sim::ComputerPlayers computers(back.s);
+        REQUIRE(computers.load(in, static_cast<std::uint16_t>(written)).ok());
+        const std::uint16_t now = computers.state_version();
+        CHECK((now != written || saved(computers) == state));
+        return now;
+    };
+    CHECK(version(bytes, kStateWithRefreshRound) == kStateWithRefreshRound);
+    (void)back.begin_round();
+    const std::vector<std::uint8_t> older = back.save(sim::ai::kStateWithIndustrialist);
+    CHECK(version(older, sim::ai::kStateWithIndustrialist) == sim::ai::kStateWithIndustrialist);
+    back.load(older, sim::ai::kStateWithIndustrialist);
+    CHECK(back.marked() == 0);
+    for (const std::uint16_t island : back.islands) {
+        CHECK(back.longest_wait(island, 120'000) < 40'000);
+    }
 }
