@@ -932,8 +932,7 @@ bool Engine::explore_next(AiPlayer& p) {
     Target goal;
     for (std::size_t i = 0; i < m_world.islands().size(); ++i) {
         const auto island = static_cast<std::uint16_t>(i);
-        if (!explore_candidate(p, island, crop) ||
-            (timber_trip(p) && !timber_near(p, island))) {
+        if (!explore_candidate(p, island, crop) || (timber_trip(p) && !timber_near(p, island))) {
             continue;
         }
         rim_goal(*ship, island, best, goal);
@@ -957,9 +956,11 @@ bool Engine::rim_goal(const Ship& ship, std::uint16_t island, std::int64_t& best
     const auto h = static_cast<std::int32_t>(isl.map.height());
     bool found = false;
     for (std::int32_t y = y0; y < y0 + h; ++y) {
-        for (std::int32_t x = x0; x < x0 + w; ++x) {
-            if ((x != x0 && x != x0 + w - 1 && y != y0 && y != y0 + h - 1) || !sea.sailable(x, y)) {
-                continue;  // the rim of the rectangle, where the sea comes in
+        // Only the rim of the rectangle, where the sea comes in.
+        const bool whole_row = y == y0 || y == y0 + h - 1;
+        for (std::int32_t x = x0; x < x0 + w; x += whole_row ? 1 : std::max(w - 1, 1)) {
+            if (!sea.sailable(x, y)) {
+                continue;
             }
             const std::int64_t dx = x - static_cast<std::int64_t>(ship.x);
             const std::int64_t dy = y - static_cast<std::int64_t>(ship.y);
@@ -990,7 +991,7 @@ void Engine::task_settle_area(AiPlayer& p) {
     const bool chosen = spend_first_island(p, static_cast<std::uint16_t>(s.island));
     const bool islet = gold_islet(p, static_cast<std::uint16_t>(s.island));
     // A gold islet takes a city with any free block of the scan.
-    if (islet                             ? scan.total > 0
+    if (islet                            ? scan.total > 0
         : ranks_first_site(p) && !chosen ? first_site_room(static_cast<std::uint16_t>(s.island), s.need)
                                          : scan.total >= (chosen ? s.floor : s.need)) {
         push(p, kSettleSite, true);
@@ -1386,8 +1387,11 @@ void Engine::task_settle_site(AiPlayer& p) {
         s.site_y = best.y;
         s.site_rotation = best.rotation;
     }
-    if (!timber) {
-        free_colony_cargo(p, *ship, !p.pirates);  // the outpost lives on what the home city gave it
+    // Open1602: only the goods of its first city are a gift, as nothing else gives a computer its
+    // start; a colony gets what its ship took aboard at home. A timber outpost lives on what the home
+    // city gave it, with gifts too.
+    if (!timber && (gifts() || p.pirates || own_city_count(p.player) == 0)) {
+        free_colony_cargo(p, *ship, !p.pirates);
     }
     ShipOrder order;
     order.player = p.player;
@@ -1497,10 +1501,11 @@ bool Engine::open_sea_ahead(std::uint16_t island, std::int32_t x, std::int32_t y
 const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) const {
     // The water tiles of the island's rectangle a ship reaches from outside it, by tile index:
     // flooded over the sailable tiles from those along the rectangle's edge that border the water
-    // beyond it. Kept while the island's tiles stay the same.
-    const std::uint64_t revision = island_revision(island);
-    if (m_open_sea.island == island && m_open_sea.revision == revision && !m_open_sea.tiles.empty()) {
-        return m_open_sea.tiles;
+    // beyond it. Kept while the water stays the same.
+    OpenSea& kept = m_open_sea[island];
+    const std::uint64_t revision = m_sim.fleet().sea().revision();
+    if (kept.revision == revision) {
+        return kept.tiles;
     }
     const WorldIsland& isl = island_of(island);
     const SeaMap& sea = m_sim.fleet().sea();
@@ -1508,7 +1513,7 @@ const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) c
     const auto h = static_cast<std::int32_t>(isl.map.height());
     const auto ox = static_cast<std::int32_t>(isl.x);
     const auto oy = static_cast<std::int32_t>(isl.y);
-    std::vector<std::uint8_t>& out = m_open_sea.tiles;
+    std::vector<std::uint8_t>& out = kept.tiles;
     out.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
     const auto at = [w](std::int32_t x, std::int32_t y) {
         return static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
@@ -1541,8 +1546,7 @@ const std::vector<std::uint8_t>& Engine::open_sea_joined(std::uint16_t island) c
             }
         }
     }
-    m_open_sea.island = island;
-    m_open_sea.revision = revision;
+    kept.revision = revision;
     return out;
 }
 
@@ -1550,10 +1554,11 @@ const std::vector<std::uint8_t>& Engine::wide_sea_joined(std::uint16_t island) c
     // Open1602 (feedback 22): the water tiles of the island's rectangle a ship reaches from outside
     // it without passing a channel one tile wide, by tile index: flooded over squares of two by two
     // sailable tiles from those that reach beyond the rectangle; a tile of a square reached is
-    // reached. Kept while the island's tiles stay the same.
-    const std::uint64_t revision = island_revision(island);
-    if (m_wide_sea.island == island && m_wide_sea.revision == revision && !m_wide_sea.tiles.empty()) {
-        return m_wide_sea.tiles;
+    // reached. Kept while the water stays the same.
+    OpenSea& kept = m_wide_sea[island];
+    const std::uint64_t revision = m_sim.fleet().sea().revision();
+    if (kept.revision == revision) {
+        return kept.tiles;
     }
     const WorldIsland& isl = island_of(island);
     const SeaMap& sea = m_sim.fleet().sea();
@@ -1592,7 +1597,7 @@ const std::vector<std::uint8_t>& Engine::wide_sea_joined(std::uint16_t island) c
             }
         }
     }
-    std::vector<std::uint8_t>& out = m_wide_sea.tiles;
+    std::vector<std::uint8_t>& out = kept.tiles;
     out.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
     for (std::int32_t y = 0; y < h; ++y) {
         for (std::int32_t x = 0; x < w; ++x) {
@@ -1603,8 +1608,7 @@ const std::vector<std::uint8_t>& Engine::wide_sea_joined(std::uint16_t island) c
             }
         }
     }
-    m_wide_sea.island = island;
-    m_wide_sea.revision = revision;
+    kept.revision = revision;
     return out;
 }
 
@@ -1968,6 +1972,10 @@ void Engine::end_settlement(AiPlayer& p) {
     s.sailing = false;
     s.regions.clear();
     s.island = -1;
+    // Founded or given up, the plan is done with: its gold and its ship are free again.
+    s.plan_crop = 0;
+    s.plan_ms = 0;
+    s.plan_ship = 0;
 }
 
 void Engine::unload_at(City& c, Ship& ship, bool keep_basics, bool destroy) {
@@ -2029,6 +2037,11 @@ bool Engine::fertile_island_free(const AiPlayer& p, std::uint8_t crop) const {
     return false;
 }
 
+const Crop* Engine::crop_of(std::uint8_t field) const {
+    const auto crop = std::ranges::find(m_crops, field, &Crop::field);
+    return crop != m_crops.end() ? &*crop : nullptr;
+}
+
 bool Engine::crop_available(const AiPlayer& p, std::uint8_t crop) const {
     // Some city of any computer player lies on an island that grows the crop fully
     // (ore: a big or small vein; gold: a big one). Shared by all the original's computers; an
@@ -2054,20 +2067,13 @@ bool Engine::crop_blocked(const AiPlayer& p, const City& c, std::uint8_t crop) c
     // no site there after repeated tries (the plan's slot blocked, as home_shortfall reads it) makes
     // little of it: counted as the crop's city, the computer bought the good for hours and never
     // founded the colony that would grow it.
-    static constexpr auto kFarms =
-        std::to_array<std::pair<std::uint8_t, std::uint8_t>>({{ware::kSpiceField, kSlotSpices},
-                                                              {ware::kTobaccoField, kSlotTobacco},
-                                                              {ware::kWineField, kSlotWine},
-                                                              {ware::kCocoaField, kSlotCocoa},
-                                                              {ware::kCottonField, kSlotCotton},
-                                                              {ware::kSugarField, kSlotSugar}});
-    const auto farm = std::ranges::find(kFarms, crop, &std::pair<std::uint8_t, std::uint8_t>::first);
-    if (farm == kFarms.end()) {
+    const Crop* farm = crop_of(crop);
+    if (farm == nullptr) {
         return false;
     }
     const auto plan =
         std::ranges::find_if(p.plans, [&](const CityPlan& r) { return r.island == c.island && r.city == c.index; });
-    return plan != p.plans.end() && plan->slots[farm->second].fail_level >= 2;
+    return plan != p.plans.end() && plan->slots[farm->slot].fail_level >= 2;
 }
 
 std::vector<std::uint8_t> Engine::colony_candidates(AiPlayer& p) {
@@ -2088,14 +2094,7 @@ std::vector<std::uint8_t> Engine::colony_candidates(AiPlayer& p) {
     // out of soonest, alcohol from wine or sugar: settlers without it fell back and the city into
     // debt, while the original went for spices and tobacco first.
     if (const City* home = rivals() ? home_city(p) : nullptr) {
-        struct Need {
-            std::uint8_t good;
-            std::array<std::uint8_t, 2> crops;
-        };
-        std::array<Need, 4> needs{{{ware::kAlcohol, {ware::kWineField, ware::kSugarField}},
-                                   {ware::kTobaccoGoods, {ware::kTobaccoField, 0}},
-                                   {ware::kSpices, {ware::kSpiceField, 0}},
-                                   {ware::kCocoa, {ware::kCocoaField, 0}}}};
+        std::vector<CropGood> needs = m_crop_goods;
         // What the houses will use once they rise counts too (demand_ahead): a colony founded for
         // the next class's tobacco grew sugar instead, and the city's tavern never opened.
         const auto lasts = [&](std::uint8_t w) -> std::uint64_t {
@@ -2105,23 +2104,22 @@ std::vector<std::uint8_t> Engine::colony_candidates(AiPlayer& p) {
             }
             return std::uint64_t{home->stock(w)} * 256 / used;
         };
-        std::ranges::stable_sort(needs, {}, [&](const Need& n) { return lasts(n.good); });
-        for (const Need& n : needs) {
+        std::ranges::stable_sort(needs, {}, [&](const CropGood& n) { return lasts(n.good); });
+        for (const CropGood& n : needs) {
             if (lasts(n.good) == std::numeric_limits<std::uint64_t>::max() ||
-                std::ranges::any_of(n.crops, [&](std::uint8_t crop) { return crop != 0 && crop_available(p, crop); })) {
+                std::ranges::any_of(n.fields, [&](std::uint8_t crop) { return crop_available(p, crop); })) {
                 continue;
             }
-            for (const std::uint8_t crop : n.crops) {
-                if (crop != 0 && crop != skip) {
+            for (const std::uint8_t crop : n.fields) {
+                if (crop != skip) {
                     add(crop);
                 }
             }
         }
     }
-    for (const std::uint8_t crop : {ware::kSpiceField, ware::kTobaccoField, ware::kWineField, ware::kCocoaField,
-                                    ware::kCottonField, ware::kSugarField}) {
-        if (crop != skip && !crop_available(p, crop)) {
-            add(crop);
+    for (const Crop& crop : m_crops) {
+        if (crop.field != skip && !crop_available(p, crop.field)) {
+            add(crop.field);
         }
     }
     struct Pair {
@@ -2159,26 +2157,21 @@ Engine::Chain Engine::colony_chain(const AiPlayer& p, std::uint8_t crop) const {
         const auto d = need_def(slots(), slot, m_world.balance().computer_producers);
         return d ? by_id(d->fixed) : nullptr;
     };
-    switch (crop) {
-        case ware::kSpiceField:
-            return {{{producer(ware::kSpices, crop), fields}}};
-        case ware::kWineField:
-            return {{{producer(ware::kAlcohol, crop), fields}}};
-        case ware::kCocoaField:
-            return {{{producer(ware::kCocoa, crop), fields}}};
-        case ware::kTobaccoField:
-            return {{{producer(ware::kTobacco, crop), fields}, {producer(ware::kTobaccoGoods, ware::kTobacco), 1}}};
-        case ware::kSugarField:
-            return {{{producer(ware::kSugar, crop), fields}, {producer(ware::kAlcohol, ware::kSugar), 1}}};
-        case ware::kCottonField:
-            return {{{producer(ware::kWool, crop), fields}, {producer(ware::kCloth, ware::kWool), 1}}};
-        case ware::kOre:
-            return {{{mine(kSlotIronMine), 1}}};
-        case ware::kGold:
-            return {{{mine(kSlotGoldMine), 1}}};
-        default:
-            return {};
+    if (crop == ware::kOre) {
+        return {{{mine(kSlotIronMine), 1}}};
     }
+    if (crop == ware::kGold) {
+        return {{{mine(kSlotGoldMine), 1}}};
+    }
+    const Crop* c = crop_of(crop);
+    if (c == nullptr) {
+        return {};
+    }
+    Chain chain{{{producer(c->harvest, crop), fields}}};
+    if (c->good != c->harvest) {
+        chain.parts.emplace_back(producer(c->good, c->harvest), 1);
+    }
+    return chain;
 }
 
 std::int64_t Engine::chain_upkeep(const AiPlayer& p, std::uint8_t crop) const {
@@ -2255,30 +2248,9 @@ std::int64_t Engine::colony_rank(const AiPlayer& p, std::uint8_t crop) {
     const Balance& at = m_world.balance();
     const auto& classes = m_buildings.resident_classes();
     const std::uint8_t food = m_buildings.food_ware();
-    std::uint8_t good = 0;  // the inhabitants' good the crop brings
-    switch (crop) {
-        case ware::kWineField:
-        case ware::kSugarField:
-            good = ware::kAlcohol;
-            break;
-        case ware::kTobaccoField:
-            good = ware::kTobaccoGoods;
-            break;
-        case ware::kSpiceField:
-            good = ware::kSpices;
-            break;
-        case ware::kCocoaField:
-            good = ware::kCocoa;
-            break;
-        case ware::kCottonField:
-            good = ware::kCloth;
-            break;
-        case ware::kGold:
-            good = ware::kJewellery;
-            break;
-        default:
-            break;
-    }
+    // The inhabitants' good the crop brings.
+    const Crop* grown = crop_of(crop);
+    const std::uint8_t good = grown != nullptr ? grown->good : crop == ware::kGold ? ware::kJewellery : ware::kNone;
     // The taxes a minute of a full house of class k at the home city's rate.
     const auto house_tax = [&](std::size_t k) -> std::int64_t {
         return class_taxes(*home, k, m_sheet.max_per_house(k));
@@ -2531,7 +2503,7 @@ std::int64_t Engine::colony_deficit(const AiPlayer& p) const {
     // and five of them founded on a margin of 500 a minute took a computer into a debt of 79,000.
     // A young colony (young_colony) is left out: with its Kontor alone it cost little, and each
     // founding made the next one look cheaper.
-    const auto& costs = city_costs();
+    const std::vector<std::int32_t>& costs = flows().costs;
     std::int64_t sum = 0;
     std::int64_t n = 0;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
@@ -2948,11 +2920,13 @@ bool Engine::want_colony(AiPlayer& p, std::uint8_t mode, bool force, bool food) 
         }
         return true;
     }
-    const std::uint8_t plan = p.settle.plan_crop;
     // Open1602: the aggressor's ship loads what it was called for, whichever city's order asks now.
-    return prepare_colony_ship(
-        p, planned && plan != 0 ? (plan == kAnyCrop ? std::uint8_t{0} : plan) : choose_colony_crop(p),
-        !classic() && aggressor(p) ? p.settle.load_food : food);
+    return prepare_colony_ship(p, planned_crop(p), !classic() && aggressor(p) ? p.settle.load_food : food);
+}
+
+std::uint8_t Engine::planned_crop(AiPlayer& p) {
+    const std::uint8_t plan = rivals() && !p.pirates ? p.settle.plan_crop : std::uint8_t{0};
+    return plan == 0 ? choose_colony_crop(p) : plan == kAnyCrop ? std::uint8_t{0} : plan;
 }
 
 bool Engine::colony_loading(AiPlayer& p) {
@@ -3194,11 +3168,7 @@ void Engine::continue_colony_load(AiPlayer& p) {
         }
         s.load_food = false;
     }
-    // The Industrialist's ship loads for its plan, as want_colony has it: with 5 t of tools aboard for a
-    // vineyard it waited ten minutes for the 20 t of the other colony choose_colony_crop took.
-    const bool planned = industrialist(p) && s.plan_crop != 0 && s.plan_crop != kAnyCrop;
-    const std::uint8_t crop = planned ? s.plan_crop : choose_colony_crop(p);
-    if (!load_colony_ship(p, *home, *ship, s.load_food, crop)) {
+    if (!load_colony_ship(p, *home, *ship, s.load_food, planned_crop(p))) {
         const auto& m = m_buildings.materials();
         log(p, "colony ship %u: loading, aboard wood %u tools %u bricks %u food %u, holds %zu", ship->id,
             ship->load(m.wood) / kTon, ship->load(m.tools) / kTon, ship->load(m.bricks) / kTon,
@@ -3223,6 +3193,7 @@ void Engine::task_abandon(AiPlayer& p) {
     // gives up: the city stays (GB-3; the original repeats the pass every step until the re-init).
     std::uint32_t done = 0;
     bool others = false;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> kontors;  // Rules::more_kontors: several
     for (std::uint32_t y = 0; y < map.height() && done < 25; ++y) {
         for (std::uint32_t x = 0; x < map.width() && done < 25; ++x) {
             const Tile t = tile(island, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
@@ -3233,6 +3204,9 @@ void Engine::task_abandon(AiPlayer& p) {
                 continue;
             }
             if (t.prod == prod::kKontor) {
+                if (c->warehouse_x != x || c->warehouse_y != y) {
+                    kontors.emplace_back(x, y);
+                }
                 continue;  // last
             }
             others = true;
@@ -3250,7 +3224,11 @@ void Engine::task_abandon(AiPlayer& p) {
     if (others) {
         return;
     }
-    // Only the Kontor is left: the stock goes on an idle ship lying there, then the Kontor goes.
+    // Only the Kontors are left: the stock goes on an idle ship lying there, then they go, the first
+    // one last. A further one left standing would keep the city, which nobody looks after any more.
+    for (const auto& [x, y] : kontors) {
+        demolish_tile(p, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
+    }
     if (c->warehouse_x && c->warehouse_y) {
         demolish_tile(p, *c->warehouse_x, *c->warehouse_y);
     }

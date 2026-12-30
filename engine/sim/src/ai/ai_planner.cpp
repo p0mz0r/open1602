@@ -1090,11 +1090,11 @@ void Engine::shed_producers(AiPlayer& p, City& c) {
     std::vector<std::pair<std::int32_t, std::int32_t>> shed;
     std::uint32_t selling = 0;  // kept only because their ware sold in the last hour
     std::uint32_t farms = 0;    // farms with fields, which only go off
-    for (const Production& pr : m_world.productions()) {
+    for (const Production& pr : productions_on(c.island)) {
         if (shed.size() >= kShedPerVisit) {
             break;
         }
-        if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);
@@ -1250,9 +1250,8 @@ void Engine::production_switches(AiPlayer& p, City& c) {
     if (rivals()) {
         feeds[m_buildings.food_ware()] = true;
         std::vector<const assets::BuildingType*> types;
-        for (const Production& pr : m_world.productions()) {
-            if (pr.used && pr.island == c.island && map.contains(pr.x, pr.y) && map.top(pr.x, pr.y).city == c.index &&
-                !map.top(pr.x, pr.y).empty()) {
+        for (const Production& pr : productions_on(c.island)) {
+            if (map.contains(pr.x, pr.y) && map.top(pr.x, pr.y).city == c.index && !map.top(pr.x, pr.y).empty()) {
                 if (const assets::BuildingType* b = m_buildings.by_sprite(map.top(pr.x, pr.y).sprite);
                     b != nullptr && b->raw_ware != 0) {
                     types.push_back(b);
@@ -1269,9 +1268,10 @@ void Engine::production_switches(AiPlayer& p, City& c) {
             }
         }
     }
-    for (std::size_t i = 0; i < m_world.productions().size(); ++i) {
-        const Production& pr = m_world.productions()[i];
-        if (!pr.used || pr.island != c.island || !map.contains(pr.x, pr.y)) {
+    for (const std::uint64_t slot : m_world.island_productions(c.island)) {
+        const auto index = static_cast<std::uint32_t>(slot);
+        const Production& pr = m_world.productions()[index];
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);
@@ -1283,7 +1283,6 @@ void Engine::production_switches(AiPlayer& p, City& c) {
             b->prod_kind < prod::kWorkshop || b->prod_kind > prod::kFisher) {
             continue;
         }
-        const auto index = static_cast<std::uint32_t>(i);
         bool enabled = pr.enabled;
         // Open1602: what its cities go short of (critical_short) keeps running in debt; the ships
         // carry the stock to where it is missing.
@@ -1439,9 +1438,21 @@ void Engine::nothing_to_do(AiPlayer& p) {
     }
 }
 
+const Engine::Flows& Engine::flows() const {
+    if (!m_in_tick || !m_flows.valid) {
+        m_flows.costs = running_costs(m_world, m_buildings);
+        m_flows.upkeep.clear();
+        if (m_sim.figures() != nullptr) {
+            m_flows.upkeep = military_upkeep(m_world, *m_sim.figures());
+        }
+        m_flows.valid = true;
+    }
+    return m_flows;
+}
+
 std::int32_t Engine::civil_income(const AiPlayer& p) const {
     // Taxes less the running costs of all own cities, per minute.
-    const auto& costs = city_costs();
+    const std::vector<std::int32_t>& costs = flows().costs;
     std::int32_t sum = 0;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         const City& c = m_world.cities()[i];
@@ -1454,10 +1465,7 @@ std::int32_t Engine::civil_income(const AiPlayer& p) const {
 
 std::int32_t Engine::military_cost(const AiPlayer& p) const {
     // What its army costs a minute; nothing for the original's computers (pays_upkeep).
-    if (m_sim.figures() == nullptr) {
-        return 0;
-    }
-    const std::vector<std::uint32_t> upkeep = military_upkeep(m_world, *m_sim.figures());
+    const std::vector<std::uint32_t>& upkeep = flows().upkeep;
     return p.player < upkeep.size() ? static_cast<std::int32_t>(upkeep[p.player]) : 0;
 }
 
@@ -1505,7 +1513,7 @@ std::int32_t Engine::earned_income(const AiPlayer& p) const {
 
 bool Engine::incomes_ok(const AiPlayer& p, std::int32_t minimum) const {
     // Every inhabited city of the computer earns at least `minimum` per minute.
-    const auto& costs = city_costs();
+    const std::vector<std::int32_t>& costs = flows().costs;
     for (std::size_t i = 0; i < m_world.cities().size(); ++i) {
         const City& c = m_world.cities()[i];
         if (c.owner == p.player && population(c) > 0 && tax_income(c, m_buildings) - costs[i] < minimum) {
@@ -1702,6 +1710,9 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
                 break;
             case StageNeed::Kind::Kontor:
                 found = need_kontor(p, n.n);
+                break;
+            case StageNeed::Kind::Storehouse:
+                found = need_storehouse(p, n.n);
                 break;
             case StageNeed::Kind::Castle:
                 found = need_castle(p);
@@ -2632,6 +2643,24 @@ std::uint64_t Engine::made_rate(const Production& pr, std::uint64_t full) noexce
     return has_window(pr) ? std::uint64_t{pr.produced} * 60 / pr.elapsed : full / 2;
 }
 
+std::uint32_t Engine::good_per_farm(const AiPlayer& p, const City& c, std::uint8_t field) const {
+    const Chain chain = colony_chain(p, field);
+    if (chain.parts.empty() || chain.parts.front().first == nullptr) {
+        return 0;
+    }
+    std::uint64_t made = made_per_minute(c, *chain.parts.front().first);
+    if (chain.parts.size() > 1) {
+        // Tobacco, sugar and cotton: as much as the workshop makes of the harvest.
+        const assets::BuildingType* shop = chain.parts[1].first;
+        const Sheet::Producer* rates = shop != nullptr ? m_sheet.producer(*shop) : nullptr;
+        if (rates == nullptr || rates->raw_use == 0) {
+            return 0;
+        }
+        made = made * rates->output / rates->raw_use;
+    }
+    return static_cast<std::uint32_t>(std::max<std::uint64_t>(made, 1));
+}
+
 std::uint32_t Engine::made_per_minute(const City& c, const assets::BuildingType& b) const {
     // What the producers of `b` in the city made in their statistics windows, on average; for none
     // that has run a minute yet, half the full rate.
@@ -2640,8 +2669,8 @@ std::uint32_t Engine::made_per_minute(const City& c, const assets::BuildingType&
     const IslandMap& map = island_of(c.island).map;
     std::uint64_t sum = 0;
     std::uint32_t n = 0;
-    for (const Production& pr : m_world.productions()) {
-        if (!pr.used || pr.island != c.island || !has_window(pr) || !map.contains(pr.x, pr.y)) {
+    for (const Production& pr : productions_on(c.island)) {
+        if (!has_window(pr) || !map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);
@@ -4122,6 +4151,41 @@ bool Engine::need_kontor(AiPlayer& p, std::uint32_t level) {
     return true;
 }
 
+bool Engine::need_storehouse(AiPlayer& p, std::uint32_t n) {
+    // Open1602: room for a city whose stock of a good nears it: the next step of a storehouse that
+    // stands, else a new one while fewer than n stand. As for a colony's Kontor (colony_kontor), it
+    // keeps kColonyKontorReserve gold: room paid with a town's last gold held its houses back.
+    const City* c = current_city(p);
+    CityPlan* r = current_plan(p);
+    if (c == nullptr || r == nullptr || r->slots[kSlotStorehouse].attempts >= 2 ||
+        std::ranges::none_of(c->goods, [&](std::uint32_t stock) { return full_stock(stock, c->capacity); })) {
+        return false;
+    }
+    const std::vector<Tile> standing = storehouses(*c);
+    const assets::BuildingType* step = nullptr;
+    const assets::BuildingType* first = nullptr;
+    for (const assets::BuildingType& b : m_buildings.types()) {
+        if (b.prod_kind != prod::kHaupt || !unlocked(p, b) || !affordable(p, *c, b) ||
+            std::int64_t{player(p).money} < std::int64_t{b.build_cost.money} + kColonyKontorReserve) {
+            continue;
+        }
+        if (b.upgrade_from == assets::BuildingType::kNoRecord) {
+            first = first == nullptr ? &b : first;
+        } else if (step == nullptr &&
+                   std::ranges::any_of(standing, [&](const Tile& t) { return b.upgrades(*t.type); })) {
+            step = &b;
+        }
+    }
+    const assets::BuildingType* next = step != nullptr ? step : standing.size() < n ? first : nullptr;
+    if (next == nullptr) {
+        return false;  // no waiting for it: the city goes on with its order
+    }
+    if (plan_building(p, kStorehouse, *next, kSlotStorehouse, false)) {
+        reserve(p, *next);
+    }
+    return true;
+}
+
 bool Engine::need_further_kontor(AiPlayer& p) {
     // Open1602 (Rules::more_kontors): the original's computers know one Kontor a city. An improved
     // city with its first market builds a further one, one for each Kontor level past the first,
@@ -4309,17 +4373,9 @@ bool Engine::colony_crop_missing(AiPlayer& p) {
     if (home == nullptr || population(*home, 1) == 0 || population(*home) < kColonySaveFrom) {
         return false;
     }
-    struct Need {
-        std::uint8_t good;
-        std::array<std::uint8_t, 2> crops;
-    };
-    static constexpr std::array<Need, 4> kNeeds{{{ware::kAlcohol, {ware::kWineField, ware::kSugarField}},
-                                                 {ware::kTobaccoGoods, {ware::kTobaccoField, 0}},
-                                                 {ware::kSpices, {ware::kSpiceField, 0}},
-                                                 {ware::kCocoa, {ware::kCocoaField, 0}}}};
-    return std::ranges::any_of(kNeeds, [&](const Need& n) {
+    return std::ranges::any_of(m_crop_goods, [&](const CropGood& n) {
         return demand_ahead(*home, n.good) != 0 &&
-               std::ranges::none_of(n.crops, [&](std::uint8_t crop) { return crop != 0 && crop_available(p, crop); });
+               std::ranges::none_of(n.fields, [&](std::uint8_t crop) { return crop_available(p, crop); });
     });
 }
 
@@ -4995,18 +5051,15 @@ std::vector<Engine::LuxuryCrop> Engine::luxury_crops(const AiPlayer& p) const {
         const assets::BuildingType* b = producer(w, raw);
         return b != nullptr ? b->running_cost : 0;
     };
-    return {{
-        {kSlotSpices, ware::kSpiceField, ware::kSpices, upkeep(ware::kSpices, ware::kSpiceField), true},
-        {kSlotTobacco, ware::kTobaccoField, ware::kTobaccoGoods,
-         upkeep(ware::kTobacco, ware::kTobaccoField) + upkeep(ware::kTobaccoGoods, ware::kTobacco), true},
-        {kSlotWine, ware::kWineField, ware::kAlcohol, upkeep(ware::kAlcohol, ware::kWineField), true},
-        {kSlotCocoa, ware::kCocoaField, ware::kCocoa, upkeep(ware::kCocoa, ware::kCocoaField),
-         p.score >= 3 || m_state.max_score >= 3},
-        {kSlotCotton, ware::kCottonField, ware::kCloth,
-         upkeep(ware::kWool, ware::kCottonField) + upkeep(ware::kCloth, ware::kWool), p.max_stage >= stage::kCitizens},
-        {kSlotSugar, ware::kSugarField, ware::kAlcohol,
-         upkeep(ware::kSugar, ware::kSugarField) + upkeep(ware::kAlcohol, ware::kSugar), true},
-    }};
+    std::vector<LuxuryCrop> out;
+    for (const Crop& c : m_crops) {
+        const bool eligible = c.field == ware::kCocoaField    ? p.score >= 3 || m_state.max_score >= 3
+                              : c.field == ware::kCottonField ? p.max_stage >= stage::kCitizens
+                                                              : true;
+        out.push_back({c.slot, c.field, c.good,
+                       upkeep(c.harvest, c.field) + (c.good != c.harvest ? upkeep(c.good, c.harvest) : 0), eligible});
+    }
+    return out;
 }
 
 void produce_minute(const Sheet& sheet, const assets::BuildingType& b, std::vector<std::uint32_t>& stock) {
@@ -5212,22 +5265,21 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
         }
     }
     bool wine_island = false;
-    using Crop = LuxuryCrop;
-    const std::vector<Crop> crops = luxury_crops(p);
+    const std::vector<LuxuryCrop> crops = luxury_crops(p);
     // Open1602: an improved computer plants first what its people go without (critical_short),
     // then what its home city's people run out of soonest; for a critical good as many fields as
     // make up what its cities lack, beyond the order's number.
-    std::vector<Crop> order = crops;
+    std::vector<LuxuryCrop> order = crops;
     if (rivals()) {
         wine_island = view(p).fertility(c->island, ware::kWineField).value_or(0) == 128;
-        std::ranges::stable_sort(order, {}, [&](const Crop& crop) {
+        std::ranges::stable_sort(order, {}, [&](const LuxuryCrop& crop) {
             if (critical_short(p.player, crop.good) != 0) {
                 return std::uint64_t{0};
             }
             return goods_ahead(p.player, crop.good) != 0 ? 1 : 2 + stock_lasts(*home, crop.good) / 2;
         });
     }
-    for (const Crop& crop : order) {
+    for (const LuxuryCrop& crop : order) {
         if (!crop.eligible) {
             continue;
         }
@@ -5255,7 +5307,7 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
             }
             // Not while another crop for the same good grows fully here (half_crop_planted).
             std::uint32_t other = 0;
-            for (const Crop& o : crops) {
+            for (const LuxuryCrop& o : crops) {
                 if (o.slot != crop.slot && o.good == crop.good && o.eligible && o.upkeep < budget) {
                     other = std::max(other, view(p).fertility(c->island, o.field).value_or(0));
                 }
@@ -5276,8 +5328,7 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
         // What its cities will lack once their houses rise (goods_ahead): the goods are made before.
         const std::uint32_t lacking = rivals() ? goods_ahead(p.player, crop.good) : 0;
         if (lacking != 0) {
-            const assets::BuildingType* b = producer(crop.good, crop.field);
-            const std::uint32_t per = b != nullptr ? std::max<std::uint32_t>(made_per_minute(*c, *b), 1) : 0;
+            const std::uint32_t per = good_per_farm(p, *c, crop.field);
             if (per != 0) {
                 want = std::max(want, std::min(r->slots[crop.slot].count + (lacking + per - 1) / per, n + 2));
             }

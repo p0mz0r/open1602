@@ -514,7 +514,7 @@ void Engine::fill_fields(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int
 
 std::int32_t Engine::clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y, const std::vector<WoodReach>& woods,
                                    std::int32_t& fell, std::int32_t& felled) {
-    // What the key "Plant all farm fields" at the pasture does (pasture_clearing): every tree of
+    // What the key "Plant all farm fields" at the pasture does (pasture_clearing) to trees: every one of
     // its catchment, young ones too, nearest first, demolished as a click of the player's would,
     // so the ground comes back as after any felling. Trees in reach of the city's own woodcutters
     // stay, as fill_fields leaves them, but for the `fell` the pasture lacks.
@@ -522,8 +522,9 @@ std::int32_t Engine::clear_pasture(AiPlayer& p, std::int32_t x, std::int32_t y, 
     const std::vector<TilePos> trees = pasture_clearing(m_world, m_buildings, p.player, p.island, TilePos{x, y});
     std::int32_t cleared = 0;
     for (const TilePos& at : trees) {
-        if (tile(p.island, at.x, at.y).city != p.city) {
-            continue;
+        const Tile tl = tile(p.island, at.x, at.y);
+        if (tl.city != p.city || tl.kind == kind::kRuin) {
+            continue;  // fill_fields lays grass over the ruins
         }
         if (in_wood_reach(woods, at.x, at.y)) {
             if (fell <= 0) {
@@ -1001,6 +1002,9 @@ bool Engine::service_swap(AiPlayer& p, const PublicTask& def) {
         }
         const MapCell& cell = map.top(cand.x, cand.y);
         const assets::BuildingType* type = cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+        if (kept_by_disaster(m_world, m_buildings, p.player, p.island, TilePos{cand.x, cand.y})) {
+            continue;
+        }
         // In the house's place exactly: of the house's size.
         if (type == nullptr || type->size_x != b->size_x || type->size_y != b->size_y) {
             continue;
@@ -1140,6 +1144,47 @@ void Engine::task_kontor_more(AiPlayer& p) {
     // As task_claim_land: given up until land changes (land_freed) or the hourly new start.
     log(p, "no site for a further Kontor");
     r->flags |= city_flag::kNoKontorSite;
+}
+
+void Engine::task_storehouse(AiPlayer& p) {
+    const assets::BuildingType* b = by_id(p.search.building);
+    const City* c = current_city(p);
+    if (b == nullptr || c == nullptr) {
+        pop(p);
+        refund(p);
+        return;
+    }
+    std::optional<BuildItem> item;
+    if (b->upgrade_from != assets::BuildingType::kNoRecord) {
+        const std::vector<Tile> standing = storehouses(*c);
+        const auto old = std::ranges::find_if(standing, [&](const Tile& t) { return b->upgrades(*t.type); });
+        if (old != standing.end()) {
+            item = BuildItem{b->id, old->ox, old->oy, 0, 0};
+        }
+    } else {
+        if (!search_workshop(p, true)) {
+            return;
+        }
+        const Search& s = p.search;
+        if (s.best > 0) {
+            const bool turned = s.best_x1 - s.best_x0 + 1 != static_cast<std::int32_t>(b->size_x);
+            item = BuildItem{b->id, s.best_x0, s.best_y0, static_cast<std::uint8_t>(turned ? 1 : 0), 0};
+        }
+    }
+    pop(p);
+    refund(p);
+    if (item && build(p, {*item}, false) != 0) {
+        log(p, "storehouse %u at %d,%d", b->id, item->x, item->y);
+        if (b->upgrade_from == assets::BuildingType::kNoRecord) {
+            slot_built(p, kSlotStorehouse);
+        }
+        slot_ok(p, kSlotStorehouse);
+        return;
+    }
+    log_no_site(p, b->id);
+    if (slot_fail(p, kSlotStorehouse) == 0 && b->upgrade_from == assets::BuildingType::kNoRecord) {
+        push(p, kRoads, true);
+    }
 }
 
 namespace {
@@ -1330,10 +1375,10 @@ void Engine::task_mine(AiPlayer& p) {
         slot_ok(p, s.slot);
         slot_ok(p, kSlotMarket);
         p.skip_layout = false;
-        // Open1602: the stonemason, next in the order, finds the quarry's new road only among the
-        // segments. By the old ones it saw the town's streets alone, full of houses, and came two
-        // hours later (seed 20).
-        if (industrialist(p) && b->ware == ware::kStone) {
+        // Open1602: the stonemason is next in the order and searches the segments. Those of the
+        // last layout lack the quarry's new road, so it saw the town's streets alone, found no
+        // site there and came much later.
+        if (!classic() && b->ware == ware::kStone) {
             build_segments(p);
         }
     } else {
@@ -1407,10 +1452,7 @@ void Engine::mine_roads(AiPlayer& p, const City& c) {
     if (!rivals()) {
         return;
     }
-    for (const Production& pr : m_world.productions()) {  // ai-view: eigen: the own city's mines and fishers
-        if (!pr.used || pr.island != c.island) {
-            continue;
-        }
+    for (const Production& pr : productions_on(c.island)) {  // ai-view: eigen: the own city's mines and fishers
         const auto at = building_at(m_world, m_buildings, pr.island, TilePos{pr.x, pr.y});
         if (!at || at->city != c.index || at->type == nullptr ||
             (at->type->prod_kind != prod::kMine && at->type->prod_kind != prod::kFisher)) {
@@ -1480,14 +1522,18 @@ void Engine::task_shipyard(AiPlayer& p) {
             return;
         }
         const auto old = building_at(m_world, m_buildings, p.island, TilePos{p.yard_x, p.yard_y});
-        if (old && old->city == p.city && old->type != nullptr && old->type->id == id::kShipyardSmall) {
+        if (old && old->city == p.city && old->type != nullptr && old->type->id == id::kShipyardSmall &&
+            !kept_by_disaster(m_world, m_buildings, p.player, p.island, old->origin)) {
             log(p, "city %u/%u: big yard at %d,%d replaces the small one at %d,%d", r->island, r->city, s.best_x0,
                 s.best_y0, int{p.yard_x}, int{p.yard_y});
             demolish_tile(p, p.yard_x, p.yard_y);
             replaced = true;
         }
     };
-    if (m_sim.rules().refund_share() != 0) {
+    // The small one stays while the big one cannot stand there (the site was found some steps ago).
+    if (m_sim.rules().refund_share() != 0 &&
+        can_place(p, *b, s.best_x0, s.best_y0, static_cast<std::int32_t>(b->size_x),
+                  static_cast<std::int32_t>(b->size_y))) {
         replace_small();
     }
     if (s.best <= 0 || build(p, {BuildItem{b->id, s.best_x0, s.best_y0, 0, 0}}, false) == 0) {
@@ -1531,6 +1577,9 @@ void Engine::task_shipyard_upgrade(AiPlayer& p) {
     }
     const std::int32_t x = p.yard_x;
     const std::int32_t y = p.yard_y;
+    if (kept_by_disaster(m_world, m_buildings, p.player, p.island, TilePos{x, y})) {
+        return;  // asked for again later
+    }
     demolish_tile(p, x, y);
     p.yard_valid = false;
     for (const auto& o : std::array<std::array<std::int32_t, 2>, 4>{{{0, 0}, {-1, 0}, {0, -1}, {-1, -1}}}) {
@@ -2111,6 +2160,9 @@ bool Engine::survey_tile(AiPlayer& p, const City& c, CityPlan& r, std::uint32_t 
             return true;
         case prod::kMarket:
             count(kSlotMarket);
+            return true;
+        case prod::kHaupt:
+            count(kSlotStorehouse);
             return true;
         default:
             break;

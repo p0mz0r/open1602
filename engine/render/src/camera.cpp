@@ -171,6 +171,22 @@ ZoomChoice zoom_for_magnification(double magnification) noexcept {
     return {Zoom::Small, m * 4.0};
 }
 
+MapPicturePlan map_picture_plan(WorldView view) {
+    MapPicturePlan plan{view};
+    plan.view.zoom = Zoom::Medium;
+    world_pixel_size(plan.view, plan.width, plan.height);
+    while (std::int64_t{plan.width} * plan.height > kMaxPicturePixels) {
+        if (plan.view.zoom == Zoom::Medium) {
+            plan.view.zoom = Zoom::Small;
+        } else {
+            plan.shrink *= 2;
+        }
+        plan.width /= 2;
+        plan.height /= 2;
+    }
+    return plan;
+}
+
 bool whole_scale(double scale) noexcept {
     return scale >= 1.0 && std::abs(scale - std::round(scale)) < 1e-6;
 }
@@ -248,6 +264,10 @@ RenderPlan Camera::render_plan(std::int64_t max_pixels, std::int32_t max_side) c
         if (fits || p.scale == 1) {
             break;
         }
+    }
+    if (max_side > 0 && std::max(p.width, p.height) > max_side) {
+        p.direct = true;  // no texture is that large
+        return p;
     }
     p.dst_scale = m_scale / p.scale;
     // Texture pixel t = world pixel * k - origin lands at t * f + dst, which must be

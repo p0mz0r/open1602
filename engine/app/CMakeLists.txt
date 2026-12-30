@@ -4,7 +4,11 @@
 add_executable(open1602
     src/main.cpp
     src/diagnostics.cpp
+    src/editor_files.cpp
+    src/editor_ground.cpp
+    src/editor_islands.cpp
     src/editor_mode.cpp
+    src/editor_model.cpp
     src/editor_goals.cpp
     src/editor_markers.cpp
     src/editor_package.cpp
@@ -18,10 +22,20 @@ add_executable(open1602
     src/multiplayer.cpp
     src/map_viewer.cpp
     src/map_input.cpp
+    src/map_picture.cpp
     src/video_controller.cpp
     src/video_player.cpp
+    src/viewer_drawing.cpp
+    src/viewer_games.cpp
+    src/viewer_graphics.cpp
     src/viewer_installation.cpp
+    src/viewer_menus.cpp
+    src/viewer_mods.cpp
+    src/viewer_pictures.cpp
+    src/viewer_progress.cpp
+    src/viewer_settings.cpp
     src/viewer_updates.cpp
+    src/viewer_weather.cpp
 )
 target_link_libraries(open1602 PRIVATE o1602::sim o1602::render_sdl annokit::platform o1602::audio o1602::ui annokit::video o1602::net o1602::menus o1602::script o1602::editor annokit::update)
 o1602_set_warnings(open1602)

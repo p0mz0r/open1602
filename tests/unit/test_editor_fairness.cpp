@@ -36,6 +36,15 @@ TEST_CASE("editor fairness: uneven land, crops, ore and gold between the starts 
     };
     CHECK(uneven == expected);
 
+    // Crops rolled at the start may fill the gaps of their own area, not those of another.
+    b.random_crops = 1;
+    const std::vector<Unfairness> rolled = {
+        {Unfairness::Kind::Crop, 0, 5},
+        {Unfairness::Kind::Land, 1},
+        {Unfairness::Kind::Gold, 1},
+    };
+    CHECK(editor::unfairness({a, b}) == rolled);
+
     // A start at sea with no island in reach (a fleet) is left out: nothing to compare it with.
     StartArea fleet;
     fleet.player = 2;
@@ -91,4 +100,8 @@ TEST_CASE("editor map picture: a square of the sea's colour a tile, a start mark
     image = editor::map_image(world, buildings, 3);
     const std::size_t middle = (std::size_t{3 * 3 + 1} * 30 + (5 * 3 + 1)) * 4;
     CHECK(image.rgba[middle] == 255);  // the start's white square
+
+    // A large map gets fewer pixels a tile than asked for: 3000 x 3000 at 8 would be 2 GB.
+    const auto large = editor::map_image(sim::World(3000, 3000), buildings, 8);
+    CHECK(large.width == 3000);
 }

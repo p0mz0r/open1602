@@ -105,11 +105,16 @@ int cmd_render_island(const Args& args) {
     options.zoom = static_cast<render::Zoom>(zoom);
     options.view_rotation = static_cast<std::uint8_t>(args.number("--rotation").value_or(0) & 3U);
     options.anim_step = static_cast<std::uint32_t>(args.number("--anim").value_or(0));
-    auto sheet = assets::SpriteSheet::load(*game->resolve(render::terrain_sheet_path(options.zoom)));
+    const auto sheet_path = game->resolve(render::terrain_sheet_path(options.zoom));
+    const auto palette_path = game->resolve(render::kTerrainPalettePath);
+    if (!sheet_path || !palette_path) {
+        return fail(annokit::core::make_error(annokit::core::ErrorCode::NotFound, "stadtfld.bsh or .col not found"));
+    }
+    auto sheet = assets::SpriteSheet::load(*sheet_path);
     if (!sheet) {
         return fail(sheet.error());
     }
-    auto palette = assets::Palette::load(*game->resolve(render::kTerrainPalettePath));
+    auto palette = assets::Palette::load(*palette_path);
     if (!palette) {
         return fail(palette.error());
     }
@@ -291,8 +296,10 @@ int cmd_render_world(const Args& args) {
     // --season 0-3: the terrain in the colours of spring, summer (default), autumn or winter.
     graphics_options.season =
         static_cast<render::Season>(std::min<std::size_t>(args.number("--season").value_or(1), 3));
+    graphics_options.blossoms = args.options.contains("--season");
     graphics_options.dock_sprites = render::dock_sprites(*buildings);
     graphics_options.mouth_sprites = render::mouth_sprites(*buildings);
+    graphics_options.road_pieces = render::road_pieces(*buildings);
     graphics_options.river_sprites = render::river_sprites(*buildings);
     // --season-change P: P percent of the way from the season before.
     const auto season_change = args.number("--season-change");
@@ -302,6 +309,7 @@ int cmd_render_world(const Args& args) {
         graphics_options.nature_sprites = render::nature_sprites(*buildings);
         graphics_options.ground_sprites = render::ground_sprites(*buildings);
         graphics_options.forest_sprites = render::forest_sprites(*buildings);
+        graphics_options.field_sprites = render::field_sprites(*buildings);
         graphics_options.autumn_tones = render::autumn_tree_tones(*buildings);
         graphics_options.road_sprites = render::road_sprites(*buildings);
         graphics_options.wall_sprites = render::wall_sprites(*buildings);
@@ -347,8 +355,11 @@ int cmd_render_world(const Args& args) {
     if (const auto tile = args.pair("--tile", ',')) {
         std::int32_t cx = 0;
         std::int32_t cy = 0;
-        render::world_tile_center(view, static_cast<std::uint32_t>(std::clamp(tile->first, 0, 499)),
-                                  static_cast<std::uint32_t>(std::clamp(tile->second, 0, 349)), cx, cy);
+        const auto on_map = [](std::int32_t at, std::uint32_t side) {
+            return std::min(static_cast<std::uint32_t>(std::max(0, at)), std::max(1U, side) - 1);
+        };
+        render::world_tile_center(view, on_map(tile->first, view.world_width), on_map(tile->second, view.world_height),
+                                  cx, cy);
         viewport.left = cx - viewport.width / 2;
         viewport.top = cy - viewport.height / 2;
     }
@@ -388,8 +399,11 @@ int cmd_render_world(const Args& args) {
     }
     layers.unit_tint = &graphics->unit_tint;
     layers.south = graphics->south;
+    layers.tropics = graphics->tropics;
     layers.docked_mouths = &graphics->docked_mouths;
+    layers.wide_roads = &graphics->wide_roads;
     layers.flowers = &graphics->flowers;
+    layers.tropical_flowers = &graphics->tropical_flowers;
     layers.season_progress = static_cast<float>(season_change.value_or(100)) / 100.0F;
     std::vector<render::DrawCommand> commands;
     render::build_world_draw_list(*world, *buildings, clock, view, viewport, layers, commands);

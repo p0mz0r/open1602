@@ -220,6 +220,42 @@ TEST_CASE("sdl sprite renderer: a checker-only sprite colours part of its shape 
     CHECK(canvas.at(5, 8) == kBackground);
 }
 
+TEST_CASE("sdl sprite renderer: the checkers of a demolition are drawn together") {
+    test::Canvas canvas(256, 64);
+    const auto atlas = test_atlas();
+    render::SdlSpriteRenderer renderer(canvas.renderer());
+    REQUIRE(renderer.upload(atlas).ok());
+    canvas.clear(kBackground);
+    std::vector<render::DrawCommand> gone;
+    for (std::int32_t i = 0; i < 60; ++i) {
+        auto c = sprite(static_cast<std::uint32_t>(i % 2), 4 + (i % 30) * 8, i < 30 ? 8 : 24);
+        c.mode = render::DrawCommand::Mode::CheckerOnly;
+        c.tint = i < 30 ? assets::Rgba{255, 255, 0, 255} : assets::Rgba{0, 255, 0, 255};
+        gone.push_back(c);
+    }
+    CHECK(renderer.draw(gone, 0, 0, 1) == 60);  // the first picture finds out whether it can
+    canvas.clear(kBackground);
+    CHECK(renderer.draw(gone, 0, 0, 1) == 60);
+    CHECK(renderer.batches() == 1);
+    canvas.read();
+    const auto count = [&](int x0, int y0, int w, int h, assets::Rgba colour) {
+        int n = 0;
+        for (int y = y0; y < y0 + h; ++y) {
+            for (int x = x0; x < x0 + w; ++x) {
+                n += test::near(canvas.at(x, y), colour) ? 1 : 0;
+            }
+        }
+        return n;
+    };
+    // SDL's software renderer cannot mask them and tints the sprites instead.
+    if (count(4, 5, 4, 3, assets::Rgba{255, 255, 0, 255}) != 0) {
+        CHECK(count(4, 5, 4, 3, assets::Rgba{255, 255, 0, 255}) == 6);
+        CHECK(count(12, 6, 2, 2, assets::Rgba{255, 255, 0, 255}) == 2);
+        CHECK(count(4, 21, 4, 3, assets::Rgba{0, 255, 0, 255}) == 6);
+    }
+    CHECK(count(4, 21, 4, 3, assets::Rgba{255, 255, 0, 255}) == 0);
+}
+
 TEST_CASE("sdl sprite renderer: an overlay diamond fills the tile in its colour, not its corners") {
     test::Canvas canvas(64, 40);
     const auto atlas = test_atlas();
@@ -315,4 +351,76 @@ TEST_CASE("sdl sprite renderer: after the window's renderer is made again a new 
     renderer = std::make_unique<render::SdlSpriteRenderer>((*window)->sdl_renderer());
     REQUIRE(renderer->upload(atlas).ok());
     CHECK(draws_sprites(*renderer));
+}
+
+TEST_CASE("sdl sprite renderer: seasonal upload and drop_seasonal preserve static pages") {
+    const auto palette = test::make_palette();
+    const auto static_sheet = test::make_sheet({{2, 2}}, 90);
+    const auto season_a = test::make_sheet({{4, 3}}, 50);
+    const auto season_b = test::make_sheet({{4, 3}}, 120);
+    const auto season_c = test::make_sheet({{4, 3}}, 180);
+    const render::SheetSource static_src(static_sheet, palette);
+    const render::SheetSource src_a(season_a, palette);
+    const render::SheetSource src_b(season_b, palette);
+    const render::SheetSource src_c(season_c, palette);
+    const render::SpriteSource* static_ptrs[] = {&static_src};
+
+    const auto run_case = [&](bool indexed) {
+        const auto colours =
+            indexed ? std::span<const assets::Rgba>(palette.colours()) : std::span<const assets::Rgba>();
+        auto base = render::SpriteAtlas::build_static(1, static_ptrs, 64, nullptr, colours);
+        REQUIRE(base.ok());
+        const render::SpriteAtlas layout = base->clone_layout();
+        auto atlas_a = render::SpriteAtlas::build_overlay(std::move(*base), &src_a, {}, nullptr, colours);
+        REQUIRE(atlas_a.ok());
+        auto atlas_b = render::SpriteAtlas::build_overlay(layout, &src_b, {}, nullptr, colours);
+        REQUIRE(atlas_b.ok());
+        auto atlas_c = render::SpriteAtlas::build_overlay(layout, &src_c, {}, nullptr, colours);
+        REQUIRE(atlas_c.ok());
+
+        test::Canvas canvas(32, 32);
+        render::SdlSpriteRenderer renderer(canvas.renderer());
+        REQUIRE(renderer.upload(*atlas_a).ok());
+
+        // Live swap via staging renderer: upload only seasonal pages, keep static sprite intact.
+        render::SdlSpriteRenderer staging(canvas.renderer());
+        bool done = false;
+        while (!done) {
+            REQUIRE(staging.upload_seasonal_step(*atlas_b, renderer, done).ok());
+            atlas_b->drop_pixels(staging.uploaded_pages());
+        }
+        // Before adopt_seasonal(), active renderer still draws season A.
+        canvas.clear(kBackground);
+        CHECK(renderer.draw({sprite(0, 10, 20), sprite(1, 2, 5)}, 0, 0, 1) == 2);
+        canvas.read();
+        CHECK(box(canvas, 10, 17, 14, 20, kRed50));
+        CHECK(box(canvas, 2, 3, 4, 5, kRed90));
+
+        // After adopt_seasonal(), static sprite 1 stays red 90 and seasonal sprite 0 turns red 120.
+        renderer.adopt_seasonal(staging, *atlas_b);
+        canvas.clear(kBackground);
+        CHECK(renderer.draw({sprite(0, 10, 20), sprite(1, 2, 5)}, 0, 0, 1) == 2);
+        canvas.read();
+        CHECK(box(canvas, 10, 17, 14, 20, assets::Rgba{120, 0, 0, 255}));
+        CHECK(box(canvas, 2, 3, 4, 5, kRed90));
+
+        // Park static pages via drop_seasonal(), then upload season C directly onto the renderer.
+        renderer.drop_seasonal(atlas_c->static_page_count(), atlas_c->static_palette_count());
+        CHECK(renderer.page_count() == atlas_c->static_page_count());
+        done = false;
+        while (!done) {
+            REQUIRE(renderer.upload_step(*atlas_c, done).ok());
+            atlas_c->drop_pixels(renderer.uploaded_pages());
+        }
+        canvas.clear(kBackground);
+        CHECK(renderer.draw({sprite(0, 10, 20), sprite(1, 2, 5)}, 0, 0, 1) == 2);
+        canvas.read();
+        CHECK(box(canvas, 10, 17, 14, 20, assets::Rgba{180, 0, 0, 255}));
+        CHECK(box(canvas, 2, 3, 4, 5, kRed90));
+    };
+
+    run_case(false);
+#if SDL_VERSION_ATLEAST(3, 4, 0)
+    run_case(true);
+#endif
 }

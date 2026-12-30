@@ -355,6 +355,11 @@ struct Rules {
     /// nor yard). Off with the original's settings.
     bool computers_buy_ships = true;
 
+    /// Open1602 (issue 1216): improved computers start wars on other computers. Off, they fight only
+    /// humans, pirates and natives, as the original's do, so that a computer a mission asks to help
+    /// is not wiped out by another. The original's computers never do, whatever it says.
+    bool computer_wars = true;
+
     /// How many cities a computer founds: four as in the original, or scaled to the world.
     ComputerCities computer_cities = ComputerCities::Scaled;
 
@@ -377,6 +382,12 @@ struct Rules {
     /// and with the original's settings.
     bool fire_over_at_towers = false;
 
+    /// Open1602 (issue 1203): once its owner has unlocked the fire brigade, a burning building
+    /// cannot be demolished until the fire is over, and once the doctor, a plague-struck one until
+    /// the plague is; in the original pulling it down ends the disaster at once. Holds for the
+    /// computer players too. Off by default and with the original's settings.
+    bool stricken_stay = false;
+
     /// Open1602: the hunter's hut reaches 12 tiles instead of the original's 8
     /// (data/balance/wider_hunting.toml), so that it finds enough deer. On by default; the
     /// original's settings keep the original's reach.
@@ -386,6 +397,11 @@ struct Rules {
     /// other way round (data/balance/large_ship_holds.toml), so that the merchant ship carries
     /// more, as the small one does. On by default; the original's settings keep the original's holds.
     bool large_ship_holds = true;
+
+    /// Open1602 (issue 1210): a warship's hold takes two units of the same type
+    /// (data/balance/warship_troops.toml), a merchant ship's one as in the original. On by default;
+    /// the original's settings keep one.
+    bool warship_troops = true;
 
     /// Open1602: improved computers can be dealt the aggressor (docs/modding/computer-players.md)
     /// besides the trader, the conqueror and the settler. On in every new game of improved computers
@@ -456,12 +472,15 @@ struct Rules {
         r.computer_players = Computers::Game;
         r.revised_bread = false;
         r.computers_buy_ships = false;
+        r.computer_wars = false;
         r.computer_cities = ComputerCities::Original;
         r.more_carts = false;
         r.more_kontors = false;
         r.fire_over_at_towers = false;
+        r.stricken_stay = false;
         r.wider_hunting = false;
         r.large_ship_holds = false;
+        r.warship_troops = false;
         r.aggressors = false;
         r.reveal = Reveal::Original;
         r.map_visibility = MapVisibility::All;

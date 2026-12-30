@@ -335,6 +335,9 @@ Hud::Hud(SDL_Renderer* renderer, const assets::GameDirectory& game, const assets
                           ui::nearest_colour(palette, 120, 115, 110), ui::nearest_colour(palette, 230, 205, 90),
                           ui::nearest_colour(palette, 35, 80, 35)};
         m_templates->set_colours(colours);
+        if (m_build) {
+            m_templates->set_gfx_bauhaus(m_build->gfx_bauhaus());
+        }
         // The window "Warenbilanz" as a parchment: ink on sandstone, the grounds at half strength.
         GoodsStyle goods;
         goods.form.translucent = true;
@@ -651,7 +654,32 @@ SelectionPanel* Hud::selection_panel(std::optional<PanelContext>& context) {
     context->sprite_size = [this](std::int32_t block, std::int32_t gfx) { return m_renderer->sprite_size(block, gfx); };
     context->wrecks = m_wrecks;
     context->plant_key = m_plant_key;
+    context->quick = m_exchange;
     return m_selection_panels->panel_for(m_selection, *context);
+}
+
+bool Hud::open_exchange(const std::optional<SelectionPanel::CityKey>& city) {
+    if (m_mode != kModeInfo || m_menu_active || modal()) {
+        return false;
+    }
+    std::optional<PanelContext> context;
+    SelectionPanel* p = selection_panel(context);
+    m_exchange = p != nullptr && p->open_exchange(m_selection, *context, city);
+    return m_exchange;
+}
+
+void Hud::step_exchange_amount(bool more) {
+    std::optional<PanelContext> context;
+    if (SelectionPanel* p = selection_panel(context); p != nullptr && m_exchange) {
+        p->step_amount(more);
+    }
+}
+
+void Hud::step_exchange_group(bool forward) {
+    std::optional<PanelContext> context;
+    if (SelectionPanel* p = selection_panel(context); p != nullptr && m_exchange) {
+        p->step_group(forward);
+    }
 }
 
 bool Hud::picking() {
@@ -850,6 +878,7 @@ std::optional<Hud::Action> Hud::build_tool_action() {
 void Hud::found_kontor(std::uint32_t ship, std::uint32_t kontor) {
     m_ctrl.set_selected(m_mode, false);
     m_mode = kModeBuild;
+    m_exchange = false;
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
         m_build->close_popup();
@@ -893,6 +922,10 @@ std::optional<Hud::Action> Hud::build_action(const BuildPanel::Action& a) {
             break;
         case BuildPanel::Action::Kind::Templates:
             r = Action{Action::Kind::Templates};
+            break;
+        case BuildPanel::Action::Kind::Template:
+            r = Action{Action::Kind::Template};
+            r->index = a.index;
             break;
         case BuildPanel::Action::Kind::Pipette:
             r = Action{Action::Kind::Pipette};
@@ -969,7 +1002,7 @@ std::optional<Hud::Action> Hud::pick_quick_build() {
 
 std::uint32_t Hud::window_id() const noexcept {
     // From the top down, as mouse() asks them.
-    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup };
+    enum : std::uint32_t { kMap, kKeyboard, kHelp, kEnd, kKeys, kDisplay, kGoods, kRelations, kPopup, kExchange };
     constexpr std::uint32_t kMultiplayer = 0x100;  // + its screen
     constexpr std::uint32_t kMenu = 0x200;         // + its screen
     constexpr std::uint32_t kQuestion = 0x10000;   // + its number
@@ -994,7 +1027,11 @@ std::uint32_t Hud::window_id() const noexcept {
     if (m_menu_active) {
         return m_menu ? kMenu + static_cast<std::uint32_t>(m_menu->screen()) : kMenu;
     }
-    return m_goods_open ? kGoods : m_relations_open ? kRelations : quick_build_popup() ? kPopup : kMap;
+    return m_goods_open          ? kGoods
+           : m_relations_open    ? kRelations
+           : quick_build_popup() ? kPopup
+           : m_exchange          ? kExchange
+                                 : kMap;
 }
 
 std::optional<ui::Rect> Hud::pad_target() const {
@@ -1089,6 +1126,7 @@ std::optional<Hud::Action> Hud::set_mode(std::int32_t mode) {
         m_options->opened();
     }
     m_mode = mode;
+    m_exchange = false;  // the controller leaves the page with it
     m_ctrl.set_selected(m_mode, true);
     if (m_build) {
         m_build->close_popup();
@@ -1199,6 +1237,9 @@ bool Hud::covers(std::int32_t x, std::int32_t y) const noexcept {
 void Hud::set_editing(bool on) {
     const bool changed = m_editing != on;
     m_editing = on;
+    if (changed) {
+        m_minimap_sweep = {};
+    }
     if (changed && m_layout_w > 0) {
         (void)layout(m_layout_w, m_layout_h, m_layout_scale);
     }
@@ -1324,6 +1365,8 @@ constexpr std::int32_t kQuestionButtonW = 320;
 constexpr std::int32_t kQuestionButtonH = 44;
 constexpr std::int32_t kQuestionGap = 8;
 constexpr std::int32_t kQuestionSwatch = 28;
+/// The room of a banner's colour at the left end of a button; a short text leaves as much free at its right end.
+constexpr std::int32_t kQuestionSwatchRoom = kQuestionGap + 2 + kQuestionSwatch;
 constexpr std::int32_t kQuestionMargin = 24;
 constexpr std::int32_t kQuestionTextTop = 23;  ///< the heading's first line
 constexpr std::int32_t kQuestionBodyGap = 9;   ///< between the heading and the text below it
@@ -1366,12 +1409,20 @@ ui::Rect Hud::layout_question() {
     const auto rows = n == 0 ? 1
                              : static_cast<std::int32_t>((n + static_cast<std::size_t>(columns) - 1) /
                                                          static_cast<std::size_t>(columns));
-    const std::int32_t cell = kQuestionSwatch + kQuestionGap + kQuestionButtonW;
-    const std::int32_t row_width = columns * cell + (columns - 1) * 2 * kQuestionGap;
+    const std::int32_t widest = std::min(kQuestionMaxW, static_cast<std::int32_t>(v.w / s));
+    // The buttons get wider for a long text (a player's name) as far as the window can.
+    const std::int32_t gaps = (columns - 1) * 2 * kQuestionGap;
+    std::int32_t option_needs = 0;
+    for (const ChoiceOption& option : m_choices) {
+        option_needs =
+            std::max(option_needs, unwrapped_width(font, option.text) + (option.banner ? 2 * kQuestionSwatchRoom : 0));
+    }
+    const std::int32_t cell = std::max(kQuestionSwatch + kQuestionGap + kQuestionButtonW,
+                                       std::min(option_needs, (widest - 2 * kQuestionMargin - gaps) / columns));
+    const std::int32_t row_width = columns * cell + gaps;
     // A little wider for a long line, never wider than the screen; the buttons always fit.
     const std::int32_t text_needs =
         std::max(unwrapped_width(font, heading), body.empty() ? 0 : unwrapped_width(font, body));
-    const std::int32_t widest = std::min(kQuestionMaxW, static_cast<std::int32_t>(v.w / s));
     const std::int32_t width =
         std::max({kQuestionMinW, row_width + 2 * kQuestionMargin, std::min(text_needs + 2 * kQuestionMargin, widest)});
     const std::int32_t text_w = width - 2 * kQuestionMargin;
@@ -1405,9 +1456,17 @@ ui::Rect Hud::layout_question() {
         const std::int32_t y = top + row * (kQuestionButtonH + kQuestionGap);
         // Enter takes the first option: it is highlighted. The banner's colour is a field at the
         // left end of the button, so that a click on it chooses the option too.
+        const auto& banner = m_choices[i].banner;
         f.button(kQuestionOption + static_cast<ui::Form::Id>(i), ui::Rect{x, y, cell, kQuestionButtonH},
-                 m_choices[i].text, true, i == 0);
-        if (const auto& banner = m_choices[i].banner) {
+                 banner ? std::string{} : m_choices[i].text, true, i == 0);
+        if (banner) {
+            // The text beside the colour, centred on the button unless it needs the right end's room
+            // too; it is cut before it would reach the colour.
+            const std::string& text = m_choices[i].text;
+            const std::int32_t centred = cell - 2 * kQuestionSwatchRoom;
+            const std::int32_t room = unwrapped_width(font, text) <= centred ? centred : cell - kQuestionSwatchRoom;
+            f.label(ui::Rect{x + kQuestionSwatchRoom, y, room, kQuestionButtonH}, text, ui::Align::Centre,
+                    i == 0 ? ui::Form::Tone::Heading : ui::Form::Tone::Normal);
             const std::int32_t colour =
                 *banner < m_banner_palette.size() ? m_banner_palette[*banner] : m_other_banner_palette;
             f.swatch(ui::Rect{x + kQuestionGap + 2, y + 10, kQuestionSwatch, kQuestionButtonH - 20}, colour);
@@ -1432,6 +1491,14 @@ std::optional<std::pair<std::int32_t, std::int32_t>> Hud::pad_first_target() {
     if (quick_build_popup() && !modal() && !keyboard_shown()) {
         if (const auto r = m_build->popup_start()) {
             return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
+        }
+    }
+    if (m_exchange && !modal() && !keyboard_shown()) {
+        std::optional<PanelContext> context;
+        if (SelectionPanel* p = selection_panel(context)) {
+            if (const auto r = p->panel().rect_of(p->exchange_start())) {
+                return std::pair{m_regions.side_panel.x + r->x + r->w / 2, m_regions.side_panel.y + r->y + r->h / 2};
+            }
         }
     }
     return ui::first_pointer_target();
@@ -1531,6 +1598,17 @@ ui::Rect Hud::blueprint_rect() const {
     const ui::Rect& v = m_regions.game_view;
     return {v.x + gap, v.y + gap, static_cast<std::int32_t>(BlueprintWindow::kWidth * s),
             static_cast<std::int32_t>(BlueprintWindow::kHeight * s)};
+}
+
+void Hud::set_templates_model(TemplatesModel model) {
+    m_templates_model = std::move(model);
+    if (m_build) {
+        std::vector<BuildPanel::TemplateIcon> icons;
+        for (const TemplateEntry& e : m_templates_model.entries) {
+            icons.push_back({e.name, e.icon});
+        }
+        m_build->set_templates(icons);
+    }
 }
 
 ui::Rect Hud::templates_rect() const {
@@ -2165,6 +2243,11 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
             if (r.command) {
                 editor_command(*r.command);
             }
+            if (r.season) {
+                EditorRequest season{EditorRequest::Kind::Season};
+                season.index = static_cast<std::size_t>(*r.season);
+                m_editor_requests.push_back(std::move(season));
+            }
             if (taken) {
                 return std::nullopt;
             }
@@ -2189,8 +2272,9 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
     if (m_help) {
         // Over everything: only its tabs are the D-pad's targets.
         ui::begin_pointer_targets(x, y);
+        const ui::Rect box = help_box();
         for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
-            ui::add_pointer_tab(x, y, help_tab(help_box(), p), p == m_help_page);
+            ui::add_pointer_tab(x, y, help_tab(box, p), p == m_help_page);
         }
         // The key overview takes the click: on a tab it turns to that page, outside the window it
         // closes, elsewhere in it nothing happens (a click just beside a tab must not close it).
@@ -2198,7 +2282,6 @@ std::optional<Hud::Action> Hud::mouse(std::int32_t x, std::int32_t y, bool down,
             m_modal_press = ModalPress::Elsewhere;
         } else if (m_modal_press != ModalPress::None) {
             m_modal_press = ModalPress::None;
-            const ui::Rect box = help_box();
             for (std::size_t p = 0; p < kKeyHelpPages; ++p) {
                 if (help_tab(box, p).contains(x, y)) {
                     m_help_page = p;
@@ -2508,16 +2591,12 @@ void Hud::build_minimap(const sim::World& world, const assets::BuildingTable& bu
     m_minimap_sweep = {};
     m_minimap_vision_revision = minimap_vision() != nullptr ? minimap_vision()->revision() : 0;
     m_minimap_sight_revision = minimap_vision() != nullptr ? minimap_vision()->sight_revision() : 0;
-    m_minimap.assign(std::size_t{m_world_w} * m_world_h * 4, 0);
+    m_minimap.reset(m_world_w, m_world_h);
     for (std::uint32_t y = 0; y < m_world_h; ++y) {
         for (std::uint32_t x = 0; x < m_world_w; ++x) {
             const std::array<std::uint8_t, 4> rgb =
                 minimap_colour(world, buildings, banners, world.cell(x, y), m_local, minimap_vision(), x, y);
-            const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-            m_minimap[i] = rgb[0];
-            m_minimap[i + 1] = rgb[1];
-            m_minimap[i + 2] = rgb[2];
-            m_minimap[i + 3] = rgb[3];
+            m_minimap.set(x, y, rgb);
         }
     }
     // The editor's placeholders, islands made when a game starts, in the yellow of the map's.
@@ -2525,12 +2604,8 @@ void Hud::build_minimap(const sim::World& world, const assets::BuildingTable& bu
     for (const auto& [px, py, pw, ph] : m_minimap_plan) {
         for (std::uint32_t y = py; y < std::min(m_world_h, py + ph); ++y) {
             for (std::uint32_t x = px; x < std::min(m_world_w, px + pw); ++x) {
-                const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-                if (m_minimap[i + 3] == 0) {
-                    m_minimap[i] = 240;
-                    m_minimap[i + 1] = 210;
-                    m_minimap[i + 2] = 70;
-                    m_minimap[i + 3] = 255;
+                if (m_minimap.at(x, y)[3] == 0) {
+                    m_minimap.set(x, y, {240, 210, 70, 255});
                 }
             }
         }
@@ -2558,11 +2633,7 @@ bool Hud::refresh_minimap_rows(const sim::World& world, const assets::BuildingTa
         for (std::uint32_t x = 0; x < m_world_w; ++x) {
             const std::array<std::uint8_t, 4> rgb =
                 minimap_colour(world, buildings, banners, world.cell(x, y), m_local, minimap_vision(), x, y);
-            const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-            if (!std::equal(rgb.begin(), rgb.end(), m_minimap.begin() + static_cast<std::ptrdiff_t>(i))) {
-                std::copy(rgb.begin(), rgb.end(), m_minimap.begin() + static_cast<std::ptrdiff_t>(i));
-                changed = true;
-            }
+            changed |= m_minimap.set(x, y, rgb);
         }
     }
     return changed;
@@ -2573,27 +2644,26 @@ bool Hud::refresh_minimap_island(const sim::World& world, const assets::Building
                                  std::uint32_t rows) {
     // Only islands change on the map: the sea between them stays as the full build drew it.
     const sim::WorldIsland& is = world.islands()[island];
-    const std::uint32_t x1 = std::min(m_world_w, is.x + is.map.width());
-    const std::uint32_t y1 = std::min({m_world_h, is.y + is.map.height(), is.y + first_row + rows});
+    const auto* vision = minimap_vision();
     bool changed = false;
-    for (std::uint32_t y = is.y + first_row; y < y1; ++y) {
-        for (std::uint32_t x = is.x; x < x1; ++x) {
-            const sim::World::Cell& c = world.cell(x, y);
-            if (c.island != island) {
-                continue;
-            }
-            const std::array<std::uint8_t, 4> rgb =
-                minimap_colour(world, buildings, banners, c, m_local, minimap_vision(), x, y);
-            const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-            if (m_minimap[i] != rgb[0] || m_minimap[i + 1] != rgb[1] || m_minimap[i + 2] != rgb[2] ||
-                m_minimap[i + 3] != rgb[3]) {
-                m_minimap[i] = rgb[0];
-                m_minimap[i + 1] = rgb[1];
-                m_minimap[i + 2] = rgb[2];
-                m_minimap[i + 3] = rgb[3];
-                changed = true;
+    const auto refresh = [&](std::uint32_t left, std::uint32_t top, std::uint32_t right, std::uint32_t bottom) {
+        for (auto y = is.y + top; y < is.y + bottom && y < m_world_h; ++y) {
+            for (auto x = is.x + left; x < is.x + right && x < m_world_w; ++x) {
+                const sim::World::Cell& c = world.cell(x, y);
+                if (c.island != island) {
+                    continue;
+                }
+                const std::array<std::uint8_t, 4> rgb =
+                    minimap_colour(world, buildings, banners, c, m_local, vision, x, y);
+                changed |= m_minimap.set(x, y, rgb);
             }
         }
+    };
+    if (m_editing || vision != nullptr) {
+        refresh(0, first_row, is.map.width(), std::min(first_row + rows, is.map.height()));
+    } else {
+        const bool hidden = m_local != sim::kNoPlayer && !is.discovered_by(m_local);
+        m_minimap_sweep.changed_blocks(island, is.map, hidden, first_row, rows, refresh);
     }
     return changed;
 }
@@ -2658,50 +2728,7 @@ void Hud::glaze_minimap(const sim::World& world, const sim::Vision& vision) {
 void Hud::shrink_minimap(const sim::World& world, std::int32_t w, std::int32_t h) {
     m_minimap_w = w;
     m_minimap_h = h;
-    const auto pixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
-    m_minimap_small.assign(pixels * 4, 0);
-    // As the original: a tile lands on pixel (x * step) >> shift with the step in fixed point, cut
-    // off; a pixel shows land when more of its island tiles are land than water (the open sea does
-    // not count), in the colour of its last land tile. A world smaller than the parchment spreads
-    // each tile over the pixels up to the next one's. The original's step has 8 bits of fraction;
-    // on a large world that cut-off step shrinks the land towards the top left, away from the
-    // ships, the view frame and the clicks, which use the exact scale (on 4000 tiles by up to 8 %), so
-    // Open1602 keeps 16 bits.
-    constexpr unsigned kShift = 16U;
-    const std::uint64_t step_x = (std::uint64_t{static_cast<std::uint32_t>(w)} << kShift) / m_world_w;
-    const std::uint64_t step_y = (std::uint64_t{static_cast<std::uint32_t>(h)} << kShift) / m_world_h;
-    std::vector<std::int32_t> balance(pixels, 0);  // land tiles minus water tiles
-    std::vector<std::size_t> colour(pixels, 0);    // the land tile that gives the colour
-    for (std::uint32_t y = 0; y < m_world_h; ++y) {
-        const std::uint64_t y0 = (y * step_y) >> kShift;
-        const std::uint64_t y1 = std::max(y0 + 1, ((y + 1) * step_y) >> kShift);
-        for (std::uint32_t x = 0; x < m_world_w; ++x) {
-            const std::size_t i = (std::size_t{y} * m_world_w + x) * 4;
-            const std::uint8_t alpha = m_minimap[i + 3];
-            if (alpha == 0) {
-                continue;  // the open sea
-            }
-            const std::uint64_t x0 = (x * step_x) >> kShift;
-            const std::uint64_t x1 = std::max(x0 + 1, ((x + 1) * step_x) >> kShift);
-            for (std::uint64_t py = y0; py < y1 && py < static_cast<std::uint64_t>(h); ++py) {
-                for (std::uint64_t px = x0; px < x1 && px < static_cast<std::uint64_t>(w); ++px) {
-                    const std::size_t o = static_cast<std::size_t>(py * static_cast<std::uint64_t>(w) + px);
-                    if (alpha == 255) {
-                        ++balance[o];
-                        colour[o] = i;
-                    } else {
-                        --balance[o];
-                    }
-                }
-            }
-        }
-    }
-    for (std::size_t o = 0; o < pixels; ++o) {
-        if (balance[o] > 0) {
-            std::copy_n(m_minimap.begin() + static_cast<std::ptrdiff_t>(colour[o]), 4,
-                        m_minimap_small.begin() + static_cast<std::ptrdiff_t>(o * 4));
-        }
-    }
+    m_minimap.shrink(static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h));
     if (const sim::Vision* vision = minimap_vision(); vision != nullptr) {
         glaze_minimap(world, *vision);
     } else {
@@ -2809,8 +2836,13 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         }
     } else if (m_mode == kModeInfo || m_mode == kModeMilitary) {
         std::optional<PanelContext> context;
-        if (SelectionPanel* p = selection_panel(context)) {
+        SelectionPanel* p = selection_panel(context);
+        if (p != nullptr) {
             p->refresh(m_selection, *context);
+        }
+        // Gone back, sailed off or deselected: the controller has the map again.
+        m_exchange = m_exchange && m_mode == kModeInfo && p != nullptr && p->exchanging();
+        if (p != nullptr) {
             m_renderer->draw(p->panel().draw(m_renderer->fonts(s)), m_regions.side_panel.x, m_regions.side_panel.y, s);
             if (const auto id = p->panel().hovered()) {
                 if (const auto text = p->help(*id, m_selection, *context)) {
@@ -2856,15 +2888,12 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_minimap_rebuild = false;
         m_minimap_upload = true;
         m_minimap_changed = false;
-    } else if (const sim::Vision* vision = minimap_vision();
-               vision != nullptr && vision->revision() != m_minimap_vision_revision) {
-        // The map explored since: the rows of the last update, all of them when one was missed.
-        if (vision->revision() == m_minimap_vision_revision + 1) {
-            for (const auto& [first, last] : vision->changed_spans()) {
-                refresh_minimap_rows(world, buildings, banners, first, std::min(last, m_world_h - 1));
-            }
-        } else {
-            refresh_minimap_rows(world, buildings, banners, 0, m_world_h - 1);
+    } else if (const sim::Vision* vision = minimap_vision(); vision != nullptr &&
+                                                             vision->revision() != m_minimap_vision_revision &&
+                                                             now_ms >= m_minimap_ms + kMinimapMs) {
+        // The map explored since, once for all the updates between two uploads.
+        for (const auto& [first, last] : vision->changed_spans(m_minimap_vision_revision)) {
+            refresh_minimap_rows(world, buildings, banners, first, std::min(last, m_world_h - 1));
         }
         m_minimap_vision_revision = vision->revision();
         m_minimap_changed = true;  // the glaze follows what is seen, even where no colour changed
@@ -2874,6 +2903,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         m_minimap_sight_revision = seen->sight_revision();
         m_minimap_changed = true;
     } else if (m_minimap_islands > 0) {
+        m_minimap_sweep.update_players(world.players());
         m_minimap_changed |=
             m_minimap_sweep.step(world.islands(), MinimapSweep::kTilesPerFrame,
                                  [&](std::size_t island, std::uint32_t first, std::uint32_t rows) {
@@ -2901,7 +2931,7 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
             shrink_minimap(world, at.w, at.h);
             m_minimap_upload = true;
         }
-        m_renderer->image(1, m_minimap_small, at.w, at.h, at, m_minimap_upload);
+        m_renderer->image(1, m_minimap.small(), at.w, at.h, at, m_minimap_upload);
         if (!m_minimap_glaze.empty()) {
             m_renderer->image(3, m_minimap_glaze, at.w, at.h, at, m_minimap_upload);
         }
@@ -3033,7 +3063,8 @@ void Hud::draw(const sim::World& world, const assets::BuildingTable& buildings, 
         const ui::Rect r = goods_rect();
         // A shadow at the lower right, the parchment, then the window's ink.
         draw_parchment(2, r, GoodsWindow::kHeight);
-        m_renderer->draw(m_goods->draw(world, buildings, *m_figure_table, m_local, m_renderer->fonts(m_goods->scale())),
+        m_renderer->draw(m_goods->shown(world, buildings, *m_figure_table, m_local, m_renderer->fonts(m_goods->scale()),
+                                        annokit::platform::ticks_ms()),
                          r.x, r.y, m_goods->scale());
     }
     if (m_relations_open && m_relations) {

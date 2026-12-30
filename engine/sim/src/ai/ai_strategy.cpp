@@ -39,6 +39,9 @@ constexpr std::int32_t kAllianceEndMood = -10;
 constexpr std::uint32_t kMaxAllies = 2;
 constexpr std::uint64_t kHelpMs = 1'800'000;
 constexpr std::uint64_t kOfferPauseMs = 3'600'000;
+// An ally that joins the war within kHelpMs earns trust, another loses it.
+constexpr std::int32_t kHelpedTrust = 20;
+constexpr std::int32_t kIgnoredTrust = -15;
 constexpr std::uint64_t kGoalHoldMs = 600'000;  // a goal holds ten minutes, unless debt or a threat end it
 // Deeper in debt than kRestructureMoney, a city that saves kRestructureSaving a minute or more is
 // given up, a quarter of an hour after the last.
@@ -65,15 +68,6 @@ constexpr std::int32_t kBrokeCash = 2000;
 // Merlin (2026-11-24, feedback 16 K5): what a war party is paid for, in minutes of its upkeep: the
 // three looks of ten minutes a war gets without progress before it ends.
 constexpr std::int64_t kPartyRunwayMinutes = 30;
-/// The crops a colony or a war is for, with the good each brings.
-constexpr auto kCropGoods = std::to_array<std::pair<std::uint8_t, std::uint8_t>>({
-    {ware::kSpiceField, ware::kSpices},
-    {ware::kTobaccoField, ware::kTobaccoGoods},
-    {ware::kWineField, ware::kAlcohol},
-    {ware::kSugarField, ware::kAlcohol},
-    {ware::kCocoaField, ware::kCocoa},
-    {ware::kCottonField, ware::kCloth},
-});
 
 const char* goal_name(std::uint8_t g) {
     switch (g) {
@@ -274,7 +268,10 @@ void Engine::plan_strategy(AiPlayer& p) {
     // Faster on harder levels: a minute on the easiest, ten seconds less per level.
     const std::uint64_t level_ms = std::uint64_t{bal.ai_strategy_level_seconds} * 1000U * difficulty();
     const std::uint64_t every_ms = std::uint64_t{bal.ai_strategy_seconds} * 1000U;
-    st.next_ms = now_ms() + std::max<std::uint64_t>(kMinStrategyMs, every_ms > level_ms ? every_ms - level_ms : 0);
+    const std::uint64_t pause_ms =
+        std::max<std::uint64_t>(kMinStrategyMs, every_ms > level_ms ? every_ms - level_ms : 0);
+    const std::uint64_t last_look_ms = st.next_ms - std::min(st.next_ms, pause_ms);  // the look before this one
+    st.next_ms = now_ms() + pause_ms;
 
     if (player(p).money < 0) {
         // In debt: how each city fares, for the log only.
@@ -363,7 +360,10 @@ void Engine::plan_strategy(AiPlayer& p) {
         st.stances[bi] = s;
         // An angry rival, or one at war with it, that is stronger and near is a threat; a peace
         // can end, but arming against every stronger neighbour at peace would set off a race.
-        threat = threat || ((s == stance::kHostile || rel.peace == Treaty::None) && near && theirs > own);
+        // One that ended its alliance with it lately may be about to attack.
+        threat =
+            threat || ((s == stance::kHostile || rel.peace == Treaty::None || d.bound_by_word(b, p.player, now_ms())) &&
+                       near && theirs > own);
         pressing = pressing || s == stance::kPressure;
     }
 
@@ -405,7 +405,7 @@ void Engine::plan_strategy(AiPlayer& p) {
     // is worth a deficit for a while and a small debt (war_economy).
     const bool broke = short_of_gold(p);
     war_plan(p, broke);
-    alliances(p, st.next_ms - now_ms(), broke);
+    alliances(p, last_look_ms, broke);
     if (broke) {
         restructure(p);
         g = goal::kEconomy;
@@ -489,7 +489,7 @@ void Engine::restructure(AiPlayer& p) {
         }
         return false;
     };
-    const auto& costs = city_costs();
+    const std::vector<std::int32_t>& costs = flows().costs;
     const std::int32_t enough = std::max(kRestructureSaving, deficit / 4);
     CityPlan* worst = nullptr;
     std::int32_t worst_net = 0;
@@ -607,12 +607,16 @@ void Engine::end_war(AiPlayer& p, const char* why) {
     st.war_party_city = 0;
     // Ships on their way against it are called back.
     for (ShipNote& n : p.ships) {
-        if (n.mission < 5 || n.mission > 9) {
+        const bool surprise = n.mission == kMissionStage || n.mission == kMissionSurprise;
+        if ((n.mission < 5 || n.mission > 9) && n.mission != kMissionBreach && !surprise) {
             continue;
         }
-        const City* c = city(static_cast<std::uint16_t>(n.param >> 8), static_cast<std::uint8_t>(n.param & 0xFF));
-        const PlayerId against =
-            n.mission <= 6 ? (c != nullptr ? c->owner : kNoPlayer) : static_cast<PlayerId>(n.param & 0xFF);
+        const bool at_city = n.mission <= 6 || n.mission == kMissionBreach;
+        const City* c = at_city ? param_city(n.param) : nullptr;
+        const PlayerId against = surprise       ? static_cast<PlayerId>(n.param >> 24)
+                                 : !at_city     ? static_cast<PlayerId>(n.param & 0xFF)
+                                 : c != nullptr ? c->owner
+                                                : kNoPlayer;
         if (against == b) {
             if (Ship* s = m_world.ship(n.id)) {
                 mission_end(p, *s, n);
@@ -802,12 +806,15 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
     for (std::size_t bi = 0; bi < st.stances.size(); ++bi) {
         const auto b = static_cast<PlayerId>(bi);
         const Player* pl = m_world.player(b);
-        if (pl == nullptr || (pl->role == PlayerRole::Human && level == 0)) {
+        if (pl == nullptr || (pl->role == PlayerRole::Human && level == 0) || spares(b)) {
             continue;
         }
         const bool answers = motive_only && retaliates(p, b);
         if (st.stances[bi] != stance::kPressure && !answers &&
             !(motive_only && st.stances[bi] == stance::kHostile && rival_near(p, b, nullptr))) {
+            continue;
+        }
+        if (m_world.diplomacy().war_barred(p.player, b, now_ms())) {
             continue;
         }
         if (motive_only && !answers && !willing) {
@@ -850,6 +857,14 @@ void Engine::war_plan(AiPlayer& p, bool broke) {
         return;
     }
     if (!war_carried(p)) {
+        return;
+    }
+    // Open1602 (issue 1210): and only with a city of it that the soldiers and ships there are now
+    // could take. Half of the wars ended without a single attack, their armies raised and disbanded
+    // for nothing. Short of ships alone it orders those first (war_ships_wanted).
+    if (rivals() && !war_target_in_reach(p, best)) {
+        st.war_arming = true;
+        st.war_arming = war_ships_wanted(p) > 0;
         return;
     }
     log(p, "%s player %u (war plan, %u soldiers, strength %u against %u%s%s)",
@@ -936,8 +951,7 @@ std::int32_t Engine::regard(const AiPlayer& p, PlayerId b, bool tribute) const {
 }
 
 bool Engine::good_grown(const AiPlayer& p, std::uint8_t good) const {
-    return std::ranges::any_of(kCropGoods,
-                               [&](const auto& k) { return k.second == good && crop_available(p, k.first); });
+    return std::ranges::any_of(m_crops, [&](const Crop& k) { return k.good == good && crop_available(p, k.field); });
 }
 
 bool Engine::needs_island(const AiPlayer& p, std::uint16_t island) const {
@@ -946,9 +960,23 @@ bool Engine::needs_island(const AiPlayer& p, std::uint16_t island) const {
         crop != 0 && knows_crops(p, island) && view(p).free_deposit(island, crop)) {
         return true;
     }
-    return knows_crops(p, island) && std::ranges::any_of(kCropGoods, [&](const auto& k) {
-               return view(p).grows(island, k.first) && goods_short(p.player, k.second) != 0 &&
-                      !good_grown(p, k.second);
+    return knows_crops(p, island) && std::ranges::any_of(m_crops, [&](const Crop& k) {
+               return view(p).grows(island, k.field) && goods_short(p.player, k.good) != 0 && !good_grown(p, k.good);
+           });
+}
+
+bool Engine::war_target_in_reach(AiPlayer& p, PlayerId b) {
+    // The Industrialist's war for the land beside its capital (war_motive) needs no ship: the soldiers
+    // on that island walk to the city.
+    if (industrialist(p) && std::ranges::any_of(m_world.cities(), [&](const City& c) {  // ai-view: gesehen: city_known
+            return c.owner == b && city_known(p, c) && soldiers_on_island(p.player, c.island) != 0;
+        })) {
+        return true;
+    }
+    return !landing_ships(p).empty() &&
+           std::ranges::any_of(m_world.cities(), [&](const City& c) {  // ai-view: gesehen: city_known
+               std::size_t convoy = 0;
+               return c.owner == b && city_known(p, c) && attack_ok(p, c, convoy);
            });
 }
 
@@ -969,7 +997,9 @@ bool Engine::holds_wanted_crop(const AiPlayer& p, PlayerId b) const {
             return c.owner == p.player && demand(c, good) != 0 && c.stock(good) == 0;
         });
     };
-    for (const auto& [field, good] : kCropGoods) {
+    for (const Crop& k : m_crops) {
+        const std::uint8_t field = k.field;
+        const std::uint8_t good = k.good;
         if (!crop_war_motive(crop_lacking(goods_short(p.player, good) != 0, good_grown(p, good), dry(good)),
                              room && colony_affordable(p, field), fertile_island_free(p, field))) {
             continue;
@@ -1152,17 +1182,22 @@ std::uint64_t Engine::war_rest_ms(const AiPlayer& p) const {
     return aggressor(p) ? kAggressorRestMinutes[std::min<std::uint8_t>(difficulty(), 3)] * 60'000 : kWarRestMs;
 }
 
+bool Engine::spares(PlayerId b) const {
+    const Player* pl = m_world.player(b);  // ai-view: Regel: public role
+    return !m_sim.rules().computer_wars && pl != nullptr && pl->role == PlayerRole::Computer;
+}
+
 bool Engine::surprise_target(const AiPlayer& p, PlayerId b) const {
     const Player* pl = m_world.player(b);  // ai-view: Regel: public role, status and faction
     const Diplomacy& d = m_world.diplomacy();
-    return b != p.player && pl != nullptr && pl->status == PlayerStatus::Playing &&
+    return b != p.player && pl != nullptr && pl->status == PlayerStatus::Playing && !spares(b) &&
            // At peace or already at war (one that declared, or ignores its peace offer): the same
            // rules for either role. On the easiest level a human at peace is spared.
            (pl->role == PlayerRole::Computer ||
             (pl->role == PlayerRole::Human &&
              (difficulty() != 0 || d.relation(p.player, b).peace != Treaty::Signed))) &&
-           m_world.behaviour(*pl) == FactionBehaviour::Settlers && !d.allied(p.player, b) && !appeased_by(p, b) &&
-           d.mood(m_world, p.player, b, 0, now_ms(), false) < kAggressorWarMood;
+           m_world.behaviour(*pl) == FactionBehaviour::Settlers && !d.war_barred(p.player, b, now_ms()) &&
+           !appeased_by(p, b) && d.mood(m_world, p.player, b, 0, now_ms(), false) < kAggressorWarMood;
 }
 
 bool Engine::aggressor_solvent(const AiPlayer& p) const {
@@ -1281,7 +1316,7 @@ void Engine::stage_attack(AiPlayer& p) {
     const auto ready = expedition_size(p, *home, false);
     Ship* ship = raid_transport(p, ready);
     const auto available = ready + (ship ? soldiers_aboard(*ship) : 0U);
-    const auto party = ship ? std::min(available, free_holds(*ship) + soldiers_aboard(*ship)) : 0U;
+    const auto party = ship ? std::min(available, free_berths(*ship) + soldiers_aboard(*ship)) : 0U;
     if (logging()) {
         log(p, "surprise transport %u aboard %u", ship ? ship->id : 0U, available - ready);
     }
@@ -1424,7 +1459,7 @@ std::string Engine::event_text(PlayerId a, PlayerId b) const {
     return out.empty() ? "none" : out;
 }
 
-void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
+void Engine::alliances(AiPlayer& p, std::uint64_t last_look_ms, bool broke) {
     // Alliances with a partner it likes well, two at most; one ends when the mood falls. Attacked,
     // it asks its allies for help; an ally joins a war declared on its partner unless it fights
     // one already, is short of gold or is allied with the enemy too.
@@ -1446,9 +1481,16 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                (pl->role == PlayerRole::Human || pl->role == PlayerRole::Computer) &&
                m_world.behaviour(*pl) == FactionBehaviour::Settlers;
     };
-    // Whether x declared war on a within `within` and the war goes on.
-    const auto declared_on = [&](PlayerId a, PlayerId x, std::uint64_t within) {
-        return war_declared_on(a, x, now >= within ? now - within + 1 : 0);
+    // Whether x declared war on it since its last look and the war goes on. In the very step of that
+    // look it saw what the computers before it had declared, not what came after it.
+    const auto declared_since = [&](PlayerId x) {
+        const Player* pl = m_world.player(x);  // ai-view: Regel: public role
+        const bool before = pl != nullptr && pl->role == PlayerRole::Computer && x < p.player;
+        return d.relation(p.player, x).peace == Treaty::None &&
+               std::ranges::any_of(d.events(p.player), [&](const DiplomacyEvent& e) {
+                   return e.type == DiplomacyEventType::WarDeclared && e.partner == x && e.time_ms <= now &&
+                          (e.time_ms > last_look_ms || (e.time_ms == last_look_ms && !before));
+               });
     };
     // Open1602 (P1.8): whether ally a asked it for help against x within kHelpMs; it knows of its
     // ally's war only from that message, not from the ally's own list of events, nor whether that
@@ -1458,6 +1500,23 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
         return std::ranges::any_of(st.help_asks,
                                    [&](const auto& h) { return h.first == std::uint32_t{a} * kHelpKey + x; });
     };
+    // Its own asks: not to be held against an ally that cannot declare that war, or once peace is offered.
+    std::erase_if(st.asks_made, [&](const auto& ask) {
+        const auto ally = static_cast<PlayerId>(ask.first / kHelpKey);
+        const auto enemy = static_cast<PlayerId>(ask.first % kHelpKey);
+        // The ally's answer: whether it is at war with that player, or bound to it by a treaty.
+        const bool helped = view(p).ally_fights(ally, enemy);
+        if (!d.allied(p.player, ally) || view(p).ally_bound(ally, enemy) ||
+            (!helped && d.relation(p.player, enemy).peace != Treaty::None)) {
+            return true;
+        }
+        if (!helped && now < ask.second + kHelpMs) {
+            return false;
+        }
+        log(p, "its ally %u %s against player %u", ally, helped ? "helps" : "does not help", enemy);
+        m_world.diplomacy().change_trust(p.player, ally, helped ? kHelpedTrust : kIgnoredTrust);
+        return true;
+    });
     std::erase_if(st.offers_withdrawn, [&](const auto& w) { return w.second + kOfferPauseMs <= now; });
     const auto withdrawn = [&](PlayerId b) {
         return std::ranges::any_of(st.offers_withdrawn, [&](const auto& w) { return w.first == b; });
@@ -1493,7 +1552,7 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
         const std::int32_t unpaid = regard(p, b, false);
         switch (rel.alliance) {
             case Treaty::Signed:
-                if (mood < kAllianceEndMood || st.war_target == b) {
+                if (mood < kAllianceEndMood || st.war_target == b || rel.trust < wanted / 2) {
                     log(p, "ends the alliance with player %u (mood %d, damage %u, tribute %u, events %s)", b, mood,
                         rel.damage, rel.tribute, event_text(p.player, b).c_str());
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::None, kNoPlayer);
@@ -1501,16 +1560,20 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 }
                 break;
             case Treaty::Offered:
-                if (mood < kAllianceEndMood || st.war_target == b) {
+                // As an alliance ends, and at once when the other breaks its word.
+                if (mood < kAllianceEndMood || st.war_target == b || rel.trust < wanted / 2 || d.word_broken(b, now)) {
                     log(p, "withdraws its alliance offer to player %u (mood %d)", b, mood);
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::None, kNoPlayer);
                     st.offers_withdrawn.emplace_back(b, now);
                 }
                 break;
             case Treaty::Received:
-                if (std::ranges::any_of(st.help_asks, [&](const auto& h) {
-                        return h.first % kHelpKey == b && d.allied(p.player, static_cast<PlayerId>(h.first / kHelpKey));
-                    })) {
+                if (d.word_broken(b, now)) {
+                    refuse(b, AllianceRefusal::Word);
+                } else if (std::ranges::any_of(st.help_asks, [&](const auto& h) {
+                               return h.first % kHelpKey == b &&
+                                      d.allied(p.player, static_cast<PlayerId>(h.first / kHelpKey));
+                           })) {
                     refuse(b, AllianceRefusal::Enemy);
                 } else if (allies >= kMaxAllies) {
                     refuse(b, AllianceRefusal::Allies);
@@ -1527,7 +1590,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 break;
             case Treaty::None:
                 if (allies < kMaxAllies && stance_of(p, b) == stance::kPartner && unpaid >= kAllianceMood &&
-                    rel.trust >= wanted && rel.peace == Treaty::Signed && st.war_target != b && !withdrawn(b)) {
+                    rel.trust >= wanted && !d.word_broken(b, now) && rel.peace == Treaty::Signed &&
+                    st.war_target != b && !withdrawn(b)) {
                     log(p, "offers an alliance to player %u (mood %d)", b, unpaid);
                     order(b, DiplomacyOrder::Kind::Alliance, Treaty::Offered, kNoPlayer);
                 }
@@ -1545,9 +1609,10 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                 continue;
             }
             // Attacked since its last look: it asks each ally once.
-            if (declared_on(p.player, x, every_ms)) {
+            if (declared_since(x)) {
                 log(p, "asks its ally %u for help against player %u", a, x);
                 order(a, DiplomacyOrder::Kind::AskHelp, Treaty::None, x);
+                st.asks_made.emplace_back(std::uint32_t{a} * kHelpKey + x, now);
             }
             // Its ally was attacked within the last half hour: it joins that war, unless it rests
             // after a war of its own (as before a war plan).
@@ -1564,8 +1629,8 @@ void Engine::alliances(AiPlayer& p, std::uint64_t every_ms, bool broke) {
                     continue;
                 }
             }
-            if (st.war_target == kNoPlayer && !broke && !resting && !d.allied(p.player, x) && !appeased_by(p, x) &&
-                d.relation(p.player, x).peace != Treaty::None && asked(a, x) && war_supplied(p)) {
+            if (st.war_target == kNoPlayer && !broke && !resting && !spares(x) && !d.war_barred(p.player, x, now) &&
+                !appeased_by(p, x) && d.relation(p.player, x).peace != Treaty::None && asked(a, x) && war_supplied(p)) {
                 log(p, "joins its ally %u in the war on player %u", a, x);
                 start_war(p, x);
             }

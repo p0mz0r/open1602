@@ -3,10 +3,10 @@
 Fresh Improved games deal Trader (1), Conqueror (2), Settler (3), Aggressor (4) and
 Industrialist (5). Classic deals none. `Rules::started()` selects the pool in the game
 and in `bench`. A scenario start clears the earlier rules. The multiplayer host sends
-the game before play and clients take its rules. Protocol 43 excludes peers that
-would skip ID 5. [RULE key 66](../formats/o1602-save.md) is independent of 64.
+the game before play and clients take its rules. Protocol 45 excludes peers that
+would skip ID 5. [RULE key 69](../formats/o1602-save.md) is independent of 64.
 Absent keys stay off on reload, even before anyone draws. Only an assigned ID 5
-requires AI state 27.
+requires AI state 30.
 
 ## Matched draws
 

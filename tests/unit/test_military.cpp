@@ -137,7 +137,7 @@ struct Field {
     std::vector<sim::MilitaryEvent> events;
     std::vector<sim::ConstructionEvent> construction;
 
-    explicit Field(bool tree = false, bool village = false, bool wall = false)
+    explicit Field(bool tree = false, bool village = false, bool wall = false, std::int32_t width = 30)
         : buildings(make_buildings(tree, village, wall)) {
         std::vector<sim::Player> players(3);
         players[0].role = sim::PlayerRole::Human;
@@ -145,9 +145,9 @@ struct Field {
         players[1].role = sim::PlayerRole::Computer;
         sim::make_neutral(players[2], sim::faction::kNatives);
         world.set_players(players);
-        sim::IslandMap map(30, 20);
+        sim::IslandMap map(static_cast<std::uint32_t>(width), 20);
         for (std::int32_t y = 0; y < 20; ++y) {
-            for (std::int32_t x = 0; x < 30; ++x) {
+            for (std::int32_t x = 0; x < width; ++x) {
                 REQUIRE(map.place(*buildings.by_id(kGround), x, y, 0, 0).ok());
             }
         }
@@ -530,9 +530,14 @@ TEST_CASE("military: a castle trains units with weapons and sends them out") {
     // The second has its points but no weapons; the swords arrive and it is done.
     f.run(200'000);
     CHECK(castle.slots[0].training);
+    const auto booked = [&] {
+        return f.world.city(0, 0)->ledger.wares().at(11).current[static_cast<std::size_t>(sim::GoodsFlow::Military)];
+    };
+    const std::uint32_t before = booked();
     f.military->castle_delivery(0, 20, 5, 11, 3 * 32);
     f.run(1'000);
     CHECK(!castle.slots[0].training);
+    CHECK(booked() == before + 3 * 32);  // in the goods balance, as with weapons that were there at once
     // Cancelling gives the weapons back.
     REQUIRE(f.military->castle(sim::CastleOrder{0, 0, 20, 5, Op::Cancel, 0, 0, {}}));
     CHECK(castle.weapons[0] == 3 * 32);
@@ -624,6 +629,57 @@ TEST_CASE("military: soldiers go on board a ship and land elsewhere") {
     CHECK(f.world.soldiers()[0].health == 640);
     CHECK(f.world.soldiers()[0].figure == kSword);
     CHECK(boat->cargo[0].ware == 0);
+}
+
+TEST_CASE("military: a hold for two units takes two of the same type, which land with their own health") {
+    Field f;
+    const auto family = f.figures.add_unit_family(std::vector<assets::FigureType>(4, *f.figures.get(kSword)));
+    REQUIRE(family.ok());
+    const auto pike = static_cast<std::uint16_t>(*family);
+    f.figures.get(21)->ship.units_per_hold = 2;
+    f.start();
+    sim::Ship ship = sim::make_ship("Boat", 8, 15, 21, 0);
+    ship.cargo.resize(2);
+    f.world.add_ship(ship);
+    const std::uint32_t ship_id = f.world.ships().back().id;
+    const sim::Ship& boat = f.world.ships().back();
+    CHECK(sim::free_berths(boat, f.figures) == 4);
+    const auto board = [&](std::uint16_t figure, std::uint32_t health) {
+        sim::Soldier& s = f.add(figure, 0, 2 * 14, 2 * 15);
+        s.health = health;
+        const std::uint32_t id = s.id;
+        REQUIRE(f.military->order(sim::SoldierOrder{0, {id}, sim::Target::other_ship(ship_id)}));
+        f.run(10'000);
+        return f.world.soldier(id) == nullptr;
+    };
+    CHECK(board(kSword, 640));
+    CHECK(sim::free_berths(boat, f.figures) == 3);
+    CHECK(board(pike, 640));  // another type: a hold of its own
+    CHECK(boat.cargo[1].unit == pike);
+    CHECK(board(kSword, 320));
+    CHECK(sim::units_in(boat.cargo[0]) == 2);
+    CHECK(boat.cargo[0].amount == 1600);
+    CHECK(boat.cargo[0].second == 800);
+    CHECK(sim::free_berths(boat, f.figures) == 1);
+    CHECK(!board(kSword, 640));  // the place left is beside the other type
+    CHECK(f.military->army_size(0) == 4);
+
+    // A savegame keeps the pair (FLEE version 8).
+    const auto bytes = sim::write_game(f.world, f.buildings);
+    REQUIRE(bytes.ok());
+    auto read = sim::read_game(*bytes, f.buildings, nullptr, &f.figures);
+    REQUIRE(read.ok());
+    REQUIRE(read->ship(ship_id) != nullptr);
+    CHECK(read->ship(ship_id)->cargo[0].second == 800);
+    CHECK(read->ship(ship_id)->cargo[1].second == 0);
+
+    REQUIRE(f.military->unload(sim::UnloadOrder{0, ship_id, 0}));  // the one hold
+    REQUIRE(f.world.soldiers().size() == 3);
+    CHECK(f.world.soldiers()[1].health == 640);
+    CHECK(f.world.soldiers()[2].health == 320);
+    CHECK(boat.cargo[0].ware == 0);
+    CHECK(boat.cargo[0].second == 0);
+    CHECK(sim::units_in(boat.cargo[1]) == 1);
 }
 
 TEST_CASE("military: units unloaded together do not stand on one cell") {
@@ -1683,6 +1739,53 @@ TEST_CASE("military: a unit with a way to go walks on when the searches of the t
     }
     CHECK(used_up > 50);
     CHECK(stood == 0);
+}
+
+TEST_CASE("military: a unit finds the way round to a target close by whose way leaves its window (issue 1235)") {
+    // A forest between the unit and the target, 48 tiles long: the target lies in the window of a
+    // search, the way round the forest's end leaves it, also after the window has moved. The unit
+    // gave its order up after four searches.
+    for (const bool gap : {true, false}) {
+        Field f(false, false, false, 50);
+        sim::IslandMap& map = f.world.island(0).map;
+        for (std::int32_t x = 0; x < (gap ? 48 : 50); ++x) {
+            REQUIRE(map.place(*f.buildings.by_id(kForest), x, 10, 0, 0).ok());
+        }
+        f.start();
+        const std::uint32_t id = f.add(kSword, 0, 2 * 11, 2 * (10 + 8)).id;
+        REQUIRE(f.military->order(sim::SoldierOrder{0, {id}, sim::Target::spot(2 * 11, 2 * (10 + 12))}));
+        f.run(120'000);
+        const sim::Soldier& s = *f.world.soldier(id);
+        CHECK((s.cell_x() == 2 * 11 && s.cell_y() == 2 * (10 + 12)) == gap);
+        CHECK(s.target.empty());  // arrived, or given up without a way
+    }
+}
+
+TEST_CASE("military: a unit gets out of a dead end on its way to a ship that lies off the coast (issue 1235)") {
+    // Forest on three sides, open to the east; the ship lies west of it, farther than a search looks.
+    // At a distance of 9 cells from the land only kBoardRange takes the unit on board.
+    for (const std::uint32_t ship_x : {6U, 5U}) {
+        Field f(false, false, false, 60);
+        sim::IslandMap& map = f.world.island(0).map;
+        for (std::int32_t x = 20; x < 56; ++x) {
+            for (const std::int32_t y : {5, 15}) {
+                REQUIRE(map.place(*f.buildings.by_id(kForest), x, y, 0, 0).ok());
+            }
+        }
+        for (std::int32_t y = 6; y < 15; ++y) {
+            REQUIRE(map.place(*f.buildings.by_id(kForest), 20, y, 0, 0).ok());
+        }
+        f.start();
+        sim::Ship ship = sim::make_ship("Boat", ship_x, 20, 21, 0);
+        ship.cargo.resize(4);
+        f.world.add_ship(ship);
+        const std::uint32_t id = f.add(kSword, 0, 2 * (10 + 30), 2 * (10 + 10)).id;
+        REQUIRE(f.military->order(sim::SoldierOrder{0, {id}, sim::Target::other_ship(f.world.ships().back().id)}));
+        for (std::int32_t i = 0; i < 60 && f.world.soldier(id) != nullptr; ++i) {
+            f.run(5'000);
+        }
+        CHECK(f.world.soldier(id) == nullptr);  // on board
+    }
 }
 
 TEST_CASE("military: idle units look again at times spread by their number (TB-1)") {

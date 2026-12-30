@@ -14,6 +14,8 @@ namespace {
 
 /// Following a successor: the wait before connecting again after an attempt failed.
 constexpr std::uint32_t kRetryMs = 500;
+/// The player is told again that the computer is still trying: the message goes, the game stands still.
+constexpr std::uint32_t kNoticeMs = 10'000;
 
 }  // namespace
 
@@ -21,6 +23,7 @@ ClientSession::ClientSession(std::unique_ptr<annokit::net::Transport> transport,
                              SessionConfig config)
     : Session(std::move(transport), std::move(config)), m_hello(std::move(hello)), m_load(std::move(load)) {
     m_hello.protocol = kProtocolVersion;
+    m_hello.build = simulation_build();
     m_hello.name.resize(std::min(m_hello.name.size(), kMaxNameLength));
     m_hello.password.resize(std::min(m_hello.password.size(), kMaxPasswordLength));
 }
@@ -124,8 +127,15 @@ void ClientSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeT
     }
     if (m_connect && !m_welcomed) {
         // Following a successor that may not host yet: connect again until it takes this computer in.
-        m_migration_ms += real_ms;
-        if (m_migration_ms >= (m_reconnecting ? m_config.reconnect_ms : m_config.migration_ms)) {
+        const HostSign sign = m_reconnecting && m_host_sign ? m_host_sign() : HostSign::Unknown;
+        // The time without the server does not count against the host, which has lost it too.
+        (sign == HostSign::NoServer ? m_server_ms : m_migration_ms) += real_ms;
+        m_away_ms += sign == HostSign::Away ? real_ms : 0;
+        // The successor tries twice as long: with only its own link broken it would else host a second
+        // game beside the one the others go on with. They wait for it (migration_ms).
+        const std::uint32_t reconnect_ms = m_config.reconnect_ms * (m_successor == m_seat ? 2 : 1);
+        if (m_migration_ms >= (m_reconnecting ? reconnect_ms : m_config.migration_ms) ||
+            m_away_ms >= m_config.host_away_ms || m_server_ms >= m_config.server_lost_ms) {
             m_transport.reset();
             if (m_reconnecting) {
                 // The host cannot be reached again: gone, as if it had left (it may still run, but
@@ -137,6 +147,10 @@ void ClientSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeT
                 end(EndReason::ConnectFailed);
             }
             return;
+        }
+        m_notice_ms += real_ms;
+        if (m_notice_ms >= kNoticeMs) {
+            tell_reconnecting();
         }
         if (!m_transport) {
             m_retry_ms += real_ms;
@@ -267,6 +281,7 @@ void ClientSession::receive(std::span<const std::uint8_t> bytes) {
             return;
         }
         m_part_total = part->total;
+        m_part.reserve(m_part_total);  // grown step by step it would be there twice
         m_part.insert(m_part.end(), part->bytes.begin(), part->bytes.end());
         if (m_part.size() == m_part_total) {
             std::vector<std::uint8_t> whole = std::move(m_part);
@@ -372,6 +387,14 @@ void ClientSession::package_files(PackageFiles& m) {
         end(EndReason::ProtocolError);  // only before it is taken in, when it asked for them
         return;
     }
+    for (const assets::PackageFile& file : m.files) {
+        m_package_bytes += file.bytes.size();
+    }
+    m_package_files += m.files.size();
+    if (m_package_bytes > m_config.max_share_bytes || m_package_files > kMaxSharedFiles) {
+        end(EndReason::ProtocolError);  // no host sends as much: it would fill the memory and the disk
+        return;
+    }
     if (!m_package) {
         if (m.index != 0) {
             end(EndReason::ProtocolError);
@@ -394,6 +417,7 @@ void ClientSession::package_files(PackageFiles& m) {
         end(EndReason::LoadFailed);
         return;
     }
+    m_hello.packages.push_back(whole.package);  // not sent again when it comes back or the host changes
     SessionEvent e;
     e.kind = SessionEvent::Kind::PackageKept;
     e.packages.push_back(whole.package);
@@ -547,6 +571,8 @@ void ClientSession::reconnect() {
     m_connected = false;
     m_transport.reset();
     m_migration_ms = 0;
+    m_away_ms = 0;
+    m_server_ms = 0;
     m_retry_ms = kRetryMs;  // at once
     m_hello.seat = m_seat;
     m_hello.token = m_token;
@@ -558,6 +584,11 @@ void ClientSession::reconnect() {
     m_epoch = 0;
     m_part.clear();
     m_load_reported = kNoLoadReport;
+    tell_reconnecting();
+}
+
+void ClientSession::tell_reconnecting() {
+    m_notice_ms = 0;
     SessionEvent e;
     e.kind = SessionEvent::Kind::Reconnecting;
     e.seat = m_seat;

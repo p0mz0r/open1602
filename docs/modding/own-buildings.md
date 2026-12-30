@@ -42,6 +42,8 @@ size_y = 2
 | `ware`, `raw`, `raw2` | a good by string id: `anno1602:<name or number>` or `<package>:<name>` ([goods.md](goods.md)), `""` for none | what it makes, and the first and second good it uses; `""` uses none of it, and a building that uses nothing makes its good from nothing |
 | `build_sound` | a sound of a package, `<package>:<name>` ([sounds.md](sounds.md#sounds-of-buildings-and-figures)) | the sound when it is built |
 | `service` | `true` or `false` | a public building of a kind of its own: the houses in its reach get its own service instead of that of the building it copies, which classes may need (`public` in [classes.md](classes.md#public-buildings)) and the computers may build ([computer-players.md](computer-players.md#the-slots)); at most 50 in a game, in the order of the packages, a 51st stays of the kind it copies. It needs a `gfx` of its own: the game tells buildings apart by their sprites |
+| `storehouse` | `true` or `false` | a storehouse: it adds its `max_stock` ([values.md](values.md), 10 t if not set) to the room for every good of its city, and carriers fetch the city's goods there. It has no market carts, claims no land and supplies no houses, and it can burn down like a market. Computer players build it once an order of `computers.toml` names `storehouse` ([computer-players.md](computer-players.md#storehouses)) |
+| `upgrade_of` | a storehouse declared before, `<package>:<name>` | the storehouse it replaces where that one stands, as a bigger Kontor does, and the only place it is built on; both have the same footprint |
 
 A field that is not given keeps what `like` has. A table without `like`, with a field that is no
 field of a building or with a value outside its limits is passed over with a warning that names the
@@ -98,8 +100,9 @@ therefore give the same buildings the same Ids on every computer, which is what 
 needs, and what a savegame needs to name the buildings on the islands.
 
 A game keeps the string ids with the numbers it gave them (section `OWNB` of
-[o1602-save.md](../formats/o1602-save.md)). A savegame loads only when the computer's packages give
-those buildings the same numbers again, so a game with such buildings needs its packages
+[o1602-save.md](../formats/o1602-save.md)). A savegame loads only when packages of the computer
+give those buildings the same numbers again: the installed ones, else exactly those the game names in
+their order. So a game with such buildings needs its packages
 ([packages.md](packages.md#which-packages-a-game-uses)); without them it is refused instead of
 showing other buildings. Savegames of the original (`.gam`) have none of them.
 

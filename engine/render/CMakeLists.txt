@@ -18,7 +18,9 @@ add_library(o1602_render
     src/figure_animation.cpp
     src/flag_tint.cpp
     src/dither.cpp
+    src/drawn_roofs.cpp
     src/drawn_snow.cpp
+    src/drawn_windows.cpp
     src/docked_mouths.cpp
     src/graphics_preloader.cpp
     src/island_renderer.cpp
@@ -33,6 +35,7 @@ add_library(o1602_render
     src/season_fade.cpp
     src/seasons.cpp
     src/weather.cpp
+    src/wide_roads.cpp
     src/windows.cpp
     src/sprite_source.cpp
     src/unit_tint.cpp

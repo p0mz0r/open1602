@@ -24,41 +24,44 @@ float unit(std::uint32_t x) noexcept {
 }
 
 constexpr std::uint64_t kFadeMs = 20ULL * 1000;  ///< a shower sets in and stops over this much game time
-constexpr float kShowerChance = 0.3F;
-constexpr float kStormStrength = 0.8F;         ///< showers this hard are thunderstorms
-constexpr std::uint64_t kStrikeSlotMs = 6000;  ///< at most one strike in each slot of game time
+constexpr std::uint64_t kStrikeSlotMs = 6000;    ///< at most one strike in each slot of game time
 constexpr float kStrikeChance = 0.5F;
 constexpr std::int32_t kAreaPerDrop = 1800;   ///< screen pixels per rain drop in the hardest shower
 constexpr std::int32_t kAreaPerFlake = 1000;  ///< the same for snow flakes
+/// Screen pixels above the screen where drops come in, more than the longest streak. The same at
+/// every zoom: the drops wrap around by it, so they would jump if it changed.
+constexpr float kDropMargin = 80.0F;
+constexpr double kFallWrap = 3600.0;  ///< the fall starts again before floats grow coarse
 
 /// The strength of spell `spell`, 0 (dry) or a shower's, 0.4 .. 1.
-float spell_strength(std::uint64_t spell) noexcept {
+float spell_strength(std::uint64_t spell, const Rainfall& rainfall) noexcept {
     const auto seed = static_cast<std::uint32_t>(spell * 2654435761ULL);
-    return unit(seed) < kShowerChance ? 0.4F + 0.6F * unit(seed ^ 0x9e3779b9U) : 0.0F;
+    return unit(seed) < rainfall.chance ? 0.4F + 0.6F * unit(seed ^ 0x9e3779b9U) : 0.0F;
 }
 
 }  // namespace
 
-float precipitation(std::uint64_t game_time_ms) noexcept {
+float precipitation(std::uint64_t game_time_ms, const Rainfall& rainfall) noexcept {
     const std::uint64_t spell = game_time_ms / kWeatherSpellMs;
     const std::uint64_t into = game_time_ms % kWeatherSpellMs;
-    const float strength = spell_strength(spell);
+    const float strength = spell_strength(spell, rainfall);
     // Fades in at the start of a spell and out at its end, so neighbouring showers join smoothly.
     const float in = std::min(1.0F, static_cast<float>(into) / static_cast<float>(kFadeMs));
     const float out = std::min(1.0F, static_cast<float>(kWeatherSpellMs - into) / static_cast<float>(kFadeMs));
-    const float before = spell > 0 ? spell_strength(spell - 1) : 0.0F;
-    const float after = spell_strength(spell + 1);
+    const float before = spell > 0 ? spell_strength(spell - 1, rainfall) : 0.0F;
+    const float after = spell_strength(spell + 1, rainfall);
     const float now = strength * std::min(in, out);
     const float carried_in = (1.0F - in) * std::min(strength, before);
     const float carried_out = (1.0F - out) * std::min(strength, after);
     return std::clamp(now + carried_in + carried_out, 0.0F, 1.0F);
 }
 
-bool thunderstorm(std::uint64_t game_ms) noexcept {
-    return spell_strength(game_ms / kWeatherSpellMs) >= kStormStrength;
+bool thunderstorm(std::uint64_t game_ms, const Rainfall& rainfall) noexcept {
+    return spell_strength(game_ms / kWeatherSpellMs, rainfall) >= rainfall.storm;
 }
 
-std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm) noexcept {
+std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool storm,
+                                   const Rainfall& rainfall) noexcept {
     if (to <= from) {
         return std::nullopt;
     }
@@ -76,8 +79,8 @@ std::optional<Lightning> lightning(std::uint64_t from, std::uint64_t to, bool st
             continue;
         }
         // Only in the heart of a storm, not while it sets in or stops.
-        const bool stormy = storm || thunderstorm(at);
-        if (!stormy || (!storm && precipitation(at) < 0.6F)) {
+        const bool stormy = storm || thunderstorm(at, rainfall);
+        if (!stormy || (!storm && precipitation(at, rainfall) < 0.6F)) {
             continue;
         }
         last = Lightning{at, unit(seed ^ 0x9b05688cU)};
@@ -108,6 +111,19 @@ float drop_scale(double magnification, double start) noexcept {
     return static_cast<float>(std::clamp(start * zoom, 0.5, 4.0 * start));
 }
 
+void DropMotion::advance(double map_x, double map_y, double magnification, float scale,
+                         std::uint64_t delta_ms) noexcept {
+    // Exact: the magnification stays the very same number while the map only scrolls.
+    if (magnification == m_magnification) {
+        scroll_x += map_x - m_map_x;
+        scroll_y += map_y - m_map_y;
+    }
+    m_map_x = map_x;
+    m_map_y = map_y;
+    m_magnification = magnification;
+    fallen = std::fmod(fallen + static_cast<double>(scale) * static_cast<double>(delta_ms) / 1000.0, kFallWrap);
+}
+
 void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& view, std::vector<ScreenDrop>& out) {
     out.clear();
     if (strength <= 0.0F || view.width <= 0 || view.height <= 0 || !(view.scale > 0.0F)) {
@@ -132,21 +148,22 @@ void falling_drops(float strength, bool snow, std::uint64_t ms, const DropView& 
     for (std::size_t i = 0; i < count; ++i) {
         const auto seed = static_cast<std::uint32_t>(i);
         const std::size_t layer = i % 3;
-        const float depth = kDepth[layer] * view.scale;
+        const float depth = kDepth[layer];
         // Each drop falls at its own speed from its own place, slanted by the wind, and comes in
         // again at the top when it has left the screen.
         const float speed =
             depth * (snow ? 40.0F + 40.0F * unit(seed ^ 0x1234U) : 700.0F + 400.0F * unit(seed ^ 0x1234U));
         const float wind = snow ? 15.0F * depth : 0.18F * speed;
-        const float span = h + 40.0F * view.scale;
+        const float span = h + kDropMargin;
         const float y =
-            wrap(unit(seed) * span + speed * t + kParallax[layer] * view.anchor_y, span) - 20.0F * view.scale;
-        float x = wrap(unit(seed ^ 0xabcdU) * w + wind * t + kParallax[layer] * view.anchor_x, w);
+            wrap(unit(seed) * span + speed * view.fallen + kParallax[layer] * view.scroll_y, span) - kDropMargin;
+        float x = wrap(unit(seed ^ 0xabcdU) * w + wind * view.fallen + kParallax[layer] * view.scroll_x, w);
         if (snow) {
-            x += 6.0F * depth * std::sin(t * 1.5F + 6.2832F * unit(seed ^ 0x55aaU));  // flakes drift to and fro
+            x += 6.0F * depth * view.scale *
+                 std::sin(t * 1.5F + 6.2832F * unit(seed ^ 0x55aaU));  // flakes drift to and fro
         }
         const float length =
-            depth * (snow ? (unit(seed ^ 0x77U) < 0.3F ? 2.0F : 3.0F) : 10.0F + 8.0F * unit(seed ^ 0x77U));
+            depth * view.scale * (snow ? (unit(seed ^ 0x77U) < 0.3F ? 2.0F : 3.0F) : 10.0F + 8.0F * unit(seed ^ 0x77U));
         out.push_back(ScreenDrop{x, y, snow ? length : length * wind / speed, length, kAlpha[layer]});
     }
 }

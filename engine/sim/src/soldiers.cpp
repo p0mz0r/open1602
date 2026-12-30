@@ -64,54 +64,32 @@ bool computer_controlled(const World& world, PlayerId p, bool classic_computers)
 
 }  // namespace
 
+std::uint32_t Military::grid_square(const Soldier& s) const noexcept {
+    const std::int32_t sx = std::clamp(s.cell_x() >> kSquareShift, 0, m_grid_w - 1);
+    const std::int32_t sy = std::clamp(s.cell_y() >> kSquareShift, 0, m_grid_h - 1);
+    return static_cast<std::uint32_t>(sy * m_grid_w + sx);
+}
+
 void Military::grid_build() {
     const std::vector<Soldier>& all = m_world->soldiers();
     const std::int32_t w = static_cast<std::int32_t>((2 * m_world->width()) >> kSquareShift) + 1;
     const std::int32_t h = static_cast<std::int32_t>((2 * m_world->height()) >> kSquareShift) + 1;
-    if (w == m_grid_w && h == m_grid_h && m_grid.size() == static_cast<std::size_t>(w) * static_cast<std::size_t>(h)) {
-        // Only the squares used since the last build hold units (TB-23): a large world with few
-        // units does not clear all its squares every tick.
-        for (const std::uint32_t square : m_square_of) {
-            m_grid[square].clear();
-        }
-    } else {
-        m_grid_w = w;
-        m_grid_h = h;
-        m_grid.assign(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), {});
-    }
-    m_square_of.clear();
-    for (std::size_t i = 0; i < all.size(); ++i) {
-        const std::int32_t sx = std::clamp(all[i].cell_x() >> kSquareShift, 0, m_grid_w - 1);
-        const std::int32_t sy = std::clamp(all[i].cell_y() >> kSquareShift, 0, m_grid_h - 1);
-        const auto square = static_cast<std::uint32_t>(sy * m_grid_w + sx);
-        m_grid[square].push_back(static_cast<std::uint32_t>(i));
-        m_square_of.push_back(square);
-    }
+    m_grid_w = w;
+    m_grid_h = h;
+    m_grid.rebuild(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), all.size(),
+                   [&](std::size_t i) { return grid_square(all[i]); });
     m_grid_data = all.data();
 }
 
 bool Military::grid_valid() const noexcept {
     const std::vector<Soldier>& all = m_world->soldiers();
-    return m_grid_data != nullptr && m_grid_data == all.data() && m_square_of.size() == all.size();
+    return m_grid_data != nullptr && m_grid_data == all.data() && m_grid.size() == all.size();
 }
 
 void Military::grid_moved(const Soldier& s) {
-    if (!grid_valid()) {
-        return;
+    if (grid_valid()) {
+        m_grid.move(static_cast<std::uint32_t>(&s - m_grid_data), grid_square(s));
     }
-    const auto i = static_cast<std::uint32_t>(&s - m_grid_data);
-    const std::int32_t sx = std::clamp(s.cell_x() >> kSquareShift, 0, m_grid_w - 1);
-    const std::int32_t sy = std::clamp(s.cell_y() >> kSquareShift, 0, m_grid_h - 1);
-    const auto square = static_cast<std::uint32_t>(sy * m_grid_w + sx);
-    if (square == m_square_of[i]) {
-        return;
-    }
-    std::vector<std::uint32_t>& old = m_grid[m_square_of[i]];
-    const auto it = std::find(old.begin(), old.end(), i);
-    *it = old.back();
-    old.pop_back();
-    m_grid[square].push_back(i);
-    m_square_of[i] = square;
 }
 
 template <typename Visit>
@@ -132,11 +110,10 @@ void Military::near_units(std::int32_t cx, std::int32_t cy, std::int32_t r, Visi
     const std::int32_t y1 = std::clamp((cy + r) >> kSquareShift, 0, m_grid_h - 1);
     for (std::int32_t sy = y0; sy <= y1; ++sy) {
         for (std::int32_t sx = x0; sx <= x1; ++sx) {
-            for (const std::uint32_t i : m_grid[static_cast<std::size_t>(sy) * static_cast<std::size_t>(m_grid_w) +
-                                                static_cast<std::size_t>(sx)]) {
-                if (visit(all[i])) {
-                    return;
-                }
+            const std::size_t square =
+                static_cast<std::size_t>(sy) * static_cast<std::size_t>(m_grid_w) + static_cast<std::size_t>(sx);
+            if (m_grid.any(square, [&](std::uint32_t i) { return visit(all[i]); })) {
+                return;
             }
         }
     }
@@ -530,12 +507,12 @@ bool Military::plan_to(Soldier& s, const Target& target, std::int32_t radius, bo
         r.goal = [rect, goal](std::int32_t x, std::int32_t y) { return rect.distance(x, y) <= goal; };
     }
     std::uint32_t taken = 0;
-    // A target beyond the window, after a plan found no way: the leg heads for the coarse way's last
-    // tile in the window, not for the window edge nearest the target, and so do the following legs
-    // (F17, Open1602: the original never finds a detour that leaves its window). Ways that work are
-    // planned as the original does, without the coarse way's cost.
+    // After a plan found no way: the leg heads for the coarse way's last tile in the window, not for
+    // the window edge nearest the target, and so do the following legs (F17, Open1602: the original
+    // never finds a detour that leaves its window). Ways that work are planned as the original does,
+    // without the coarse way's cost.
     bool via = false;
-    if (s.failures != 0 && std::max(std::abs(ax - r.start_x), std::abs(ay - r.start_y)) > radius) {
+    const auto by_coarse_way = [&] {
         LandRoute route;
         route.start_x = r.start_x;
         route.start_y = r.start_y;
@@ -543,7 +520,9 @@ bool Military::plan_to(Soldier& s, const Target& target, std::int32_t radius, bo
         route.speed_type = r.speed_type;
         route.walker = r.walker;
         route.goal_area = rect;
-        route.goal_reach = r.goal_reach;
+        // An own ship off the coast takes the soldier from up to kBoardRange. Looked for only within the
+        // way's goal no coarse way was found, and the soldier went back into the dead end for good.
+        route.goal_reach = !hostile_goal && boardable(s, target) ? kBoardRange : r.goal_reach;
         route.max_tiles = kRouteTiles;
         route.visited = &taken;
         if (const auto point = m_planner.waypoint(land, route)) {
@@ -556,6 +535,10 @@ bool Military::plan_to(Soldier& s, const Target& target, std::int32_t radius, bo
             r.goal_reach = 1;
             r.goal = [tile](std::int32_t x, std::int32_t y) { return tile.distance(x, y) <= 1; };
         }
+    };
+    const bool beyond = std::max(std::abs(ax - r.start_x), std::abs(ay - r.start_y)) > radius;
+    if (s.failures != 0 && beyond) {
+        by_coarse_way();
     }
     r.visited = &taken;
     const std::uint32_t before = taken;
@@ -567,6 +550,16 @@ bool Military::plan_to(Soldier& s, const Target& target, std::int32_t radius, bo
         // cells than lie among the units that block got out of the crowd: the land stopped it.
         r.blocked.clear();
         course = m_planner.plan(land, r);
+    }
+    if (course.path.empty() && !course.reached_goal && s.failures != 0 && !beyond && target == s.target) {
+        // The target of its order lies in the window, the way to it leaves it (issue 1235): soldiers
+        // stood for good across a bay from the city they were sent to.
+        by_coarse_way();
+        if (via) {
+            r.shift_x = 0;
+            r.shift_y = 0;
+            course = m_planner.plan(land, r);
+        }
     }
     if (course.path.empty() && !course.reached_goal && !hostile_goal && !via && boardable(s, target)) {
         // An own ship farther from the land than kFriendlyGoal (Open1602): the soldier boards it from

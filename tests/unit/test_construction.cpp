@@ -14,8 +14,10 @@
 #include "order_questions.hpp"
 
 #include "o1602/assets/cod_parser.hpp"
+#include "o1602/assets/own_buildings.hpp"
 #include "o1602/editor/cities.hpp"
 #include "o1602/editor/objects.hpp"
+#include "o1602/editor/original_check.hpp"
 #include "o1602/editor/units.hpp"
 #include "o1602/script/game_scripts.hpp"
 #include "o1602/sim/balance.hpp"
@@ -60,6 +62,8 @@ constexpr std::uint32_t kRiver = 21401;
 constexpr std::uint32_t kWaterMill = 20509;
 constexpr std::uint32_t kPasture = 20597;
 constexpr std::uint32_t kMeadow = 22722;
+constexpr std::uint32_t kRubble = 22601;
+constexpr std::uint32_t kMarketRuin = 20823;
 
 /// With `kontor_ruin` Kontor I falls to a ruin of its size (slot 8, a destroyed Kontor), as in the
 /// original's data; without it the ground comes back.
@@ -92,7 +96,7 @@ assets::BuildingTable make_buildings(bool kontor_ruin = false) {
         "  @Nummer: 10\n  Id: 20701\n  Kind: 14\n  Gfx: 32\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 5\n  EndObj\n"
         "  Objekt: HAUS_BAUKOST\n    Money: 50\n  EndObj\n"
-        "  @Nummer: 11\n  Id: 20801\n  Kind: 14\n  Gfx: 36\n  Size: 2, 2\n"
+        "  @Nummer: 11\n  Id: 20801\n  Kind: 14\n  Gfx: 36\n  Size: 2, 2\n  Tuerflg: 1\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n  EndObj\n"
         "  Objekt: HAUS_BAUKOST\n    Holz: 1\n    Money: 10\n  EndObj\n"
         "  @Nummer: 12\n  Id: 22722\n  Kind: 11\n  Gfx: 40\n  Size: 1, 1\n"
@@ -172,11 +176,15 @@ assets::BuildingTable make_buildings(bool kontor_ruin = false) {
         // A pasture whose animals graze the grass (ware 52) within 3 tiles.
         "  @Nummer: 42\n  Id: 20597\n  Kind: 14\n  Gfx: 167\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 4\n    Ware: 9\n    Rohstoff: 52\n    Radius: 3\n  EndObj\n"
-        "  Objekt: HAUS_BAUKOST\n    Money: 20\n  EndObj\n";
+        "  Objekt: HAUS_BAUKOST\n    Money: 20\n  EndObj\n"
+        // Rubble, and a destroyed market: a building, not a ruin.
+        "  @Nummer: 43\n  Id: 22601\n  Kind: 12\n  Gfx: 180\n  Size: 1, 1\n  Destroyflg: 1\n"
+        "  @Nummer: 44\n  Id: 20823\n  Kind: 14\n  Gfx: 181\n  Size: 1, 1\n  Destroyflg: 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 5\n  EndObj\n";
     if (kontor_ruin) {
         text.insert(text.find("  KreuzBase: 8\n", text.find("  Id: 22001\n")), "  Ruinenr: 8\n");
         text +=
-            "  @Nummer: 43\n  Id: 22121\n  Kind: 35\n  Gfx: 200\n  Size: 2, 3\n  Destroyflg: 1\n"
+            "  @Nummer: 45\n  Id: 22121\n  Kind: 35\n  Gfx: 200\n  Size: 2, 3\n  Destroyflg: 1\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 6\n  EndObj\n";
     }
     text += "EndObj\n";
@@ -524,6 +532,35 @@ TEST_CASE("construction: buildings stay inside their city, do not overlap and ne
     CHECK(island.build({{kKontor, 5, 16, 0, 0}}).items[0].refusal == sim::BuildRefusal::SecondKontor);
 }
 
+TEST_CASE("construction: a storehouse's next step is built on it only, never over its neighbours") {
+    for (const bool resized : {false, true}) {
+        Island island;
+        std::vector<assets::OwnBuilding> own;
+        std::vector<std::string> warnings;
+        assets::apply_own_buildings_file(
+            island.buildings, own, "stores",
+            "[small]\nlike = \"anno1602:20701\"\ngfx = 5000\nstorehouse = true\n"
+            "[big]\nlike = \"anno1602:20701\"\ngfx = 5100\nstorehouse = true\nupgrade_of = \"stores:small\"\n",
+            warnings);
+        if (resized) {  // a later package makes the step wider than what it replaces
+            assets::apply_own_buildings_file(island.buildings, own, "wide",
+                                             "[\"stores:big\"]\ngfx = 5200\nsize_x = 3\n", warnings);
+        }
+        REQUIRE(warnings.empty());
+        REQUIRE(own.size() == 2);
+        const std::uint32_t small = own[0].number;
+        const std::uint32_t big = own[1].number;
+        island.found();
+        CHECK(island.build({{big, 8, 13, 0, 0}}).items[0].refusal == sim::BuildRefusal::Terrain);
+        REQUIRE(island.build({{small, 8, 13, 0, 0}, {kHouse, 10, 13, 0, 0}}).placed == 2);
+        const sim::BuildPlan up = island.build({{big, 9, 14, 0, 0}});
+        CHECK(up.placed == (resized ? 0U : 1U));
+        CHECK(up.items[0].upgrade == !resized);
+        CHECK(island.at(8, 13)->id == (resized ? small : big));
+        CHECK(island.at(10, 13)->id == kHouse);
+    }
+}
+
 TEST_CASE("construction: the editor's free order pays nothing, unlocks everything and leaves treasures") {
     Island island;
     island.world.player(0)->money = 0;
@@ -586,11 +623,14 @@ TEST_CASE("construction: the editor places and takes away buildings, each a step
     editor::PlacedBuildings road = editor::place_buildings(island.world, island.buildings, order, island.names);
     REQUIRE(road.step != nullptr);
     road.step->apply(island.world);
+    // A pier elsewhere on the island is none of the Kontor's.
+    REQUIRE(island.world.island(0).map.place(*island.buildings.by_id(21073), 4, 25, 0, 0).ok());
     auto kontor_gone = editor::remove_building(island.world, island.buildings, 0, {5, 10});
     REQUIRE(kontor_gone.ok());
     (*kontor_gone)->apply(island.world);
     CHECK(island.world.cities().empty());
     CHECK(island.at(4, 11)->id == kBeach);
+    CHECK(island.at(4, 25)->id == 21073);
     CHECK(island.at(9, 16)->id == kGround);
     CHECK(!editor::remove_building(island.world, island.buildings, 0, {4, 11}).ok());  // beach, not built
     (*kontor_gone)->revert(island.world);
@@ -948,6 +988,39 @@ TEST_CASE("construction: with barren patches fertile every tile has the island's
     CHECK(barren(true, full, 0, 0x60) > 0);
 }
 
+TEST_CASE("construction: the editor's crops grow otherwise than the climate has them, but for full ones") {
+    const std::uint8_t tobacco = sim::ware::kTobaccoField;
+    const std::uint32_t bit = 1U << (tobacco - sim::ware::kCornField);
+    const auto fertility = [&](std::uint32_t full, std::uint8_t climate, std::uint32_t swapped) {
+        Island island(full, climate);
+        island.world.island(0).swapped_crops = swapped;
+        return sim::island_fertility(island.world, island.world.islands()[0], tobacco);
+    };
+    CHECK(fertility(0, 0, 0) == 64);  // a crop of the north
+    CHECK(fertility(0, 0, bit) == 0);
+    CHECK(fertility(0, 1, 0) == 0);
+    CHECK(fertility(0, 1, bit) == 64);
+    CHECK(fertility(bit, 0, bit) == 128);
+}
+
+TEST_CASE("construction: with barren patches fertile the editor places a field on every tile") {
+    Island island;  // fertile for ware 46
+    island.found();
+    island.buildings.by_id(kGround)->edge_growth = 70 * 128 / 100;
+    sim::BuildOrder order;
+    order.player = 0;
+    order.island = 0;
+    for (std::int32_t x = 6; x < 14; ++x) {
+        order.items.push_back({kField, x, 13, 0, 0});
+    }
+    const auto placed = [&](bool even) {
+        island.world.set_fertile_fields(even);
+        return editor::place_buildings(island.world, island.buildings, order, island.names).plan.placed;
+    };
+    CHECK(placed(false) < order.items.size());
+    CHECK(placed(true) == order.items.size());
+}
+
 TEST_CASE("construction: the rule for fertile fields is kept in the savegame") {
     const assets::BuildingTable buildings = make_buildings();
     for (const bool all : {false, true}) {
@@ -957,6 +1030,7 @@ TEST_CASE("construction: the rule for fertile fields is kept in the savegame") {
         rules.climate_crops = all;
         rules.big_ore_veins = all;
         rules.fire_over_at_towers = all;
+        rules.stricken_stay = all;
         rules.reveal_resources = all;
         rules.map_visibility = all ? sim::MapVisibility::Fog : sim::MapVisibility::All;
         world.set_saved_rules(rules);
@@ -969,6 +1043,7 @@ TEST_CASE("construction: the rule for fertile fields is kept in the savegame") {
         CHECK(loaded->saved_rules()->climate_crops == all);
         CHECK(loaded->saved_rules()->big_ore_veins == all);
         CHECK(loaded->saved_rules()->fire_over_at_towers == all);
+        CHECK(loaded->saved_rules()->stricken_stay == all);
         CHECK(loaded->saved_rules()->reveal_resources == all);
         CHECK(loaded->saved_rules()->map_visibility == (all ? sim::MapVisibility::Fog : sim::MapVisibility::All));
     }
@@ -1589,6 +1664,48 @@ TEST_CASE("construction: the key \"plant all farm fields\" plants the farm's ope
     CHECK(island.at(12, 11)->kind == assets::kind::kRoad);
 }
 
+TEST_CASE("construction: \"plant all farm fields\" plants withered fields anew where the crop grows") {
+    const auto wither = [](Island& island, std::int32_t x, std::int32_t y) {
+        island.world.island(0).map.set_sprite(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y),
+                                              static_cast<std::uint16_t>(island.buildings.by_id(21304)->gfx));
+    };
+    const auto ordered = [](const Island& island, std::uint32_t field, std::int32_t x, std::int32_t y) {
+        const auto order = sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, field);
+        REQUIRE(order);
+        return std::ranges::any_of(order->items, [&](const sim::BuildItem& i) { return i.x == x && i.y == y; });
+    };
+    Island island;  // the crop grows on every tile
+    island.found();
+    REQUIRE(island.build({{kPlantation, 9, 12, 0, 0}}).placed == 1);
+    wither(island, 11, 14);
+    CHECK(ordered(island, kField, 11, 14));
+    sim::BuildOrder order = *sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, kField);
+    CHECK(sim::execute_build(island.world, island.buildings, order, island.names, nullptr).placed > 0);
+    CHECK(island.at(11, 14)->id == kField);
+
+    // Where the crop does not grow the withered field stays: planting it would only cost money.
+    Island barren(0, 1);
+    barren.found();
+    REQUIRE(barren.build({{kPlantation, 9, 12, 0, 0}}).placed == 1);
+    std::size_t planted = 0;
+    for (std::int32_t x = 7; x <= 12; ++x) {
+        wither(barren, x, 14);
+        const bool grows = sim::tile_fertile(barren.world, barren.buildings, 0, 46, x, 14);
+        CHECK(ordered(barren, kField, x, 14) == grows);
+        planted += grows ? 1U : 0U;
+    }
+    CHECK(planted < 6);
+
+    // Another crop's withered field: left alone while the drought it comes back from lasts.
+    Island other;
+    other.found();
+    REQUIRE(other.build({{kForester, 9, 12, 0, 0}}).placed == 1);
+    wither(other, 11, 14);
+    CHECK(ordered(other, kSapling, 11, 14));
+    other.world.island(0).drought.strength = 64;
+    CHECK(!ordered(other, kSapling, 11, 14));
+}
+
 TEST_CASE("construction: \"plant all farm fields\" at a forester leaves the standing forest") {
     Island island;
     island.found();
@@ -1650,6 +1767,35 @@ TEST_CASE("construction: \"plant all farm fields\" at a pasture demolishes its t
     CHECK(key.at(12, 12)->id == kMeadow);
     // Outside the catchment the wood stands.
     CHECK(key.at(20, 5)->id == kTree);
+}
+
+TEST_CASE("construction: \"plant all farm fields\" plants over ruins and clears them off a pasture (issue #1220)") {
+    struct Case {
+        std::uint32_t farm;
+        std::uint32_t field;  // 0: a pasture
+    };
+    for (const Case c : {Case{kPlantation, kField}, Case{kForester, kSapling}, Case{kPasture, 0}}) {
+        Island island;
+        island.found();
+        REQUIRE(island.build({{c.farm, 9, 12, 0, 0}}).placed == 1);
+        sim::IslandMap& map = island.world.island(0).map;
+        map.set_sprite(8, 11, static_cast<std::uint16_t>(island.buildings.by_id(kRubble)->gfx));
+        map.set_sprite(11, 14, static_cast<std::uint16_t>(island.buildings.by_id(kMarketRuin)->gfx));
+        if (c.field == 0) {
+            const std::vector<sim::TilePos> cleared =
+                sim::pasture_clearing(island.world, island.buildings, 0, 0, {9, 12});
+            REQUIRE(cleared.size() == 1);
+            CHECK(island.demolish(cleared[0], cleared[0]) == 1);
+            CHECK(island.at(8, 11)->id == kGround);
+        } else {
+            auto order = sim::plant_fields_order(island.world, island.buildings, 0, 0, {9, 12}, c.field);
+            REQUIRE(order);
+            CHECK(sim::execute_build(island.world, island.buildings, *order, island.names, nullptr).placed > 0);
+            CHECK(island.at(8, 11)->prod_kind == sim::prod::kGrowing);
+        }
+        // A destroyed market holds its land until it collapses: it stays.
+        CHECK(island.at(11, 14)->id == kMarketRuin);
+    }
 }
 
 TEST_CASE("construction: scripts build, demolish and destroy as the game would, and steer ships") {
@@ -1812,6 +1958,39 @@ TEST_CASE("blueprints: a copied piece builds what the means reach and plans the 
     simulation.submit(order);
     simulation.tick();
     CHECK(island.world.blueprints().size() == 1);
+}
+
+TEST_CASE("blueprints: a single building short of gold is planned as it would have been built") {
+    // Built beside a road, and planned there without gold: both turned towards the road.
+    const auto rotation = [](std::int32_t money) {
+        Island island;
+        island.found();
+        assets::FigureTable figures;
+        sim::Simulation simulation(island.world, island.buildings, figures);
+        simulation.set_city_names(island.names);
+        CHECK(island.build({{kRoad, 7, 13, 0, 0}}).placed == 1);
+        island.world.player(0)->money = money;
+        sim::BuildOrder order;
+        order.player = 0;
+        order.island = 0;
+        order.items = {{kHouse, 8, 13, 3, 0}};
+        order.skip_unpaid = true;
+        order.unpaid_as_blueprints = true;
+        const std::uint8_t turned = sim::plan_build(island.world, island.buildings, order).items[0].rotation;
+        CHECK(turned != 3);
+        simulation.submit(order);
+        simulation.tick();
+        if (money != 0) {
+            CHECK(island.world.blueprints().empty());
+            CHECK(island.at(8, 13)->id == kHouse);
+            return turned;
+        }
+        CHECK(island.at(8, 13)->id == kGround);
+        REQUIRE(island.world.blueprints().size() == 1);
+        CHECK(island.world.blueprints()[0].rotation == turned);
+        return island.world.blueprints()[0].rotation;
+    };
+    CHECK(rotation(1000) == rotation(0));
 }
 
 TEST_CASE("blueprints: a city builds them by itself, demolishing clears them, the game keeps them") {
@@ -2328,6 +2507,12 @@ TEST_CASE("construction: the editor counts the holds a ship has in the game by i
     CHECK(editor::game_holds(world, *figures, swapped, 23) == 8);
     CHECK(editor::game_holds(world, *figures, original, 27) == 8);
     CHECK(editor::game_holds(world, *figures, swapped, 27) == 6);
+    // Two units to a hold of a warship with the rule "Troops on warships", never of a merchant ship.
+    sim::Rules pairs = original;
+    pairs.warship_troops = true;
+    CHECK(editor::game_units_per_hold(world, *figures, original, 27) == 1);
+    CHECK(editor::game_units_per_hold(world, *figures, pairs, 27) == 2);
+    CHECK(editor::game_units_per_hold(world, *figures, pairs, 23) == 1);
     // A package's value for the map wins over the rule's.
     sim::Balance balance;
     balance.figures.push_back(sim::FigureValue{23, sim::FigureField::Holds, 5});
@@ -2374,6 +2559,47 @@ TEST_CASE("construction: the editor puts ships on the water and units on land, a
     CHECK(placed.health > 0);
     CHECK(placed.cargo.size() == 4);
     CHECK(placed.name.empty());  // the game names it
+
+    // Moved: also a tile beside where it lay, not onto land or another ship. Copied as it is set
+    // up, unnamed. Given away, once, and not to nobody.
+    {
+        sim::World world = island.world;
+        const std::uint32_t id = world.ships().back().id;
+        CHECK(!editor::move_ship(world, island.buildings, id, 20, 20).ok());
+        CHECK(!editor::move_ship(world, island.buildings, id, 13, 21).ok());
+        auto moved = editor::move_ship(world, island.buildings, id, 4, 3);
+        REQUIRE(moved.ok());
+        (*moved)->apply(world);
+        CHECK(world.ships().size() == 2);
+        CHECK(world.ship(id)->x == 4);
+        CHECK(world.ship(id)->pos_x / sim::kShipUnit == 4);
+        world.ship(id)->name = "Elise";
+        world.ship(id)->cargo[1] = sim::CargoSlot{3, 32};
+        world.ship(id)->for_sale = true;
+        world.ship(id)->sale_factor = 64;
+        CHECK(!editor::copy_ship(world, island.buildings, id, 4, 4).ok());  // beside itself
+        auto copied = editor::copy_ship(world, island.buildings, id, 4, 6);
+        REQUIRE(copied.ok());
+        (*copied)->apply(world);
+        REQUIRE(world.ships().size() == 3);
+        const sim::Ship& copy = world.ships().back();
+        CHECK(copy.id != id);
+        CHECK(copy.y == 6);
+        CHECK(copy.owner == 1);
+        CHECK(copy.name.empty());
+        CHECK(copy.cargo[1].ware == 3);
+        CHECK(copy.sale_factor == 64);
+        CHECK(world.ship(id)->name == "Elise");
+        CHECK(!editor::set_ship_owner(world, id, 1).ok());
+        CHECK(!editor::set_ship_owner(world, id, 5).ok());
+        auto given = editor::set_ship_owner(world, id, 0);
+        REQUIRE(given.ok());
+        (*given)->apply(world);
+        CHECK(world.ship(id)->owner == 0);
+        CHECK(world.ship(id)->cargo[1].ware == 3);
+        (*given)->revert(world);
+        CHECK(world.ship(id)->owner == 1);
+    }
 
     // A unit on the island's ground; not on the sea, not on a tree, not on another.
     CHECK(editor::unit_fits(island.world, island.buildings, 20, 20) == UnitRefusal::None);
@@ -2492,6 +2718,31 @@ TEST_CASE("construction: the editor puts ships on the water and units on land, a
         (*boarded)->apply(island.world);
         CHECK(island.world.ship(id)->cargo[2].ware == soldiers);
         CHECK(island.world.ship(id)->cargo[2].amount == sim::kHoldCapacity);
+        // A second one of its type where a hold takes two; the first keeps its health.
+        CHECK(!editor::set_hold_units(island.world, id, 2, 2, 1).ok());
+        CHECK(!editor::set_hold_units(island.world, id, 2, 3, 2).ok());
+        CHECK(!editor::set_hold_units(island.world, id, 2, 0, 2).ok());
+        CHECK(!editor::set_hold_units(island.world, id, 1, 2, 2).ok());  // no unit there
+        CHECK(!editor::set_hold_units(island.world, id + 100, 2, 2, 2).ok());
+        island.world.ship(id)->cargo[2].amount = 700;
+        auto pair = editor::set_hold_units(island.world, id, 2, 2, 2);
+        REQUIRE(pair.ok());
+        (*pair)->apply(island.world);
+        CHECK(sim::units_in(island.world.ship(id)->cargo[2]) == 2);
+        CHECK(island.world.ship(id)->cargo[2].amount == 700);
+        CHECK(island.world.ship(id)->cargo[2].second == sim::kHoldCapacity);
+        const auto problems = editor::original_limit_problems(island.world);
+        CHECK(std::any_of(problems.begin(), problems.end(), [](const editor::LimitProblem& p) {
+            return p.kind == editor::LimitProblem::Kind::HoldPairs && p.count == 1;
+        }));
+        // One again, also where the rule is off by now.
+        auto single = editor::set_hold_units(island.world, id, 2, 1, 1);
+        REQUIRE(single.ok());
+        (*single)->apply(island.world);
+        CHECK(sim::units_in(island.world.ship(id)->cargo[2]) == 1);
+        (*single)->revert(island.world);
+        (*pair)->revert(island.world);
+        CHECK(sim::units_in(island.world.ship(id)->cargo[2]) == 1);
         (*boarded)->revert(island.world);
 
         CHECK(!editor::rename_ship(island.world, id, "").ok());
@@ -2645,6 +2896,9 @@ TEST_CASE("construction: the editor gives the free trader his ship, and him alon
     CHECK(placed.owner == 2);
     CHECK(placed.trader);
     CHECK(placed.trader_goods.size() == island.world.goods().end());
+    // It stays his.
+    CHECK(!editor::ship_transferable(island.world, placed.id));
+    CHECK(!editor::set_ship_owner(island.world, placed.id, 0).ok());
     // Not his ship for a player, and no other ship for him.
     CHECK(!editor::place_ship(island.world, island.buildings, *figures, 0, assets::figure::kTrader, 6, 6, 0).ok());
 }
@@ -3253,4 +3507,20 @@ TEST_CASE("farm fields: the button's picture, count and cost are those of the or
     REQUIRE(work(9, 8).has_value());
     CHECK(work(9, 8)->count == 0);
     CHECK(work(9, 8)->short_of_gold);
+}
+
+TEST_CASE("moving: a damaged building stays damaged, and leaves none of it behind") {
+    Island island;
+    island.found();
+    REQUIRE(island.build({{kHouse, 8, 13, 0, 0}}).placed == 1);
+    island.world.building_damage().push_back(sim::BuildingDamage{0, 8, 13, 7});
+    REQUIRE(
+        sim::execute_move(island.world, island.buildings, move_order({8, 13}, 11, 13), false, 0, &island.events).moved);
+    REQUIRE(island.world.building_damage().size() == 1);
+    CHECK(island.world.building_damage()[0].x == 11);
+    CHECK(island.world.building_damage()[0].y == 13);
+    CHECK(island.world.building_damage()[0].damage == 7);
+    // Demolished, it takes its damage along: what is built there next is whole.
+    REQUIRE(sim::destroy_building(island.world, island.buildings, 0, {11, 13}, &island.events));
+    CHECK(island.world.building_damage().empty());
 }

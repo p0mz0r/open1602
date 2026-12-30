@@ -31,7 +31,9 @@ bool owns_anything(const sim::World& world, sim::PlayerId player) {
            std::any_of(world.ships().begin(), world.ships().end(),
                        [&](const sim::Ship& s) { return s.owner == player; }) ||
            std::any_of(world.soldiers().begin(), world.soldiers().end(),
-                       [&](const sim::Soldier& s) { return s.owner == player; });
+                       [&](const sim::Soldier& s) { return s.owner == player; }) ||
+           std::any_of(world.towers().begin(), world.towers().end(),
+                       [&](const sim::Tower& t) { return t.owner == player; });
 }
 
 /// `after` with `players`, the relations among the players `before` had kept (a new number of
@@ -418,15 +420,7 @@ annokit::core::Result<std::unique_ptr<Operation>> set_neutral_peace(const sim::W
 }
 
 sim::PlayerId party_slot(Neutral party) noexcept {
-    switch (party) {
-        case Neutral::Pirates:
-            return 5;
-        case Neutral::Natives:
-            return 6;
-        case Neutral::Trader:
-            break;
-    }
-    return 4;
+    return sim::neutral_slot(behaviour_of(party));
 }
 
 bool can_add_party(const sim::World& world, Neutral party) {
@@ -445,42 +439,8 @@ std::optional<annokit::core::Error> put_party(const sim::World& world, sim::Worl
     if (!can_add_party(world, party)) {
         return make_error(ErrorCode::Unsupported, "the world has the party already, or its slot is taken");
     }
-    const sim::FactionBehaviour behaviour = behaviour_of(party);
-    std::optional<sim::FactionId> faction;
-    const sim::FactionId base = sim::base_faction(behaviour);
-    if (base < world.factions().size() && world.factions()[base].behaviour == behaviour) {
-        faction = base;
-    }
-    for (std::size_t f = 0; !faction && f < world.factions().size() && f < sim::kMaxFactions; ++f) {
-        if (world.factions()[f].behaviour == behaviour) {
-            faction = static_cast<sim::FactionId>(f);
-        }
-    }
-    if (!faction) {
+    if (!sim::add_neutral_party(after, behaviour_of(party))) {
         return make_error(ErrorCode::NotFound, "no faction of the party's behaviour");
-    }
-    const sim::PlayerId slot = party_slot(party);
-    std::vector<sim::Player> players = world.players();
-    while (players.size() <= slot) {
-        sim::Player absent;  // holds the place of another party
-        absent.status = sim::PlayerStatus::Absent;
-        players.push_back(std::move(absent));
-    }
-    sim::Player p;
-    sim::make_neutral(p, *faction);
-    p.status = sim::PlayerStatus::Playing;
-    // The colours a new game gives them (the flags of their ships and buildings).
-    p.banner = party == Neutral::Pirates ? 4 : party == Neutral::Natives ? 5 : 6;
-    p.infra_mask = party == Neutral::Trader ? 0 : 0xFFFFFFFFU;
-    players[slot] = std::move(p);
-    keep_relations(world, after, players);
-    // The party towards everyone as in a new game.
-    sim::Diplomacy fresh;
-    fresh.reset(players, after.factions());
-    for (std::size_t other = 0; other < players.size(); ++other) {
-        const auto o = static_cast<sim::PlayerId>(other);
-        after.diplomacy().relation(slot, o) = fresh.relation(slot, o);
-        after.diplomacy().relation(o, slot) = fresh.relation(o, slot);
     }
     return std::nullopt;
 }
@@ -509,7 +469,7 @@ bool add_missing_trader(sim::World& world) {
 
 Relations relations(const sim::World& world, sim::PlayerId a, sim::PlayerId b) {
     const sim::Relation& r = world.diplomacy().relation(a, b);
-    return Relations{r.peace == sim::Treaty::Signed, r.trade == sim::Treaty::Signed};
+    return Relations{r.peace == sim::Treaty::Signed, r.trade == sim::Treaty::Signed, r.alliance == sim::Treaty::Signed};
 }
 
 annokit::core::Result<std::unique_ptr<Operation>> set_relations(const sim::World& world, sim::PlayerId a,
@@ -522,14 +482,17 @@ annokit::core::Result<std::unique_ptr<Operation>> set_relations(const sim::World
     if (a == b) {
         return make_error(ErrorCode::InvalidFormat, "a player has no relations with himself");
     }
-    if (r.trade && !r.peace) {
-        return make_error(ErrorCode::InvalidFormat, "a trade treaty needs peace");
+    if ((r.trade || r.alliance) && !r.peace) {
+        return make_error(ErrorCode::InvalidFormat, "a trade treaty or an alliance needs peace");
     }
     sim::World after = world;
     for (const auto& [x, y] : {std::pair{a, b}, std::pair{b, a}}) {
         sim::Relation& rel = after.diplomacy().relation(x, y);
         rel.peace = r.peace ? sim::Treaty::Signed : sim::Treaty::None;
         rel.trade = r.trade ? sim::Treaty::Signed : sim::Treaty::None;
+        rel.alliance = r.alliance ? sim::Treaty::Signed : sim::Treaty::None;
+        rel.trust = r.alliance ? sim::kTrustOfOldAllies : 0U;
+        rel.alliance_ended_ms = 0;
         rel.tribute = 0;
         rel.trade_mood = 0;
         rel.damage = 0;

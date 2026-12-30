@@ -293,6 +293,70 @@ TEST_CASE("world renderer: in winter the islands of the southern half are drawn 
     CHECK(layers.south.sprite(1000) == 1000);  // beyond the terrain: not a copy
 }
 
+TEST_CASE("world renderer: in the dry season only southern islands of a southern climate are drawn dry") {
+    const auto table = make_table();
+    sim::World world;
+    auto northern = make_island(10, 200, 2, 2);  // in the southern half, but of a northern climate
+    REQUIRE(northern.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
+    auto southern = make_island(30, 200, 2, 2);
+    southern.header.climate = assets::climate::kSouth;
+    REQUIRE(southern.map.place(*table.by_id(20100), 0, 0, 0, 0).ok());
+    REQUIRE(world.add_island(std::move(northern)).ok());
+    REQUIRE(world.add_island(std::move(southern)).ok());
+    CHECK(!render::tropical(world, world.islands()[0]));
+    CHECK(render::tropical(world, world.islands()[1]));
+    const render::AnimationClock clock(table);
+    render::WorldView view;
+    view.zoom = render::Zoom::Small;
+    render::Viewport all;
+    render::world_pixel_size(view, all.width, all.height);
+    // The house's sprites drawn as they are, as the southern islands' and as the tropical ones'.
+    const auto houses = [&](render::SouthTerrain south, render::SouthTerrain tropics) {
+        render::WorldLayers layers;
+        layers.extent = render::SpriteExtent{16, 8};
+        layers.south = south;
+        layers.tropics = tropics;
+        std::vector<render::DrawCommand> commands;
+        render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+        std::array<int, 3> out{};
+        for (const auto& c : commands) {
+            for (std::uint32_t k = 0; k < 3; ++k) {
+                out[k] += c.sprite >= k * 5000 + 100 && c.sprite < k * 5000 + 104 ? 1 : 0;
+            }
+        }
+        return out;
+    };
+    const render::SouthTerrain south{0, 1000, 5000};
+    const render::SouthTerrain tropics{0, 1000, 10000};
+    CHECK((houses(south, tropics) == std::array<int, 3>{0, 4, 4}));  // winter
+    CHECK((houses({}, tropics) == std::array<int, 3>{4, 0, 4}));     // spring
+    CHECK((houses(south, {}) == std::array<int, 3>{0, 8, 0}));       // autumn
+}
+
+TEST_CASE("weather over the land in view: an island with a drought keeps the rain away, one out of view does not") {
+    sim::World world;
+    REQUIRE(world.add_island(make_island(10, 20, 2, 2)).ok());
+    REQUIRE(world.add_island(make_island(30, 300, 2, 2)).ok());
+    world.island(1).drought.strength = 1;  // the last trace of one
+    render::LandWeather seen;
+    seen.add(world, 0, 0);                           // open sea
+    seen.add(world, world.width(), world.height());  // off the map
+    CHECK(seen.land == 0);
+    seen.add(world, 10, 20);
+    CHECK(seen.land == 1);
+    CHECK(seen.snow_free == 0);
+    CHECK(!seen.drought);
+    seen.add(world, 30, 300);
+    seen.add(world, 10, 20);
+    CHECK(seen.land == 3);
+    CHECK(seen.snow_free == 1);
+    CHECK(seen.tropical == 0);
+    world.island(1).header.climate = assets::climate::kSouth;
+    seen.add(world, 30, 300);
+    CHECK(seen.tropical == 1);
+    CHECK(seen.drought);
+}
+
 TEST_CASE("river holes: a transparent pixel in a river's ground takes the colour beside it, nothing else") {
     // 64 x 40, the ground at the bottom under 8 rows; red 200, a hole two pixels wide; 3 the meadow.
     class Holed final : public render::SpriteSource {
@@ -418,6 +482,184 @@ TEST_CASE("world renderer: a river mouth is drawn from its cut copy only with a 
     CHECK(!cut(1, 0, 0, 1));
     CHECK(cut(0, 2, 0, 1) != cut(0, 0, 0, 1));  // the map turned half round: the other dock is behind
     CHECK(cut(0, 2, 2, 1));
+}
+
+namespace {
+
+/// Two roads of the four pieces straight, curve, T and cross: the paved one, records
+/// 10 (sprites 200-212), and the dirt road, records 20 (sprites 300-312).
+assets::BuildingTable road_table() {
+    const assets::CodPredefinedSymbol types[] = {{"HAUS", 1}, {"HAUS_PRODTYP", 2}};
+    std::string text =
+        "Objekt: HAUS\n"
+        "  @Nummer: 0\n  Id: 21201\n  Gfx: 10\n  Size: 1, 1\n  Kind: 19\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 9\n  EndObj\n";
+    for (const int family : {1, 2}) {
+        for (int piece = 0; piece < 4; ++piece) {
+            text += "  Nummer: " + std::to_string(10 * family + piece) +
+                    "\n  Id: " + std::to_string(20391 + 10 * family + piece) +
+                    "\n  Gfx: " + std::to_string(100 + 100 * family + 4 * piece) +
+                    "\n  Size: 1, 1\n  Rotate: " + (piece == 3 ? "0" : "1") +
+                    "\n  Kind: 1\n  KreuzBase: " + std::to_string(10 * family) + "\n";
+        }
+    }
+    auto table = assets::BuildingTable::from_cod(assets::cod::parse(text + "EndObj\n", types));
+    REQUIRE(table.ok());
+    return std::move(table).value();
+}
+
+}  // namespace
+
+TEST_CASE("wide roads: a copy has the road's surface at the corners it fills and keeps the others") {
+    const assets::BuildingTable table = road_table();
+    const auto pieces = render::road_pieces(table);
+    REQUIRE(pieces.size() == 18);  // per road four curves, four Ts, a cross
+    // Every sprite in a shade of its own, so a copy tells where its pixels come from.
+    class Shades final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 213; }
+        void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = i == odd ? 40 : 31;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(std::size_t{64} * (i == odd ? 40 : 31) * 4, static_cast<std::uint8_t>(i));
+            return true;
+        }
+        std::uint32_t odd = 0;  // a sprite of another size
+    };
+    Shades terrain;
+    const render::WideRoadSource source(terrain, pieces);
+    CHECK(source.count() == 4 + 4 * 3 + 15);  // the second road's sprites are not in the sheet
+    render::WideRoadTable copies;
+    source.add_to(copies, 1000, 5000);
+    // The tile's right, bottom, left and top corner, and its middle.
+    constexpr std::size_t kPlaces[5][2] = {{58, 15}, {32, 27}, {5, 15}, {32, 3}, {32, 15}};
+    std::vector<std::uint8_t> rgba;
+    const auto shades = [&](std::uint32_t sprite, std::uint32_t corners) {
+        const std::uint32_t copy = copies.sprite(1000 + sprite, corners);
+        REQUIRE(copy >= 5000);
+        REQUIRE(source.pixels(copy - 5000, rgba));
+        std::array<int, 5> out{};
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            out[i] = rgba[(kPlaces[i][1] * 64 + kPlaces[i][0]) * 4];
+        }
+        return out;
+    };
+    CHECK((shades(212, 15) == std::array{212, 212, 212, 212, 212}));
+    CHECK((shades(204, 1) == std::array{212, 204, 204, 204, 204}));  // a curve
+    CHECK((shades(207, 8) == std::array{207, 207, 207, 212, 207}));
+    CHECK((shades(209, 2) == std::array{209, 212, 209, 209, 209}));  // a T with one corner filled
+    CHECK((shades(208, 3) == std::array{212, 212, 208, 208, 208}));
+    CHECK(copies.sprite(1212, 15, 3) == copies.sprite(1212, 15));  // the paved road has one look
+    CHECK(copies.sprite(1204, 2) == 1204);                         // no corner of that curve
+    terrain.odd = 212;                                             // a package's cross of another size
+    CHECK((shades(204, 1) == std::array{204, 204, 204, 204, 204}));
+}
+
+TEST_CASE("wide roads: a wide dirt road is uneven earth with the grass strips only at its sides") {
+    const assets::BuildingTable table = road_table();
+    // The straight pieces: grass at both sides (9) and in the middle (7), earth (5) between; the others 1.
+    class Tracks final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 313; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 64;
+            height = 32;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.assign(std::size_t{64} * 32 * 4, 1);
+            for (std::int32_t p = 0; i >= 300 && i < 304 && p < 64 * 32; ++p) {
+                const double right = (2 * (p % 64) + 1 - 64) / 64.0;
+                const double down = (2 * (p / 64) + 1) / 32.0;
+                const double across = (down + (i % 2 == 0 ? -right : right)) / 2;
+                const bool side = across < 0.2 || across > 0.85;
+                const bool middle = std::abs(across - 0.5) < 0.05;
+                std::fill_n(rgba.begin() + std::ptrdiff_t{p} * 4, 4,
+                            static_cast<std::uint8_t>(side     ? 9
+                                                      : middle ? 7
+                                                               : 5));
+            }
+            return true;
+        }
+    };
+    const Tracks terrain;
+    const render::WideRoadSource source(terrain, render::road_pieces(table));
+    render::WideRoadTable copies;
+    source.add_to(copies, 0, 1000);
+    // In the middle of the sides to the upper right, lower right, lower left and upper left; the middle.
+    constexpr std::size_t kPlaces[5][2] = {{46, 8}, {46, 23}, {17, 23}, {17, 8}, {32, 16}};
+    std::vector<std::uint8_t> rgba;
+    const auto at = [&](std::uint32_t place) { return rgba[(kPlaces[place][1] * 64 + kPlaces[place][0]) * 4]; };
+    for (std::uint32_t turn = 0; turn < 4; ++turn) {
+        const std::uint32_t corners = 1U << turn | 1U << ((turn + 1) % 4);
+        REQUIRE(source.pixels(copies.sprite(308 + turn, corners) - 1000, rgba));
+        const std::uint32_t closed = (turn + 3) % 4;
+        for (std::uint32_t place = 0; place < 5; ++place) {
+            CHECK((at(place) == 9) == (place == closed));
+            CHECK(at(place) != 1);
+        }
+        // A curve keeps its own picture at both closed sides.
+        REQUIRE(source.pixels(copies.sprite(304 + turn, 1U << turn) - 1000, rgba));
+        for (std::uint32_t place = 0; place < 4; ++place) {
+            CHECK((at(place) == 1) == (place != turn && place != (turn + 1) % 4));
+        }
+    }
+    REQUIRE(source.pixels(copies.sprite(312, 15) - 1000, rgba));
+    const auto earth = std::count(rgba.begin(), rgba.end(), std::uint8_t{5});
+    const auto tufts = std::count(rgba.begin(), rgba.end(), std::uint8_t{7});
+    CHECK(static_cast<std::size_t>(earth + tufts) == rgba.size());
+    CHECK(tufts > 0);
+    CHECK(tufts < earth / 4);
+    // Its other looks are other pictures of the same kind.
+    const std::vector<std::uint8_t> first = rgba;
+    REQUIRE(copies.sprite(312, 15, 1) != copies.sprite(312, 15));
+    REQUIRE(source.pixels(copies.sprite(312, 15, 1) - 1000, rgba));
+    CHECK(rgba != first);
+    REQUIRE(source.pixels(copies.sprite(312, 7) - 1000, rgba));  // the top corner stays
+    CHECK(rgba[(std::size_t{3} * 64 + 32) * 4] == 1);
+    CHECK(at(4) != 1);
+}
+
+TEST_CASE("world renderer: roads of one kind side by side are drawn as one, seen from every side") {
+    const assets::BuildingTable table = road_table();
+    render::WideRoadTable copies;
+    for (const auto& piece : render::road_pieces(table)) {
+        for (std::uint32_t corners = 1; corners < 16; ++corners) {
+            copies.copies.emplace(render::WideRoadTable::key(piece.sprite, corners), 10000 + corners);
+        }
+    }
+    const render::AnimationClock clock(table);
+    // How many filled corners are drawn of a block of 2 x 2 tiles, its last tile of record `last`.
+    const auto filled = [&](std::uint32_t last, std::uint8_t view_rotation) {
+        sim::World world;
+        auto island = make_island(10, 20, 4, 4);
+        // Curves around the block's middle: open to the lower right, lower left, upper right, upper left.
+        REQUIRE(island.map.place(*table.by_record(11), 1, 1, 1, 0).ok());
+        REQUIRE(island.map.place(*table.by_record(11), 2, 1, 2, 0).ok());
+        REQUIRE(island.map.place(*table.by_record(11), 1, 2, 0, 0).ok());
+        REQUIRE(island.map.place(*table.by_record(last), 2, 2, 3, 0).ok());
+        REQUIRE(world.add_island(std::move(island)).ok());
+        render::WorldView view;
+        view.zoom = render::Zoom::Small;
+        view.rotation = view_rotation;
+        render::Viewport all;
+        render::world_pixel_size(view, all.width, all.height);
+        render::WorldLayers layers;
+        layers.extent = render::SpriteExtent{16, 8};
+        layers.wide_roads = &copies;
+        std::vector<render::DrawCommand> commands;
+        render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+        std::uint32_t corners = 0;
+        for (const auto& c : commands) {
+            corners += c.sprite > 10000 ? static_cast<std::uint32_t>(std::popcount(c.sprite - 10000)) : 0;
+        }
+        return corners;
+    };
+    for (std::uint8_t view_rotation = 0; view_rotation < 4; ++view_rotation) {
+        CHECK(filled(11, view_rotation) == 4);
+        CHECK(filled(21, view_rotation) == 0);  // the other road: all keep their corners
+    }
 }
 
 TEST_CASE("world renderer: an island the local player has not discovered shows only its ground") {
@@ -748,12 +990,104 @@ TEST_CASE("world renderer: covered land gets one border in its own colour around
         if (c.sprite == render::DrawCommand::kOverlayOutline) {
             const bool shadow = c.tint.b == render::kCoverageShadow.b;
             CHECK((shadow || c.tint.b == render::kCoverageOutline.b));
+            CHECK(c.solid_rows == (shadow ? 1 : render::kCoverageRows));
+            CHECK((!shadow || edges == 0));  // the whole rim lies under the line
             (shadow ? shadows : edges) += static_cast<std::size_t>(std::popcount(static_cast<unsigned>(c.edges)));
         }
     }
     CHECK(expected > 0);
     CHECK(edges == expected);
-    CHECK(shadows == expected);  // the darker dashes below each edge
+    CHECK(shadows == 2 * expected);  // the darker rim above and below each edge
+}
+
+TEST_CASE("world renderer: the border of covered land runs on without a gap where the ground rises (all rotations)") {
+    const auto table = make_table();
+    sim::World world(24, 34);  // small, for the pictures
+    auto island = make_island(5, 15, 12, 12);
+    for (std::int32_t y = 0; y < 12; y += 4) {  // raised land here and there, sea level between
+        for (std::int32_t x = 0; x < 12; x += 4) {
+            REQUIRE(island.map.place(*table.by_id(20100), x, y, 0, 0, 0, 0).ok());
+        }
+    }
+    REQUIRE(world.add_island(std::move(island)).ok());
+    const render::AnimationClock clock(table);
+    sim::Catchment area;
+    area.centre = sim::TilePos{11, 21};
+    area.radius = 4;
+    render::TileLighting lighting = render::TileLighting::territory(0);
+    lighting.cover(area);
+    // Separate pieces the blue line falls into on the picture.
+    const auto pieces = [](const std::vector<render::DrawCommand>& commands, const render::Viewport& all) {
+        render::RgbaImage image;
+        image.width = static_cast<std::uint32_t>(all.width);
+        image.height = static_cast<std::uint32_t>(all.height);
+        image.pixels.assign(std::size_t{image.width} * image.height * 4, 0);
+        render::blit_draw_list(commands, render::SpriteAtlas{}, image, all.left, all.top);
+        std::vector<bool> open(std::size_t{image.width} * image.height);
+        for (std::size_t i = 0; i < open.size(); ++i) {
+            open[i] = image.pixels[i * 4 + 2] >= render::kCoverageOutline.a;
+        }
+        const std::size_t w = image.width;  // the line keeps clear of the picture's edges
+        std::size_t n = 0;
+        std::vector<std::size_t> todo;
+        for (std::size_t i = 0; i < open.size(); ++i) {
+            if (!open[i]) {
+                continue;
+            }
+            ++n;
+            open[i] = false;
+            todo.push_back(i);
+            while (!todo.empty()) {
+                const std::size_t at = todo.back();
+                todo.pop_back();
+                for (const std::size_t next : {at - 1, at + 1, at - w, at + w}) {
+                    if (next < open.size() && open[next]) {
+                        open[next] = false;
+                        todo.push_back(next);
+                    }
+                }
+            }
+        }
+        return n;
+    };
+    for (const render::Zoom zoom : {render::Zoom::Large, render::Zoom::Medium, render::Zoom::Small}) {
+        for (std::uint8_t rotation = 0; rotation < 4; ++rotation) {
+            render::WorldView view;
+            view.zoom = zoom;
+            view.rotation = rotation;
+            view = render::fit_view(view, world);
+            render::Viewport all;
+            render::world_pixel_size(view, all.width, all.height);
+            render::WorldLayers layers;
+            layers.extent = render::SpriteExtent{64, 32};
+            layers.lighting = &lighting;
+            std::vector<render::DrawCommand> commands;
+            render::build_world_draw_list(world, table, clock, view, all, layers, commands);
+            CHECK(pieces(commands, all) == 1);
+        }
+    }
+}
+
+TEST_CASE("world renderer: an outline is dashed one pixel high, or solid as high as asked") {
+    render::DrawCommand c{render::DrawCommand::kOverlayOutline, 0, 16, assets::Rgba{0, 0, 255, 100}, 32};
+    c.edges = render::DrawCommand::kTopLeft | render::DrawCommand::kBottomRight;
+    const auto lit = [&] {
+        render::RgbaImage image;
+        image.width = 32;
+        image.height = 24;
+        image.pixels.assign(std::size_t{32} * 24 * 4, 0);
+        render::blit_draw_list({c}, render::SpriteAtlas{}, image, 0, 0);
+        std::size_t n = 0;
+        for (std::size_t i = 2; i < image.pixels.size(); i += 4) {
+            n += image.pixels[i] == 100 ? 1U : 0U;  // its opacity over black
+        }
+        return n;
+    };
+    CHECK(lit() == 16);  // 8 of the 16 rows, two pixels each
+    c.solid_rows = 3;
+    CHECK(lit() == 96);  // all 16 rows, 2 x 3 pixels each
+    c.y = 1;             // cut off at the top of the picture: 3 + 2 + 1 rows are left
+    CHECK(lit() == 12);
 }
 
 TEST_CASE("world renderer: another player's land gets a dotted border while building (History Edition)") {
@@ -1142,7 +1476,9 @@ namespace {
 /// 2 x 2 sprites, each of one colour.
 class OneColourSource final : public render::SpriteSource {
 public:
-    explicit OneColourSource(std::vector<assets::Rgba> colours) : m_colours(std::move(colours)) {}
+    explicit OneColourSource(std::vector<assets::Rgba> colours, bool full_colour = false)
+        : m_colours(std::move(colours)), m_full_colour(full_colour) {}
+    [[nodiscard]] bool full_colour() const override { return m_full_colour; }
     [[nodiscard]] std::uint32_t count() const override { return static_cast<std::uint32_t>(m_colours.size()); }
     void size(std::uint32_t /*i*/, std::uint32_t& width, std::uint32_t& height) const override {
         width = 2;
@@ -1159,6 +1495,7 @@ public:
 
 private:
     std::vector<assets::Rgba> m_colours;
+    bool m_full_colour;
 };
 
 }  // namespace
@@ -1200,6 +1537,18 @@ TEST_CASE("sprite atlas: indexed pages for opaque sprites, the game's colours in
     CHECK(target.pixels[3] == 255);
     CHECK(target.pixels[2 * 4 + 1] == 200);
     CHECK(target.pixels[2 * 4 + 3] == 255);
+
+    // A full-coloured source stays in RGBA, and so does the one of as many sprites it is faded with.
+    const OneColourSource winter({game, other}, true);
+    const OneColourSource summer({game, other});
+    const render::SpriteSource* fade[] = {&source, &summer, &winter};
+    auto faded = render::SpriteAtlas::build(std::span<const render::SpriteSource* const>(fade), 16, nullptr,
+                                            std::span<const assets::Rgba>(palette.colours()));
+    REQUIRE(faded.ok());
+    CHECK(faded->pages()[faded->rect(0).page].indexed);
+    for (std::uint32_t sprite = 3; sprite < 7; ++sprite) {
+        CHECK(!faded->pages()[faded->rect(sprite).page].indexed);
+    }
 }
 
 TEST_CASE("camera: world_tile_at inverts world_tile_center for all zooms and rotations") {
@@ -1480,6 +1829,29 @@ TEST_CASE("camera: the render plan draws whole scales directly and others throug
     CHECK(!plan.direct);
     CHECK(plan.scale == 1);
     CHECK(camera.viewport().width == 1251);  // 1000 / 0.8 + 1
+    CHECK(!camera.render_plan(0, 1252).direct);
+    CHECK(camera.render_plan(0, 1251).direct);  // no texture is large enough: onto the screen at 0.8
+}
+
+TEST_CASE("camera: the picture of the whole map takes the medium level and shrinks larger worlds") {
+    render::WorldView view;  // the original's 500 x 350
+    view.rotation = 1;
+    const auto original = render::map_picture_plan(view);
+    CHECK(original.view.zoom == render::Zoom::Medium);
+    CHECK(original.view.rotation == 1);
+    CHECK(original.shrink == 1);
+    CHECK(original.width == 13600);
+    CHECK(original.height == 6800);
+    view.world_width = view.world_height = 800;
+    const auto large = render::map_picture_plan(view);
+    CHECK(large.view.zoom == render::Zoom::Small);
+    CHECK(large.shrink == 1);
+    CHECK(large.width == 12800);
+    view.world_width = view.world_height = sim::World::kMaxSide;
+    const auto largest = render::map_picture_plan(view);
+    CHECK(largest.shrink == 8);
+    CHECK(largest.width == 8192);
+    CHECK(std::int64_t{largest.width} * largest.height <= render::kMaxPicturePixels);
 }
 
 TEST_CASE("camera: the pixel scale of a display scale") {
@@ -1901,4 +2273,172 @@ TEST_CASE("render: a text inserted twice replaces its value, the old one is give
     std::vector<int> left;
     cache.for_each([&left](int v) { left.push_back(v); });
     CHECK((left == std::vector<int>{2}));
+}
+
+TEST_CASE("sprite atlas: static base and seasonal overlay keep static pages and fill reserved slots") {
+    const auto palette = make_palette();
+    const assets::Rgba c_static_a{10, 1, 2, 255};
+    const assets::Rgba c_static_b{20, 2, 4, 255};
+    const assets::Rgba c_lead_1{30, 3, 6, 255};
+    const assets::Rgba c_lead_2{40, 4, 8, 255};
+    const assets::Rgba c_trail{50, 5, 10, 255};
+    const OneColourSource static_src({c_static_a, c_static_b});
+    const OneColourSource lead_v1({c_lead_1, c_lead_2});
+    const OneColourSource lead_v2({c_trail, c_lead_1});
+    const OneColourSource trail_src({c_trail});
+    const render::SpriteSource* static_ptrs[] = {&static_src};
+    const render::SpriteSource* trail_ptrs[] = {&trail_src};
+
+    for (const bool indexed : {false, true}) {
+        const auto colours =
+            indexed ? std::span<const assets::Rgba>(palette.colours()) : std::span<const assets::Rgba>();
+        auto base = render::SpriteAtlas::build_static(2, static_ptrs, 16, nullptr, colours);
+        REQUIRE(base.ok());
+        CHECK(base->static_page_count() == base->pages().size());
+        CHECK(base->sheet_base(0) == 0);
+        CHECK(base->sheet_base(1) == 2);
+        CHECK(base->rect(0).empty());
+        CHECK(!base->rect(2).empty());
+
+        const render::SpriteAtlas layout = base->clone_layout();
+        REQUIRE(layout.pages().size() == base->pages().size());
+        for (const render::AtlasPage& p : layout.pages()) {
+            CHECK(p.pixels.empty());
+            CHECK(p.width == 16);
+            CHECK(p.height > 0);
+        }
+
+        // Initial full build moves static page pixels intact.
+        auto full = render::SpriteAtlas::build_overlay(std::move(*base), &lead_v1, trail_ptrs, nullptr, colours);
+        REQUIRE(full.ok());
+        CHECK(full->sprite_count() == 5);
+        CHECK(full->sheet_base(0) == 0);
+        CHECK(full->sheet_base(1) == 2);
+        CHECK(full->sheet_base(2) == 4);
+        CHECK(full->rect(2).page < full->static_page_count());
+        CHECK(full->rect(0).page >= full->static_page_count());
+        CHECK(full->rect(4).page >= full->static_page_count());
+        for (const render::AtlasPage& p : full->pages()) {
+            CHECK(!p.pixels.empty());
+        }
+
+        // Seasonal overlay atop pixel-free layout only allocates seasonal page pixels.
+        auto overlay = render::SpriteAtlas::build_overlay(layout, &lead_v2, trail_ptrs, nullptr, colours);
+        REQUIRE(overlay.ok());
+        CHECK(overlay->sprite_count() == 5);
+        CHECK(overlay->static_page_count() == full->static_page_count());
+        for (std::size_t p = 0; p < overlay->static_page_count(); ++p) {
+            CHECK(overlay->pages()[p].pixels.empty());
+        }
+        for (std::size_t p = overlay->static_page_count(); p < overlay->pages().size(); ++p) {
+            CHECK(!overlay->pages()[p].pixels.empty());
+        }
+        // Blitting seasonal sprite 0 from overlay yields c_trail.
+        render::RgbaImage target;
+        target.width = 4;
+        target.height = 2;
+        target.pixels.assign(4 * 2 * 4, 0);
+        render::blit_draw_list({render::DrawCommand{0, 0, 2}}, *overlay, target, 0, 0);
+        CHECK(target.pixels[0] == c_trail.r);
+        CHECK(target.pixels[1] == c_trail.g);
+        CHECK(target.pixels[2] == c_trail.b);
+        CHECK(target.pixels[3] == 255);
+    }
+}
+
+TEST_CASE("sprite atlas: indexed pages cap palettes per group and fall back to RGBA") {
+    class ManyColoursSource final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 10; }
+        void size(std::uint32_t, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 16;
+            height = 12;
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            rgba.resize(16U * 12U * 4U);
+            for (std::uint32_t p = 0; p < 192; ++p) {
+                rgba[p * 4] = static_cast<std::uint8_t>((i * 23 + p) & 255U);
+                rgba[p * 4 + 1] = static_cast<std::uint8_t>(100 + i * 15);
+                rgba[p * 4 + 2] = static_cast<std::uint8_t>((p * 3 + i) & 255U);
+                rgba[p * 4 + 3] = 255;
+            }
+            return true;
+        }
+    };
+    const auto palette = make_palette();
+    const ManyColoursSource source;
+    const render::SpriteSource* sources[] = {&source};
+    auto atlas = render::SpriteAtlas::build(std::span<const render::SpriteSource* const>(sources), 256, nullptr,
+                                            std::span<const assets::Rgba>(palette.colours()));
+    REQUIRE(atlas.ok());
+    // At most palette 0 + 4 per-group palettes; the remaining sprites fall back to RGBA.
+    CHECK(atlas->palettes().size() <= 5);
+    bool has_rgba = false;
+    for (const render::AtlasPage& p : atlas->pages()) {
+        has_rgba = has_rgba || !p.indexed;
+    }
+    CHECK(has_rgba);
+    // Every sprite blits back with exact colours whether indexed or RGBA.
+    for (std::uint32_t i = 0; i < source.count(); ++i) {
+        std::vector<std::uint8_t> expected;
+        REQUIRE(source.pixels(i, expected));
+        render::RgbaImage target;
+        target.width = 16;
+        target.height = 12;
+        target.pixels.assign(16U * 12U * 4U, 0);
+        render::blit_draw_list({render::DrawCommand{i, 0, 12}}, *atlas, target, 0, 0);
+        CHECK(target.pixels == expected);
+    }
+}
+
+TEST_CASE("sprite hit mask: parallel build and aliased overlay match exact visibility") {
+    class PatternSource final : public render::SpriteSource {
+    public:
+        [[nodiscard]] std::uint32_t count() const override { return 320; }
+        void size(std::uint32_t i, std::uint32_t& width, std::uint32_t& height) const override {
+            width = 11 + (i % 7);
+            height = 13 + (i % 5);
+        }
+        bool pixels(std::uint32_t i, std::vector<std::uint8_t>& rgba) const override {
+            std::uint32_t w = 0;
+            std::uint32_t h = 0;
+            size(i, w, h);
+            rgba.assign(std::size_t{w} * h * 4, 0);
+            for (std::uint32_t y = 0; y < h; ++y) {
+                for (std::uint32_t x = 0; x < w; ++x) {
+                    if (((x + y + i) % 3) != 0) {
+                        rgba[(std::size_t{y} * w + x) * 4 + 3] = 255;
+                    }
+                }
+            }
+            return true;
+        }
+    };
+    const PatternSource src;
+    const render::SpriteSource* sources[] = {&src};
+    auto atlas = render::SpriteAtlas::build(sources, 512);
+    REQUIRE(atlas.ok());
+    const auto full = render::SpriteHitMask::build(*atlas, 0);
+    for (std::uint32_t s = 0; s < src.count(); ++s) {
+        std::uint32_t w = 0;
+        std::uint32_t h = 0;
+        src.size(s, w, h);
+        for (std::uint32_t y = 0; y < h; ++y) {
+            for (std::uint32_t x = 0; x < w; ++x) {
+                CHECK(full.visible(s, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y)) ==
+                      (((x + y + s) % 3) != 0));
+            }
+        }
+    }
+
+    // Base mask [0, 300) + overlay [300, 320) with alias [300, 312) -> [0, 3) (repeat 4) and own [312, 320).
+    auto base = std::make_shared<render::SpriteHitMask>(render::SpriteHitMask::build_range(*atlas, 0, 300));
+    const auto overlay =
+        render::SpriteHitMask::build_overlay(base, *atlas, {render::SpriteHitMask::Alias{300, 12, 0, 4}});
+    CHECK(overlay.visible(300, 0, 0) == base->visible(0, 0, 0));
+    CHECK(overlay.visible(303, 1, 0) == base->visible(0, 1, 0));
+    CHECK(overlay.visible(304, 1, 1) == base->visible(1, 1, 1));
+    CHECK(overlay.visible(311, 2, 1) == base->visible(2, 2, 1));
+    CHECK(overlay.visible(315, 0, 0) == full.visible(315, 0, 0));
+    CHECK(overlay.visible(315, 1, 0) == full.visible(315, 1, 0));
 }

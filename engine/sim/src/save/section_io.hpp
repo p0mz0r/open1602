@@ -96,6 +96,8 @@ struct Decoded {
     std::optional<std::vector<std::uint8_t>> editor_state;       ///< EDIT
     std::optional<PlannedIslands> planned_islands;               ///< PLAN
     std::optional<std::vector<std::uint16_t>> random_fertility;  ///< RFRT: island numbers
+    /// SWCR: WorldIsland::swapped_crops by island number.
+    std::vector<std::pair<std::uint16_t, std::uint32_t>> swapped_crops;
     /// CLMD: the land the editor gave cities (WorldIsland::claimed), per island number its tiles.
     struct ClaimedTile {
         std::uint16_t x = 0;
@@ -329,6 +331,9 @@ inline constexpr std::uint16_t kDiplomacyAlliances = 2;
 /// DIPL version 3: every relation has the trust (Open1602) at its end. The writer takes it only with
 /// trust or a signed alliance; an alliance in version 2 is one from before trust.
 inline constexpr std::uint16_t kDiplomacyTrust = 3;
+/// DIPL version 4: every relation has when its alliance ended after the trust, every player when they
+/// broke their word after whom they blame (Open1602). The writer takes it only when one of them is set.
+inline constexpr std::uint16_t kDiplomacyTruce = 4;
 /// GLDG version 2: the ledgers have the flow GoodsFlow::Withheld after the 16 of version 1. The
 /// writer takes it only when one booked it, so other games write the bytes of version 1 as before.
 inline constexpr std::uint16_t kLedgerWithheld = 2;
@@ -361,6 +366,9 @@ inline constexpr std::uint16_t kPackageUnits = 6;
 /// FLEE version 7: every shipyard also names the ship of a package it builds
 /// (CostBuilding::order_figure, 0 for the original's). The writer takes it only when a yard builds one.
 inline constexpr std::uint16_t kPackageShips = 7;
+/// FLEE version 8: every hold also has the health of a second unit (CargoSlot::second, 0 for none).
+/// The writer takes it only when a hold carries two.
+inline constexpr std::uint16_t kUnitPairs = 8;
 /// XPLR version 2: who knows a deposit as a list of 32-bit words (assets::SlotSet), not one word, for
 /// games of more than 32 players. The writer takes it only when a player beyond the 32nd knows one.
 inline constexpr std::uint16_t kWideDepositKnowledge = 2;
@@ -445,7 +453,8 @@ void write_missions(Writer& out, const World& w);
 [[nodiscard]] std::uint16_t scores_version(const World& w);
 void write_scores(Writer& out, const World& w, std::uint16_t version);
 [[nodiscard]] Decoded::ScorePart read_scores(Reader& in, std::uint16_t version);
-/// The DIPL version a world needs: kDiplomacyTrust only with trust or an alliance, kDiplomacyAlliances
+/// The DIPL version a world needs: kDiplomacyTruce only with an ended alliance or a broken word,
+/// kDiplomacyTrust only with trust or an alliance, kDiplomacyAlliances
 /// only with an offer of one.
 [[nodiscard]] std::uint16_t diplomacy_version(const World& w);
 void write_diplomacy(Writer& out, const World& w, std::uint16_t version);
@@ -465,6 +474,9 @@ void write_give_up_counts(Writer& out, const World& w);
 /// The version of GLDG: kLedgerWithheld if a ledger booked GoodsFlow::Withheld, else 1.
 [[nodiscard]] std::uint16_t ledgers_version(const World& w);
 void write_ledgers(Writer& out, const World& w, std::uint16_t version);
+/// The goods statistics for the game's fingerprint: what was booked in the running quarter of an hour.
+/// The closed samples, several MB in a late game, are made of it alone and were compared then.
+void write_ledgers_fingerprint(Writer& out, const World& w);
 [[nodiscard]] std::vector<Decoded::CityLedger> read_ledgers(Reader& in, std::uint16_t version);
 void write_productions(Writer& out, const World& w);
 [[nodiscard]] Decoded::ProductionPart read_productions(Reader& in);
@@ -482,9 +494,10 @@ void write_ships(Writer& out, const World& w);
 [[nodiscard]] std::vector<Ship> read_ships(Reader& in);
 void write_fleet(Writer& out, const World& w, std::uint16_t version);
 [[nodiscard]] Decoded::FleetPart read_fleet(Reader& in, std::uint16_t version);
-/// The version of FLEE: kPackageUnits if a hold carries a unit of a package, kPlunderedFlag if a ship under the white
-/// flag has been plundered, kWideDiscovered if an island number needs 16 bits, kRouteWares if a stop has a ware beyond
-/// the original's three, kLongRoutes if a route has a stop beyond the original's four, 1 otherwise.
+/// The version of FLEE: kUnitPairs if a hold carries two units, kPackageUnits if a hold carries a unit of a package,
+/// kPlunderedFlag if a ship under the white flag has been plundered, kWideDiscovered if an island number needs 16 bits,
+/// kRouteWares if a stop has a ware beyond the original's three, kLongRoutes if a route has a stop beyond the
+/// original's four, 1 otherwise.
 [[nodiscard]] std::uint16_t fleet_version(const World& w);
 
 // army.cpp: SOLD (files older than ARMY, read only), ARMY.

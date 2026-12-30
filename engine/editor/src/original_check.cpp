@@ -45,13 +45,19 @@ std::vector<LimitProblem> original_limit_problems(const sim::World& world) {
             p.island = i;
             problems.push_back(p);
         }
+        if (island.swapped_crops != 0) {
+            LimitProblem p{Kind::Crops};
+            p.island = i;
+            problems.push_back(p);
+        }
     }
     // The cities of each island: the original numbers them in three bits. A gap left by a city that
-    // is gone counts as well, since the numbers stay.
+    // is gone counts as well, since the numbers stay: the highest number tells, in whatever order
+    // the cities come.
     std::vector<std::size_t> island_cities(world.islands().size(), 0);
     for (const sim::City& c : world.cities()) {
         if (c.island < island_cities.size()) {
-            island_cities[c.island] = std::max<std::size_t>({island_cities[c.island] + 1, std::size_t{c.index} + 1});
+            island_cities[c.island] = std::max(island_cities[c.island], std::size_t{c.index} + 1);
         }
     }
     for (std::size_t i = 0; i < island_cities.size(); ++i) {
@@ -97,6 +103,20 @@ std::vector<LimitProblem> original_limit_problems(const sim::World& world) {
     }
     if (const auto& info = world.scenario_info(); info && info->shuffle_starts) {
         problems.push_back(LimitProblem{Kind::StartPlaces});
+    }
+    std::size_t pairs = 0;
+    for (const sim::Ship& s : world.ships()) {
+        pairs += static_cast<std::size_t>(
+            std::ranges::count_if(s.cargo, [](const sim::CargoSlot& c) { return sim::units_in(c) > 1; }));
+    }
+    at_most(problems, Kind::HoldPairs, pairs, 0);
+    const std::size_t players = world.players().size();
+    for (std::size_t i = 0; i < players * players; ++i) {
+        if (world.diplomacy().allied(static_cast<sim::PlayerId>(i / players),
+                                     static_cast<sim::PlayerId>(i % players))) {
+            problems.push_back(LimitProblem{Kind::Alliances});
+            break;
+        }
     }
     return problems;
 }
@@ -148,6 +168,12 @@ std::string describe(const LimitProblem& p, const sim::World& world) {
             return "a computer's first island chosen";
         case Kind::StartPlaces:
             return "start places at random";
+        case Kind::HoldPairs:
+            return n(p.count) + " holds with two land units, the original's take one";
+        case Kind::Crops:
+            return island + " grows crops otherwise than its climate";
+        case Kind::Alliances:
+            return "players allied at the start";
     }
     return {};
 }

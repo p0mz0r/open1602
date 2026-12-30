@@ -17,11 +17,11 @@
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
-#include <ctime>
 #include <optional>
 #include <random>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "app_settings.hpp"
@@ -29,6 +29,7 @@
 #include "diagnostics.hpp"
 #include "game_folder.hpp"
 #include "game_folder_dialog.hpp"
+#include "local_time.hpp"
 #include "map_viewer.hpp"
 
 #include "annokit/core/file.hpp"
@@ -132,6 +133,9 @@ int usage() {
         "  --host             host a multiplayer game of the game named (UDP port 16020, --port N); others join\n"
         "                     into the free human slots, or watch\n"
         "  --join HOST[:PORT] join the multiplayer game of a host (name or IPv4 address); the game comes from it\n"
+        "  --host-internet    host over the relay server instead; the others join with the code in the log\n"
+        "  --join-code CODE   join a multiplayer game over the relay server with its invite code\n"
+        "  --relay ADDRESS    the relay server for this run, HOST[:PORT]/KEY as it prints it at its start\n"
         "  --password TEXT    the password of the game to join (--join)\n"
         "  --name NAME        the player's name (multiplayer, new endless game)\n"
         "  --save FILE        save the game when the viewer ends (never into the installation): Open1602's own\n"
@@ -143,6 +147,7 @@ int usage() {
         "  Space          to the last message         Home                     to the selection\n"
         "  F3 / Pause     pause / with the pause video + / -, Num+ / Num-      game speed\n"
         "  F5 / F9        quick save / quick load     F12, Print               screenshot\n"
+        "  Shift+F12      picture of the whole map\n"
         "  F1             these keys over the map     F11, Alt+Enter           window / full screen\n"
         "  Ctrl + / Ctrl - the map twice / half as large\n"
         "  B K I O        build, military, info, options   F2, Tab  goods balance\n"
@@ -154,7 +159,7 @@ int usage() {
         "  Ctrl+1..0      store a group  Shift+1..0 add to it  1..0 select it (twice: go there)\n"
         "  . / ,          next idle ship / unit\n"
         "  units:         F attack, H stop, G hold, P patrol, C formation, Shift+C scatter, Tab one kind,\n"
-        "                 Y white flag, X explore, T trade, R route, Del disband/scuttle\n"
+        "                 Ctrl+U land soldiers, Y white flag, X explore, T trade, R route, Del disband/scuttle\n"
         "  building:      R rotate, C pick the building under the mouse, Del demolish\n"
         "  Esc            back, out of a tool, deselect   Ctrl+Q quit   Ctrl+O ownership view\n",
         stderr);
@@ -257,15 +262,7 @@ int run_program(int argc, char** argv) {
     if (command.new_game) {
         sim::NewGameOptions& new_game_options = *command.new_game;
         new_game_options.layout = command.layout.value_or(sim::layout_for_seed(options.world.seed));
-        const std::time_t now = std::time(nullptr);
-        const std::tm* local = std::localtime(&now);
-        new_game_options.game_id = local != nullptr
-                                       ? sim::new_game_id(static_cast<std::uint32_t>(local->tm_year + 1900),
-                                                          static_cast<std::uint32_t>(local->tm_mon + 1),
-                                                          static_cast<std::uint32_t>(local->tm_mday),
-                                                          static_cast<std::uint32_t>(local->tm_hour),
-                                                          static_cast<std::uint32_t>(local->tm_min), device())
-                                       : device();
+        new_game_options.game_id = app::new_game_id_now(device());
         new_game_options.world = options.world;
         if (const auto& custom = new_game_options.custom) {
             std::fprintf(stderr, "new endless game: own world %ux%u, %u players, level %u, seed %llu\n", custom->width,
@@ -287,10 +284,13 @@ int run_program(int argc, char** argv) {
         return 1;
     }
     const int code = (*viewer)->run();
-    const std::optional<app::MapViewer::Restart> restart = (*viewer)->restart();
+    std::optional<app::MapViewer::Restart> restart = (*viewer)->restart();
     viewer->reset();  // the window and the sound are gone before the program starts again
     if (restart) {
         app::end_log_for_restart(code);
+        for (std::string& argument : app::arguments_for_restart(argc, argv, restart->without)) {
+            restart->arguments.push_back(std::move(argument));
+        }
         if (auto started = annokit::update::start_program(restart->program, restart->arguments); !started) {
             app::report_fatal("Open1602 could not be started again: " + started.error().message +
                               "\nStart it yourself.");

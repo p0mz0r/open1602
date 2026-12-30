@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,6 +22,7 @@
 #include "o1602/assets/package_flags.hpp"
 #include "o1602/assets/package_graphics.hpp"
 #include "o1602/assets/palette.hpp"
+#include "o1602/assets/sprite_sheet.hpp"
 #include "o1602/render/banner.hpp"
 #include "o1602/render/dither.hpp"
 #include "o1602/render/docked_mouths.hpp"
@@ -31,12 +33,33 @@
 #include "o1602/render/sprite_atlas.hpp"
 #include "o1602/render/sprite_hit_mask.hpp"
 #include "o1602/render/unit_tint.hpp"
+#include "o1602/render/wide_roads.hpp"
 #include "o1602/render/windows.hpp"
 
 namespace o1602::render {
 
 /// Path of a sheet of a zoom level, e.g. "mgfx/tiere.bsh".
 [[nodiscard]] std::string sheet_path(assets::FigureSheet sheet, Zoom zoom);
+
+/// Season-independent part of a zoom level's graphics (figure sheets, tinted flags and units,
+/// dithered sheets, window lights, fire glow, static atlas layout, cached terrain sheet and base
+/// hit mask), shared across season transitions so only seasonal terrain pages are rebuilt.
+struct StaticWorldGraphics {
+    assets::SpriteSheet terrain_sheet;
+    SpriteAtlas atlas;  ///< static layout (rects, page headers without pixels, palettes, sheet bases)
+    std::array<std::optional<std::uint32_t>, assets::kFigureSheetCount> base{};
+    std::array<bool, assets::kFigureSheetCount> derived{};
+    std::vector<std::optional<std::uint32_t>> banner_flags;
+    std::vector<bool> package_flags;
+    UnitTint unit_tint;
+    UnitTint package_unit_tint;
+    UnitTint template_tint;
+    Dither dither;
+    WindowLightTable base_window_lights;  ///< for terrain [0, terrain_count) before south/previous aliases
+    std::optional<std::uint32_t> fire_glow;
+    std::shared_ptr<const SpriteHitMask> hit_mask;  ///< visible pixels for [0, atlas.sprite_count())
+    std::uint32_t terrain_count = 0;                ///< terrain + package sprites at [0, terrain_count)
+};
 
 struct GraphicsOptions {
     /// Some editions of the original have no animals, carriers or soldiers at the smallest zoom
@@ -69,6 +92,8 @@ struct GraphicsOptions {
     /// The terrain sheet (with the packages' images) in the colours of this season (seasons.hpp);
     /// the atlas's layout is the same in every season.
     Season season = Season::Summer;
+    /// In summer the tropics' blossoms too (WorldGraphics::tropical_flowers): with the seasons on.
+    bool blossoms = false;
     /// The pictures of the season before too, for the soft change into `season` (WorldGraphics::season_fade).
     bool fade_season = false;
     /// The open sea among the terrain sheet's sprites, for the soft change.
@@ -79,6 +104,8 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ground_sprites{};
     /// The forest among them (forest_sprites): in winter its branches show through the snow.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> forest_sprites{};
+    /// The fields among them (field_sprites): green also in the tropics' dry season.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> field_sprites{};
     /// The leaf tone of each sprite in autumn (autumn_tree_tones).
     std::vector<std::uint8_t> autumn_tones{};
     /// The docks among them (dock_sprites): in winter in pictures of their own (DockSnowSource).
@@ -89,6 +116,9 @@ struct GraphicsOptions {
     /// The river mouths among them (mouth_sprites): each also cut for a dock behind it, with
     /// dock_sprites given.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> mouth_sprites{};
+    /// The roads' pieces among them (road_pieces): each also without the corners where roads lie side
+    /// by side.
+    std::vector<RoadPiece> road_pieces{};
     /// The roads and squares among them (road_sprites): no snow on roofs.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> road_sprites{};
     /// The walls among them (wall_sprites): snow only on their tops.
@@ -102,6 +132,13 @@ struct GraphicsOptions {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> dark_glass_sprites{};
     /// Those of them that paint their windows lit while they work (painted_light_sprites).
     RestFrames painted_light_sprites{};
+    /// The buildings they belong to (lit_buildings).
+    std::vector<LitBuilding> lit_buildings{};
+    /// Reuse the season-independent pages and hit mask from an earlier build of the same zoom
+    /// level and display/mod settings. When set, pages [0, atlas.static_page_count()) of the
+    /// returned atlas carry layout metadata only (empty pixels) for a GPU renderer that keeps
+    /// those textures alive; only pages [static_page_count(), pages().size()) carry pixels.
+    std::shared_ptr<const StaticWorldGraphics> reuse_static{};
 };
 
 struct WorldGraphics {
@@ -138,10 +175,22 @@ struct WorldGraphics {
     /// The southern islands' terrain in winter (SouthWinterSource) and autumn (summer's) and, with
     /// fade_season, in spring (spring's, whose last pictures are without snow), else none.
     SouthTerrain south;
+    /// The tropical islands' terrain (tropical) in the dry season (dry_season_source: winter, spring)
+    /// and, with fade_season, in summer (summer's, whose last pictures are the dry ones), else none.
+    SouthTerrain tropics;
     /// The river mouths cut for a dock behind them (GraphicsOptions::mouth_sprites), else empty.
     DockedMouthTable docked_mouths;
+    /// The roads' pieces for roads side by side (GraphicsOptions::road_pieces), else empty.
+    WideRoadTable wide_roads;
     /// The flowers of spring, also while they wither into summer (fade_season), else empty.
     FlowerTable flowers;
+    /// The tropics' blossoms of the rainy season: summer's, also while they wither into autumn
+    /// (fade_season), else empty; summer's only with GraphicsOptions::blossoms.
+    FlowerTable tropical_flowers;
+    /// Season-independent base shared across season rebuilds (passed back via GraphicsOptions::reuse_static).
+    std::shared_ptr<const StaticWorldGraphics> static_base;
+    /// Hit-mask aliases for seasonal terrain copies (used by prepare_world_graphics).
+    std::vector<SpriteHitMask::Alias> seasonal_hit_aliases;
 
     [[nodiscard]] std::optional<std::uint32_t> sheet_base(assets::FigureSheet sheet) const noexcept {
         return base[static_cast<std::size_t>(sheet)];
@@ -165,8 +214,9 @@ annokit::core::Result<WorldGraphics> load_world_graphics(const assets::GameDirec
 /// on another thread while the game goes on (GraphicsPreloader).
 struct PreparedGraphics {
     WorldGraphics graphics;
-    SpriteHitMask hit_mask;  ///< visible pixels of all sprites, for picking buildings and units
-    std::uint32_t ms = 0;    ///< time it took
+    SpriteHitMask hit_mask;      ///< visible pixels of all sprites, for picking buildings and units
+    std::uint32_t ms = 0;        ///< time it took
+    bool reused_static = false;  ///< true when static pages [0, static_page_count()) were reused without pixels
 };
 
 /// load_world_graphics plus the figures' hit mask.

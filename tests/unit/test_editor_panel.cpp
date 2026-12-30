@@ -278,6 +278,10 @@ TEST_CASE("editor panel: a name is typed to save under, and a taken one replaces
     CHECK(panel.text().empty());
     CHECK(!panel.key(13).has_value());
     CHECK(EditorPanel::clean_name("  a<b>:c|d.  ") == "abcd");
+    // The devices of Windows are no files.
+    CHECK(EditorPanel::clean_name("aux") == "_aux");
+    CHECK(EditorPanel::clean_name("Com1.old") == "_Com1.old");
+    CHECK(EditorPanel::clean_name("Console") == "Console");
     CHECK(EditorPanel::name_taken(m, "INSELN"));
     CHECK(!EditorPanel::name_taken(m, "Insel"));
 }
@@ -592,16 +596,29 @@ TEST_CASE("editor panel: an island's crops are ticked, it is saved, and saved is
     CHECK(!click(panel, m, "Crops").has_value());
     REQUIRE(panel.page() == EditorPanel::Page::Fertility);
     (void)panel.draw(m, kNoFonts);
-    CHECK(says(panel, "Tobacco (half)"));  // a crop of the north
-    CHECK(says(panel, "Cotton"));
-    CHECK(!says(panel, "Cotton (half)"));
-    r = click(panel, m, "Spices");
+    CHECK(says(panel, "Tobacco: 50 %"));  // a crop of the north
+    CHECK(says(panel, "Cotton: 0 %"));
+    // Fully, half (swapped: no crop of the north), not at all, fully.
+    r = click(panel, m, "Spices: 100 %");
     REQUIRE(r.has_value());
     CHECK(r->kind == EditorRequest::Kind::SetFertility);
     CHECK(r->fertility == 0);
-    r = click(panel, m, "Wine (half)");
+    CHECK(r->swapped_crops == 1U << 2U);
+    m.island_fertility = r->fertility;
+    m.island_swapped_crops = r->swapped_crops;
+    r = click(panel, m, "Spices: 50 %");
     REQUIRE(r.has_value());
-    CHECK(r->fertility == (1U << 2U | 1U << 5U));
+    CHECK(r->fertility == 0);
+    CHECK(r->swapped_crops == 0);
+    r = click(panel, m, "Wine: 50 %");
+    REQUIRE(r.has_value());
+    CHECK(r->fertility == 0);
+    CHECK(r->swapped_crops == (1U << 2U | 1U << 5U));
+    m.island_swapped_crops = r->swapped_crops;
+    r = click(panel, m, "Wine: 0 %");
+    REQUIRE(r.has_value());
+    CHECK(r->fertility == 1U << 5U);
+    CHECK(r->swapped_crops == 1U << 2U);
     for (const ui::Form::Widget& w : panel.form().widgets()) {
         CHECK(w.rect.y + w.rect.h <= 760);
     }
@@ -1103,6 +1120,7 @@ TEST_CASE("editor panel: the kind of islands of a new map and the packages' clim
     CHECK(!says(panel, "Tundra"));
     CHECK(!click(panel, m, "North").has_value());
     CHECK(!click(panel, m, "South").has_value());
+    CHECK(!click(panel, m, "By its place").has_value());
     CHECK(panel.new_island().climate == 0);
 }
 
@@ -1189,6 +1207,44 @@ TEST_CASE("editor panel: a building's city is renamed, its stock filled and its 
     CHECK(panel.page() == EditorPanel::Page::Selection);
 }
 
+TEST_CASE("editor panel: a hold of a warship takes a second land unit") {
+    ui::set_language("en");
+    EditorPanel panel;
+    panel.set_room(200, 560);
+    EditorModel m = document();
+    m.selection = "Ship";
+    const std::uint8_t infantry = assets::unit_ware(assets::figure::kUnitFamilies[0]);
+    app::EditorShip ship;
+    ship.name = "Elise";
+    ship.room = 50 * 32;
+    ship.units_per_hold = 2;
+    ship.holds = {app::EditorGood{infantry, "Infantry", 50U * 32U, 0, 1}};
+    ship.wares = {app::EditorGood{3, "Wood", 0}};
+    ship.units = {app::EditorGood{infantry, "Infantry", 0}};
+    m.ship = ship;
+    CHECK(panel.show_selection());
+    (void)panel.draw(m, kNoFonts);
+    CHECK(!click(panel, m, "Cargo").has_value());
+    (void)panel.draw(m, kNoFonts);
+    CHECK(says(panel, "1x"));
+    CHECK(!click(panel, m, "-").has_value());
+    auto r = click(panel, m, "+");
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::HoldUnits);
+    CHECK(r->index == 0);
+    CHECK(r->amount == 2);
+    // Full, also where the rule is off by now: only one fewer.
+    m.ship->holds[0].units = 2;
+    m.ship->units_per_hold = 1;
+    (void)panel.draw(m, kNoFonts);
+    CHECK(says(panel, "2x"));
+    CHECK(!click(panel, m, "+").has_value());
+    r = click(panel, m, "-");
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::HoldUnits);
+    CHECK(r->amount == 1);
+}
+
 TEST_CASE("editor panel: a ship's holds are loaded on the page Cargo") {
     ui::set_language("en");
     EditorPanel panel;
@@ -1200,6 +1256,7 @@ TEST_CASE("editor panel: a ship's holds are loaded on the page Cargo") {
     ship.room = 50 * 32;
     ship.holds = {app::EditorGood{0, "", 0}, app::EditorGood{5, "Cloth", 20U * 32U}};
     ship.wares = {app::EditorGood{3, "Wood", 0}, app::EditorGood{5, "Cloth", 0}};
+    ship.units = {app::EditorGood{assets::unit_ware(assets::figure::kUnitFamilies[0]), "Infantry", 0}};
     m.ship = ship;
     CHECK(panel.show_selection());
     (void)panel.draw(m, kNoFonts);
@@ -1208,21 +1265,54 @@ TEST_CASE("editor panel: a ship's holds are loaded on the page Cargo") {
     (void)panel.draw(m, kNoFonts);
     CHECK(says(panel, "Cargo of Elise"));
     CHECK(says(panel, "Cloth"));
-    // An empty hold: the first ware, the hold full; back from the last ware to empty.
-    auto r = click(panel, m, "Empty");
+    // A hold clicked shows the icons of what it can take; the one clicked fills it.
+    const auto pick_icon = [&](std::size_t n) {
+        std::vector<ui::Rect> icons;
+        for (const ui::Form::Widget& w : panel.form().widgets()) {
+            if (w.kind == ui::Form::Widget::Kind::Icon) {
+                icons.push_back(w.rect);
+            }
+        }
+        REQUIRE(icons.size() == 3);
+        (void)panel.mouse(icons[n].x + 2, icons[n].y + 2, true, m, ui::MouseButton::Left);
+        return panel.mouse(icons[n].x + 2, icons[n].y + 2, false, m, ui::MouseButton::Left);
+    };
+    CHECK(!click(panel, m, "Empty").has_value());
+    REQUIRE(panel.page() == EditorPanel::Page::ShipWare);
+    (void)panel.draw(m, kNoFonts);
+    CHECK(says(panel, "Hold 1: ware"));
+    auto r = pick_icon(0);
     REQUIRE(r.has_value());
     CHECK(r->kind == EditorRequest::Kind::ShipCargo);
     CHECK(r->index == 0);
     CHECK(r->ware == 3);
     CHECK(r->amount == 50U * 32U);
+    REQUIRE(panel.page() == EditorPanel::Page::ShipCargo);
+    (void)panel.draw(m, kNoFonts);
+    // The right button steps back as before: from empty to the last, the land unit.
     r = click(panel, m, "Empty", ui::MouseButton::Right);
     REQUIRE(r.has_value());
-    CHECK(r->ware == 5);
-    r = click(panel, m, "Cloth");
+    CHECK(r->ware == assets::unit_ware(assets::figure::kUnitFamilies[0]));
+    // Another ware keeps the tons; a land unit fills the hold; "Empty" empties it.
+    CHECK(!click(panel, m, "Cloth").has_value());
+    (void)panel.draw(m, kNoFonts);
+    r = pick_icon(0);
+    REQUIRE(r.has_value());
+    CHECK(r->index == 1);
+    CHECK(r->amount == 20U * 32U);
+    (void)panel.draw(m, kNoFonts);
+    CHECK(!click(panel, m, "Cloth").has_value());
+    (void)panel.draw(m, kNoFonts);
+    CHECK(!click(panel, m, "Back to the cargo").has_value());
+    (void)panel.draw(m, kNoFonts);
+    CHECK(!click(panel, m, "Cloth").has_value());
+    (void)panel.draw(m, kNoFonts);
+    r = click(panel, m, "Empty");
     REQUIRE(r.has_value());
     CHECK(r->index == 1);
     CHECK(r->ware == 0);
     CHECK(r->amount == 0);
+    (void)panel.draw(m, kNoFonts);
     // Its tons: 10 t more with the left button, within the room.
     std::vector<ui::Rect> more;
     for (const ui::Form::Widget& w : panel.form().widgets()) {
@@ -1241,6 +1331,84 @@ TEST_CASE("editor panel: a ship's holds are loaded on the page Cargo") {
     CHECK(panel.page() == EditorPanel::Page::Selection);
 }
 
+TEST_CASE("editor panel: a ship is moved, copied and given to another owner; a cart is not") {
+    ui::set_language("en");
+    EditorPanel panel;
+    panel.set_room(200, 560);
+    EditorModel m = document();
+    m.selection = "Ship";
+    app::EditorShip ship;
+    ship.name = "Elise";
+    ship.owner = "Red";
+    ship.can_change_owner = true;
+    m.ship = ship;
+    CHECK(panel.show_selection());
+    (void)panel.draw(m, kNoFonts);
+    auto r = click(panel, m, "Move");
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::MoveShip);
+    r = click(panel, m, "Copy");
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::CopyShip);
+    r = click(panel, m, "Owner: Red");
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::ShipOwner);
+    CHECK(r->index == 1);
+    r = click(panel, m, "Owner: Red", ui::MouseButton::Right);
+    REQUIRE(r.has_value());
+    CHECK(r->index == 0);
+    // In hand: only putting it back.
+    m.placing = true;
+    (void)panel.draw(m, kNoFonts);
+    CHECK(!says(panel, "Move"));
+    r = click(panel, m, "Cancel");
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::StopPlacing);
+    m.placing = false;
+    m.ship->cart = true;
+    m.ship->can_change_owner = false;
+    (void)panel.draw(m, kNoFonts);
+    for (const char* text : {"Move", "Copy", "Owner: Red"}) {
+        CHECK(!click(panel, m, text).has_value());
+    }
+}
+
+TEST_CASE("editor panel: a placeholder by its place, and another like the one selected") {
+    ui::set_language("en");
+    EditorPanel panel;
+    panel.set_room(200, 560);
+    EditorModel m = document();
+    m.has_plan = true;
+    m.climates = {"Desert"};
+    (void)panel.choose_tool(app::EditorTool::Placeholder, m);
+    REQUIRE(panel.page() == EditorPanel::Page::Islands);
+    (void)panel.draw(m, kNoFonts);
+    CHECK(!click(panel, m, "North", ui::MouseButton::Right).has_value());
+    (void)panel.draw(m, kNoFonts);
+    CHECK(says(panel, "By its place"));
+    auto r = click(panel, m, "Place");
+    REQUIRE(r.has_value());
+    CHECK(r->island.placeholder);
+    CHECK(r->island.climate == 2);
+    // Another shape: not the package's climate of the same number.
+    CHECK(!click(panel, m, "Placeholder").has_value());
+    (void)panel.draw(m, kNoFonts);
+    CHECK(says(panel, "North"));
+
+    m.selection = "Placeholder 1";
+    m.placeholder = 0;
+    m.placeholder_climate = 2;
+    m.placeholder_size = 3;
+    CHECK(panel.show_selection());
+    (void)panel.draw(m, kNoFonts);
+    r = click(panel, m, "Place another");
+    REQUIRE(r.has_value());
+    CHECK(r->kind == EditorRequest::Kind::PlaceIsland);
+    CHECK(r->island.placeholder);
+    CHECK(r->island.climate == 2);
+    CHECK(r->island.size == 3);
+}
+
 TEST_CASE("editor panel: a ship offered for sale gets its price in steps of 10 percent") {
     ui::set_language("en");
     EditorPanel panel;
@@ -1253,8 +1421,8 @@ TEST_CASE("editor panel: a ship offered for sale gets its price in steps of 10 p
     m.ship = ship;
     CHECK(panel.show_selection());
     (void)panel.draw(m, kNoFonts);
-    CHECK(!says(panel, "Price: 100 % (0 gold)"));  // no price while it is not for sale
-    auto r = click(panel, m, "For sale: no");
+    CHECK(!says(panel, "100 %: 0 gold"));  // no price while it is not for sale
+    auto r = click(panel, m, "For sale");
     REQUIRE(r.has_value());
     CHECK(r->kind == EditorRequest::Kind::ShipSale);
     CHECK(r->index == 1);
@@ -1263,7 +1431,7 @@ TEST_CASE("editor panel: a ship offered for sale gets its price in steps of 10 p
     m.ship->sale_factor = 128;
     m.ship->sale_price = 2000;
     (void)panel.draw(m, kNoFonts);
-    REQUIRE(says(panel, "Price: 100 % (2000 gold)"));
+    REQUIRE(says(panel, "100 %: 2000 gold"));
     std::vector<ui::Rect> less;
     std::vector<ui::Rect> more;
     for (const ui::Form::Widget& w : panel.form().widgets()) {
@@ -1295,7 +1463,7 @@ TEST_CASE("editor panel: a ship offered for sale gets its price in steps of 10 p
     REQUIRE(r.has_value());
     CHECK(r->amount == 128U);
     // Switched off: no longer for sale.
-    r = click(panel, m, "For sale: yes");
+    r = click(panel, m, "For sale");
     REQUIRE(r.has_value());
     CHECK(r->index == 0);
 }
@@ -1591,6 +1759,9 @@ TEST_CASE("editor panel: the page Relations sets how two players stand at the st
     REQUIRE(r.has_value());
     CHECK(r->index == 7);
     CHECK(r->player.relations[0].trade);
+    r = click_id(panel, m, ui::Form::Id{189});
+    REQUIRE(r.has_value());
+    CHECK(r->player.relations[0].alliance);
     // Around past itself to slot 1 again.
     CHECK(!click(panel, m, "Player 2").has_value());
     (void)panel.draw(m, kNoFonts);
@@ -1868,10 +2039,45 @@ TEST_CASE("editor panel: the players dialog shows every player in a row and the 
     m.player_slots[1].relations[0] = {true, true};
     (void)panel.draw(m, kNoFonts);
     CHECK(find(panel, "Trade").has_value());
+    r = click(panel, m, "Trade");
+    REQUIRE(r.has_value());
+    CHECK(r->player.relations[0].alliance);
+    CHECK(r->player.relations[0].trade);
+    m.player_slots[0].relations[1] = {true, true, true};
+    (void)panel.draw(m, kNoFonts);
+    r = click(panel, m, "Alliance");
+    REQUIRE(r.has_value());
+    CHECK(!r->player.relations[0].peace);
+    CHECK(!r->player.relations[0].alliance);
     CHECK(!click(panel, m, "Players").has_value());
     CHECK(panel.page() == EditorPanel::Page::Players);
     CHECK(!click(panel, m, "Close").has_value());
     CHECK(!panel.dialog());
+}
+
+TEST_CASE("editor panel: every line of a check list of hundreds leads to its own place") {
+    ui::set_language("en");
+    EditorPanel panel;
+    panel.set_room(0, 760);
+    EditorModel m = document();
+    CHECK(click(panel, m, "Check").has_value());
+    using Line = app::EditorCheckLine;
+    for (std::size_t i = 0; i < 320; ++i) {
+        m.check.push_back(Line{"Line " + std::to_string(i) + " tells", Line::Kind::Note, Line::Target::Island, i});
+    }
+    std::size_t reached = 0;
+    for (std::size_t i = 0; i < m.check.size(); ++i) {
+        (void)panel.draw(m, kNoFonts);
+        if (!says(panel, m.check[i].text)) {
+            CHECK(!click(panel, m, "More").has_value());
+        }
+        const auto r = click(panel, m, m.check[i].text);
+        REQUIRE(r.has_value());
+        CHECK(r->kind == EditorRequest::Kind::ShowIsland);
+        reached += r->index == i ? 1U : 0U;
+        REQUIRE(panel.page() == EditorPanel::Page::Check);
+    }
+    CHECK(reached == m.check.size());
 }
 
 TEST_CASE("editor panel: the tab Others sets how the players start towards natives, pirates and trader") {

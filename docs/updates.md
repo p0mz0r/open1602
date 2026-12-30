@@ -18,8 +18,9 @@ start on or off.
 
   The question only appears in the main menu, never during a game.
 - **Installing** downloads the package of this platform, checks its size and SHA-256, and puts the
-  new files in place. The files of the version before are kept. The button "Restart" then starts
-  the new version.
+  new files in place. The files of the version before are kept. If a file cannot be written or
+  moved, the installed version stays as it was. The button "Restart" then starts the new version
+  with the options that say how the program runs (`--game-dir`, `--language`, `--size`, ...).
 - **Back to the previous version:** the screen "Updates" offers the version the last update
   replaced, until the next update.
 - **Never touched:** savegames, `settings.cfg`, the mods folder and everything else in the user
@@ -83,7 +84,7 @@ Every release that the release workflow publishes has two files besides the pack
 Open1602 fetches both from `releases/latest/download/`. That address is not rate limited like the
 GitHub API, and it skips pre-releases, so a pre-release reaches only the players who download it
 themselves. Open1602 believes `update.toml` only when the signature matches the release key built
-into the program (`kReleaseKey` in `engine/app/src/updater.cpp`). A file of a later `format` makes
+into the program (`kReleaseKey` in `engine/app/menus/src/updater.cpp`). A file of a later `format` makes
 the screen ask the player to update by hand.
 
 `.github/scripts/update-manifest.sh` writes and signs both files in the job "Publish the release".

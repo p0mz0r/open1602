@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <algorithm>
 #include <chrono>
+#include <exception>
+#include <future>
+#include <iterator>
 #include <limits>
+#include <new>
+#include <optional>
 #include <random>
 #include <utility>
 
 #include "o1602/assets/game_content.hpp"
+#include "o1602/net/lan.hpp"
 #include "o1602/net/session.hpp"
 #include "o1602/sim/command_io.hpp"
 #include "o1602/sim/save_game.hpp"
@@ -81,6 +87,9 @@ struct HostSession::Peer {
     std::uint64_t frames = 0;  ///< run, as last reported
     bool lagging = false;
     std::uint32_t stalls = 0;         ///< times the others stopped waiting for it
+    std::uint64_t behind = 0;         ///< frames behind when it last gained on the host, while lagging
+    std::uint32_t behind_ms = 0;      ///< since then
+    std::uint32_t reloads = 0;        ///< games sent for lagging since it last kept up
     std::uint64_t token = 0;          ///< to come back to its slot (0: it watches)
     std::uint64_t owner = 0;          ///< player_verifier of its player ID (0: none)
     std::uint32_t chat_lines = 0;     ///< in the current second
@@ -92,6 +101,12 @@ struct HostSession::Peer {
     bool start_wait = false;          ///< the game's first frame waits for it (SessionConfig::start_wait_ms)
     std::uint32_t start_idle_ms = 0;  ///< since its game last made progress, while the start waits for it
     std::deque<FrameHash> hashes;     ///< reported ahead of the host, not compared yet
+    /// While the packages it lacks are read (greet_waiting()): what it said, which they are and their
+    /// messages.
+    std::optional<Hello> waiting;
+    std::vector<assets::ContentPackage> packages;
+    std::vector<std::vector<std::uint8_t>> package_messages;
+    std::future<std::vector<std::vector<std::uint8_t>>> reading;
 };
 
 HostSession::HostSession(std::unique_ptr<annokit::net::Transport> transport, sim::Simulation& simulation,
@@ -178,6 +193,8 @@ HostSession::HostSession(std::unique_ptr<annokit::net::Transport> transport, Cli
     m_config.spectators_chat = client.m_lobby.spectators_chat;
     m_config.spectators_speed = client.m_lobby.spectators_speed;
     m_seat = client.m_seat;
+    // This computer has waited for the server already: hold() counts only once it was back.
+    m_hold_ms = m_config.server_lost_ms;
     // The game goes on from this computer's frame. The frames the old host closed beyond it are
     // as good as any: every computer gets them with this game. What the others had beyond them
     // goes with the game they load from here.
@@ -387,6 +404,7 @@ void HostSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeTic
                 break;
         }
     }
+    greet_waiting();
     if (m_chat_ms += real_ms; m_chat_ms >= 1000) {
         m_chat_ms = 0;
         for (const auto& p : m_peers) {
@@ -397,7 +415,7 @@ void HostSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeTic
     }
     // A connection that never says who it is would hold one of the few connections for good.
     for (const auto& p : m_peers) {
-        if (p->gone || p->welcomed) {
+        if (p->gone || p->welcomed || p->waiting) {
             continue;
         }
         p->greeting_ms += real_ms;
@@ -406,7 +424,9 @@ void HostSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeTic
         }
     }
     m_lobby_wait_ms -= std::min(m_lobby_wait_ms, real_ms);
-    if (m_lobby_changed && m_lobby_wait_ms == 0) {
+    // Before a game goes out everyone knows the lobby it belongs to, whatever the wait.
+    const bool game_next = std::any_of(m_peers.begin(), m_peers.end(), [](const auto& p) { return p->game_due; });
+    if (m_lobby_changed && (m_lobby_wait_ms == 0 || game_next)) {
         m_lobby_changed = false;
         m_lobby_wait_ms = kLobbyEveryMs;
         broadcast(m_lobby);
@@ -422,6 +442,9 @@ void HostSession::update(std::uint32_t real_ms, const sim::Simulation::BeforeTic
         update_lead(real_ms);
         if (wait_for_start(real_ms)) {
             m_waiting = true;  // the first frame waits until every player has the game
+        } else if (m_hold && !m_reserved.empty() && m_hold_ms < m_config.server_lost_ms) {
+            m_hold_ms += real_ms;
+            m_waiting = true;
         } else {
             run(real_ms, before_tick);
         }
@@ -475,7 +498,8 @@ void HostSession::receive(annokit::net::LinkId link, std::span<const std::uint8_
         drop(*peer, RefuseReason::Invalid);
         return;
     }
-    if (auto* hello_message = std::get_if<Hello>(&*message); hello_message != nullptr && !peer->welcomed) {
+    if (auto* hello_message = std::get_if<Hello>(&*message);
+        hello_message != nullptr && !peer->welcomed && !peer->waiting) {
         hello(*peer, *hello_message);
     } else if (!peer->welcomed) {
         drop(*peer, RefuseReason::Invalid);  // anything before Hello, or a message only the host sends
@@ -504,7 +528,7 @@ void HostSession::receive(annokit::net::LinkId link, std::span<const std::uint8_
 }
 
 void HostSession::hello(Peer& peer, const Hello& m) {
-    if (m.protocol != kProtocolVersion) {
+    if (m.protocol != kProtocolVersion || m.build != simulation_build()) {
         drop(peer, RefuseReason::Version);
         return;
     }
@@ -516,10 +540,11 @@ void HostSession::hello(Peer& peer, const Hello& m) {
         drop(peer, RefuseReason::Password);
         return;
     }
-    if (auto missing = assets::missing_packages(packages(), m.packages); !missing.empty()) {
-        // Sent only to a computer with the password, and only once its person agreed to them.
+    std::vector<assets::ContentPackage> missing = assets::missing_packages(packages(), m.packages);
+    if (!missing.empty()) {
+        // Sent only to a computer with the password, and only when it asks for them.
         const std::uint64_t bytes = share_bytes(missing);
-        if (!m.fetch_packages || bytes == 0 || !send_packages(peer, missing)) {
+        if (!m.fetch_packages || bytes == 0) {
             drop(peer, RefuseReason::Packages, std::move(missing), bytes);
             return;
         }
@@ -545,17 +570,17 @@ void HostSession::hello(Peer& peer, const Hello& m) {
             m_standby_changed = true;
         }
     }
-    if (seat == sim::kNoPlayer && !peer.address.empty() &&
-        std::find(m_banned.begin(), m_banned.end(), peer.address) != m_banned.end()) {
-        // A computer sent away in this session does not come straight back (MS-12); others from the
-        // same address still return to their slots with their tokens.
-        drop(peer, RefuseReason::Kicked);
-        return;
-    }
     peer.owner = player_verifier(m.player);
     // A person kicked in this session has no claim to their slot any more.
     const std::uint64_t claim =
         std::find(m_kicked.begin(), m_kicked.end(), peer.owner) != m_kicked.end() ? 0 : peer.owner;
+    if (seat == sim::kNoPlayer && seat_of_owner(claim) == sim::kNoPlayer && !peer.address.empty() &&
+        std::find(m_banned.begin(), m_banned.end(), peer.address) != m_banned.end()) {
+        // A computer sent away in this session does not come straight back (MS-12); others from the
+        // same address (behind one router) still return to the slots they played.
+        drop(peer, RefuseReason::Kicked);
+        return;
+    }
     // Asked only to watch: no slot, if the game lets computers watch.
     const bool watch = m.watch && m_config.spectators && seat == sim::kNoPlayer;
     if (seat == sim::kNoPlayer && !watch) {
@@ -596,6 +621,19 @@ void HostSession::hello(Peer& peer, const Hello& m) {
     if (static_cast<std::uint64_t>(members) >= kMaxMembers) {
         drop(peer, RefuseReason::Full);  // the roster would not decode any more (LC-1)
         return;
+    }
+    if (!missing.empty() && peer.package_messages.empty()) {
+        // Only now: hundreds of megabytes, maybe. Read beside the game; then greet_waiting() goes on.
+        peer.waiting = m;
+        read_packages(peer, std::move(missing));
+        return;
+    }
+    if (missing != peer.packages) {
+        drop(peer, RefuseReason::Packages, std::move(missing));  // another game was chosen meanwhile
+        return;
+    }
+    for (const std::vector<std::uint8_t>& message : peer.package_messages) {
+        send_bytes(peer.link, message);
     }
     peer.welcomed = true;
     peer.game_due = started();
@@ -675,10 +713,11 @@ void HostSession::progress(Peer& peer, const Progress& m) {
         peer.state = Peer::State::Playing;
         peer.loaded = 100;
         // Far behind after loading: it catches up without the others waiting for it.
-        peer.lagging = m_frames > peer.frames + ahead_frames();
+        set_lagging(peer, m_frames > peer.frames + ahead_frames());
         m_roster_changed = true;
     } else if (peer.lagging && m_frames <= peer.frames + ahead_frames()) {
-        peer.lagging = false;
+        set_lagging(peer, false);
+        peer.reloads = 0;
         m_roster_changed = true;
     }
     if (m.hash) {
@@ -898,7 +937,7 @@ void HostSession::watch_stalls(std::uint32_t real_ms, bool stalled) {
         m_held_ms = 0;
         for (const auto& p : m_peers) {
             if (holding(*p)) {
-                p->lagging = true;
+                set_lagging(*p, true);
                 ++p->stalls;
                 m_roster_changed = true;
                 SessionEvent e;
@@ -911,10 +950,28 @@ void HostSession::watch_stalls(std::uint32_t real_ms, bool stalled) {
         }
     }
     for (const auto& p : m_peers) {
-        if (!p->gone && p->lagging && !p->game_due && p->frames + resync_frames() < m_frames) {
-            p->game_due = true;  // quicker to load the game as it is now than to run all those frames
+        if (p->gone || !p->lagging || p->game_due) {
+            continue;
+        }
+        const std::uint64_t behind = m_frames - p->frames;
+        p->behind_ms += real_ms;
+        if (behind * 10 <= p->behind * 9) {
+            p->behind = behind;  // it catches up: loading the game again would only throw it back
+            p->behind_ms = 0;
+        } else if (behind > resync_frames() && p->behind_ms >= std::uint64_t{m_config.catch_up_ms}
+                                                                   << std::min(p->reloads, 6U)) {
+            // Quicker to load the game as it is now than to run all those frames. One that does not
+            // keep up even so gets the next one after twice the time each: every game sent costs all.
+            p->game_due = true;
+            ++p->reloads;
         }
     }
+}
+
+void HostSession::set_lagging(Peer& peer, bool lagging) const {
+    peer.lagging = lagging;
+    peer.behind = m_frames - std::min(m_frames, peer.frames);
+    peer.behind_ms = 0;
 }
 
 void HostSession::broadcast_frames() {
@@ -943,7 +1000,13 @@ void HostSession::broadcast_frames() {
 void HostSession::start_packing() {
     // Written once for all computers it is due to now, on the game thread: the game as it is after
     // m_frames frames. Only the packing, which reads nothing but these bytes, goes to a worker.
-    auto sections = sim::encode_game(m_simulation->world(), *m_buildings, m_simulation);
+    annokit::core::Result<annokit::core::Bytes> sections =
+        annokit::core::make_error(annokit::core::ErrorCode::PlatformError, "not enough memory for the savegame");
+    try {
+        sections = sim::encode_game(m_simulation->world(), *m_buildings, m_simulation);
+    } catch (const std::bad_alloc&) {  // NOLINT(bugprone-empty-catch)
+        // As a game that cannot be written: the host plays on.
+    }
     for (const auto& p : m_peers) {
         if (!p->game_due) {
             continue;
@@ -966,9 +1029,21 @@ void HostSession::start_packing() {
     if (!sections) {
         return;
     }
-    m_packing =
-        Packing{std::async(std::launch::async, [bytes = std::move(sections).value()] { return sim::pack_game(bytes); }),
-                m_frames, m_simulation->speed(), m_simulation->paused()};
+    try {
+        m_packing = Packing{
+            std::async(std::launch::async, [bytes = std::move(sections).value()] { return sim::pack_game(bytes); }),
+            m_frames, m_simulation->speed(), m_simulation->paused()};
+    } catch (const std::exception&) {  // no thread or no memory
+        refuse_packed();
+    }
+}
+
+void HostSession::refuse_packed() {
+    for (const auto& p : m_peers) {
+        if (std::exchange(p->packing, false)) {
+            drop(*p, RefuseReason::Closed);
+        }
+    }
 }
 
 void HostSession::deliver_packed(std::uint32_t real_ms) {
@@ -981,18 +1056,20 @@ void HostSession::deliver_packed(std::uint32_t real_ms) {
     } else if (m_packing->file.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
         return;
     }
-    auto file = m_packing->file.get();
-    const Packing packing = {{}, m_packing->frame, m_packing->speed, m_packing->paused, 0};
+    Packing packing = std::move(*m_packing);
     m_packing.reset();
-    if (!file || file->size() > kMaxSnapshotBytes) {
-        for (const auto& p : m_peers) {
-            if (std::exchange(p->packing, false)) {
-                drop(*p, RefuseReason::Closed);
-            }
+    try {
+        auto file = packing.file.get();
+        if (file && file->size() <= kMaxSnapshotBytes) {
+            m_game = encode(Snapshot{0, packing.frame, packing.speed, packing.paused, std::move(file).value()});
         }
+    } catch (const std::exception&) {  // NOLINT(bugprone-empty-catch)
+        // No memory for the packed game: those waiting for it cannot come in, the others play on.
+    }
+    if (!m_game) {
+        refuse_packed();
         return;
     }
-    m_game = encode(Snapshot{0, packing.frame, packing.speed, packing.paused, std::move(file).value()});
     for (const auto& p : m_peers) {
         if (std::exchange(p->packing, false) && !p->gone) {
             send_game(*p, packing.frame);
@@ -1044,7 +1121,8 @@ void HostSession::forget_frames() {
 void HostSession::update_lead(std::uint32_t real_ms) {
     std::uint32_t round_trip = 0;
     for (const auto& p : m_peers) {
-        if (!p->gone && p->state != Peer::State::Greeting) {
+        // One that loads or lags runs its frames late anyway, its link full of the game sent.
+        if (!p->gone && p->state == Peer::State::Playing && !p->lagging) {
             round_trip = std::max(round_trip, m_transport->round_trip_ms(p->link));
         }
     }
@@ -1058,7 +1136,9 @@ void HostSession::update_lead(std::uint32_t real_ms) {
         m_lead = lead;
         m_lead_ms = 0;
     } else if (m_lead_ms += real_ms; m_lead_ms >= kLeadShrinkMs) {
-        --m_lead;  // slowly: a short good spell must not empty the computers' buffers
+        // Slowly: a short good spell must not empty the computers' buffers. Far too long (the game was
+        // fast a moment ago) it shrinks faster.
+        m_lead = static_cast<std::uint16_t>(m_lead - std::max(1, (m_lead - lead) / 4));
         m_lead_ms = 0;
     }
 }
@@ -1084,35 +1164,83 @@ std::uint64_t HostSession::share_bytes(std::span<const assets::ContentPackage> m
     return total <= m_config.max_share_bytes ? std::max<std::uint64_t>(total, 1) : 0;
 }
 
-bool HostSession::send_packages(Peer& peer, std::span<const assets::ContentPackage> missing) {
-    for (const assets::ContentPackage& p : missing) {
-        const auto shared =
-            std::find_if(m_shared.begin(), m_shared.end(), [&](const SharedPackage& s) { return s.package == p; });
-        auto files = assets::read_package_files(shared->folder);
-        if (!files || assets::package_hash(shared->folder) != p.hash) {
-            return false;  // changed since the game started
-        }
-        // The files in messages of at most kMaxPackageFilesBytes, in their order.
-        std::vector<PackageFiles> messages(1, PackageFiles{p, 0, 1, {}});
-        std::size_t bytes = 0;
-        for (assets::PackageFile& f : *files) {
-            if (f.bytes.size() > kMaxPackageFilesBytes) {
-                return false;
-            }
-            if ((bytes + f.bytes.size() > kMaxPackageFilesBytes || messages.back().files.size() == kMaxPackageFiles) &&
-                !messages.back().files.empty()) {
-                messages.push_back(PackageFiles{p, static_cast<std::uint32_t>(messages.size()), 1, {}});
-                bytes = 0;
-            }
-            bytes += f.bytes.size();
-            messages.back().files.push_back(std::move(f));
-        }
-        for (PackageFiles& message : messages) {
-            message.count = static_cast<std::uint32_t>(messages.size());
-            send(peer.link, message);
-        }
+namespace {
+
+/// The messages that carry the package's files; empty if they changed since the game started.
+std::vector<std::vector<std::uint8_t>> package_messages(const SharedPackage& shared) {
+    auto files = assets::read_package_files(shared.folder);
+    if (!files || assets::package_hash(*files) != shared.package.hash) {
+        return {};
     }
-    return true;
+    // The files in messages of at most kMaxPackageFilesBytes, in their order.
+    std::vector<PackageFiles> messages(1, PackageFiles{shared.package, 0, 1, {}});
+    std::size_t bytes = 0;
+    for (assets::PackageFile& f : *files) {
+        if (f.bytes.size() > kMaxPackageFilesBytes) {
+            return {};
+        }
+        if ((bytes + f.bytes.size() > kMaxPackageFilesBytes || messages.back().files.size() == kMaxPackageFiles) &&
+            !messages.back().files.empty()) {
+            messages.push_back(PackageFiles{shared.package, static_cast<std::uint32_t>(messages.size()), 1, {}});
+            bytes = 0;
+        }
+        bytes += f.bytes.size();
+        messages.back().files.push_back(std::move(f));
+    }
+    std::vector<std::vector<std::uint8_t>> encoded;
+    for (PackageFiles& message : messages) {
+        message.count = static_cast<std::uint32_t>(messages.size());
+        encoded.push_back(encode(message));
+        message.files = {};  // hundreds of megabytes, maybe: not twice
+    }
+    return encoded;
+}
+
+}  // namespace
+
+void HostSession::read_packages(Peer& peer, std::vector<assets::ContentPackage> missing) {
+    std::vector<SharedPackage> shared;
+    for (const assets::ContentPackage& p : missing) {  // share_bytes() found every one
+        shared.push_back(
+            *std::find_if(m_shared.begin(), m_shared.end(), [&](const SharedPackage& s) { return s.package == p; }));
+    }
+    peer.packages = std::move(missing);
+    try {
+        peer.reading = std::async(std::launch::async, [shared = std::move(shared)] {
+            std::vector<std::vector<std::uint8_t>> all;
+            for (const SharedPackage& s : shared) {
+                auto messages = package_messages(s);
+                if (messages.empty()) {
+                    return std::vector<std::vector<std::uint8_t>>{};
+                }
+                std::move(messages.begin(), messages.end(), std::back_inserter(all));
+            }
+            return all;
+        });
+    } catch (const std::exception&) {  // no thread
+        drop(peer, RefuseReason::Packages, peer.packages);
+    }
+}
+
+void HostSession::greet_waiting() {
+    for (std::size_t i = 0; i < m_peers.size(); ++i) {
+        Peer& p = *m_peers[i];
+        if (p.gone || !p.reading.valid() || p.reading.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            continue;
+        }
+        try {
+            p.package_messages = p.reading.get();
+        } catch (const std::exception&) {  // no memory
+            p.package_messages.clear();
+        }
+        const std::optional<Hello> waited = std::exchange(p.waiting, std::nullopt);
+        if (p.package_messages.empty()) {
+            drop(p, RefuseReason::Packages, p.packages);
+        } else {
+            hello(p, *waited);  // asked again: its slot may be gone meanwhile
+        }
+        p.package_messages = {};
+    }
 }
 
 void HostSession::drop(Peer& peer, std::optional<RefuseReason> tell, std::vector<assets::ContentPackage> packages,
@@ -1131,14 +1259,8 @@ void HostSession::drop(Peer& peer, std::optional<RefuseReason> tell, std::vector
         if (peer.seat != sim::kNoPlayer) {
             occupy(m_lobby.seats[peer.seat], LobbySeat::Kind::Open);
             m_lobby_changed = true;
-            // A slot the computer held before the player came: the computer goes on with it.
-            // The host gives it in the player's stead (queue() takes orders only from those here).
-            if (std::find(m_computer_held.begin(), m_computer_held.end(), peer.seat) != m_computer_held.end()) {
-                if (started()) {
-                    insert(sim::PlayerControl{peer.seat, true});
-                }
-            } else if (started()) {
-                vacate(peer.seat);                          // a person's own slot: the computer after a while
+            if (started()) {
+                vacate(peer.seat);                          // the computer goes on with it after a while
                 reserve(peer.seat, m_config.take_over_ms);  // and nobody new until then (MS-5)
             }
         }
@@ -1153,7 +1275,9 @@ void HostSession::drop(Peer& peer, std::optional<RefuseReason> tell, std::vector
 }
 
 void HostSession::vacate(Seat seat) {
-    if (m_config.computer_takes_over &&
+    // A slot the computer held before a person came goes back to it whatever the setting.
+    const bool held = std::find(m_computer_held.begin(), m_computer_held.end(), seat) != m_computer_held.end();
+    if ((m_config.computer_takes_over || held) &&
         std::none_of(m_vacant.begin(), m_vacant.end(), [seat](const auto& v) { return v.first == seat; })) {
         m_vacant.emplace_back(seat, 0);
     }
@@ -1273,13 +1397,22 @@ void HostSession::refresh_roster() {
     }
     // The successor: of the computers that play a slot and run the game, the one with the lowest
     // slot, so that it does not change while the same computers play.
+    // A computer in the host's own network has an address there that one from the internet cannot
+    // reach; so where both play, one from the internet is taken.
     m_successor = sim::kNoPlayer;
     m_successor_address.clear();
+    bool successor_local = true;
     for (const auto& p : m_peers) {
-        if (!p->gone && p->welcomed && p->seat != sim::kNoPlayer && p->seat < m_successor &&
-            p->state == Peer::State::Playing && !p->lagging && !p->packing && !p->address.empty()) {
+        if (p->gone || !p->welcomed || p->seat == sim::kNoPlayer || p->state != Peer::State::Playing || p->lagging ||
+            p->packing || p->address.empty()) {
+            continue;
+        }
+        const bool local = local_address(p->address);
+        if (m_successor == sim::kNoPlayer || (successor_local && !local) ||
+            (successor_local == local && p->seat < m_successor)) {
             m_successor = p->seat;
             m_successor_address = p->address;
+            successor_local = local;
         }
     }
     m_standby_changed = true;
@@ -1301,6 +1434,7 @@ void HostSession::hand_over() {
     const auto successor = std::find_if(m_peers.begin(), m_peers.end(), [&](const auto& p) {
         return !p->gone && p->welcomed && p->seat != sim::kNoPlayer && p->seat == m_successor;
     });
+    m_transport->name_successor(successor == m_peers.end() ? 0 : (*successor)->link);
     if (successor == m_peers.end()) {
         m_standby_link.reset();
         return;

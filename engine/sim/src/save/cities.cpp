@@ -169,10 +169,13 @@ void io_productions(A& a, L& list, F& free) {
     a.list(list, 26, [&](auto& p) { io_production(a, p); });
     a.u32s(free);
     if constexpr (A::kReading) {
+        std::vector<bool> seen(list.size());
         for (const std::uint32_t f : free) {
-            if (f >= list.size() || list[f].used) {
-                a.fail();
+            if (f >= list.size() || list[f].used || seen[f]) {
+                a.fail();  // named twice, two new buildings would share the entry
+                return;
             }
+            seen[f] = true;
         }
     }
 }
@@ -270,6 +273,25 @@ std::uint16_t ledgers_version(const World& w) {
     return any ? kLedgerWithheld : 1;
 }
 
+void write_ledgers_fingerprint(Writer& out, const World& w) {
+    for (const City& c : w.cities()) {
+        out.u32(c.ledger.minutes_closed());
+        out.u32(c.history.minutes_closed());
+        for (std::size_t i = 0; i < c.ledger.wares().size(); ++i) {
+            const GoodsLedger::Ware& ware = c.ledger.wares()[i];
+            if (!ware.used) {
+                continue;  // a loaded game has no entry for it
+            }
+            out.u8(static_cast<std::uint8_t>(i));
+            out.boolean(ware.warned);
+            for (std::size_t f = 0; f < kGoodsFlows; ++f) {
+                out.u32(ware.current[f]);
+                out.u32(ware.quarter[f]);
+            }
+        }
+    }
+}
+
 void write_ledgers(Writer& out, const World& w, std::uint16_t version) {
     std::vector<const City*> kept;
     for (const City& c : w.cities()) {
@@ -318,6 +340,9 @@ std::vector<Decoded::CityLedger> read_ledgers(Reader& in, std::uint16_t version)
         std::vector<GoodsLedger::Ware> wares;
         for (auto& [ware, w] : read) {
             if (ware >= wares.size()) {
+                if (!in.in().take_memory((std::size_t{ware} + 1 - wares.size()) * sizeof(GoodsLedger::Ware))) {
+                    return;
+                }
                 wares.resize(std::size_t{ware} + 1);
             }
             wares[ware] = std::move(w);

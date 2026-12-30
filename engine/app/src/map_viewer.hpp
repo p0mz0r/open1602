@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -29,6 +30,8 @@
 #include "gamepad_input.hpp"
 #include "hud.hpp"
 #include "map_input.hpp"
+#include "map_picture.hpp"
+#include "mod_rules.hpp"
 #include "mods_menu.hpp"
 #include "multiplayer_menu.hpp"
 #include "names.hpp"
@@ -110,6 +113,9 @@ public:
     [[nodiscard]] static std::filesystem::path data_folder();
     /// A player as the editor's lists name it (Windows-1252): its own name, else its colour.
     [[nodiscard]] static std::string editor_player_label(const sim::Player& p);
+    /// The owner of a city, ship or unit as the panel names it (Windows-1252): the natives, the
+    /// pirates, the free trader and the neutral buildings by what they are; a dash for nobody.
+    [[nodiscard]] static std::string editor_owner_label(const sim::World& world, sim::PlayerId owner);
     /// A building's or ground's name for the editor (Windows-1252): the build menu's, a house's by
     /// its inhabitants' class, else what kind of thing it is and its number.
     [[nodiscard]] static std::string editor_building_name(const assets::BuildingType& b,
@@ -124,15 +130,39 @@ public:
     struct Restart {
         std::filesystem::path program;
         std::vector<std::string> arguments;
+        /// The option of this start that is not given again: the player just chose otherwise.
+        std::string_view without;
     };
     [[nodiscard]] const std::optional<Restart>& restart() const noexcept { return m_restart; }
 
 private:
-    MapViewer(assets::GameDirectory game, assets::BuildingTable buildings, sim::World world, assets::Palette palette,
-              assets::FigureTable figures, ViewerOptions options);
+    MapViewer(assets::GameDirectory game, ModContent mods, sim::World world, assets::Palette palette,
+              ViewerOptions options);
+
+    /// Tables for the game about to start; nullptr: those of the game shown (m_mods) fit it.
+    using SharedMods = std::shared_ptr<ModContent>;
+    /// A game read, with the tables it was read with.
+    struct LoadedGame {
+        sim::World world;
+        SharedMods mods;
+    };
+    /// Which packages' tables a savegame is read with.
+    enum class GamePackages : std::uint8_t {
+        Installed,  ///< those of the mods folder; those it names only where these do not fit it
+        OfGame,     ///< exactly those it names, as every computer of a multiplayer game must
+    };
 
     /// Starts loading the zoom levels in the background (window and banners must be there).
     void start_preloading();
+    /// Starts loading the zoom levels for an explicit `(season, fade)` target; `hinted` marks a
+    /// speculative target (e.g. lastgame.o1602 in the main menu or a savegame about to be read).
+    void start_preloading_for(render::Season season, bool fade, bool hinted);
+    /// Peeks the season and fade state of an Open1602 savegame from its header (without reading
+    /// the whole file); nothing if seasons are off/forced or the file is not an Open1602 save.
+    [[nodiscard]] std::optional<std::pair<render::Season, bool>> peek_save_season(
+        const std::filesystem::path& path) const;
+    /// Builds GraphicsOptions for a `(season, fade)` target (shared by preloading and fallback).
+    [[nodiscard]] render::GraphicsOptions make_graphics_options(render::Season season, bool fade) const;
     /// The graphics of `zoom` on the GPU; waits for the background if it is not done yet.
     annokit::core::Status ensure_graphics(render::Zoom zoom);
     /// The menu is shown: no world is drawn.
@@ -156,6 +186,7 @@ private:
     void quick_save() override;
     void quick_load() override;
     void request_screenshot() override;
+    void request_map_picture() override;
     void quit() override;
     void open_game_menu() override;
     void toggle_owners() override { m_show_owners = !m_show_owners; }
@@ -184,6 +215,8 @@ private:
     void handle_event(const SDL_Event& event);
     void update(std::uint32_t delta_ms);
     void render();
+    /// The window is minimised or has no size: drawing would be wasted, or divide by nothing.
+    [[nodiscard]] bool nothing_shown() const;
     void update_title(double fps);
     /// The frame rate and the tile under the mouse in the map's top right corner, as switched on.
     void draw_corner_info();
@@ -199,15 +232,27 @@ private:
     /// Where the camera starts and Home goes: the local player's Kontor, else his first ship,
     /// else the first island.
     [[nodiscard]] render::TilePos home_tile() const override;
-    annokit::core::Status save_screenshot(const std::filesystem::path& path);
+    /// Reads the drawn frame; a thread turns it into a PNG at `path`.
+    annokit::core::Result<std::future<annokit::core::Status>> start_screenshot(const std::filesystem::path& path);
+    /// Says how the screenshot being written went, once it is done (`wait`: waits for it).
+    void finish_screenshot(bool wait);
     /// Shows the drawn frame. A screenshot asked for since the last one is read first: SDL can read
     /// the picture back only before it is presented.
     void present();
+    /// Keeps the whole map as the player knows it now, without the interface, the weather and the
+    /// hour's light: draw_map_picture() makes the picture of it.
+    annokit::core::Status take_map_picture();
+    /// Goes on with the map picture for a few milliseconds and says how it went once it is on the disk
+    /// (`wait`: goes on until then).
+    void draw_map_picture(bool wait = false);
+    /// Before the graphics it is drawn with go.
+    void give_up_map_picture();
+    void map_picture_failed(const annokit::core::Error& error);
     /// Where F12 puts the next screenshot: screenshots/open1602-YYYYMMDD-HHMMSS.png in the user's
-    /// data folder, never over an older one.
-    [[nodiscard]] static std::filesystem::path next_screenshot_path();
+    /// data folder, never over an older one. Pictures of the map have another `name`.
+    [[nodiscard]] static std::filesystem::path next_screenshot_path(const std::string& name = "open1602");
     /// Saves the game: Open1602's own savegame, or a .GAM the original loads if the path ends in
-    /// .gam. Never into the game's installation. An autosave still being written is finished
+    /// .gam. Never into the game's installation. One still being written is finished
     /// first, so it never lands over a newer file.
     annokit::core::Status save_game(const std::filesystem::path& path);
     /// Where a savegame for `path` goes (absolute), unless that lies in the game's installation
@@ -231,9 +276,13 @@ private:
     /// (only while a game is played, not in the menus or while a multiplayer game stands). The game
     /// is captured in the frame; packing and writing the file run on a thread of their own.
     void autosave_if_due();
-    /// Waits for the autosave being written (if any) and names its slot; `wait` false: only if it
-    /// is done already.
-    void finish_autosave(bool wait = true);
+    /// Captures the game now and has a thread pack and write it to `path`; `done` hears how that
+    /// went (finish_save()). An error if it did not even start: `done` is not called then.
+    annokit::core::Status start_save(const std::filesystem::path& path,
+                                     std::function<void(const annokit::core::Status&)> done);
+    /// Waits for the savegame being written (if any) and tells whoever wanted it; `wait` false:
+    /// only if it is done already.
+    void finish_save(bool wait = true);
     /// The settings and savegame names of the user's data folder into the panel (at the start).
     void load_options();
     /// Chooses the language of Open1602's own texts: --language, else settings.cfg, else the
@@ -263,7 +312,8 @@ private:
     /// choose which one to play before it starts (ask_choice); the human players to choose from,
     /// empty if the game needs no choice.
     [[nodiscard]] std::vector<sim::PlayerId> player_choice(const sim::World& world) const;
-    /// The answer to that question: the game starts with the chosen player.
+    /// The answer to that question: the game starts with the chosen player; the option after the
+    /// players cancels, and what was there before goes on.
     void finish_pending_load(std::size_t option);
     /// A savegame or scenario as a world, not started.
     /// `warnings`: how many the loader gave (they are written to the log); the notes of the
@@ -273,9 +323,15 @@ private:
     /// every generator of the simulation (the computers' choices among them) follow it, not the
     /// numbers stored in the file, so that each start of the same scenario plays differently.
     /// Nothing: a game saved while played, which goes on with its own numbers.
-    [[nodiscard]] annokit::core::Result<sim::World> read_world(
+    [[nodiscard]] annokit::core::Result<LoadedGame> read_world(
         const std::filesystem::path& path, std::size_t* warnings = nullptr,
-        std::optional<std::uint64_t> new_start_seed = std::nullopt) const;
+        std::optional<std::uint64_t> new_start_seed = std::nullopt,
+        GamePackages packages = GamePackages::Installed) const;
+    /// Reads a savegame of Open1602 with the tables of `packages`; any thread may call it while the
+    /// tables stay as they are.
+    [[nodiscard]] annokit::core::Result<LoadedGame> read_saved(std::span<const std::uint8_t> bytes,
+                                                               std::vector<std::string>& warnings,
+                                                               GamePackages packages) const;
     /// The number a new start of a scenario draws its random numbers from: a new one each time,
     /// as the original draws them from the clock; that of --seed when it was given.
     [[nodiscard]] std::uint64_t start_seed() const;
@@ -290,9 +346,11 @@ private:
                                                         bool view_only = false);
     /// The presentation takes `next` as the game: everything of the old one goes. `source`: the file
     /// it came from.
-    void adopt_state(std::unique_ptr<GameState> next, const std::filesystem::path& source);
+    /// `mods_before`: what m_mods held before this game's (swap_mods), nullptr if they stayed.
+    void adopt_state(std::unique_ptr<GameState> next, const std::filesystem::path& source,
+                     const ModContent* mods_before = nullptr);
     annokit::core::Status replace_world(sim::World world, const std::filesystem::path& source = {},
-                                        const sim::Rules* rules = nullptr);
+                                        const sim::Rules* rules = nullptr, SharedMods mods = nullptr);
     /// The name of the game for the window title (UTF-8).
     [[nodiscard]] std::string game_title() const;
     /// The multiplayer part of the window title (players, ended, waiting), or nothing.
@@ -307,12 +365,23 @@ private:
     static void log_world_notes(const std::vector<std::string>& notes);
     /// What the mods give a game that does not bring its own (a new game, one from a file of the
     /// original): their factions and balance, and the installed packages as the game's.
-    void give_mod_content(sim::World& world) const;
+    void give_mod_content(sim::World& world, const SharedMods& mods) const;
+    /// The tables with the packages `wanted`, in that order, made anew if m_mods are not those.
+    [[nodiscard]] annokit::core::Result<SharedMods> mods_for(std::span<const assets::ContentPackage> wanted) const;
+    /// Those with the packages of the mods folder, for a new game.
+    [[nodiscard]] annokit::core::Result<SharedMods> installed_mods() const;
+    /// m_mods and `other` change places, and m_buildings and m_figures start from the new ones
+    /// (apply_world_values() gives them a game's values).
+    void swap_mods(ModContent& other);
+    /// Pictures, sounds, music and windows take m_mods; `before`: what they showed. `again`: the
+    /// pictures are read again even if the packages name the same.
+    void show_mods(const ModRules& before, bool again);
     /// Loads what the game's packages give beside the game, its messages and build menu, from the
     /// packages it names (all installed for a game that names none); packages installed in addition
     /// are not used (ADR 0007 section 7). A missing or different package is noted in the status line.
     /// `again`: their catalogues are read again even if the packages are the same.
     void use_game_packages(bool again = false);
+    bool m_scripts_failed = false;  ///< the game shown runs without its scripts: no memory for them
     /// What the main menu asked for this frame.
     void apply_menu();
     /// Updates (viewer_updates.cpp): the updater for this copy, its leftovers removed, and the
@@ -334,7 +403,7 @@ private:
     /// The answer to a question of these rows; false if no such question was asked.
     bool answer_installation_question(std::int32_t step);
     /// Ends this run and starts the program again, as `why` says in the log.
-    void restart_program(const char* why);
+    void restart_program(const char* why, std::string_view without = {});
     /// The end screen of a decided game, when it is due (EventPresenter::end_screen_due). Called
     /// every frame the game runs.
     void check_end_screen(std::uint64_t now);
@@ -346,6 +415,8 @@ private:
     void open_templates();
     /// The templates' list as the window shows it (after a change of the templates).
     void show_templates();
+    /// The template at `index` of the store into the copy tool's hand.
+    void take_template(std::size_t index);
     /// The window of the templates: what was asked in it, saved, renamed, deleted or taken into
     /// the copy tool's hand.
     void update_template_window();
@@ -388,7 +459,10 @@ private:
     /// ran goes; out of memory leaves everything as it was.
     /// With a `slot` the world is that savegame, edited as a savegame (EditorSession::slot).
     annokit::core::Status enter_editor(sim::World world, const std::filesystem::path& file,
-                                       std::optional<std::size_t> slot = std::nullopt);
+                                       std::optional<std::size_t> slot = std::nullopt,
+                                       const SharedMods& mods = nullptr);
+    /// The editor with an empty sea of `width` x `height` tiles.
+    annokit::core::Status editor_sea(std::uint32_t width, std::uint32_t height);
     /// The editor with the file of the command line (--editor), or a new map.
     void start_editor();
     /// Opens `file` in the editor (a file of Open1602 or of the original).
@@ -401,6 +475,8 @@ private:
     /// The page "Markers": a click selects the marker under it or sets a point, a drag an area.
     bool editor_marker_stroke(std::optional<render::TilePos> tile, Stroke phase);
     void editor_markers_model(EditorModel& m) const;
+    /// The dialog "Script": the scenario's script, its file and its first problem.
+    void editor_script_model(EditorModel& m) const;
     void editor_markers_request(const EditorRequest& request);
     /// The marker chosen again after a step undone or done again changed the markers (`before`).
     void editor_markers_stepped(const std::vector<sim::ScenarioMarker>& before);
@@ -448,6 +524,8 @@ private:
     /// `now_or_never`: written at once if it is due at all (before a test game).
     void editor_keep_recovery(bool now_or_never = false);
     void drop_editor_recovery();
+    /// The recovery a thread is writing: reports its failure once it is done (`wait`: waits for it).
+    void finish_editor_recovery(bool wait);
     /// After the editor opened from the menu: the recovery of a session that ended without saving
     /// is offered.
     void editor_offer_recovery();
@@ -469,6 +547,8 @@ private:
     void editor_request(const EditorRequest& request, bool confirmed = false);
     /// The page "Music and sound": the game's audio settings changed from the editor.
     void editor_sound_request(const EditorRequest& request);
+    /// What the open page shows of files on disk, read when it opens and once a second.
+    void editor_look_at_disk();
     /// The model of the editor's panel for this frame.
     [[nodiscard]] EditorModel editor_model() const;
     /// The files the page "Open" lists: the own scenarios, then the game's.
@@ -533,6 +613,8 @@ private:
     /// The selected ship's holds for the page "Cargo".
     void editor_ship_model(EditorModel& m) const;
     void editor_ship_request(const EditorRequest& request);
+    /// The ship in hand (Placing::of_ship) put down on a tile, or why it cannot go there.
+    void editor_place_ship(const render::TilePos& tile);
     void editor_unit_model(EditorModel& m) const;
     /// The name of land unit figure `figure` as the game shows it (a package's own name, else the
     /// game's text of its kind); empty if it has none.
@@ -640,7 +722,7 @@ private:
     /// Where an island being placed would lie with the mouse on `tile`: its top left.
     [[nodiscard]] std::pair<std::int64_t, std::int64_t> editor_place_origin(const render::TilePos& tile) const;
     /// An empty sea of `width` x `height` tiles with the mods' content, as behind the menu.
-    [[nodiscard]] sim::World sea_world(std::uint32_t width, std::uint32_t height) const;
+    [[nodiscard]] sim::World sea_world(std::uint32_t width, std::uint32_t height, const SharedMods& mods) const;
 
     // ---- Multiplayer (multiplayer.cpp, ADR 0011) ----
     /// Hosts or joins the multiplayer game of the command line.
@@ -655,7 +737,7 @@ private:
     /// thread and returns what starts it on the game thread.
     [[nodiscard]] net::ClientSession::Finish prepare_host_game(std::vector<std::uint8_t> save);
     /// Starts the game a host sent, read as `world` (with the `warnings` of reading it).
-    sim::Simulation* start_host_game(annokit::core::Result<sim::World> world, const std::vector<std::string>& warnings);
+    sim::Simulation* start_host_game(annokit::core::Result<LoadedGame> game, const std::vector<std::string>& warnings);
     /// Fingerprint of the game data the simulation depends on: computers of a multiplayer game
     /// must have the same.
     [[nodiscard]] std::uint64_t content_fingerprint() const;
@@ -672,20 +754,36 @@ private:
     void handle_multiplayer(const MultiplayerEvent& e);
     /// Answers searches for the hosted game, in the menu and in the game.
     void update_lan_beacon();
-    /// Opens a lobby for `setup` on its port.
+    /// Where a game is hosted: an address, or over the relay server a room with an invite code.
+    struct HostAddress {
+        std::string address;  ///< a name or IPv4 address, or the code
+        std::uint16_t port = net::kDefaultPort;
+        bool code = false;
+        friend bool operator==(const HostAddress&, const HostAddress&) = default;
+    };
+    /// Connects to the relay server, if one is set and its address can be read.
+    [[nodiscard]] std::optional<annokit::net::RelayConnector> relay_connector() const;
+    /// The host's end of a new game or, with `room`, of one in that room (host migration): on `port`,
+    /// or over the relay server.
+    [[nodiscard]] annokit::core::Result<std::unique_ptr<annokit::net::Transport>> listen(
+        std::uint16_t port, bool internet, std::shared_ptr<annokit::net::RelayRoom> room = nullptr);
+    /// What connects this computer to a host, now and again after a broken connection.
+    [[nodiscard]] net::ClientSession::Connect connect_to(const HostAddress& host);
+    /// Tells the host of an internet game its code, and when the relay server is lost or back.
+    void watch_relay();
+    /// Opens a lobby for `setup` on its port or over the relay server.
     annokit::core::Status host_lobby(const HostSetup& setup);
     /// The host starts the game of its lobby: makes the world, gives the slots their players.
     annokit::core::Status start_hosted_game();
-    /// Joins the host at `address`; with `fetch_packages` it asks the host for the packages of the
-    /// game this computer lacks, which the person agreed to download (docs/modding/packages.md).
-    /// With `watch` it asks for no slot, only to watch (if the game lets computers watch).
-    annokit::core::Status join_game(const std::string& address, std::uint16_t port, const std::string& password,
-                                    bool fetch_packages = false, bool watch = false);
-    /// The host has packages of its game this computer lacks and would send them: asks the person,
-    /// the answer joins again with them or goes back to the search (m_fetch_offer).
-    void offer_packages(std::span<const assets::ContentPackage> packages, std::uint64_t bytes, std::string refusal);
-    /// The person's answer to offer_packages().
-    void answer_package_offer(bool yes);
+    /// The mods of a game this computer lacks and its host sends (docs/modding/packages.md).
+    struct PackageOffer {
+        std::vector<assets::ContentPackage> packages;
+        std::uint64_t bytes = 0;
+    };
+    /// Joins the game at `host`; with `fetch` it asks the host for these packages first. With `watch`
+    /// it asks for no slot, only to watch (if the game lets computers watch).
+    annokit::core::Status join_game(const HostAddress& host, const std::string& password,
+                                    std::optional<PackageOffer> fetch = std::nullopt, bool watch = false);
     /// The packages this computer has, its own and those received, as a host sends them to
     /// computers that lack them.
     [[nodiscard]] std::vector<net::SharedPackage> shared_packages() const;
@@ -762,6 +860,9 @@ private:
     /// The world's sprites of every zoom level go and are loaded again in the background; the map
     /// stays black meanwhile (m_graphics_reloading).
     void reload_graphics();
+    /// Another game or the seasons' switch: if a zoom level has the colours of another season, all are made again.
+    /// Replaced one by one, as at a change of season, they would turn from green to snow and back while zooming.
+    void drop_other_seasons();
     /// What a click on the frame asked for.
     void apply_hud(const Hud::Action& action) override;
     /// The resource bar: money, and goods and inhabitants of the city under the mouse.
@@ -798,8 +899,13 @@ private:
     void draw_window_lights(ZoomGraphics& graphics);
     /// Rain or snow over the map just drawn (m_weather).
     void draw_weather();
-    /// Measures m_tropics_in_view: the share of the land on screen on snow-free islands (render::snow_free).
-    void update_tropics_in_view();
+    /// Measures m_tropics_in_view, m_tropical_in_view and m_drought_in_view from the land on screen
+    /// (render::LandWeather).
+    void update_land_in_view();
+    /// Whether the seasons are switched on, or one is picked by hand.
+    [[nodiscard]] bool seasons_on() const;
+    /// Whether the map shows them (not in the editor).
+    [[nodiscard]] bool seasons_shown() const;
     /// The season the map should show now (DisplaySettings::seasons; summer in the editor).
     [[nodiscard]] render::Season wanted_season() const;
     /// How far `season` has replaced the last one on the map (render::season_progress), 1: wholly.
@@ -840,7 +946,7 @@ private:
     /// widened by a few tiles for tall pictures and high ground.
     [[nodiscard]] render::TileBox drawn_tiles() const;
     /// Townsfolk, sea creatures and jugglers of the game time since the last frame.
-    void update_ambient();
+    void update_ambient(const render::TileBox& drawn);
 
     /// The pixel scale the screen asked for, last time it was looked at.
     std::int32_t m_display_pixel_scale = 1;
@@ -849,45 +955,23 @@ private:
     double m_zoom_anchor_x = 0.0;
     double m_zoom_anchor_y = 0.0;
 
+    /// Declared first, so that every member with something of SDL's goes before them.
+    std::unique_ptr<annokit::platform::SdlSystem> m_sdl;
+    std::unique_ptr<annokit::platform::Window> m_window;
     assets::GameDirectory m_game;
-    /// The buildings as the running game has them: m_original_buildings with the values of its balance
+    /// The tables of the packages the game shown is played with, without its balance's values; what a
+    /// new game starts with (docs/modding/packages.md). In a game joined these are the host's
+    /// packages, not those of the mods folder (m_packages).
+    ModContent m_mods;
+    /// The buildings as the running game has them: m_mods.buildings with the values of its balance
     /// (sim::apply_building_values, docs/modding/balance.md).
     assets::BuildingTable m_buildings;
-    assets::BuildingTable m_original_buildings;  ///< as loaded (with the data fixes), for the next game
     assets::Palette m_palette;
-    /// The figures as the running game has them: m_original_figures with the values of its balance
+    /// The figures as the running game has them: m_mods.figures with the values of its balance
     /// (sim::apply_figure_values, docs/modding/values.md).
     assets::FigureTable m_figures;
-    assets::FigureTable m_original_figures;  ///< as loaded (with the data fixes), for the next game
-    render::BannerTable m_banners;           ///< colours and flags of the players (ADR 0007)
-    MessageTable m_messages;                 ///< the original's messages and the mods' (docs/modding/messages.md)
-    /// The factions a new game starts with: the base game's as the mods change them
-    /// (docs/modding/factions.md). A savegame of Open1602 keeps its own.
-    std::vector<sim::Faction> m_factions = sim::base_factions();
-    std::vector<sim::FactionReplacement> m_faction_replacements;
-    /// The buildings the packages added and the Ids the tables gave them (docs/modding/own-buildings.md);
-    /// a game keeps them (section OWNB), so its tiles name the same buildings again.
-    std::vector<assets::OwnBuilding> m_own_buildings;
-    /// The figures the packages added, with the numbers m_original_figures gave them.
-    std::vector<assets::OwnFigure> m_own_figures;
-    std::vector<assets::OwnUnit> m_own_units;  ///< the unit families among them, for the castles' windows
-    std::vector<assets::OwnShip> m_own_ships;  ///< the ships among them, for the shipyards' windows
-    /// The goods a new game trades: the original's and the packages' (docs/modding/goods.md).
-    assets::Goods m_goods;
-    /// The classes of inhabitants of a new game as the packages change and add them, empty when
-    /// none does (docs/modding/classes.md).
-    std::vector<assets::ResidentClass> m_classes;
-    /// The unlock levels of a new game as the packages change and add them, empty when none does
-    /// (docs/modding/levels.md).
-    std::vector<assets::InfraLevel> m_levels;
-    /// The images of the packages installed, with their sprite numbers (docs/modding/graphics.md).
-    std::vector<assets::PackageImage> m_package_images;
-    /// The figures the packages draw with their images (figure_images.toml), applied to m_figures.
-    std::vector<assets::FigureLook> m_figure_looks;
-    /// The original's buildings the packages draw with their images (building_images.toml).
-    std::vector<assets::SpriteRedirect> m_sprite_redirects;
-    /// The flags the packages give banners (flags.toml).
-    std::vector<assets::PackageFlag> m_package_flags;
+    render::BannerTable m_banners;  ///< colours and flags of the players (ADR 0007)
+    MessageTable m_messages;        ///< the original's messages and the mods' (docs/modding/messages.md)
     /// The folders of the packages whose catalogues tr() has (apply_language()).
     std::vector<std::filesystem::path> m_locale_packages;
     /// Whether apply_language() chose the language yet (load_options()).
@@ -899,7 +983,6 @@ private:
     /// The scenarios of m_packages, in their load order.
     std::vector<assets::PackageScenario> m_package_scenarios;
     std::vector<assets::PackageCampaign> m_package_campaigns;
-    sim::Balance m_balance;  ///< the numbers a new game starts with, as the mods change them (docs/modding/balance.md)
     /// Flags, smoke and icons: buildings do not move, so they are collected once at load.
     std::vector<render::BuildingFigure> m_building_figures;
     std::vector<std::string> m_city_names;  ///< Text.cod [STAEDTE], [SHIPS]: for every game loaded
@@ -915,15 +998,14 @@ private:
     std::uint64_t m_title_real_ms = 0;              ///< real and game time of the last title (the speed reached)
     std::uint64_t m_title_game_ms = 0;
     AutosaveTimer m_autosave;
-    /// An autosave on its way to the disk (packing and writing on another thread).
-    struct AutosaveJob {
+    /// The campaign parts found by game id: finding one reads every scenario of the game.
+    std::map<std::uint32_t, std::optional<CampaignPart>> m_campaign_parts;
+    /// An autosave or quick save on its way to the disk (packing and writing on another thread).
+    struct SaveJob {
         std::future<annokit::core::Status> written;
-        std::uint8_t humans = 0;
-        std::int32_t minutes = 0;
-        std::uint64_t capture_us = 0;  ///< the part in the frame
-        std::chrono::steady_clock::time_point started;
+        std::function<void(const annokit::core::Status&)> done;  ///< called in a frame once it is written
     };
-    std::optional<AutosaveJob> m_autosave_job;
+    std::optional<SaveJob> m_save_job;
     bool m_debug_title = annokit::core::environment_variable("O1602_DEBUG_TITLE").has_value();
     ViewerOptions m_options;
     std::unique_ptr<GameState> m_state;  ///< the running game (after m_buildings, m_figures, m_options)
@@ -931,45 +1013,41 @@ private:
     EventPresenter m_events;
     /// A multiplayer game: drives the simulation in place of Simulation::advance().
     std::unique_ptr<net::Session> m_session;
-    std::uint64_t m_rating_ms = 0;                  ///< when the open score sheets were last refreshed (refresh_rating)
-    bool m_host_game_loaded = false;                ///< this client runs the game its host sent
-    std::vector<sim::PlayerRole> m_session_roles;   ///< who steered each player last frame (empty: not yet)
-    std::string m_host_address;                     ///< of the host joined
-    std::uint16_t m_host_port = net::kDefaultPort;  ///< of the host joined: the successor hosts on it too
+    std::uint64_t m_rating_ms = 0;                 ///< when the open score sheets were last refreshed (refresh_rating)
+    bool m_host_game_loaded = false;               ///< this client runs the game its host sent
+    std::vector<sim::PlayerRole> m_session_roles;  ///< who steered each player last frame (empty: not yet)
+    HostAddress m_host_at;                         ///< the host joined; the successor hosts on its port too
+    /// Of a game over the relay server, hosted or joined: its room. Null for any other.
+    std::shared_ptr<annokit::net::RelayRoom> m_relay_room;
+    std::optional<bool> m_relay_open;   ///< (host) what the player was told last: others can join, or not now
+    std::uint64_t m_relay_lost_ms = 0;  ///< (host) when the player was told that
+    bool m_relay_gone = false;          ///< (host) ... and is gone for good, which was said
     /// The slot this computer last played and its token, at the host it was taken in by: joining the
     /// same host again asks for that slot back (MS-4), for as long as the program runs.
     struct Rejoin {
-        std::string address;
-        std::uint16_t port = net::kDefaultPort;
+        HostAddress host;
         sim::PlayerId seat = sim::kNoPlayer;
         std::uint64_t token = 0;
     };
     std::optional<Rejoin> m_rejoin;
-    /// Packages a host would send, waiting for the person's answer, and where to join with them.
-    struct FetchOffer {
-        std::string address;
-        std::uint16_t port = net::kDefaultPort;
-        std::string password;
-        std::string refusal;  ///< the host's refusal, shown if the person says no
-        bool watch = false;   ///< only to watch, as asked first
-    };
-    std::optional<FetchOffer> m_fetch_offer;
     /// A game loaded alone that waits for the person to choose their player (player_choice).
     struct PendingLoad {
-        sim::World world;
+        LoadedGame game;
         std::filesystem::path path;
         std::optional<sim::Rules> rules;
         std::size_t warnings = 0;
-        std::vector<sim::PlayerId> players;  ///< the options, in order
-        std::vector<Hud::ChoiceOption> options;
+        std::vector<sim::PlayerId> players;      ///< the options, in order
+        std::vector<Hud::ChoiceOption> options;  ///< a button per player, then "Cancel"
+        bool from_menu = false;                  ///< asked for in the main menu
     };
     std::optional<PendingLoad> m_pending_load;
-    std::string m_join_password;       ///< of the game joined last, for joining it again with its packages
-    bool m_join_watch = false;         ///< the game joined last only to watch, the same way again
-    bool m_fetching_packages = false;  ///< the game joined last was asked for its packages
-    bool m_migrating = false;          ///< following a successor, its game not here yet
-    std::string m_successor_name;      ///< the one followed
-    bool m_left_multiplayer = false;   ///< the end screen shows a multiplayer game whose session was left
+    std::string m_join_password;             ///< of the game joined last, for joining it again with its packages
+    bool m_join_watch = false;               ///< the game joined last only to watch, the same way again
+    std::optional<PackageOffer> m_fetching;  ///< the packages the game joined last was asked for
+    bool m_reconnecting = false;             ///< told that the connection to the host broke, and not yet back
+    bool m_migrating = false;                ///< following a successor, its game not here yet
+    std::string m_successor_name;            ///< the one followed
+    bool m_left_multiplayer = false;         ///< the end screen shows a multiplayer game whose session was left
     /// The local player's commands: to m_state's simulation, or to m_session while there is one.
     CommandSink m_command_sink;
     std::unique_ptr<net::LanBrowser> m_lan_browser;  ///< while the multiplayer menu looks for games
@@ -977,11 +1055,9 @@ private:
     std::uint64_t m_lan_search_ms = 0;               ///< real time of the last search
     std::uint64_t m_lan_update_ms = 0;               ///< real time of the last look at the answers
     std::optional<HostSetup> m_hosted;               ///< the game this computer hosts
-    std::optional<sim::World> m_hosted_world;        ///< its scenario or savegame until the start
+    std::optional<LoadedGame> m_hosted_game;         ///< its scenario or savegame until the start
 
-    std::unique_ptr<annokit::platform::SdlSystem> m_sdl;
-    std::unique_ptr<annokit::platform::Window> m_window;
-    /// The map at a scale that is no whole number (after the window, before SDL quits).
+    /// The map at a scale that is no whole number.
     std::unique_ptr<render::SdlMapCanvas> m_map_canvas;
     /// Day and night over the map (DisplaySettings::day_night).
     std::unique_ptr<render::SdlDayLight> m_day_light;
@@ -997,14 +1073,17 @@ private:
     std::unique_ptr<render::SdlWeather> m_weather;
     std::vector<render::ScreenDrop> m_drops;
     std::vector<render::ScreenDrop> m_flakes;
+    render::DropMotion m_drop_motion;
     /// The weather's clock (real time, stopped while the game is paused) and the real time it last
     /// moved; the rain and snow shown, eased towards what the weather wants.
     std::uint64_t m_weather_ms = 0;
     std::uint64_t m_weather_real_ms = 0;
     float m_rain_shown = 0.0F;
     float m_snow_shown = 0.0F;
-    float m_tropics_in_view = 0.0F;  ///< share of the land on screen on snow-free islands (update_tropics_in_view)
-    float m_storm_shown = 0.0F;      ///< 0 .. 1: how much of a thunderstorm the rain is
+    float m_tropics_in_view = 0.0F;   ///< share of the land on screen on snow-free islands (update_land_in_view)
+    float m_tropical_in_view = 0.0F;  ///< the same for those with a dry and a rainy season (render::tropical)
+    bool m_drought_in_view = false;   ///< an island on screen has a drought (update_land_in_view)
+    float m_storm_shown = 0.0F;       ///< 0 .. 1: how much of a thunderstorm the rain is
     /// The game time the weather last looked for lightning; the last strike's flash (on the
     /// weather's clock) and the thunder still to come after it.
     std::uint64_t m_lightning_checked = 0;
@@ -1024,16 +1103,27 @@ private:
     std::optional<render::Season> m_season_cheat;
     /// The season the zoom levels are made for (render::Season::Summer without seasons).
     render::Season m_preload_season = render::Season::Summer;
-    bool m_preload_fade = false;  ///< with the last season's pictures, while it is still replaced
+    bool m_preload_fade = false;      ///< with the last season's pictures, while it is still replaced
+    bool m_preload_blossoms = false;  ///< with the seasons on (render::GraphicsOptions::blossoms)
+    bool m_preload_hinted = false;    ///< target peeked from a savegame, not yet adopted into m_state
     /// Per zoom level: the next season's graphics while their pages are uploaded, one per frame.
-    std::array<std::optional<ZoomGraphics>, 3> m_incoming;
+    struct IncomingGraphics {
+        ZoomGraphics level;
+        bool seasonal_only = false;  ///< only seasonal pages staged; borrows static palettes from m_graphics
+    };
     bool m_software_renderer = false;  ///< SDL draws without a GPU
     /// After a device reset: the game goes on with a black map and the interface until the
     /// background has the zoom level shown, instead of standing still for seconds (FB-11).
     bool m_graphics_reloading = false;
-    annokit::platform::MouseCursors
-        m_cursors;  ///< the original's arrow and target (after the window, before SDL quits)
+    annokit::platform::MouseCursors m_cursors;  ///< the original's arrow and target
+    /// Season-independent CPU bases and parked GPU renderers (holding only static pages after
+    /// drop_other_seasons()), kept so season transitions only rebuild/upload seasonal pages.
+    /// Declared before m_graphics / m_incoming so reverse destruction destroys staging renderers
+    /// before active renderers and parked static renderers.
+    std::array<std::shared_ptr<const render::StaticWorldGraphics>, 3> m_static_graphics;
+    std::array<std::unique_ptr<render::SdlSpriteRenderer>, 3> m_static_renderers;
     std::array<std::optional<ZoomGraphics>, 3> m_graphics;
+    std::array<std::optional<IncomingGraphics>, 3> m_incoming;
     std::unique_ptr<render::GraphicsPreloader> m_preloader;  ///< the CPU side of the zoom levels
 
     render::Camera m_camera;
@@ -1055,7 +1145,10 @@ private:
         std::vector<EditorCheckLine> check{};  ///< the check list, made when its page opened
         /// An island being placed: the map's next click puts it down.
         struct Placing {
-            enum class Kind : std::uint8_t { New, Move, Copy, NewPlaceholder, MovePlaceholder };
+            enum class Kind : std::uint8_t { New, Move, Copy, NewPlaceholder, MovePlaceholder, MoveShip, CopyShip };
+            /// Whether a ship is in hand (`ship`), not an island or a placeholder.
+            [[nodiscard]] bool of_ship() const noexcept { return kind == Kind::MoveShip || kind == Kind::CopyShip; }
+            std::uint32_t ship = 0;  ///< MoveShip, CopyShip: the ship's id
             Kind kind = Kind::New;
             std::size_t index = 0;                       ///< Move, Copy: the island; MovePlaceholder: the placeholder
             assets::ScenarioPlan::Island placeholder{};  ///< NewPlaceholder, MovePlaceholder
@@ -1119,8 +1212,30 @@ private:
         /// opened from its folder maps): Save writes it there again. Empty: none.
         std::string package{};
         std::string package_scenario{};
+        render::Season season = render::Season::Summer;  ///< the map is shown in; not saved
     };
     std::optional<EditorSession> m_editor;
+    /// The building in hand at the tile under the mouse: where a click puts it and whether it fits.
+    /// Several places of a frame ask, and finding a coast tries up to 200 places.
+    struct EditorHover {
+        std::pair<std::int64_t, std::int64_t> tile;
+        std::optional<sim::BuildOrder> order;  ///< nothing: not on an island, or nobody to build for
+        sim::BuildPlan plan;
+    };
+    mutable std::optional<EditorHover> m_editor_hover;  ///< of this frame
+    [[nodiscard]] const EditorHover& editor_object_hover(std::int64_t x, std::int64_t y) const;
+    /// What editor_look_at_disk() found.
+    struct EditorDisk {
+        std::optional<EditorPanel::Page> page;
+        std::uint64_t at_ms = 0;
+        std::vector<std::string> own_names;  ///< EditorModel::own_names
+        bool script_there = false;           ///< the script's file can be read again
+        /// The maps in the folders of the packages ("<package>:<name>"), listed as scenarios or not.
+        std::vector<std::string> package_maps;
+    };
+    EditorDisk m_editor_disk;
+    /// The script last checked and what is wrong with it (EditorModel::script_problem).
+    mutable std::optional<std::pair<std::string, std::string>> m_editor_script_checked;
     /// The editor aside while a test game of its map runs: its world (view only), its document,
     /// the view and the source the editor had.
     struct TestPlay {
@@ -1128,12 +1243,14 @@ private:
         EditorSession editor;
         render::Camera camera;
         std::filesystem::path source;
-        bool running = true;  ///< the game is the test game (not one loaded since)
+        std::vector<assets::ContentPackage> packages;  ///< whose tables the editor's world has
+        bool running = true;                           ///< the game is the test game (not one loaded since)
     };
     std::optional<TestPlay> m_test_play;
     std::uint64_t m_editor_recovery_ms = 0;     ///< real time of the last recovery written; 0: none yet
     std::uint64_t m_editor_recovery_state = 0;  ///< the history's state it holds
-    bool m_editor_recovery_written = false;     ///< written for the document open now
+    std::future<annokit::core::Status> m_editor_recovery_job;
+    bool m_editor_recovery_written = false;  ///< written for the document open now
     /// A request of the editor waiting for the answer to "discard the changes?".
     std::optional<EditorRequest> m_editor_pending;
     /// The files of the page "Open", in the order of the panel's list.
@@ -1184,11 +1301,18 @@ private:
     };
     std::optional<ScreenshotRequest> m_screenshot;  ///< read in the next present()
     std::optional<std::string> m_screenshot_error;  ///< why the last one failed
-    std::vector<render::EffectFigure> m_effects;    ///< volcano fire, lava, fights, scenery of this frame
-    render::Ambient m_ambient;                      ///< life in the picture, no part of the game
-    render::CombatEffects m_combat;                 ///< hits, cannon smoke and wrecks, only a picture
-    std::unique_ptr<GameSound> m_sound;             ///< effects, voices and music (after the window)
-    std::unique_ptr<Hud> m_hud;                     ///< panel and status bar (after the window), may be null
+    struct ScreenshotJob {
+        ScreenshotRequest request;
+        std::future<annokit::core::Status> written;
+    };
+    std::optional<ScreenshotJob> m_screenshot_job;
+    std::unique_ptr<MapPicture> m_map_picture;    ///< being drawn (after m_graphics and the window)
+    bool m_map_picture_wanted = false;            ///< taken after the next frame
+    std::vector<render::EffectFigure> m_effects;  ///< volcano fire, lava, fights, scenery of this frame
+    render::Ambient m_ambient;                    ///< life in the picture, no part of the game
+    render::CombatEffects m_combat;               ///< hits, cannon smoke and wrecks, only a picture
+    std::unique_ptr<GameSound> m_sound;           ///< effects, voices and music (after the window)
+    std::unique_ptr<Hud> m_hud;                   ///< panel and status bar (after the window), may be null
     /// Mouse and keys on the map, the selection (after the window, the sound and the panel).
     std::unique_ptr<MapInput> m_input;
     GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)
@@ -1209,6 +1333,16 @@ private:
         bool valid = false;
     };
     mutable CircleCache m_circle_cache;
+    /// public_coverage() of the last frame that asked for it, and for what.
+    struct CoverageCache {
+        const assets::BuildingType* type = nullptr;
+        std::uint16_t island = 0;
+        sim::PlayerId player = sim::kNoPlayer;
+        std::optional<sim::TilePos> moved_from;
+        std::uint64_t construction = 0;
+        std::vector<sim::Catchment> areas;
+    };
+    mutable CoverageCache m_coverage_cache;
     std::uint64_t m_construction_serial = 0;       ///< counts the frames in which buildings came or went
     std::optional<sim::BuildBill> m_pending_bill;  ///< costs of the order the build tool shows
     /// The city that order builds in (island, city): the resource bar shows its goods even where

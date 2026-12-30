@@ -70,6 +70,7 @@ void apply_graphics_file(std::vector<PackageImage>& images, std::string_view pac
             continue;
         }
         std::optional<std::int64_t> count;
+        const PackageImage* winter = nullptr;
         bool ok = true;
         for (const annokit::core::DataEntry& e : t.entries) {
             const std::string field = line_of(where, e.value.line) + "'" + e.key + "' ";
@@ -82,6 +83,12 @@ void apply_graphics_file(std::vector<PackageImage>& images, std::string_view pac
                 }
                 const std::size_t zoom = e.key == "image" ? 0 : e.key == "image_medium" ? 1 : 2;
                 image.files[zoom] = folder / annokit::core::path_from_utf8(*s);
+            } else if (e.key == "winter") {
+                winter = e.value.string() != nullptr ? find_package_image(images, *e.value.string()) : nullptr;
+                if (winter == nullptr) {
+                    warnings.push_back(field + "names no image declared before it (<package>:<name>)");
+                    ok = false;
+                }
             } else if (e.key == "width" || e.key == "height" || e.key == "count") {
                 const std::int64_t* n = e.value.integer();
                 const std::int64_t max =
@@ -108,6 +115,7 @@ void apply_graphics_file(std::vector<PackageImage>& images, std::string_view pac
         // The sprites are the whole cells of the grid, or the first `count` of them.
         bool readable = true;
         std::uint32_t cells = 0;
+        std::uint32_t wanted = 0;  // cells the smaller images need: those the package uses
         for (std::size_t zoom = 0; zoom < kPackageZoomLevels && readable; ++zoom) {
             if (image.files[zoom].empty()) {
                 continue;
@@ -129,7 +137,11 @@ void apply_graphics_file(std::vector<PackageImage>& images, std::string_view pac
             const std::uint32_t here = (size->width / w) * (size->height / h);
             if (zoom == 0) {
                 cells = here;
-            } else if (here < cells) {
+                wanted =
+                    count
+                        ? static_cast<std::uint32_t>(std::min<std::uint64_t>(static_cast<std::uint64_t>(*count), cells))
+                        : cells;
+            } else if (here < wanted) {
                 file += " holds ";
                 file += std::to_string(here);
                 file += " sprites of ";
@@ -137,7 +149,7 @@ void apply_graphics_file(std::vector<PackageImage>& images, std::string_view pac
                 file += " x ";
                 file += std::to_string(h);
                 file += ", the large image ";
-                file += std::to_string(cells);
+                file += std::to_string(wanted);
                 warnings.push_back(std::move(file));
                 readable = false;
             }
@@ -155,6 +167,14 @@ void apply_graphics_file(std::vector<PackageImage>& images, std::string_view pac
         if (image.count == 0) {
             warnings.push_back(at + image.id + ": the image is smaller than one sprite");
             continue;
+        }
+        if (winter != nullptr) {
+            if (winter->count < image.count) {
+                warnings.push_back(at + image.id + ": its winter picture " + winter->id + " holds " +
+                                   std::to_string(winter->count) + " sprites, not " + std::to_string(image.count));
+                continue;
+            }
+            image.winter = winter->first;
         }
         image.first = images.empty() ? kFirstPackageSprite : images.back().first + images.back().count;
         if (std::uint64_t{image.first} + image.count > kEndPackageSprite) {

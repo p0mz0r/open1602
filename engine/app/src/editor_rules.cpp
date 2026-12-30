@@ -46,6 +46,10 @@ std::string rule_label(SetupItem item) {
             return ui::tr("editor.rules.label.trade_carts");
         case SetupItem::BalanceShips:
             return ui::tr("editor.rules.label.ship_holds");
+        case SetupItem::BalanceTroops:
+            return ui::tr("editor.rules.label.warship_troops");
+        case SetupItem::ComputerWars:
+            return ui::tr("editor.rules.label.computer_wars");
         case SetupItem::ShipPurchases:
             return ui::tr("editor.rules.label.ship_purchases");
         case SetupItem::ComputerCities:
@@ -109,9 +113,6 @@ void MapViewer::editor_rules_model(EditorModel& m) const {
     for (const editor::RandomElement& e : editor::random_elements(m_editor->document.world(), m_buildings)) {
         m.randoms.push_back(EditorRandom{random_label(e), e.random, e.fixed});
     }
-    m.previewing = m_editor->preview_plan.has_value();
-    m.preview_roll = m_editor->preview_rolls;
-    m.preview_islands = m.previewing ? m_state->world.islands().size() : 0;
 }
 
 void MapViewer::editor_roll() {
@@ -138,7 +139,7 @@ void MapViewer::editor_roll() {
     ++m_editor->preview_rolls;
     // The islands the plan made: if none of them is on the screen, the view goes to the first.
     std::vector<render::TilePos> made;
-    if (const auto& planned = plan.planned_islands()) {
+    if (const auto& planned = m_editor->preview_plan->planned_islands()) {
         for (const sim::WorldIsland& island : m_state->world.islands()) {
             const bool of_plan =
                 std::any_of(planned->plan.islands.begin(), planned->plan.islands.end(),

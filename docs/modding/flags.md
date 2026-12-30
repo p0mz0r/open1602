@@ -92,7 +92,7 @@ drawn.
 A family of pictures is described by `render::BannerArt`: its first sprite, the distance between the
 variants, how many there are and which one is recoloured, plus sprites of a banner's own (the
 pirates' skull among the military message icons). The windows set a gadget's picture with
-`set_banner_graphic` (`engine/app/src/banner_graphic.hpp`); the interface renderer recolours and
+`set_banner_graphic` (`engine/app/menus/src/banner_graphic.hpp`); the interface renderer recolours and
 caches it per colour.
 
 ## Coats of arms of a package
@@ -109,7 +109,7 @@ the units (M). Each table names the
 banner by its id: `anno1602:red`, `anno1602:blue`, `anno1602:yellow`, `anno1602:white`,
 `anno1602:pirates`, and for the further players `open1602:orange`, `open1602:green`,
 `open1602:teal`, `open1602:pink`, `open1602:magenta`, `open1602:grey`, `open1602:purple`,
-`open1602:brown`.
+`open1602:lavender`.
 
 ```toml
 # mods/heraldry/icons.toml
@@ -212,6 +212,6 @@ images; the mean deviation is about 15 of 255 per colour channel, because the or
 ## Choosing colours
 
 The twelve presets are easy to tell apart on land, on water and on the minimap: red, blue, yellow,
-white (as in the original), green, orange, purple, turquoise, pink, magenta, brown, dark grey. Black is missing
+white (as in the original), green, orange, purple, turquoise, pink, magenta, lavender, dark grey. Black is missing
 because the pirates fly black and very dark flags are hard to see on the roofs. Later, the
 menu is meant to warn about free RGB colours that are too similar or too dark.

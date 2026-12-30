@@ -85,12 +85,20 @@ inline constexpr std::uint32_t kStateWithRaidDeadline = kStateWithRaid + 1;
 /// Version 25: a city's guard post cursor of 32 bits (CityPlan::post_cursor), as an improved
 /// computer keeps a post for each of its markets; written only while a cursor is past 255.
 inline constexpr std::uint32_t kStateWithWidePostCursor = kStateWithRaidDeadline + 1;
-/// Version 26: a ship on fleet defense (ShipNote::mission kMissionDefend); written only while one is.
-inline constexpr std::uint32_t kStateWithFleetDefense = kStateWithWidePostCursor + 1;
-/// Version 27: the industrialist (character::kIndustrialist), as version 21 the aggressor: written
+/// Version 26: the asks for help a computer made to its allies (Strategy::asks_made), written only
+/// while one waits.
+inline constexpr std::uint32_t kStateWithAsksMade = kStateWithWidePostCursor + 1;
+/// Versions 27 and 28 were written only by unreleased builds with the industrialist, without
+/// asks_made and with another number for kMissionDefend: they are never written again and load
+/// nothing (docs/industrialist/merge-3e69.md).
+inline constexpr std::uint32_t kFirstTrialVersion = kStateWithAsksMade + 1;
+inline constexpr std::uint32_t kLastTrialVersion = kFirstTrialVersion + 1;
+/// Version 29: a ship on fleet defense (ShipNote::mission kMissionDefend); written only while one is.
+inline constexpr std::uint32_t kStateWithFleetDefense = kLastTrialVersion + 1;
+/// Version 30: the industrialist (character::kIndustrialist), as version 21 the aggressor: written
 /// only while a computer has it; an older version that holds it loads nothing.
 inline constexpr std::uint32_t kStateWithIndustrialist = kStateWithFleetDefense + 1;
-/// Version 28: the industrialist's timber outpost (stage::kTimber) or the trip that founds it; written
+/// Version 31: the industrialist's timber outpost (stage::kTimber) or the trip that founds it; written
 /// only while there is one, so that an older Open1602 skips the computers' state (the part is
 /// optional) instead of holding a city at a stage it does not know.
 inline constexpr std::uint32_t kStateWithTimber = kStateWithIndustrialist + 1;
@@ -167,6 +175,8 @@ enum Task : std::uint8_t {
     kOwnPublicLast = 0x3E + assets::kMaxOwnServices - 1,
     /// Open1602 (Rules::more_kontors): a further Kontor where the city's ships sail far to the first.
     kKontorMore = kOwnPublicLast + 1,
+    /// Open1602: a storehouse of a package, a new one or the next step of one that stands.
+    kStorehouse = kKontorMore + 1,
 };
 
 /// Building slots of a city record: what the city has of each kind of building.
@@ -213,6 +223,7 @@ enum Slot : std::uint8_t {
     kSlotWoodTower = 0x27,
     kSlotStoneTower = 0x28,
     kSlotPirateTower = 0x29,
+    kSlotStorehouse = 0x2A,  ///< Open1602: the storehouses of packages (unused by the original)
     kSlotSwords = 0x2B,
     kSlotMuskets = 0x2C,
     kSlotCannons = 0x2D,
@@ -462,8 +473,9 @@ inline constexpr std::uint8_t kMissionFetch = 12;   ///< fetching soldiers stran
 // A surprise mission remembers the original owner in the high byte above the city key.
 inline constexpr std::uint8_t kMissionStage = 13;
 inline constexpr std::uint8_t kMissionSurprise = 14;
+inline constexpr std::uint8_t kMissionTakeover = 15;  ///< a Kontor on the ruin of a razed city (city_param)
 /// Meeting a hostile fleet off an own island (param), or lying at its Kontor while it cannot be beaten.
-inline constexpr std::uint8_t kMissionDefend = 15;
+inline constexpr std::uint8_t kMissionDefend = 16;
 /// An attack sails with more soldiers aboard than this, else it is called off.
 inline constexpr std::uint32_t kFewSoldiers = 3;
 
@@ -471,8 +483,8 @@ struct ShipNote {
     std::uint32_t id = 0;       ///< Ship::id
     std::uint8_t mission = 0;   ///< 0 idle, 1 fetch troops, 2 go home, 3 shell an outpost, 5..9 attack,
                                 ///< 10 explore an island, 11 breach a walled coast, 12 fetch stranded
-                                ///< soldiers, 13/14 surprise attack, 15 fleet defense (improved
-                                ///< computers)
+                                ///< soldiers, 13/14 surprise attack, 15 take a razed city over,
+                                ///< 16 fleet defense (improved computers)
     std::uint32_t param = 0;    ///< mission parameter (target city, owner)
     std::uint8_t counter = 0;   ///< tries left, or patrol stops left
     std::uint8_t cooldown = 0;  ///< logistics passes before the next job
@@ -566,6 +578,9 @@ struct Strategy {
     /// Open1602 (P1.8): the asks for help it got, by ally * kHelpKey + enemy and game time; it joins a
     /// war on an ally only when asked, as a player learns of it only from the ally's message (state 19).
     std::vector<std::pair<std::uint32_t, std::uint64_t>> help_asks;
+    /// Open1602: the asks for help it made, as help_asks, until the ally fights the enemy too or
+    /// kHelpMs are over: its trust in the ally rises or falls by that (state 26).
+    std::vector<std::pair<std::uint32_t, std::uint64_t>> asks_made;
     /// Open1602 (feedback 19): the partners it withdrew an alliance offer from, by game time; it
     /// offers them none again for an hour (state 20).
     std::vector<std::pair<std::uint32_t, std::uint64_t>> offers_withdrawn;

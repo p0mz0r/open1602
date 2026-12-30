@@ -28,22 +28,31 @@
 
 namespace o1602::editor {
 
-/// A change of the world kept as the whole other world: doing and taking it back both swap the
-/// world with the one kept. For the changes of islands, which are rare and touch much.
+/// About how much memory a world holds, for History's limit.
+[[nodiscard]] std::size_t world_memory(const sim::World& world) noexcept;
+
+/// A change of the world kept as the other world: doing and taking it back both swap the world with
+/// the one kept. Settled, it keeps only the tiles that differ, nearly all of a world's memory, so a
+/// ship renamed or a building placed costs little.
 class WorldEdit final : public Operation {
 public:
     /// The world after the change; `kind` names it (operation.hpp).
     WorldEdit(sim::World after, std::string_view kind);
     void apply(sim::World& world) override;
     void revert(sim::World& world) override;
-    [[nodiscard]] std::size_t memory() const noexcept override { return m_memory; }
+    void settle(const sim::World& world) override { m_other.drop_tiles_of(world); }
+    [[nodiscard]] std::size_t memory() const noexcept override { return sizeof(*this) + world_memory(m_other); }
     [[nodiscard]] std::string_view kind() const noexcept override { return m_kind; }
 
 private:
     sim::World m_other;
     std::string m_kind;
-    std::size_t m_memory = 0;
 };
+
+/// Adds `done`, just applied to the world, to the steps of one stroke. After a WorldEdit nothing more
+/// is kept: it holds the world from before and swaps it with whatever the stroke has made since, so a
+/// long drag needs one copy of the world instead of one a tile.
+void add_done_step(std::vector<std::unique_ptr<Operation>>& steps, std::unique_ptr<Operation> done);
 
 /// The crops an island's fertility names (assets::IslandHeader::fertility, bit ware - 45):
 /// tobacco, spices, sugar cane, cotton, wine and cocoa.
@@ -52,7 +61,13 @@ inline constexpr std::array<std::uint8_t, 6> kCropWares = {46, 47, 48, 49, 50, 5
 /// An island's fertility (the crops it grows) changed: keeps it before and after.
 class FertilityEdit final : public Operation {
 public:
-    FertilityEdit(std::size_t island, std::uint32_t before, std::uint32_t after) noexcept
+    /// IslandHeader::fertility and WorldIsland::swapped_crops.
+    struct Crops {
+        std::uint32_t full = 0;
+        std::uint32_t swapped = 0;
+        friend bool operator==(const Crops&, const Crops&) = default;
+    };
+    FertilityEdit(std::size_t island, Crops before, Crops after) noexcept
         : m_island(island), m_before(before), m_after(after) {}
     void apply(sim::World& world) override;
     void revert(sim::World& world) override;
@@ -61,15 +76,17 @@ public:
 
 private:
     std::size_t m_island;
-    std::uint32_t m_before;
-    std::uint32_t m_after;
+    Crops m_before;
+    Crops m_after;
 };
 
-/// The island `index` fertile for exactly the wares of `fertility` (bit ware - 45); an error if
-/// there is no such island or nothing changes.
+/// The island `index` fertile for exactly the wares of `fertility` (bit ware - 45), those of `swapped`
+/// the other way round than its climate has them (WorldIsland::swapped_crops); an error if there is
+/// no such island or nothing changes.
 [[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> set_fertility(const sim::World& world,
                                                                               std::size_t index,
-                                                                              std::uint32_t fertility);
+                                                                              std::uint32_t fertility,
+                                                                              std::uint32_t swapped);
 
 /// An island's "fertility at random" (sim::WorldIsland::random_fertility) turned on or off.
 class RandomFertilityEdit final : public Operation {
@@ -137,9 +154,6 @@ private:
     const sim::World& world, std::size_t index, const assets::ScenarioPlan::Island& changed);
 [[nodiscard]] annokit::core::Result<std::unique_ptr<Operation>> remove_placeholder(const sim::World& world,
                                                                                    std::size_t index);
-
-/// About how much memory a world holds: the map's cells and the islands' tiles.
-[[nodiscard]] std::size_t world_memory(const sim::World& world) noexcept;
 
 /// A new island.
 struct NewIsland {

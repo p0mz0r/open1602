@@ -16,8 +16,16 @@ if(CMAKE_HOST_WIN32 AND DEFINED ENV{VSCMD_ARG_TGT_ARCH}
         "only. Open the \"x64 Native Tools Command Prompt for VS 2026\" instead.")
 endif()
 
+# Without a build type CMake would build unoptimised and say nothing. Set before project(), which
+# picks Debug by itself for MSVC with Ninja.
+get_property(_o1602_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
+if(NOT _o1602_multi_config AND NOT CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BUILD_TYPE})
+    message(STATUS "Open1602: no build type given, using Release")
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type (Debug, Release, RelWithDebInfo, MinSizeRel)" FORCE)
+endif()
+
 project(Open1602
-    VERSION 0.9.7
+    VERSION 0.9.8
     DESCRIPTION "Open-source engine reimplementation for Anno 1602"
     HOMEPAGE_URL "https://github.com/x4rd4s/open1602"
     LANGUAGES CXX)
@@ -62,6 +70,14 @@ option(O1602_BUILD_TESTS  "Build unit tests"                         ON)
 option(O1602_BUILD_TOOLS  "Build command line tools (o1602-tool)"    ON)
 option(O1602_BUILD_GAME   "Build the game executable (needs SDL3)"   OFF)
 option(O1602_WARNINGS_AS_ERRORS "Treat compiler warnings as errors"  OFF)
+option(O1602_BUILD_FUZZERS "Build the fuzzers of tests/fuzz (Clang)" OFF)
+option(O1602_PRECOMPILE_HEADERS "Precompile the standard headers most sources include" OFF)
+if(O1602_BUILD_FUZZERS)
+    if(MSVC OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        message(FATAL_ERROR "O1602_BUILD_FUZZERS needs Clang: -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++")
+    endif()
+    add_compile_options(-fsanitize=fuzzer-no-link)  # annokit too: the fuzzers see which code they reach
+endif()
 
 # The programs a player starts (the game, o1602-tool and, on Windows, the DLLs they need) land in
 # one folder on every platform. The presets for playing (release, vcpkg) build the game and set it
@@ -97,7 +113,7 @@ include(FetchContent)
 set(ANNOKIT_BUILD_PLATFORM ${O1602_BUILD_GAME})
 FetchContent_Declare(annokit
     GIT_REPOSITORY https://github.com/x4rd4s/annokit.git
-    GIT_TAG 7cee9d569c5ed0915dc91a638eb25bcd53b63248)
+    GIT_TAG 05c0aba4ed1a3fde609b2b85bf2874d204f09434)
 FetchContent_MakeAvailable(annokit)
 add_subdirectory(engine)
 
@@ -108,6 +124,19 @@ endif()
 if(O1602_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if(O1602_BUILD_FUZZERS)
+    add_subdirectory(tests/fuzz)
+endif()
+
+if(O1602_PRECOMPILE_HEADERS)
+    foreach(_target o1602_assets o1602_sim o1602_render o1602_ui o1602_menus o1602_tests open1602)
+        if(TARGET ${_target})
+            target_precompile_headers(${_target} PRIVATE <algorithm> <array> <cstdint> <filesystem> <functional> <map>
+                <memory> <optional> <span> <string> <string_view> <utility> <variant> <vector>)
+        endif()
+    endforeach()
 endif()
 
 # Says which programs this build makes, so a build without the game does not go unnoticed.

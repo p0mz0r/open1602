@@ -83,6 +83,9 @@ struct SessionConfig {
     /// behind the host at normal speed (30 s), as many times more at a higher speed, instead of
     /// running them all.
     std::uint32_t resync_behind = 600;
+    /// ... but not while it catches up: only after this long in which it did not come a tenth
+    /// nearer, each further time twice as long.
+    std::uint32_t catch_up_ms = 5'000;
     /// Commands one player may give per frame; more wait for the next frames, and beyond a few
     /// frames' worth they are dropped (a flood would stall everyone).
     std::uint32_t max_commands_per_frame = 256;
@@ -134,11 +137,24 @@ struct SessionConfig {
     std::uint32_t migration_ms = 30'000;
     /// (After a broken connection, not a host that left on purpose) How long a computer tries to get
     /// back into its host's game, with its token, before it takes the host for gone and moves on to
-    /// the successor (MS-2). Needs ClientSession::reconnect_with().
+    /// the successor (MS-2); the successor itself tries twice as long. Needs ClientSession::reconnect_with().
     std::uint32_t reconnect_ms = 10'000;
+    /// ... or only so long while a server between the two says that the host is away (HostSign::Away):
+    /// then it is not this computer's connection that broke.
+    std::uint32_t host_away_ms = 5'000;
+    /// ... and how long it waits for that server itself, without which nobody can host for the others.
+    std::uint32_t server_lost_ms = 60'000;
     /// (Host) The bytes of packages it sends at most to a computer that lacks them and asks for them
     /// (HostSession::share_packages); a computer that lacks more is refused as without sharing.
+    /// (Computer) The most it takes from a host, whatever that host says.
     std::uint64_t max_share_bytes = 256U << 20;
+};
+
+/// What a computer that lost its host knows of it from a server between them.
+enum class HostSign : std::uint8_t {
+    Unknown,  ///< nothing (there is no server), or the host is there
+    Away,     ///< the server has no connection to the host either
+    NoServer  ///< the server cannot be reached
 };
 
 /// A package of the game a host may send to computers that lack it: what the game names, and the
@@ -350,6 +366,12 @@ public:
     void start(sim::Simulation& simulation, const assets::BuildingTable& buildings);
     /// Stops waiting for the players still loading the game at the start: it runs now, they catch up.
     void start_now();
+    /// The server between the host and the others is away: as nobody else can play, the game stands
+    /// still while someone may come back, at most for SessionConfig::server_lost_ms.
+    void hold(bool on) noexcept {
+        m_hold = on;
+        m_hold_ms = on ? m_hold_ms : 0;
+    }
 
     /// Frames complete so far (all frames below this one).
     [[nodiscard]] std::uint64_t closed() const noexcept { return m_closed; }
@@ -429,6 +451,8 @@ private:
     /// Sends a game packed by now to those it was packed for; after `real_ms` more of packing in
     /// all than SessionConfig::pack_wait_ms it waits for it.
     void deliver_packed(std::uint32_t real_ms);
+    /// The game being packed cannot be had: those waiting for it are refused.
+    void refuse_packed();
     void send_game(Peer& peer, std::uint64_t frame);
     void broadcast_frames();
     void forget_frames();
@@ -440,7 +464,9 @@ private:
     /// The bytes of `missing` if this host sends them all (share_packages), else 0.
     [[nodiscard]] std::uint64_t share_bytes(std::span<const assets::ContentPackage> missing) const;
     /// Sends the computer the files of `missing` (PackageFiles); false if one could not be read.
-    bool send_packages(Peer& peer, std::span<const assets::ContentPackage> missing);
+    void read_packages(Peer& peer, std::vector<assets::ContentPackage> missing);
+    /// Takes in who waited for their packages to be read from the disk.
+    void greet_waiting();
     void refresh_roster();
     void init_lobby();
     /// The token of a slot (made when it is first needed).
@@ -469,6 +495,8 @@ private:
     [[nodiscard]] bool seat_taken(Seat seat) const;
     /// A person's slot was left: the computer takes it over after a while (m_vacant).
     void vacate(Seat seat);
+    /// Begins or ends the lagging of a computer (Peer::lagging), measuring anew whether it catches up.
+    void set_lagging(Peer& peer, bool lagging) const;
     void take_over_vacant(std::uint32_t real_ms);
     [[nodiscard]] std::uint64_t slowest() const;
     /// Frames the host may be ahead of a computer at the current speed.
@@ -531,6 +559,8 @@ private:
     std::vector<std::pair<Seat, std::uint32_t>> m_vacant;
     /// A person's slot left in the running game, and how much longer newcomers do not get it (MS-5).
     std::vector<std::pair<Seat, std::uint32_t>> m_reserved;
+    bool m_hold = false;  ///< hold()
+    std::uint32_t m_hold_ms = 0;
     std::uint64_t m_compared = 0;
     std::uint64_t m_matched = 0;
     std::vector<annokit::net::LinkId> m_roster_links;  ///< the link of each roster() entry (unused for the host's own)
@@ -589,7 +619,11 @@ public:
     /// host did not say it leaves), the computer tries to get back into its slot for
     /// SessionConfig::reconnect_ms before it moves on to the successor. Without, it only moves on
     /// when the host said it leaves.
-    void reconnect_with(Connect connect) { m_reconnect = std::move(connect); }
+    /// `sign`: what is known of the host meanwhile, if there is a server in between (a relay).
+    void reconnect_with(Connect connect, std::function<HostSign()> sign = {}) {
+        m_reconnect = std::move(connect);
+        m_host_sign = std::move(sign);
+    }
     /// Where the packages go that the host sends when the Hello asks for them (Hello::fetch_packages),
     /// before the game that uses them is loaded. Without, a computer that gets one ends the session.
     void keep_packages_with(KeepPackage keep) { m_keep_package = std::move(keep); }
@@ -621,6 +655,10 @@ public:
     }
     [[nodiscard]] std::uint64_t total_bytes() const noexcept {
         return m_whole.empty() ? (m_part.empty() ? 0 : m_part_total) : m_whole.size();
+    }
+    /// Bytes of the packages the host sends (Hello::fetch_packages) that are here so far.
+    [[nodiscard]] std::uint64_t package_bytes() const noexcept {
+        return m_package_bytes + (m_welcomed ? 0 : received_bytes());
     }
     /// The host left the running game and it can move on: this computer hosts it next
     /// (hosts_next()), or follows the successor at successor_address().
@@ -654,6 +692,7 @@ private:
     void send_commands();
     /// The connection to the host broke: back into the slot with the token (m_reconnect).
     void reconnect();
+    void tell_reconnecting();
     /// Players in the game as the roster has them (the host's own too).
     [[nodiscard]] std::uint32_t players() const noexcept;
 
@@ -683,8 +722,12 @@ private:
     std::vector<std::uint8_t> m_whole;
     std::size_t m_next = 0;
     KeepPackage m_keep_package;
+    /// Files of all packages together that a computer takes from a host.
+    static constexpr std::uint64_t kMaxSharedFiles = 1U << 16;
     /// The files so far of a package that comes in several PackageFiles messages.
     std::optional<PackageFiles> m_package;
+    std::uint64_t m_package_bytes = 0;  ///< of the files taken in
+    std::uint64_t m_package_files = 0;
     /// Pacing what goes to the host as it would admit it (MS-17): commands and work in the frames
     /// run since the last sending, so that the host does not have to drop any.
     std::uint32_t m_send_commands = 0;
@@ -694,14 +737,18 @@ private:
     std::uint8_t m_load_reported = kNoLoadReport;  ///< LoadProgress::percent last told the host
     std::uint32_t m_since_load_report = 0;         ///< ms
     static constexpr std::uint8_t kNoLoadReport = 0xff;
-    std::optional<Standby> m_standby;  ///< from the host, if it named this computer its successor
-    Connect m_connect;                 ///< following a successor: connects again after a failure
-    Connect m_reconnect;               ///< to the host, after a broken connection (reconnect_with())
-    bool m_host_leaving = false;       ///< the host said it leaves (HostLeaving)
-    bool m_reconnecting = false;       ///< trying to get back to the host with m_connect
-    bool m_host_gone = false;          ///< it could not be reached again: as good as left
-    std::uint32_t m_migration_ms = 0;  ///< since it began to follow
-    std::uint32_t m_retry_ms = 0;      ///< since the last connection failed
+    std::optional<Standby> m_standby;       ///< from the host, if it named this computer its successor
+    Connect m_connect;                      ///< following a successor: connects again after a failure
+    Connect m_reconnect;                    ///< to the host, after a broken connection (reconnect_with())
+    std::function<HostSign()> m_host_sign;  ///< (reconnect_with())
+    bool m_host_leaving = false;            ///< the host said it leaves (HostLeaving)
+    bool m_reconnecting = false;            ///< trying to get back to the host with m_connect
+    bool m_host_gone = false;               ///< it could not be reached again: as good as left
+    std::uint32_t m_migration_ms = 0;       ///< since it began to follow
+    std::uint32_t m_away_ms = 0;            ///< (reconnecting) the server said that the host is away
+    std::uint32_t m_server_ms = 0;          ///< (reconnecting) the server could not be reached
+    std::uint32_t m_notice_ms = 0;          ///< (reconnecting) since the player was told
+    std::uint32_t m_retry_ms = 0;           ///< since the last connection failed
 };
 
 }  // namespace o1602::net

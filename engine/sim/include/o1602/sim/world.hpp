@@ -97,6 +97,9 @@ struct WorldIsland {
     /// The editor's "fertility at random": a game of the scenario rolls the island's crops when it
     /// starts (roll_random_fertility, new_game.hpp), which clears the mark.
     bool random_fertility = false;
+    /// Crops (bits as IslandHeader::fertility) that the editor made grow otherwise than the climate
+    /// has them on an island without their fertility bit: its own not at all, the others half.
+    std::uint32_t swapped_crops = 0;
     /// Land the editor gave a city without a building that claims it (the page "Objects", tool
     /// "Territory"): the city number per tile (MapCell::kNoCity: none), width x height of the map,
     /// or empty when the island has none. It counts as covered as a market's circle does
@@ -507,12 +510,21 @@ public:
         std::uint16_t island = kSea;  ///< index into islands(), kSea for open sea
         std::uint16_t local_x = 0;
         std::uint16_t local_y = 0;
+        friend bool operator==(const Cell&, const Cell&) = default;
     };
 
     [[nodiscard]] const Cell& cell(std::uint32_t x, std::uint32_t y) const {
         return m_cells[std::size_t{y} * m_width + x];
     }
     [[nodiscard]] const std::vector<WorldIsland>& islands() const noexcept { return m_islands; }
+    /// For a world kept aside (the editor's undo): lets go of the tiles that `other` has just the
+    /// same. Nothing may ask this world for a tile until take_dropped_tiles().
+    void drop_tiles_of(const World& other);
+    /// Takes the tiles let go from `other`, which is left without them: afterwards this world is
+    /// whole and `other` is the one kept aside.
+    void take_dropped_tiles(World& other) noexcept;
+    /// False once drop_tiles_of() let the world's own tiles (not the islands') go.
+    [[nodiscard]] bool has_cells() const noexcept { return !m_cells.empty(); }
     /// Mutable island for the simulation (fields growing, deposits running out).
     [[nodiscard]] WorldIsland& island(std::size_t index) { return m_islands[index]; }
 
@@ -572,6 +584,11 @@ public:
     [[nodiscard]] const std::vector<Player>& players() const noexcept { return m_players; }
     [[nodiscard]] const std::vector<Ship>& ships() const noexcept { return m_ships; }
     [[nodiscard]] std::vector<Ship>& ships() noexcept { return m_ships; }
+    /// Replaces the whole list.
+    void set_ships(std::vector<Ship> ships) {
+        m_ships = std::move(ships);
+        m_ship_index.reset();
+    }
     /// Player of an owner number, nullptr for "nobody" or unknown slots.
     [[nodiscard]] const Player* player(PlayerId owner) const noexcept {
         return owner < m_players.size() ? &m_players[owner] : nullptr;
@@ -705,7 +722,10 @@ public:
     /// Replace whole lists in their order (restoring a saved game, savegame_extension.hpp).
     void set_cities(std::vector<City> cities);
     void set_animals(std::vector<Animal> animals) { m_animals = std::move(animals); }
-    void set_soldiers(std::vector<Soldier> soldiers) { m_soldiers = std::move(soldiers); }
+    void set_soldiers(std::vector<Soldier> soldiers) {
+        m_soldiers = std::move(soldiers);
+        m_soldier_index.reset();
+    }
     void set_houses(std::vector<House> houses);
     /// All slots of the production list, used or free, and the free slots in the order they are
     /// taken again (last first).
@@ -848,6 +868,10 @@ public:
     /// Whether a city may have further Kontors (Rules::more_kontors), set like the bugs above.
     [[nodiscard]] bool more_kontors() const noexcept { return m_more_kontors; }
     void set_more_kontors(bool on) noexcept { m_more_kontors = on; }
+    /// Whether burning and plague-struck buildings cannot be demolished (Rules::stricken_stay), set
+    /// like the bugs above.
+    [[nodiscard]] bool stricken_stay() const noexcept { return m_stricken_stay; }
+    void set_stricken_stay(bool on) noexcept { m_stricken_stay = on; }
     /// The most cities one island holds (Rules::cities_per_island), set like the bugs above; a
     /// world no game runs keeps the original's.
     [[nodiscard]] std::uint32_t cities_per_island() const noexcept { return m_cities_per_island; }
@@ -876,6 +900,33 @@ public:
     [[nodiscard]] Random& random(RandomStream stream) noexcept { return m_random[stream]; }
     [[nodiscard]] const Random& random(RandomStream stream) const noexcept { return m_random[stream]; }
     void reseed(std::uint64_t seed) noexcept { m_random.reseed(seed); }
+
+    /// What starting a Simulation on this world changes of it, to put back when it only looked whether
+    /// the saved state can be read (Simulation::state_readable).
+    struct Probed {
+        std::vector<Ship> ships;
+        std::vector<City> cities;
+        RandomStreams random;
+        OriginalBugs original_bugs;
+        bool fertile_fields;
+        bool more_kontors;
+        bool stricken_stay;
+        std::uint32_t cities_per_island;
+    };
+    [[nodiscard]] Probed before_probe() const {
+        return {m_ships,          m_cities,       m_random,        m_original_bugs,
+                m_fertile_fields, m_more_kontors, m_stricken_stay, m_cities_per_island};
+    }
+    void after_probe(Probed before) {
+        set_ships(std::move(before.ships));
+        m_cities = std::move(before.cities);
+        m_random = before.random;
+        m_original_bugs = before.original_bugs;
+        m_fertile_fields = before.fertile_fields;
+        m_more_kontors = before.more_kontors;
+        m_stricken_stay = before.stricken_stay;
+        m_cities_per_island = before.cities_per_island;
+    }
 
     [[nodiscard]] const GrowthState& growth() const noexcept { return m_growth; }
     [[nodiscard]] GrowthState& growth() noexcept { return m_growth; }
@@ -986,6 +1037,7 @@ private:
     OriginalBugs m_original_bugs;
     bool m_fertile_fields = false;
     bool m_more_kontors = false;
+    bool m_stricken_stay = false;
     std::uint32_t m_cities_per_island = original::kMaxCitiesPerIsland;
     std::vector<CostBuilding> m_cost_buildings;
     std::unordered_map<std::uint64_t, std::uint32_t> m_house_index;       ///< key: island, y, x
@@ -1012,6 +1064,15 @@ bool trim_trade_settings(City& city, const assets::BuildingType& kontor);
 /// kNativeGoodwillStart for a human or computer player, 0 for the others; every entry is at most
 /// kMaxNativeGoodwill. Run when a game starts or is loaded.
 void fit_goodwill(World& world);
+
+/// The slot the original gives a neutral party: the trader 4, the pirates 5, the natives 6.
+[[nodiscard]] PlayerId neutral_slot(FactionBehaviour party) noexcept;
+
+/// `party` (trader, pirates or natives) added in its slot, the slots before it holding places, of
+/// the world's faction of that behaviour, with the banner a new game gives it, standing towards
+/// everyone as in a new game. The relations of the others stay. False, and nothing changed, where
+/// the slot is taken or the world has no faction of that behaviour.
+bool add_neutral_party(World& world, FactionBehaviour party);
 
 /// The player at this computer until there is a lobby: the first human player that is not an absent
 /// slot (only absent ones: the first of them), kNoPlayer if none.

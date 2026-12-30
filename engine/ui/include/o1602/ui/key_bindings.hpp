@@ -37,6 +37,7 @@ enum class KeyAction : std::uint16_t {
     QuickLoad,
     GameMenu,
     Screenshot,
+    MapPicture,  ///< a picture of the whole map (Open1602)
     Help,
     Cancel,  ///< back a page, out of a tool, deselect
     // Windows
@@ -77,6 +78,7 @@ enum class KeyAction : std::uint16_t {
     AttackMove,
     Stop,
     HoldPosition,
+    LandSoldiers,  ///< all soldiers aboard the selected ships go ashore (Open1602)
     Patrol,
     Formation,
     Scatter,

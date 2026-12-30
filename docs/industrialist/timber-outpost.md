@@ -63,6 +63,6 @@ The outpost table above was measured before this change, with the old seats on b
 | Need, room, gold and distance of a supplier | Colonies planned, the effect not separated | Rank by need and room, no plantation without gold, start of the search, land for a town, each with a Settler | 64-game run; two earlier versions of the need rank did not pay |
 | Characters dealt early | New seats in 3 of 3 | New game without `set_character`, same result twice, reload, pool without Industrialists | New base run needed |
 
-A game that holds an outpost or its trip is saved as AI state version 28; other games keep their version. Another branch that adds a version 28 must be renumbered on merging.
+A game that holds an outpost or its trip is saved as AI state version 31; other games keep their version. Another branch that adds a version 31 must be renumbered on merging. Builds before the [merge at `3e691eed`](merge-3e69.md) wrote 28.
 
 Checks: all 620 AI tests pass (3 skipped). The full suite has 10 failures of 2,311. Eight of them fail in a build of the parent branch too; the other two (own savegame size, updater package) fail in sibling builds without zlib as well, and this build has none. View and constants checks and clang-format 18 are clean; clang-tidy 18 reports nothing new in the changed AI files.

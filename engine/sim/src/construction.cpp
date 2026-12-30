@@ -924,8 +924,9 @@ std::uint32_t island_fertility(std::span<const Climate> climates, const WorldIsl
         return 128;
     }
     // Without the bit, the crops of the climate still grow half: tobacco, sugar cane and wine in
-    // the north, spices, cotton and cocoa in the south, or a package climate's own.
-    return (climate_crops(climates, island) >> (ware - kFirst) & 1U) != 0 ? 64 : 0;
+    // the north, spices, cotton and cocoa in the south, or a package climate's own; the editor may
+    // have it the other way round.
+    return ((climate_crops(climates, island) ^ island.swapped_crops) >> (ware - kFirst) & 1U) != 0 ? 64 : 0;
 }
 
 bool tile_fertile(const World& world, const assets::BuildingTable& buildings, std::uint16_t island_index,
@@ -1076,9 +1077,9 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
                     : planner.rotate(*t, static_cast<std::uint8_t>(first.rotation & 3U), first.x, first.y);
         // A step up or down in place (as recognised below) covers the old building's footprint.
         TilePos at{first.x, first.y};
-        if (t->upgrade && !options.move) {
+        if ((t->upgrade || t->upgrade_from != assets::BuildingType::kNoRecord) && !options.move) {
             if (const auto old = building_at(world, buildings, order.island, {first.x, first.y});
-                old && old->type->kreuz_base == t->kreuz_base && old->type->id != t->id && old->type->kind == t->kind) {
+                old && t->upgrades(*old->type)) {
                 at = old->origin;
                 turned = old->rotation;
             }
@@ -1207,10 +1208,10 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
         // keeps its origin and rotation. Open1602 accepts only buildings of the same Kind (D-006:
         // the gold mine shares the weavers' family in haeuser.cod); like the original it allows
         // steps down (S-036).
-        if (type->upgrade && !options.move) {
+        const bool only_upgrade = type->upgrade_from != assets::BuildingType::kNoRecord && !options.move;
+        if (only_upgrade || (type->upgrade && !options.move)) {
             if (const auto old = building_at(world, buildings, order.island, {item.x, item.y});
-                old && old->type->kreuz_base == type->kreuz_base && old->type->id != type->id &&
-                old->type->kind == type->kind && old->city == planner.city && planner.city != MapCell::kNoCity) {
+                old && type->upgrades(*old->type) && old->city == planner.city && planner.city != MapCell::kNoCity) {
                 out.x = old->origin.x;
                 out.y = old->origin.y;
                 out.rotation = old->rotation;
@@ -1227,6 +1228,9 @@ void plan_order(const World& world, const assets::BuildingTable& buildings, cons
                 out.rotation = r;
                 // A Kontor's coast decides its city (none when founding).
                 refusal = planner.can_place(*type, planner.city, r, item.x, item.y);
+            }
+            if (refusal == BuildRefusal::None && only_upgrade) {
+                refusal = BuildRefusal::Terrain;  // stands only on the building it is an upgrade of
             }
             if (refusal == BuildRefusal::None) {
                 if (planner.city == MapCell::kNoCity) {
@@ -1648,6 +1652,9 @@ public:
         return kept;
     }
 
+    /// The damage of the building remove() took out last.
+    [[nodiscard]] std::uint32_t removed_damage() const noexcept { return m_removed_damage; }
+
     /// Takes a building out of the lists; returns its production state if it had one.
     std::optional<Production> remove(const BuildingAt& old) {
         const auto ox = static_cast<std::uint16_t>(old.origin.x);
@@ -1659,6 +1666,13 @@ public:
             m_territory = true;  // the neutral buildings hold only the ground under what stands
         }
         forget_disaster(m_world, m_island, old.origin);  // its fire or plague goes with it
+        // So does what it was hit for: the next building there is a whole one.
+        m_removed_damage = 0;
+        std::erase_if(m_world.building_damage(), [&](const BuildingDamage& d) {
+            const bool gone = d.island == m_island && d.x == ox && d.y == oy;
+            m_removed_damage = gone ? d.damage : m_removed_damage;
+            return gone;
+        });
         if (const auto index = m_world.production_index(m_island, ox, oy)) {
             state = m_world.productions()[*index];
             m_world.remove_production(m_island, ox, oy);
@@ -1721,6 +1735,9 @@ public:
                 }
             }
         }
+        if (p == prod::kHaupt) {
+            m_storage_cities.insert(old.city);
+        }
         if (is_public(p)) {
             services_of(old.city);
         }
@@ -1767,6 +1784,9 @@ public:
                     // city's first one: a further Kontor (Rules::more_kontors) shares its settings.
                     trim_trade_settings(*c, b);
                 }
+            }
+            if (p == prod::kHaupt) {
+                m_storage_cities.insert(city);
             }
             if (is_public(p)) {
                 services_of(city);
@@ -2598,6 +2618,7 @@ private:
     std::set<std::uint8_t> m_fallen;
     std::size_t m_growth_before;       ///< growth entries before this change
     std::vector<TilePos> m_forgotten;  ///< removed growing tiles
+    std::uint32_t m_removed_damage = 0;
 };
 
 }  // namespace
@@ -2724,7 +2745,12 @@ BuildPlan execute_build(World& world, const assets::BuildingTable& buildings, co
         const Footprint f = footprint_of(b, item.x, item.y, item.rotation);
         builder.claim(b, item.x, item.y, item.rotation, city);
         const std::optional<Production> kept = builder.unregister(f);
+        const std::uint32_t damage = item.upgrade ? builder.removed_damage() : 0;
         builder.register_building(b, item.x, item.y, city, rnd, item.upgrade ? kept : std::nullopt);
+        if (damage != 0) {
+            world.building_damage().push_back(BuildingDamage{order.island, static_cast<std::uint16_t>(item.x),
+                                                             static_cast<std::uint16_t>(item.y), damage});
+        }
         // A treasure in the ground (deposit SCHATZ) goes to the builder, on every computer (M-008).
         std::optional<assets::IslandHeader::Deposit> treasure;
         auto& deposits = world.island(order.island).header.deposits;
@@ -2849,6 +2875,22 @@ BuildPlan execute_build(World& world, const assets::BuildingTable& buildings, co
     return plan;
 }
 
+bool kept_by_disaster(const World& world, const assets::BuildingTable& buildings, PlayerId player, std::uint16_t island,
+                      TilePos origin) {
+    if (!world.stricken_stay()) {
+        return false;
+    }
+    const Disaster* d =
+        disaster_at(world, island, static_cast<std::uint16_t>(origin.x), static_cast<std::uint16_t>(origin.y));
+    if (d == nullptr) {
+        return false;
+    }
+    const assets::BuildingType* help =
+        buildings.by_id(d->kind == Disaster::Kind::Fire ? assets::id::kBrunnen : assets::id::kKlinik);
+    const Player* owner = world.player(player);
+    return help != nullptr && owner != nullptr && owner->unlocked(help->infra);
+}
+
 std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTable& buildings,
                                    const DemolishOrder& order) {
     std::vector<TilePos> result;
@@ -2893,6 +2935,9 @@ std::vector<TilePos> plan_demolish(const World& world, const assets::BuildingTab
                     continue;
                 }
                 seen[bit] = true;
+            }
+            if (kept_by_disaster(world, buildings, order.player, order.island, b->origin)) {
+                continue;
             }
             // Unchanged original terrain stays (trees and fields excepted).
             const MapCell& top =
@@ -3202,11 +3247,15 @@ MoveResult execute_move(World& world, const assets::BuildingTable& buildings, co
     }
     Builder builder(world, buildings, order.island, events);
     const std::optional<Production> kept = builder.remove(*old);
+    const std::uint32_t damage = builder.removed_damage();
     builder.restore_ground(Footprint{piece.origin.x, piece.origin.y, piece.width, piece.height}, city, *old->type);
     (void)builder.unregister(footprint_of(*item.type, item.x, item.y, item.rotation));
     const std::uint32_t rnd = world.random(RandomStream::Construction).below(32);
     // Its production state goes along as with an upgrade (stock, raw material, the running cycle).
     builder.register_building(*item.type, item.x, item.y, city, rnd, kept);
+    if (damage != 0) {
+        world.building_damage().push_back(BuildingDamage{order.island, nx, ny, damage});
+    }
     if (house) {
         if (House* h = world.house(order.island, nx, ny)) {
             const std::uint32_t added = h->inhabitants();
@@ -3229,6 +3278,7 @@ MoveResult execute_move(World& world, const assets::BuildingTable& buildings, co
                 CostBuilding moved = *cost_building;
                 moved.x = nx;
                 moved.y = ny;
+                moved.fetching = false;  // its pack donkey does not find it any more: another one goes
                 c = std::move(moved);
             }
         }
@@ -3558,19 +3608,19 @@ void for_catchment(const IslandMap& map, const assets::BuildingType& farm, const
 
 std::vector<TilePos> pasture_clearing(const World& world, const assets::BuildingTable& buildings, PlayerId player,
                                       std::uint16_t island, TilePos origin) {
-    std::vector<TilePos> trees;
+    std::vector<TilePos> cleared;
     if (island >= world.islands().size()) {
-        return trees;
+        return cleared;
     }
     const IslandMap& map = world.islands()[island].map;
     if (!map.contains(origin.x, origin.y)) {
-        return trees;
+        return cleared;
     }
     const MapCell& cell = map.top(static_cast<std::uint32_t>(origin.x), static_cast<std::uint32_t>(origin.y));
     const assets::BuildingType* farm = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
     if (farm == nullptr || cell.owner != player || farm->radius == 0 || farm->raw_ware != ware::kGrass ||
         farm->prod_kind == prod::kRipe || farm->prod_kind == prod::kGrowing) {
-        return trees;
+        return cleared;
     }
     struct Spot {
         std::int32_t d = 0;
@@ -3578,22 +3628,23 @@ std::vector<TilePos> pasture_clearing(const World& world, const assets::Building
     };
     std::vector<Spot> spots;
     for_catchment(map, *farm, cell, origin, [&](std::int32_t x, std::int32_t y, std::int32_t d) {
-        // Trees of the player's own land, young ones too; the demolition takes them down as a
-        // click of the player's would.
+        // Trees (young ones too) and ruins of the player's own land; the demolition takes them down
+        // as a click of the player's would. A destroyed Kontor or market is no kRuin and stays.
         const MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
         const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
         const City* city = c.city != MapCell::kNoCity ? world.city(island, c.city) : nullptr;
-        if (b != nullptr && b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree && city != nullptr &&
-            city->owner == player) {
+        if (b != nullptr &&
+            (b->kind == kind::kRuin || (b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree)) &&
+            city != nullptr && city->owner == player) {
             spots.push_back(Spot{d, TilePos{x, y}});
         }
     });
     std::stable_sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.d < b.d; });
-    trees.reserve(spots.size());
+    cleared.reserve(spots.size());
     for (const Spot& s : spots) {
-        trees.push_back(s.at);
+        cleared.push_back(s.at);
     }
-    return trees;
+    return cleared;
 }
 
 std::optional<BuildOrder> plant_fields_order(const World& world, const assets::BuildingTable& buildings,
@@ -3613,9 +3664,22 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
         farm->raw_ware < ware::kFirstField || farm->raw_ware > ware::kTree || farm->raw_ware == ware::kGrass ||
         farm->prod_kind == prod::kRipe || farm->prod_kind == prod::kGrowing ||
         crop_ware(buildings, *crop) != farm->raw_ware) {
-        return std::nullopt;  // a pasture's key clears its trees instead (pasture_clearing)
+        return std::nullopt;  // a pasture's key clears its land instead (pasture_clearing)
     }
     const bool clears_forest = farm->raw_ware != ware::kTree;
+    // Trees grow on every tile, as when they are planted by hand (plan_build).
+    const assets::BuildingType* ripe_crop = ripe_record(buildings, *crop);
+    const bool grows_anywhere = ripe_crop == nullptr || withered_record(buildings, *ripe_crop) == nullptr;
+    // A withered field the farm's crop would grow on now. Not another crop's that comes back by
+    // itself once the drought is over.
+    const auto dead_field = [&](const assets::BuildingType& b, std::int32_t x, std::int32_t y) {
+        const assets::BuildingType* ripe = ripe_of_withered(buildings, b);
+        if (ripe == nullptr || (!grows_anywhere && !tile_fertile(world, buildings, island, farm->raw_ware, x, y))) {
+            return false;
+        }
+        return ripe->ware == farm->raw_ware || world.islands()[island].drought.strength == 0 ||
+               !tile_fertile_at(world, buildings, island, ripe->ware, x, y, 0);
+    };
     struct Spot {
         std::int32_t d = 0;
         std::int32_t x = 0;
@@ -3623,12 +3687,14 @@ std::optional<BuildOrder> plant_fields_order(const World& world, const assets::B
     };
     std::vector<Spot> spots;
     for_catchment(map, *farm, cell, origin, [&](std::int32_t x, std::int32_t y, std::int32_t d) {
-        // Open ground, and forest cleared for a crop; a woodcutter keeps the trees that stand.
-        // Roads, meadows, the fields of other farms and buildings stay as they are.
+        // Open ground, ruins, withered fields, and forest cleared for a crop; a woodcutter keeps the
+        // trees that stand. Roads, meadows, the fields of other farms, buildings and a destroyed
+        // Kontor or market (no kRuin) stay as they are.
         const MapCell& c = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
         const assets::BuildingType* b = c.empty() ? nullptr : buildings.by_sprite(c.sprite);
         const bool forest = b != nullptr && b->kind == kind::kForest && crop_ware(buildings, *b) == ware::kTree;
-        if (b == nullptr || (b->kind != kind::kGround && (!forest || !clears_forest))) {
+        if (b == nullptr || (b->kind != kind::kGround && b->kind != kind::kRuin && (!forest || !clears_forest) &&
+                             !dead_field(*b, x, y))) {
             return;
         }
         spots.push_back(Spot{d, x, y});

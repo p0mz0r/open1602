@@ -138,10 +138,17 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
         return true;
     }
     if (m_navigate_event != 0 && event.type == m_navigate_event + 1) {
-        turn_tab(static_cast<PadDirection>(event.user.code) == PadDirection::Right, window);
+        const bool forward = static_cast<PadDirection>(event.user.code) == PadDirection::Right;
+        if (!input.pad_turn_group(forward)) {
+            turn_tab(forward, window);
+        }
         return true;
     }
     switch (event.type) {
+        case SDL_EVENT_WINDOW_FOCUS_LOST:
+            // SDL tells of no button let go while another window has the focus.
+            apply(m_mapper.release_all(), input, window);
+            return false;
         case SDL_EVENT_MOUSE_MOTION:
             // The controller's own moves come back as the mouse's, some a little later.
             if (event.motion.which != kPadDeviceId && now_ms() > m_warped_ms + kWarpEchoMs) {
@@ -173,9 +180,7 @@ bool GamepadInput::handle(const SDL_Event& event, MapInput& input, SDL_Window* w
                 m_pads.erase(gone);
                 std::fprintf(stderr, "gamepad disconnected\n");
             }
-            if (m_pads.empty()) {
-                apply(m_mapper.release_all(), input, window);  // no button stays held
-            }
+            apply(m_mapper.release_all(), input, window);  // no button stays held, whose ever it was
             return true;
         }
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
@@ -243,6 +248,9 @@ void GamepadInput::frame(std::uint32_t delta_ms, MapInput& input, SDL_Window* wi
     int w = 0;
     int h = 0;
     SDL_GetWindowSize(window, &w, &h);
+    if (w <= 0 || h <= 0) {
+        return;  // minimised: there is nowhere to point at
+    }
     const PadPlace place = input.pad_place();
     follow_windows(input, window);
     // In a window without buttons the stick moves the pointer as over the map.
@@ -463,6 +471,9 @@ void GamepadInput::apply(const std::vector<PadOutput>& outputs, MapInput& input,
                 }
                 break;
             }
+            case PadOutput::Kind::Turn:
+                input.pad_turn(o.direction == PadDirection::Right);
+                break;
             case PadOutput::Kind::Captured:
                 input.pad_captured(o.button, o.shift);
                 break;

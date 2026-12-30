@@ -73,7 +73,10 @@ enum RuleKey : std::uint16_t {
     kMoreKontors = 63,           // 1: a city may have further Kontors (Rules::more_kontors)
     kAggressors = 64,            // 1: improved computers can be dealt the aggressor (Rules::aggressors)
     kFireOverAtTowers = 65,      // 1: soldiers shoot at towers over buildings (Rules::fire_over_at_towers)
-    kIndustrialists = 66,        // 1: improved computers can be dealt the industrialist
+    kStrickenStay = 66,          // 1: burning and plague-struck buildings cannot be demolished (Rules::stricken_stay)
+    kNoComputerWars = 67,        // 1: computers start no war on each other (Rules::computer_wars off)
+    kWarshipTroops = 68,         // 1: a warship's hold takes two units (Rules::warship_troops)
+    kIndustrialists = 69,        // 1: improved computers can be dealt the industrialist (Rules::industrialists)
     // The victory conditions (VictoryConditions).
     kWinInhabitants = 11,
     kWinResidentClass = 12,
@@ -221,6 +224,10 @@ void write_rules(Writer& out, const Rules& r) {
     if (!r.computers_buy_ships) {
         values.emplace_back(kNoShipPurchases, 1U);
     }
+    // The wars among computers likewise; the original's computers wage none, whatever it says (read_rules).
+    if (!r.computer_wars && !r.bugs.classic_ai) {
+        values.emplace_back(kNoComputerWars, 1U);
+    }
     // The computers' cities only when as in the original: scaled is Open1602's way.
     if (r.computer_cities != ComputerCities::Scaled) {
         values.emplace_back(kComputerCities, static_cast<std::uint32_t>(r.computer_cities));
@@ -255,6 +262,9 @@ void write_rules(Writer& out, const Rules& r) {
     if (r.fire_over_at_towers) {
         values.emplace_back(kFireOverAtTowers, 1U);
     }
+    if (r.stricken_stay) {
+        values.emplace_back(kStrickenStay, 1U);
+    }
     if (r.reveal_resources) {
         values.emplace_back(kRevealResources, 1U);
     }
@@ -269,6 +279,9 @@ void write_rules(Writer& out, const Rules& r) {
     }
     if (r.large_ship_holds) {
         values.emplace_back(kShipHolds, 1U);
+    }
+    if (r.warship_troops) {
+        values.emplace_back(kWarshipTroops, 1U);
     }
     // The aggressor only when it can be dealt: the games of the versions before it, which have no
     // key, dealt three characters (read_rules); the original's computers have no character, so a
@@ -334,6 +347,7 @@ Rules read_rules(Reader& in) {
     r.revised_bread = false;
     r.wider_hunting = false;                              // the same for the hunter's hut
     r.large_ship_holds = false;                           // and for the large ships' holds
+    r.warship_troops = false;                             // and for the units in a warship's hold
     r.aggressors = false;                                 // and for the computers' characters
     r.cities_per_island = original::kMaxCitiesPerIsland;  // and for the cities of an island
     bool rare_eruptions = false;                          // applies to the game's way only, whichever key comes first
@@ -423,6 +437,9 @@ Rules read_rules(Reader& in) {
             case kNoShipPurchases:
                 r.computers_buy_ships = v == 0;
                 break;
+            case kNoComputerWars:
+                r.computer_wars = v == 0;
+                break;
             case kComputerCities:
                 r.computer_cities = v == 0 ? ComputerCities::Original : ComputerCities::Scaled;
                 break;
@@ -450,6 +467,9 @@ Rules read_rules(Reader& in) {
             case kFireOverAtTowers:
                 r.fire_over_at_towers = v != 0;
                 break;
+            case kStrickenStay:
+                r.stricken_stay = v != 0;
+                break;
             case kRevealResources:
                 r.reveal_resources = v != 0;
                 break;
@@ -466,6 +486,9 @@ Rules read_rules(Reader& in) {
                 break;
             case kShipHolds:
                 r.large_ship_holds = v != 0;
+                break;
+            case kWarshipTroops:
+                r.warship_troops = v != 0;
                 break;
             case kAggressors:
                 r.aggressors = v != 0;
@@ -524,6 +547,9 @@ Rules read_rules(Reader& in) {
     }
     if (rare_eruptions && r.volcanoes == Volcanoes::Game) {
         r.volcanoes = Volcanoes::Rare;
+    }
+    if (r.bugs.classic_ai) {
+        r.computer_wars = false;  // the original's computers wage none (Rules::original), key or not
     }
     return r;
 }

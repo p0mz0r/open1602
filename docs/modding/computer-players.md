@@ -163,6 +163,7 @@ conditions, separated by spaces:
 | `houses n` | houses until the city has `n` |
 | `kontor n` | the Kontor up to level `n` (1 to 4) |
 | `tower n` | towers until the city has `n` |
+| `storehouse n` | storehouses of packages (`storehouse` in [own-buildings.md](own-buildings.md)) until the city has `n`, and their steps up ([below](#storehouses)) |
 | `luxury n` | `n` fields of luxury crops; with `one_crop` of one crop only |
 | `colony_luxury n` | a colony's luxury fields: one per `n` tiles of its land |
 | `colony n` | a new colony (`n`: the original's mode, 1 to 4) |
@@ -178,6 +179,23 @@ line, the rest of the order is kept.
 
 A game keeps the orders that differ from the original's (section `AIOR` of the savegame), so it
 plays with them whatever the packages installed later say.
+
+<a id="storehouses"></a>**Storehouses.** The original's orders name no storehouse, so a package that adds one names it in the
+lists of the stages that are to build it:
+
+```toml
+# mods/stores/computers.toml: the main city builds one storehouse, the merchants a second
+[main]
+append = "storehouse 1"
+[merchants]
+append = "storehouse 2"
+```
+
+The computer builds one once a good fills three quarters of the city's room, and only when it can
+pay for it and keep 2000 gold: an entry never makes the city wait. It takes the first storehouse of
+the building table that is unlocked, and sets it by a road near a market, outside the houses' land
+where it can. The next step of a standing storehouse (`upgrade_of`) comes before another one and
+needs no entry of its own; the entry's list has to be one of the city's stage at that time.
 
 **The first colony.** One more list is no stage: `first_crops`, the crop the island of a computer's
 first colony has to grow. The computer of player `p` takes entry `p` modulo their number; without
@@ -482,6 +500,15 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   tower is still defended and cannot be taken over: they go for its towers then, all of them for
   the nearest one, before its houses. A tower whose range covers their way to the market (or the
   Kontor) they take first, all of them, rather than walk on under its fire.
+- **Taking a razed city over.** With the markets, the Kontor and every tower gone, an improved
+  computer takes the city over as a player can, houses, land and stock, instead of razing the
+  houses. A free ship (or an empty one on a supply run that is not urgent) loads what a Kontor and a
+  market cost at the home city and builds the Kontor on the ruin; the soldiers wait there and stay
+  as its garrison. It needs people still living there, room for another city (`computer_cities`)
+  and the gold a new colony takes; else the houses are razed as before. The ship waits at home up to
+  five minutes for goods the city lacks. It is called back by peace, a rebuilt Kontor, or once nobody
+  lives there any more. After its last failed try the computer leaves the island alone for 45
+  minutes and razes the houses.
 - **Towers over the beach.** A landing goes to the beach farthest from the city's towers, soldiers
   and ships. An improved computer then looks at the hostile towers whose own range (their
   `Shotradius`) covers the landing cell or the straight way from it to the market or Kontor. Those
@@ -513,6 +540,25 @@ their soldiers and ships attack every enemy near them on their own. Improved com
   shortest walk over open land from the beach (the straight line where none leads there, as
   through a forest), at the land's `Wegspeed`, every unit after the first slowed by the crowd on
   the way as the soldiers are.
+  A city without towers over the landing it attacks the same way: with as many ships as the hostile
+  soldiers it knows on the island take, about half as many again as guards of the same strength.
+  It sails from the island of its own with the most soldiers, which need not be its home. Those at guard
+  posts there are called to the port for it, and stay there while the
+  ships board. When all of them are too few it starts nothing. At least a third of them stays
+  at home as long as four go. A party has to be enough for the whole city: after the towers over its
+  way it goes for the others, so each of them counts with its walk there and its fire, and twice as many go as
+  that takes: on the way from one tower to the next few of them fire.
+  The soldiers it has ashore for one attack are at most 8, 16, 24 or 40 by the difficulty (as many
+  as it takes against a city with towers), and while there are fewer
+  another convoy may follow. The original's computers land with one ship at a time and at most 8.
+  In a war, or arming for one, it orders the ships whose holds those soldiers lack: up to 0, 1, 2
+  or 4 beyond its peacetime fleet by the difficulty, from its budget and never in debt. After the
+  war they carry goods.
+  When a war leaves its soldiers on an island without a city of its own, a ship takes them home: a
+  free one, else a supply ship lying empty between two loads whose goods no city waits for;
+  only without gold are they disbanded there, as the original's computers do. After an attack whose ship reached the beach but landed nobody the city is left be at once.
+  An army beyond its budget shrinks as soon as the gold would be gone within half an hour, not only
+  in debt, though never while a war of its own gets anywhere.
   A city with no market and no Kontor standing falls with its towers, which its soldiers go for
   wherever they stand: then all its towers count as over the landing, whether or not they cover
   the beach or a way. A troop ship whose soldiers are too few calls the landing off and
@@ -708,8 +754,8 @@ their pool even before the first draw. Aggressor and Industrialist have independ
   Leaving the Aggressor character clears pending appeasements.
 - **Industrialist (5).** Concentrates housing in a large capital and seeks suppliers for its
   industry. See the [Industrialist guide](../industrialist/README.md) for implemented decisions
-  and open work. A game with an Industrialist requires computer state version 27, including
-  when another computer is raiding. The eligibility rule alone does not require version 27.
+  and open work. A game with an Industrialist requires computer state version 30, including
+  when another computer is raiding. The eligibility rule alone does not require version 30.
 
 Every minute on the easiest level, ten seconds sooner per level (`[computer_strategy]` in
 [balance.md](balance.md)), a computer looks at every rival, human or computer:
@@ -734,13 +780,16 @@ The stances and the goal steer the army, the colonies and the peace offers.
 settler from the third level on, a trader only on the hardest; humans are spared on the easiest.
 From its main city on, with half an hour of peace since its last war, it first arms (its goal
 is military); once it has an army of six soldiers (`war_units`) and 1500 gold in hand
-(`war_money`), it declares war, keeps arming while the war lasts, and attacks the rival's cities as it attacks a human's: its ships land troops, its
+(`war_money`), and once the soldiers and ships it has there could take a city of the rival it knows, it declares war
+(short of ships alone, it orders those first), keeps arming while the war lasts, and attacks the rival's cities as it attacks a human's: its ships land troops, its
 soldiers on an island fight the enemy's and take its Kontor and houses. It makes no peace with its
 target and offers no trade while the war lasts. Every ten minutes it looks whether the war gets
 anywhere: the target has lost a twentieth of its inhabitants (a city counts as fifty), or troops
 of its landed since the last look. After three
 looks without progress, in debt, or once the target is gone, it offers peace; the other side signs
-it as long as its mood is above -20. The original's computers never fight each other.
+it as long as its mood is above -20. The original's computers never fight each other; with the
+game setting "Wars among computers" off (`computer_wars`), improved ones, the Aggressor
+included, start no war on another computer either, nor join an ally's.
 
 An Aggressor can stage an expedition once it has a main city. After a war it rests for
 30, 20, 15 or 10 minutes from easiest to hardest; the same rest holds before it joins an ally's
@@ -795,11 +844,13 @@ immediately, but must wait out the original window to use the exception again.
 At each mission check, and at strategy checks after landing, free cash must still
 cover the remaining losses rounded up to whole minutes and the emergency reserve.
 A raid needs no replacement colony.
-Its soldiers go for the markets first, never houses or towers, and for the Kontor only once no
-market of its city stands, so they do not sail off and leave a razed city's Kontor behind. A raid
+Its soldiers go for the markets first, never towers, and for the Kontor only once no
+market of its city stands, so they do not sail off and leave a razed city's Kontor behind. With
+both gone and no tower standing they go on to the houses while the raid lasts, or the city is
+taken over (below). A raid
 is still never sent against a rival's outpost without a market, which is left to a conquest; a raid
 whose target has lost its markets by the landing is called off. Even on a shared island the raid
-targets only markets and then the Kontor. Soldiers can still raze an
+targets only these. Soldiers can still raze an
 outpost there in defence against a rival that declared war. It offers peace at its first ten-minute review or
 earlier if its cash runs out. Peace still needs acceptance; the soldiers it landed stay
 until then and go on taking markets (and then the Kontor), even if the offer is ignored. A landing that also meets the
@@ -817,24 +868,36 @@ marked as a raid or conquest, open wars taken up, and
 how each raid ended. A room colony refused by
 `want_colony` logs the check that refused it, and a scenario that forbids colonies logs `room colony: no colonies`.
 
-**Alliances.** With improved computers (not `classic_ai`) players at peace can make an alliance:
-the diplomacy window's tribute page (and the strip of coats of arms) has a line below the
-treaties to offer one, withdraw the offer, accept one or end it; war between allies ends
-it. An improved computer offers an alliance to a partner (stance) it likes well (mood 40 and
-more), accepts one from a mood of 20 (tribute counts for neither: gold buys no alliance), keeps two allies at most and ends an alliance when its
-mood falls below -10 or it plans a war on the ally. It
-also wants trust: for each player it keeps 0 to 100 points, one more for every minute at peace with
-a trade treaty and trade of late. An ended trade treaty costs 10, an ended alliance half, war all of
-it. It neither offers nor accepts an alliance below 20 points on the easiest level and 10 more per
-level (`alliance_trust` and `alliance_trust_level` in [balance.md](balance.md)). A human whose offer
-it refuses gets a message with the reason, and the alliance's help line in the diplomacy window
-tells how far it trusts the player. Allies are partners: a computer never presses
-or attacks its ally, and its cities and troops on the computer's islands do not spoil the mood
-as a stranger's would. Unless the whole map is visible (`map_visibility`), allies also share
-what they see and the islands they discovered. When a rival declares war on a computer, it asks each of its allies for help
-(a human ally gets a message); a computer whose ally had war declared on it within the last half
-hour joins that war with a war plan of its own, unless it fights one already, rests after a war of its own, is short of gold
-or is allied with the enemy too. Scripts see alliances in `game.relation` and `on_diplomacy`.
+**Alliances.** With improved computers (not `classic_ai`) players at peace can make an alliance: the
+diplomacy window's tribute page (and the strip of coats of arms) has a line below the treaties to
+offer one, withdraw the offer, accept one or end it. An improved computer offers an alliance to a
+partner (stance) it likes well (mood 40 and more), accepts one from a mood of 20 (tribute counts for
+neither: gold buys no alliance), keeps two allies at most and ends an alliance when its mood falls
+below -10 or it plans a war on the ally. It also wants trust: for each player it keeps 0 to 100
+points, one more for every minute at peace with a trade treaty and trade of late. An ended trade
+treaty costs 10, an ended alliance half, war all of it. It neither offers nor accepts an alliance
+below 20 points on the easiest level and 10 more per level (`alliance_trust` and
+`alliance_trust_level` in [balance.md](balance.md)). A human whose offer it refuses gets a message
+with the reason, and the alliance's help line in the diplomacy window tells how far it trusts the
+player.
+
+No one, human or computer, can declare war on an ally. The alliance has to be ended first, and after
+it peace holds for five minutes of truce: the shared sight ends at once, the troops can go home. Who
+ended the alliance and declares war within 30 minutes breaks their word: every player gets a
+message, the other computers trust them half as much, and for an hour no computer makes an alliance
+with them. A computer counts a stronger neighbour that ended their alliance as a threat for those 30
+minutes and arms.
+
+Allies are partners: a computer never presses or attacks its ally, and its cities and troops on the
+computer's islands do not spoil the mood as a stranger's would. Unless the whole map is visible
+(`map_visibility`), allies also share what they see and the islands they discovered. When a rival
+declares war on a computer, it asks each of its allies for help (a human ally gets a message). An
+ally at war with that rival within half an hour gains 20 points of its trust, another loses 15,
+unless a treaty keeps it from that war or the rival offers peace first. Below half the trust it
+wants of an ally the computer ends the alliance. A computer whose ally had war declared on it within
+the last half hour joins that war with a war plan of its own, unless it fights one already, rests
+after a war of its own, is short of gold or is allied with the enemy too. Scripts see alliances in
+`game.relation` and `on_diplomacy`.
 
 **Ore running low.** Where veins run out, an improved computer that mines iron watches the ore
 left in the veins of its own islands (a big vein its deep mines dig for good counts as endless).
@@ -855,9 +918,10 @@ quarter of the budget to spare, and they train one unit at a time, and their swo
 tower of a build order costs upkeep too and is built only within the budget. Paying upkeep, they order one unit a look. A war plan starts only if that budget carries the soldiers it needs, and is
 declared only while its cities earn more than they cost. While a war of its own gets somewhere, or
 under threat, a computer accepts a deficit and gives up only at 2000 gold in debt; a war that
-failed a look ends in debt as before. An army beyond its budget only stops growing: disbanding
-costs gold, so a computer disbands only in debt (below), and only a soldier whose upkeep pays that
-cost back within half an hour.
+failed a look ends in debt as before. Beyond half the army its inhabitants call for it also trains
+nobody whose upkeep would use up its gold within an hour. An army beyond its budget otherwise only stops
+growing: disbanding costs gold, so a computer disbands only in debt (below) or when its gold would be gone
+within half an hour, and only a soldier whose upkeep pays that cost back within half an hour.
 While it is at its army's budget arming or at war, or its gold runs out (it loses gold, and at that
 rate would be in debt within an hour), it switches off the producers of
 what none of its cities needs now (no inhabitants want it, nothing of its own works it into a

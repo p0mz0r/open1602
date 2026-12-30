@@ -134,13 +134,12 @@ void MapViewer::editor_packages_model(EditorModel& m) const {
             if (it == m_packages.end()) {
                 state = ui::tr("editor.packages.missing");
             } else if (it->version != p.version) {
-                state = ui::tr("editor.packages.other_version",
-                               {annokit::core::utf8_to_cp1252(it->version.empty() ? "-" : it->version)});
+                state =
+                    ui::tr("editor.packages.other_version", {ui::from_utf8(it->version.empty() ? "-" : it->version)});
             } else {
                 state = ui::tr("editor.packages.installed");
             }
-            m.packages.push_back(
-                EditorRule{annokit::core::utf8_to_cp1252(assets::package_label(p)), state, it != m_packages.end()});
+            m.packages.push_back(EditorRule{ui::from_utf8(assets::package_label(p)), state, it != m_packages.end()});
         }
     }
     for (const assets::ModPackage& p : m_packages) {
@@ -154,6 +153,9 @@ void MapViewer::editor_packages_model(EditorModel& m) const {
     for (const assets::PackageScenario& s : m_package_scenarios) {
         m.package_scenarios.push_back(s.id);
     }
+    // Maps in the packages' folders that no table lists: a save would replace them too.
+    m.package_scenarios.insert(m.package_scenarios.end(), m_editor_disk.package_maps.begin(),
+                               m_editor_disk.package_maps.end());
     if (!m_editor->package.empty()) {
         m.package_scenario = m_editor->package + ":" + m_editor->package_scenario;
         // Listed only once the scenario is one of the package's (saved there and read).
@@ -171,14 +173,14 @@ void MapViewer::editor_packages_model(EditorModel& m) const {
     // The name offered: the scenario's in its package, else the file's, else the description's.
     m.package_name = m_editor->package_scenario;
     if (m.package_name.empty()) {
-        m.package_name = scenario_name_of(
-            m_editor->file.empty() ? m_editor->source_name
-                                   : annokit::core::utf8_to_cp1252(annokit::core::path_to_utf8(m_editor->file.stem())));
+        m.package_name = scenario_name_of(m_editor->file.empty()
+                                              ? m_editor->source_name
+                                              : ui::from_utf8(annokit::core::path_to_utf8(m_editor->file.stem())));
     }
     if (const auto& info = world.scenario_info(); m.package_name.empty() && info) {
         for (const sim::ScenarioText& t : info->names) {
             if (m.package_name.empty()) {
-                m.package_name = scenario_name_of(annokit::core::utf8_to_cp1252(t.text));
+                m.package_name = scenario_name_of(ui::from_utf8(t.text));
             }
         }
     }
@@ -189,7 +191,7 @@ void MapViewer::editor_save_to_package(const std::string& package, const std::st
         return;
     }
     const auto failed = [&](const std::string& why) {
-        editor_notice(ui::tr("editor.package_save.failed", {annokit::core::utf8_to_cp1252(why)}), true,
+        editor_notice(ui::tr("editor.package_save.failed", {ui::from_utf8(why)}), true,
                       "saving into package " + package + " failed: " + why);
     };
     const auto it = std::find_if(m_packages.begin(), m_packages.end(),
@@ -221,19 +223,30 @@ void MapViewer::editor_save_to_package(const std::string& package, const std::st
         failed(std::string(assets::kScenariosFile) + ": " + updated.error().message);
         return;
     }
+    // Written beside the old one before the map, and in its place only after it: a full disk or a
+    // folder that cannot be written leaves the package as it was.
+    std::filesystem::path fresh = toml;
+    fresh += ".new";
+    const std::vector<std::uint8_t> bytes(updated->begin(), updated->end());
+    if (auto written = annokit::core::write_file_atomic(fresh, bytes); !written) {
+        failed(std::string(assets::kScenariosFile) + ": " + written.error().message);
+        return;
+    }
     if (!editor_save(it->folder / annokit::core::path_from_utf8(map))) {
+        std::filesystem::remove(fresh, ec);
         return;  // the notice says why
     }
-    const std::vector<std::uint8_t> bytes(updated->begin(), updated->end());
-    if (auto written = annokit::core::write_file_atomic(toml, bytes); !written) {
-        failed(std::string(assets::kScenariosFile) + ": " + written.error().message);
+    std::filesystem::rename(fresh, toml, ec);
+    if (ec) {
+        failed(std::string(assets::kScenariosFile) + ": " + ec.message());
+        std::filesystem::remove(fresh, ec);
         return;
     }
     m_editor->package = package;
     m_editor->package_scenario = name;
     package_written(*it);
     const std::string id = package + ":" + name;
-    editor_notice(ui::tr("editor.package_save.saved", {annokit::core::utf8_to_cp1252(id)}), false,
+    editor_notice(ui::tr("editor.package_save.saved", {ui::from_utf8(id)}), false,
                   "saved as the package's scenario " + id);
 }
 
@@ -244,7 +257,7 @@ void MapViewer::editor_campaign(const std::string& campaign, bool add) {
     const std::string& package = m_editor->package;
     const std::string id = package + ":" + m_editor->package_scenario;
     const auto failed = [&](const std::string& why) {
-        editor_notice(ui::tr("editor.campaign.failed", {annokit::core::utf8_to_cp1252(why)}), true,
+        editor_notice(ui::tr("editor.campaign.failed", {ui::from_utf8(why)}), true,
                       "campaign " + package + ":" + campaign + " not changed: " + why);
     };
     const auto it = std::find_if(m_packages.begin(), m_packages.end(),
@@ -309,7 +322,7 @@ void MapViewer::editor_campaign(const std::string& campaign, bool add) {
         return;
     }
     package_written(*it);
-    const std::string name = annokit::core::utf8_to_cp1252(package + ":" + campaign);
+    const std::string name = ui::from_utf8(package + ":" + campaign);
     editor_notice(ui::tr(add ? "editor.campaign.added" : "editor.campaign.removed", {name, std::to_string(part)}),
                   false, std::string(add ? "added to" : "taken out of") + " campaign " + package + ":" + campaign);
 }
@@ -320,7 +333,7 @@ void MapViewer::editor_campaign_order(const std::string& campaign, bool free) {
     }
     const std::string& package = m_editor->package;
     const auto failed = [&](const std::string& why) {
-        editor_notice(ui::tr("editor.campaign.failed", {annokit::core::utf8_to_cp1252(why)}), true,
+        editor_notice(ui::tr("editor.campaign.failed", {ui::from_utf8(why)}), true,
                       "campaign " + package + ":" + campaign + " not changed: " + why);
     };
     const auto it = std::find_if(m_packages.begin(), m_packages.end(),

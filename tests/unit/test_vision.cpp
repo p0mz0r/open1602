@@ -128,9 +128,10 @@ TEST_CASE("vision: unexplored, the sea around a ship is explored and stays so, a
     CHECK(v.knows(0, 0));
     CHECK(v.explored(s.world, 0, 73, 31));
     CHECK(v.revision() == before + 1);  // the minimap draws the island anew
-    REQUIRE(v.changed_spans().size() == 1);
-    CHECK(v.changed_spans()[0].first <= 20);
-    CHECK(v.changed_spans()[0].second >= 31);
+    const auto spans = v.changed_spans(before);
+    REQUIRE(spans.size() == 1);
+    CHECK(spans[0].first <= 20);
+    CHECK(spans[0].second >= 31);
 }
 
 TEST_CASE("vision: the minimap is told only the rows explored anew; the fog moving alone counts apart") {
@@ -146,13 +147,22 @@ TEST_CASE("vision: the minimap is told only the rows explored anew; the fog movi
     s.world.ships()[1].x += 3;
     v.update(s.world);
     CHECK(v.revision() == explored + 1);
-    REQUIRE(v.changed_spans().size() == 2);
-    CHECK(v.changed_spans()[0].second < v.changed_spans()[1].first - 1);
+    const auto spans = v.changed_spans(explored);
+    REQUIRE(spans.size() == 2);
+    CHECK(spans[0].second < spans[1].first - 1);
+    CHECK(v.changed_spans(v.revision()).empty());
+    // One ship sails on: a picture that missed no update gets its rows, one that missed the first both.
+    s.world.ships()[0].x += 3;
+    v.update(s.world);
+    CHECK(v.changed_spans(explored + 1).size() == 1);
+    CHECK(v.changed_spans(explored) == spans);
+    s.world.ships()[0].x -= 3;
+    v.update(s.world);
     // Back where they were: nothing explored anew, only the fog moved.
     s.world.ships()[0].x -= 3;
     s.world.ships()[1].x -= 3;
     v.update(s.world);
-    CHECK(v.revision() == explored + 1);
+    CHECK(v.revision() == explored + 2);
     CHECK(v.sight_revision() > sight);
 }
 
@@ -308,9 +318,9 @@ TEST_CASE("vision: in the fog an island's tiles are remembered as last seen, and
     v.reset(s.world, sim::MapVisibility::Explored);
     CHECK(v.remembered(s.world, 0, 0, 5, 5) == nullptr);  // no fog of war, nothing remembered
     v.reset(s.world, sim::MapVisibility::Fog);
-    const sim::MapCell* seen = v.remembered(s.world, 0, 0, 5, 5);
-    REQUIRE(seen != nullptr);
-    CHECK(seen->sprite == s.world.islands()[0].map.top(5, 5).sprite);
+    REQUIRE(v.remembered(s.world, 0, 0, 5, 5) != nullptr);
+    const sim::MapCell seen = *v.remembered(s.world, 0, 0, 5, 5);
+    CHECK(seen.sprite == s.world.islands()[0].map.top(5, 5).sprite);
     CHECK(v.remembered(s.world, 1, 0, 5, 5) == nullptr);  // a computer player sees all
     // Torn down in the fog: still remembered as it was.
     s.world.island(0).map.set_top_cell(5, 5, sim::MapCell{});
@@ -327,7 +337,7 @@ TEST_CASE("vision: in the fog an island's tiles are remembered as last seen, and
     annokit::core::ByteReader in(out.data());
     REQUIRE(back.load(in, sim::Vision::kStateVersion, s.world, s.buildings).ok());
     CHECK(in.at_end());
-    CHECK(back.remembered(s.world, 0, 0, 5, 5)->sprite == seen->sprite);
+    CHECK(back.remembered(s.world, 0, 0, 5, 5)->sprite == seen.sprite);
 
     // A soldier comes by: the tile is seen as it is, and no longer remembered while seen.
     s.world.add_soldier(sim::make_soldier(65, 25, 0, 0, 0));
@@ -337,6 +347,119 @@ TEST_CASE("vision: in the fog an island's tiles are remembered as last seen, and
     v.update(s.world);
     REQUIRE(v.remembered(s.world, 0, 0, 5, 5) != nullptr);
     CHECK(v.remembered(s.world, 0, 0, 5, 5)->empty());
+}
+
+TEST_CASE("vision: the fog remembers the same as a whole copy of the island for each player would") {
+    Sea s;
+    std::vector<sim::Player> players = s.world.players();
+    players.push_back(players[0]);  // a second human
+    s.world.set_players(players);
+    sim::Ship other = sim::make_ship("Other", 90, 50, 23, 2);
+    other.cargo.resize(4);
+    s.world.add_ship(other);
+    s.world.island(0).discover(2);  // knows the island from the start, the first one does not
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::Fog, true);
+    const auto& map = s.world.islands()[0].map;
+    struct Copy {
+        std::vector<sim::MapCell> cells;
+        std::vector<bool> seen;
+    };
+    const auto sees = [&](sim::PlayerId p) {
+        std::vector<bool> seen;
+        for (std::uint32_t k = 0; k < 14 * 12; ++k) {
+            seen.push_back(v.in_sight(p, 60 + k % 14, 20 + k / 14));
+        }
+        return seen;
+    };
+    Copy copies[3];
+    for (const sim::PlayerId p : {sim::PlayerId{0}, sim::PlayerId{2}}) {
+        for (std::uint32_t k = 0; k < 14 * 12; ++k) {
+            copies[p].cells.push_back(map.top(k % 14, k / 14));
+        }
+        copies[p].seen = sees(p);
+    }
+    std::uint32_t noise = 7;
+    const auto random = [&noise](std::uint32_t below) {
+        noise = noise * 1664525U + 1013904223U;
+        return (noise >> 16) % below;
+    };
+    std::size_t wrong = 0;
+    std::size_t differ = 0;
+    for (int round = 0; round < 300; ++round) {
+        for (std::uint32_t n = random(4); n > 0; --n) {
+            sim::MapCell cell;
+            cell.sprite = static_cast<std::uint16_t>(random(3));  // often the same as before
+            s.world.island(0).map.set_top_cell(random(14), random(12), cell);
+        }
+        for (sim::Ship& ship : s.world.ships()) {
+            if (random(4) == 0) {
+                ship.x = static_cast<decltype(ship.x)>(45 + random(45));
+                ship.y = static_cast<decltype(ship.y)>(5 + random(45));
+            }
+        }
+        // Saved before the update looks at the changes: loaded, the game goes on the same.
+        annokit::core::ByteWriter out;
+        v.save(out, s.world, s.buildings);
+        sim::Vision back;
+        back.expect(sim::MapVisibility::Fog, true);
+        annokit::core::ByteReader in(out.data());
+        REQUIRE(back.load(in, sim::Vision::kStateVersion, s.world, s.buildings).ok());
+        v.update(s.world);
+        back.update(s.world);
+        annokit::core::ByteWriter one;
+        annokit::core::ByteWriter two;
+        v.save(one, s.world, s.buildings);
+        back.save(two, s.world, s.buildings);
+        wrong += one.data() != two.data() ? 1U : 0U;
+        for (const sim::PlayerId p : {sim::PlayerId{0}, sim::PlayerId{2}}) {
+            const std::vector<bool> now = sees(p);
+            for (std::uint32_t k = 0; k < 14 * 12; ++k) {
+                const sim::MapCell& top = map.top(k % 14, k / 14);
+                sim::MapCell& cell = copies[p].cells[k];
+                if (now[k] || copies[p].seen[k] || (!v.knows(p, 0) && !v.sighted(p, 60 + k % 14, 20 + k / 14))) {
+                    cell = top;
+                }
+                differ += cell.sprite != top.sprite ? 1U : 0U;
+                const sim::MapCell* seen = v.remembered(s.world, p, 0, k % 14, k / 14);
+                wrong += now[k] ? seen != nullptr : seen == nullptr || seen->sprite != cell.sprite;
+            }
+            copies[p].seen = now;
+        }
+    }
+    CHECK(wrong == 0);
+    CHECK(differ > 1000);
+}
+
+TEST_CASE("vision: a save between updates keeps hidden edits across blocks in row order") {
+    Sea s;
+    assets::IslandHeader header;
+    header.width = 19;
+    header.height = 17;
+    REQUIRE(s.world.add_island(sim::WorldIsland{header, sim::IslandMap(19, 17), 49, 39}).ok());
+    sim::Vision v;
+    v.reset(s.world, sim::MapVisibility::MapFog);
+    auto& map = s.world.island(1).map;
+    REQUIRE(map.place(*s.buildings.by_id(20101), 1, 5, 0, 0, 1, 0).ok());
+    v.update(s.world);
+    REQUIRE(map.place(*s.buildings.by_id(20101), 18, 2, 0, 0, 1, 0).ok());
+    REQUIRE(map.place(*s.buildings.by_id(20101), 18, 16, 0, 0, 1, 0).ok());
+    annokit::core::ByteWriter out;
+    v.save(out, s.world, s.buildings);
+    sim::Vision back;
+    back.reset(s.world, sim::MapVisibility::MapFog);
+    annokit::core::ByteReader in(out.data());
+    REQUIRE(back.load(in, sim::Vision::kStateVersion, s.world, s.buildings).ok());
+    REQUIRE(in.at_end());
+    for (const auto& [x, y] : {std::pair{1U, 5U}, std::pair{18U, 2U}, std::pair{18U, 16U}}) {
+        const auto* memory = back.remembered(s.world, 0, 1, x, y);
+        REQUIRE(memory != nullptr);
+        CHECK(memory->empty());
+    }
+    v.update(s.world);
+    annokit::core::ByteWriter again;
+    v.save(again, s.world, s.buildings);
+    CHECK(again.data() == out.data());
 }
 
 TEST_CASE("vision: in the fog what was never seen of an island shows as it is once the island is known") {

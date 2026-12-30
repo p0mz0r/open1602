@@ -147,7 +147,7 @@ Require correct market identity in every fixture. Measure serviced residents per
 
 ### Character identity and persistence
 
-**Done.** Step 5 introduced ID 5 through `set_character`. [Step 7](step7.md) adds it to the fresh Improved draw. A seat with ID 5 needs AI state version 27 (`kStateWithIndustrialist`). Older versions holding ID 5 are refused. The [decisions plan](decisions.md) covers the remaining Settler decisions. The fourth bullet waits for those decisions.
+**Done.** Step 5 introduced ID 5 through `set_character`. [Step 7](step7.md) adds it to the fresh Improved draw. A seat with ID 5 needs AI state version 30 (`kStateWithIndustrialist`). Older versions holding ID 5 are refused. The [decisions plan](decisions.md) covers the remaining Settler decisions. The fourth bullet waits for those decisions.
 
 - Append `character::kIndustrialist` as ID 5 in `ai_state.hpp`. Preserve 0–4. In the same change decouple the eligible draw in `ai_strategy.cpp` from `kCount`. Initially keep the current upper bound at Aggressor or Settler according to `Rules::aggressors`. Retain least-represented selection, ordering and random draw count. Exercise ID 5 via `ComputerPlayers::set_character` in fixtures.
 - Update `ai_core.cpp` validation, public comments in `sim/ai.hpp`, diagnostic names in `tools/o1602-tool/savegames.cpp` and character assertions in `test_ai_arena.cpp`. The current test rejects 5. Accept 5 for eligible seats and reject 0 and 6 for explicit assignment. Test switching away from Aggressor clears its exclusive state. Keep the existing aggressor command's conversion semantics.

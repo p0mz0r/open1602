@@ -288,7 +288,8 @@ struct FieldFit {
 /// and punish the coast and the fields, so in a full town or on a small island every site left may
 /// score 0 or less; the original then never builds its toolsmith or sword smith, however much room
 /// there is. Houses and the other workshops keep to the sites that score: those taken anyway
-/// were bad ones, away from the supply, and cost more than they brought.
+/// were bad ones, away from the supply, and cost more than they brought. A storehouse gives its room
+/// wherever it stands, so it takes any site too.
 constexpr std::int32_t kAnySiteBand = 1 << 20;
 
 std::int32_t any_site(std::int32_t score) {
@@ -296,7 +297,7 @@ std::int32_t any_site(std::int32_t score) {
 }
 
 bool takes_any_site(std::uint8_t slot) {
-    return slot == kSlotSmelter || slot == kSlotToolsmith || slot == kSlotSwords;
+    return slot == kSlotSmelter || slot == kSlotToolsmith || slot == kSlotSwords || slot == kSlotStorehouse;
 }
 
 }  // namespace
@@ -1493,8 +1494,12 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
     const std::vector<Catchment>* taken = industrialist(p) && !woodcutter ? &land_use(p).circles : nullptr;
     const auto finished = [&] {
         if ((woodcutter || hungry) && s.best == 0 && s.phase == 0 && !classic()) {
+            const std::int32_t move_x = s.move_x;  // a farm that is to move still is (relocate_farm)
+            const std::int32_t move_y = s.move_y;
             start_search(p, *b, s.slot, false);
             p.search.phase = 1;
+            p.search.move_x = move_x;
+            p.search.move_y = move_y;
             return false;
         }
         return true;
@@ -1894,17 +1899,15 @@ const Engine::CartReach& Engine::cart_reach(const AiPlayer& p) const {
     // its circle. Taken again when a tile of the island changed.
     const IslandMap& map = m_world.islands()[p.island].map;
     const std::uint64_t revisions = island_revision(p.island);
-    CartReach& r = m_cart_reach;
-    if (r.taken && r.island == p.island && r.city == p.city && r.revisions == revisions) {
+    CartReach& r = m_cart_reach[{p.island, p.city}];
+    if (r.taken && r.revisions == revisions) {
         return r;
     }
-    r.island = p.island;
-    r.city = p.city;
     r.revisions = revisions;
     r.taken = true;
     r.areas.clear();
-    for (const Production& pr : m_world.productions()) {
-        if (!pr.used || pr.island != p.island || !map.contains(pr.x, pr.y)) {
+    for (const Production& pr : productions_on(p.island)) {
+        if (!map.contains(pr.x, pr.y)) {
             continue;
         }
         const MapCell& cell = map.top(pr.x, pr.y);

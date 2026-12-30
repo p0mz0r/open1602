@@ -432,6 +432,48 @@ TEST_CASE("side panel build menu: the templates are the fifth tool and take the 
     CHECK(tools.rows[1][0].name == "Templates");
 }
 
+TEST_CASE("side panel build menu: the templates' button opens a pop-up of them above the categories") {
+    Build b;
+    constexpr std::int32_t kButton = BuildPanel::kTemplatesButton;
+    CHECK(!b.click(kButton).has_value());  // no templates: no button
+    CHECK(!b.panel.popup_open());
+
+    std::vector<BuildPanel::TemplateIcon> templates{{"Haeuser", kBakery}, {"Strasse", kDirtRoad}, {"Leer", 0}};
+    b.panel.set_templates(templates);
+    CHECK(!b.click(kButton).has_value());
+    REQUIRE(b.panel.popup_open());
+    CHECK(b.panel.popup_category() == kButton);
+    CHECK(draws_sprite(*b.panel.popup(), 81 + 5));  // the bakery's icon
+    // The pop-up ends at the categories, as theirs do.
+    const auto slot = b.panel.popup()->position(ui::kPopupSlot);
+    const auto category = b.panel.panel().position(kWorkshops);
+    REQUIRE(slot.has_value());
+    REQUIRE(category.has_value());
+    CHECK((*slot)[1] == (*category)[1] - ui::kPopupRowStep + 5);
+    // The name under the mouse; a click takes the template and leaves the menu to the viewer.
+    const auto [x, y] = centre(*b.panel.popup(), ui::kPopupSlot + 1);
+    bool consumed = false;
+    (void)b.panel.mouse(x, y, false, b.available, consumed);
+    CHECK(b.panel.help({}) == "Strasse");
+    const auto a = b.release_on(1);
+    REQUIRE(a.has_value());
+    CHECK(a->kind == BuildPanel::Action::Kind::Template);
+    CHECK(a->index == 1);
+    CHECK(!b.panel.popup_open());
+
+    // No more than the pop-up holds; a change closes it, none left takes the button away.
+    templates.resize(30, {"Mehr", kSmith});
+    b.panel.set_templates(templates);
+    (void)b.click(kButton);
+    REQUIRE(b.panel.popup_open());
+    CHECK(b.panel.popup()->position(ui::kPopupSlot + 23).has_value());
+    CHECK(!b.panel.popup()->position(ui::kPopupSlot + 24).has_value());
+    b.panel.set_templates({});
+    CHECK(!b.panel.popup_open());
+    CHECK(!b.click(kButton).has_value());
+    CHECK(!b.panel.popup_open());
+}
+
 TEST_CASE("side panel build menu: the pipette is the sixth tool and gives way to the building it takes") {
     Build b;
     (void)b.press(kDemolishButton);
@@ -620,12 +662,12 @@ TEST_CASE("side panel player status: the list buttons, the rating and the goods 
 TEST_CASE("info panel: the crate \"Warenbilanz\" stands between the ships and diplomacy and leaves them their clicks") {
     // The three list buttons where INFO.GAD has them.
     const assets::GadgetLayout gad = assets::parse_gad(
-        "GFXINFO = 500\nGFXSTADT = 400\nObjekt: GADGET\n"
+        "GFXINFO = 500\nGFXSHIP = 400\nObjekt: GADGET\n"
         "  @Nummer: 0\n  Id: 57031\n  Kind: 2\n  Gfxnr: 3\n  Pos: 175, 674\n  Size: 67, 85\n"
         "  @Nummer: 1\n  Id: 57032\n  Kind: 2\n  Gfxnr: 4\n  Pos: 99, 675\n  Size: 67, 66\n"
         "  @Nummer: 2\n  Id: 57033\n  Kind: 2\n  Gfxnr: 5\n  Pos: 30, 681\n  Size: 63, 61\nEndObj\n");
     InfoPanel panel{gad, nullptr};
-    CHECK(draws_sprite(panel.panel(), 403));  // the crate
+    CHECK(draws_sprite(panel.panel(), 416));  // the crate
     CHECK(draws_sprite(panel.panel(), 503));  // its question mark
     const auto click = [&](std::int32_t x) {
         (void)panel.mouse(x, 710, true);
