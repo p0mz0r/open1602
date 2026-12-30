@@ -426,6 +426,9 @@ void Engine::logistics(AiPlayer& p) {
                 send_to_city(p, *s, *home);
             }
         }
+        if (industrialist(p)) {
+            (void)selling_trip(p, *home);
+        }
         // G4b: the plan of a colony holds while its budget carries it and its crop is still wanted.
         if (rivals() && !p.pirates) {
             colony_plan(p, false);
@@ -2172,6 +2175,142 @@ bool Engine::food_runs_out(AiPlayer& p) {
     return false;
 }
 
+void Engine::start_freight(AiPlayer& p, const Ship& s, std::span<const RouteStop> stops) {
+    RouteEdit clear;
+    clear.player = p.player;
+    clear.ship = s.id;
+    clear.op = RouteEdit::Op::ClearStop;
+    clear.stop = 0xFF;
+    execute(clear);
+    for (std::size_t i = 0; i < stops.size(); ++i) {
+        RouteEdit stop;
+        stop.player = p.player;
+        stop.ship = s.id;
+        stop.op = RouteEdit::Op::SetStop;
+        stop.stop = static_cast<std::uint8_t>(i);
+        stop.target = stops[i].target;
+        execute(stop);
+        for (std::uint8_t k = 0; k < RouteStop::kEntries; ++k) {
+            if (stops[i].entries[k].ware == 0) {
+                continue;
+            }
+            RouteEdit entry;
+            entry.player = p.player;
+            entry.ship = s.id;
+            entry.op = RouteEdit::Op::SetEntry;
+            entry.stop = static_cast<std::uint8_t>(i);
+            entry.entry = k;
+            entry.value = stops[i].entries[k];
+            execute(entry);
+        }
+    }
+    RouteEdit way;
+    way.player = p.player;
+    way.ship = s.id;
+    way.op = RouteEdit::Op::OneWay;
+    way.on = true;
+    execute(way);
+    RouteEdit start;
+    start.player = p.player;
+    start.ship = s.id;
+    start.op = RouteEdit::Op::Start;
+    execute(start);
+    ShipNote& n = note(p, s.id);
+    n.patrol = false;
+    n.supply = true;
+    n.mission = 0;
+    n.counter = 0;
+}
+
+bool Engine::selling_trip(AiPlayer& p, const City& home) {
+    // docs/industrialist/playbook.md: the player loads tools, alcohol and bricks and sails to the Kontors
+    // that ask for them, instead of waiting for a free trader. What goes is what the home Kontor offers,
+    // so its own needs and its colonies' are kept already, and only a ship without another job sails.
+    const auto& m = m_buildings.materials();
+    const std::array<std::uint8_t, 3> wares{m.tools, ware::kAlcohol, m.bricks};
+    std::array<std::uint32_t, wares.size()> spare{};
+    for (std::size_t i = 0; i < wares.size(); ++i) {
+        spare[i] = unbooked(p, home, wares[i], kontor_offer(home, wares[i]), kTon);
+    }
+    if (std::ranges::all_of(spare, [](std::uint32_t n) { return n == 0; })) {
+        return false;
+    }
+    Ship* ship = nullptr;
+    for (Ship* s : own_ships(p)) {
+        if (ship_idle(p, *s) && note(p, s->id).cooldown == 0 && !s->for_sale && !has_goods(*s) && free_holds(*s) != 0 &&
+            !warship(s->figure) && healthy(*s) && sails_safe(p, *s, city_point(home))) {
+            ship = s;
+            break;
+        }
+    }
+    if (ship == nullptr) {
+        return false;
+    }
+    struct Trip {
+        const City* to = nullptr;
+        std::array<std::uint32_t, 3> load{};  ///< of each of `wares`
+        std::uint64_t gold = 0;
+        std::uint64_t seconds = 1;
+    } best;
+    for (const City& c : m_world.cities()) {
+        if (c.owner == p.player || c.island == home.island || m_world.player(c.owner) == nullptr ||
+            m_world.acts_as(c.owner, FactionBehaviour::Natives) ||  // they pay in goodwill
+            m_world.diplomacy().relation(p.player, c.owner).trade != Treaty::Signed ||
+            m_world.diplomacy().hostile(p.player, c.owner) || !kontor_known(p, c)) {
+            continue;
+        }
+        const Target at = Target::city_of(c.island, c.index);
+        if (std::ranges::any_of(own_ships(p), [&](const Ship* o) {
+                return o->route.active && !o->sinking &&
+                       std::ranges::any_of(o->route.stops, [&](const RouteStop& r) { return r.target == at; });
+            })) {
+            continue;  // one ship at a time: the second finds the Kontor full
+        }
+        Trip t;
+        t.to = &c;
+        std::uint32_t tons = 0;
+        std::uint32_t holds = free_holds(*ship);
+        for (std::size_t i = 0; i < wares.size() && holds != 0; ++i) {
+            const City::Trade* asks = c.trade_of(wares[i]);
+            const City::Trade* here = home.trade_of(wares[i]);
+            if (asks == nullptr || here == nullptr || asks->buy_price < here->sell_price) {
+                continue;
+            }
+            t.load[i] = std::min({spare[i], kontor_buys(m_world, c, wares[i]), kHoldCapacity}) / kTon * kTon;
+            if (t.load[i] != 0) {
+                --holds;
+                tons += t.load[i];
+                t.gold += std::uint64_t{t.load[i] / kTon} * asks->buy_price;
+            }
+        }
+        if (tons < kMinSupplyRun || !port_safe(p, *ship, city_point(c))) {
+            continue;
+        }
+        t.seconds = 1U + sail_seconds(p, {ship->x, ship->y}, city_point(home), ship) +
+                    2U * sail_seconds(p, city_point(home), city_point(c), ship);
+        if (best.to == nullptr || t.gold * best.seconds > best.gold * t.seconds) {
+            best = t;
+        }
+    }
+    if (best.to == nullptr) {
+        return false;
+    }
+    std::array<RouteStop, 2> stops{RouteStop{Target::city_of(home.island, home.index), {}},
+                                   RouteStop{Target::city_of(best.to->island, best.to->index), {}}};
+    std::size_t k = 0;
+    for (std::size_t i = 0; i < wares.size(); ++i) {
+        if (best.load[i] != 0) {
+            stops[0].entries[k] = RouteEntry{wares[i], false, best.load[i]};
+            stops[1].entries[k++] = RouteEntry{wares[i], true, best.load[i]};
+        }
+    }
+    start_freight(p, *ship, stops);
+    log(p, "selling trip: ship %u to city %u/%u with %u t tools, %u t alcohol, %u t bricks for %llu gold, %llu s",
+        ship->id, best.to->island, best.to->index, best.load[0] / kTon, best.load[1] / kTon, best.load[2] / kTon,
+        static_cast<unsigned long long>(best.gold), static_cast<unsigned long long>(best.seconds));
+    return true;
+}
+
 bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
     // One or two wares the home city lacks, from where they are, one-way home. An improved
     // computer's runs go to any of its cities (supply_destination); `home` is that city.
@@ -2393,50 +2532,7 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
     if (stops.size() > TradeRoute::kOriginalStops) {  // the supply runs of the original
         stops.erase(stops.begin());
     }
-    RouteEdit clear;
-    clear.player = p.player;
-    clear.ship = s.id;
-    clear.op = RouteEdit::Op::ClearStop;
-    clear.stop = 0xFF;
-    execute(clear);
-    for (std::size_t i = 0; i < stops.size(); ++i) {
-        RouteEdit stop;
-        stop.player = p.player;
-        stop.ship = s.id;
-        stop.op = RouteEdit::Op::SetStop;
-        stop.stop = static_cast<std::uint8_t>(i);
-        stop.target = stops[i].target;
-        execute(stop);
-        for (std::uint8_t k = 0; k < RouteStop::kEntries; ++k) {
-            if (stops[i].entries[k].ware == 0) {
-                continue;
-            }
-            RouteEdit entry;
-            entry.player = p.player;
-            entry.ship = s.id;
-            entry.op = RouteEdit::Op::SetEntry;
-            entry.stop = static_cast<std::uint8_t>(i);
-            entry.entry = k;
-            entry.value = stops[i].entries[k];
-            execute(entry);
-        }
-    }
-    RouteEdit way;
-    way.player = p.player;
-    way.ship = s.id;
-    way.op = RouteEdit::Op::OneWay;
-    way.on = true;
-    execute(way);
-    RouteEdit start;
-    start.player = p.player;
-    start.ship = s.id;
-    start.op = RouteEdit::Op::Start;
-    execute(start);
-    ShipNote& n = note(p, s.id);
-    n.patrol = false;
-    n.supply = true;
-    n.mission = 0;
-    n.counter = 0;
+    start_freight(p, s, stops);
     if (logging()) {
         std::uint32_t seconds = 0;
         if (rivals()) {

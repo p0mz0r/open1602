@@ -826,6 +826,11 @@ public:
     /// Before dispatch, mean sailing time across the available fleet.
     [[nodiscard]] std::uint32_t freight_forecast(const AiPlayer& p, const City& from, const City& to);
     bool home_supply_route(AiPlayer& p, Ship& s, City& home);
+    /// Sends the ship on a one-way run over `stops`.
+    void start_freight(AiPlayer& p, const Ship& s, std::span<const RouteStop> stops);
+    /// The Industrialist: an idle trade ship takes what the home Kontor offers of tools, alcohol and
+    /// bricks to the known partner's Kontor that pays most a minute for it; false when none does.
+    bool selling_trip(AiPlayer& p, const City& home);
     /// Improved computers: the own city the next supply run goes to: the one that runs out of a
     /// ware soonest, the home city when none does; none of `refused` but the home city, which stays
     /// the answer when no other is left.
