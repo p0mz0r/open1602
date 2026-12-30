@@ -8,6 +8,7 @@ The [upstream merge](merge-3e69.md) is integrated at `bea02503`. Keep pre-merge 
 
 - `ea1de5c3` prioritizes the [big shipyard under pirate pressure](military-behaviour.md#the-big-yard-under-pirate-pressure) once unlocked.
 - `f2b8636e` adds [one war at a time](diplomatic-behaviour.md#one-war-at-a-time). A remembered attack can justify breaking signed peace after the first war ends and the Industrialist is ready again. Only games with outstanding grievances need AIST 32.
+- [Each town gets its refresh](refresh-turns.md) in turn. Saves in the middle of such a round need AIST 33.
 
 - Work in `D:/orca-workspaces/open1602/industrialist`, local branch `p0mz0r/industrialist-fidelity`. **Not pushed.** The selling trips and the tear-down fix are in (30 December), and another session added the giant-island commits `0c00c4ae` and `505809b4`, which are in none of the games below. An older Codex session may commit here too: check `git log` first.
 - Tests at `e50dcd3c`, before the giant-island commits: 2,418 run, 8 failures, all in original-data and history-edition tests; no AI test fails. Both AI checkers are clean.
