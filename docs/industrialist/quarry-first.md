@@ -60,5 +60,5 @@ These towns are too poor to skip the main stage's order, or have no rock in thei
 ## Open
 
 - The benefit rests on one replay of one opening. Rich starts on giant islands are the case to measure.
-- `owns_rock_slope` scans the island's map at each visit while the case lasts and no rock is found. The mean tick of the four games did not change; a giant island was not timed.
+- `owns_rock_slope` scans the island's map at each visit while the case lasts and no rock is found. It showed no cost: the four games' mean tick did not change, and 15 minutes of the giant-island replay took 49 s against 48 s.
 - A city whose rock lies just outside its land still waits for a market to bring it in.
