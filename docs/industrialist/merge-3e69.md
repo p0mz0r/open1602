@@ -52,7 +52,7 @@ Do not carry on such games with this build. No conversion was written: the build
 | Check | Result |
 |---|---|
 | Build with `-Werror` (llvm-mingw) | clean |
-| All tests, with the original data | 2,582 run, 8 fail, 10 skipped. The same 8 fail in a build of the shared-giants branch, which has no Industrialist: seven on original data, one on the History Edition. The cause was not looked into |
+| All tests, with the original data | 2,583 run, 8 fail, 10 skipped. The same 8 fail in a build of the shared-giants branch, which has no Industrialist: seven on original data, one on the History Edition. The cause was not looked into |
 | AI tests | none fail |
 | `check_ai_constants.py 3e691eed`, `check_ai_view.py 3e691eed`, `check_public.py` | clean, after new entries in both allowlists |
 | clang-format 18 on `engine`, `tools`, `tests` | clean |
@@ -73,5 +73,13 @@ were computed on Windows only.
   80 games before comparing with older results.
 - Not built with GCC, MSVC or on another platform; clang-tidy not run. The golden hashes need CI on the other platforms.
 - No game over a real network. Lockstep is covered by the test above and the network unit tests.
-- `diplomacy` in `ai_diplomacy.cpp` recalls ships by `mission >= 7` and the low byte of the parameter as a player. For a
-  ship on fleet defense that byte is an island, so peace can recall one by mistake. This was so before the merge.
+
+## Fixed after the merge: recalls when peace is signed
+
+Signing peace with a player recalled every ship with mission 7 or higher whose parameter ended in that player's number.
+The parameter is a player only for missions 7 to 9. For a scout (10), a fetch (12) and fleet defense (16) it is an island,
+so peace with player 0 called back the ships at island 0. For a breach (11) it is a city, so a breach against that player
+went on and one against another could end. The fault is older than the merge and concerns all improved computers.
+
+Each parameter is now read as what it is, as the end of a war (`end_war`) already did. Attacks on the player, breaches
+included, come home. A test covers every mission; five of its 16 cases failed before.

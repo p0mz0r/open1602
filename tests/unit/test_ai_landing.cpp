@@ -6469,6 +6469,56 @@ TEST_CASE("ai war plan: a war that ends calls back every ship on its way against
     }
 }
 
+TEST_CASE("ai diplomacy: signing peace recalls the attacks on that player, not a ship at the island of its number") {
+    // A mission's parameter is a player, a city or an island: here the player is 0, as is the computer's island.
+    REQUIRE(kHuman == 0);
+    const std::uint32_t city = 1U << 8U | 1U;         // the human's
+    const std::uint32_t unknown = 1U << 8U | kHuman;  // no such city: its index is no player either
+    const std::uint32_t surprise = std::uint32_t{kHuman} << 24U | city;
+    struct Case {
+        std::uint8_t mission;
+        std::uint32_t param;
+        bool recalled;
+    };
+    const Case cases[] = {{sim::ai::kMissionDefend, 0, false},
+                          {sim::ai::kMissionFetch, 0, false},
+                          {10, 0, false},  // a scout
+                          {1, 0, false},   // troops from its own city
+                          {sim::ai::kMissionBreach, unknown, false},
+                          {sim::ai::kMissionLanding, kHuman + 2U, false},  // another player's
+                          {sim::ai::kMissionShell, city, true},
+                          {5, city, true},
+                          {6, city, true},
+                          {sim::ai::kMissionLanding, kHuman, true},
+                          {8, kHuman, true},
+                          {9, kHuman, true},
+                          {sim::ai::kMissionBreach, city, true},
+                          {sim::ai::kMissionStage, surprise, true},
+                          {sim::ai::kMissionSurprise, surprise, true},
+                          {sim::ai::kMissionTakeover, city, true}};
+    Treaties a(sim::ai::character::kIndustrialist);
+    std::uint32_t y = 12;
+    for (const Case& c : cases) {
+        a.world.add_ship(sim::make_ship("Ship", 45, y++, kShipFigure, kComputer, 2));
+        sim::ai::ShipNote& n = a.p.ships.emplace_back();
+        n.id = a.world.ships().back().id;
+        n.mission = c.mission;
+        n.param = c.param;
+    }
+    a.war(kHuman, kComputer);
+    REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::Offered, 0));
+    a.run([&](sim::ai::Engine& engine) { engine.diplomacy_for(a.p); });
+    REQUIRE(a.towards_human().peace == sim::Treaty::Signed);
+    for (std::size_t k = 0; k < std::size(cases); ++k) {
+        const sim::ai::ShipNote& n = a.p.ships[k];
+        const bool kept = n.mission == cases[k].mission && n.param == cases[k].param;
+        if (kept == cases[k].recalled) {
+            std::printf("mission %d, parameter %u\n", int{cases[k].mission}, cases[k].param);
+        }
+        CHECK(kept != cases[k].recalled);
+    }
+}
+
 TEST_CASE("ai war plan: computers start no war on each other with the rule off (Rules::computer_wars)") {
     for (const bool wars : {true, false}) {
         for (const auto role : {sim::PlayerRole::Human, sim::PlayerRole::Computer}) {

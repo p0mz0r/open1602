@@ -339,3 +339,4 @@ kLastTrialVersion | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 
 5 | engine/sim/src/ai/ai_settle.cpp | derived from: the least 5 t of each material the original's colony ship sets out with
 6 | engine/sim/src/ai/ai_military.cpp | derived from: kRaidTowerBeyond, a little less than a stone tower's range of 8
 60'000 | engine/sim/src/ai/ai_ground_war.cpp | derived from: kHoldFireMs, one minute as kLandingLogMs
+9 | engine/sim/src/ai/ai_diplomacy.cpp | derived from: ship missions 7 to 9 are an attack's landing, whose parameter is the player, as end_war reads them
