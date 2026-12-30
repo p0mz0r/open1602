@@ -1256,6 +1256,20 @@ struct SupplyTest {
     }
     static std::int32_t net_income(const Engine& engine, const AiPlayer& p) { return engine.net_income(p); }
     static void production_switches(Engine& engine, AiPlayer& p, City& c) { engine.production_switches(p, c); }
+    /// The tiles of the current city the sweep would put a wall or gate on now.
+    static std::size_t wall_sites(Engine& engine, AiPlayer& p) {
+        const City& c = *engine.current_city(p);
+        const IslandMap& map = engine.island_of(p.island).map;
+        const bool war = engine.at_war_with_a_human(p);
+        std::size_t n = 0;
+        for (std::int32_t y = 0; y < static_cast<std::int32_t>(map.height()); ++y) {
+            for (std::int32_t x = 0; x < static_cast<std::int32_t>(map.width()); ++x) {
+                const Tile t = engine.tile(p.island, x, y);
+                n += t.city == p.city && t.origin && engine.wall_item(p, c, t, x, y, war) ? 1U : 0U;
+            }
+        }
+        return n;
+    }
     static void refresh_city(Engine& engine, AiPlayer& p) { engine.refresh_city(p); }
     static void shed_producers(Engine& engine, AiPlayer& p, City& c) { engine.shed_producers(p, c); }
     static bool processing(Engine& engine, AiPlayer& p) { return engine.processing(p); }
@@ -10242,6 +10256,120 @@ TEST_CASE("ai: a computer at peace walls its coast and the border by free beach,
     for (std::uint32_t y = 0; y < 50; ++y) {
         CHECK(!wall_at(g, *city, 36, y));
     }
+}
+
+namespace {
+
+/// A coastal town at the citizens' level with 60 t of bricks, and what decides on its walls.
+struct WallTown {
+    std::int32_t gold = 13'000;
+    std::int32_t costs = 0;  ///< running costs a minute, with no taxes against them
+    std::int32_t sales = 0;  ///< gold a minute the trade figures show after a sale
+    bool classic = false;
+    std::function<void(Game&, sim::ai::AiPlayer&)> with = {};
+};
+
+/// How many walls and gates the town would order now.
+std::size_t walls_wanted(const WallTown& town) {
+    using namespace sim::ai;
+    Game g(true, 50'000);
+    g.buildings = make_buildings(kWallRecords);
+    sim::Rules rules;
+    rules.bugs.classic_ai = town.classic;
+    sim::Simulation s(g.world, g.buildings, g.figures, rules);
+    found_city(g, s);
+    sim::City* city = computer_city(g);
+    REQUIRE(city != nullptr);
+    const std::uint8_t bricks = g.buildings.materials().bricks;
+    city->ensure_ware(bricks);
+    city->goods[bricks] = 60 * sim::kStockUnitsPerTon;
+    g.buildings.by_id(kKontor)->running_cost = static_cast<std::uint32_t>(town.costs);
+    sim::Player& pl = *g.world.player(kComputer);
+    pl.set_unlocked(25, true);
+    pl.money = town.gold;
+    pl.sales = std::int64_t{480} * town.sales;
+    pl.purchases = 0;
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.has_city = true;
+    p.island = city->island;
+    p.city = city->index;
+    if (town.with) {
+        town.with(g, p);
+    }
+    REQUIRE(SupplyTest::net_income(engine, p) == -town.costs);
+    return SupplyTest::wall_sites(engine, p);
+}
+
+}  // namespace
+
+TEST_CASE("ai walls: at peace a computer that loses gold builds none, a single sale does not change it") {
+    // Magenta of the Gigantes game put up 56 walls at minute 240 from one large sale and was back in
+    // debt five minutes later (docs/industrialist/peace-walls.md).
+    CHECK(walls_wanted({.costs = 500}) == 0);
+    CHECK(walls_wanted({.costs = 500, .sales = 600}) == 0);
+    // An income that carries them, or gold for the whole horizon: walls.
+    CHECK(walls_wanted({}) > 0);
+    CHECK(walls_wanted({.gold = 50'000, .costs = 500}) > 0);
+    // Purchases still count against the income.
+    CHECK(walls_wanted({.sales = -500}) == 0);
+    // Every improved computer, whatever its character.
+    for (const auto c : {sim::ai::character::kTrader, sim::ai::character::kConqueror, sim::ai::character::kSettler,
+                         sim::ai::character::kIndustrialist, sim::ai::character::kAggressor}) {
+        const auto as = [c](Game&, sim::ai::AiPlayer& p) { p.strategy.character = c; };
+        CHECK(walls_wanted({.costs = 500, .sales = 600, .with = as}) == 0);
+        CHECK(walls_wanted({.with = as}) > 0);
+    }
+}
+
+TEST_CASE("ai walls: at war or under attack the budget holds no wall back") {
+    const auto losing = [](std::function<void(Game&, sim::ai::AiPlayer&)> with) {
+        return walls_wanted({.costs = 500, .with = std::move(with)});
+    };
+    const auto war = [](Game& g, sim::PlayerId with) {
+        g.world.diplomacy().relation(kComputer, with).peace = sim::Treaty::None;
+        g.world.diplomacy().relation(with, kComputer).peace = sim::Treaty::None;
+    };
+    CHECK(losing([&](Game& g, auto&) {
+              g.world.player(kHuman)->status = sim::PlayerStatus::Playing;  // it has no ship here
+              war(g, kHuman);
+          }) > 0);
+    // Another computer, as long as it plays.
+    for (const auto status : {sim::PlayerStatus::Playing, sim::PlayerStatus::Defeated}) {
+        CHECK((losing([&](Game& g, auto&) {
+                   sim::Player& other = *g.world.player(kTrader);
+                   other = *g.world.player(kComputer);
+                   other.status = status;
+                   war(g, kTrader);
+               }) > 0) == (status == sim::PlayerStatus::Playing));
+    }
+    // Pirates at war with everyone are no reason, an attack on the city is.
+    const auto pirates = [&](Game& g) {
+        sim::make_neutral(*g.world.player(kTrader), sim::faction::kPirates);
+        war(g, kTrader);
+    };
+    CHECK(losing([&](Game& g, auto&) { pirates(g); }) == 0);
+    CHECK(losing([&](Game& g, auto&) {
+              pirates(g);
+              computer_city(g)->last_attacked_ms = g.world.time_ms();
+          }) > 0);
+}
+
+TEST_CASE("ai walls: a founding under way keeps its gold from them") {
+    // 40 a minute over the 30 minutes and the cushion of five: 1,400. The colony keeps 3,000.
+    const auto founding = [](Game&, sim::ai::AiPlayer& p) { p.settle.active = true; };
+    CHECK(walls_wanted({.gold = 4'300, .costs = 40}) > 0);
+    CHECK(walls_wanted({.gold = 4'300, .costs = 40, .with = founding}) == 0);
+    // One wall (10) would fit, not all that a sweep may order at once.
+    CHECK(walls_wanted({.gold = 4'420, .costs = 40, .with = founding}) == 0);
+    CHECK(walls_wanted({.gold = 4'500, .costs = 40, .with = founding}) > 0);
+}
+
+TEST_CASE("ai walls: the original's computers and the pirates wall as before") {
+    CHECK(walls_wanted({.costs = 500, .classic = true}) > 0);
+    CHECK(walls_wanted({.costs = 500, .with = [](Game&, sim::ai::AiPlayer& p) { p.pirates = true; }}) > 0);
 }
 
 TEST_CASE("ai: a computer walls the sea's shore, not a lake's inside its island, the original's both") {

@@ -2475,6 +2475,13 @@ bool Engine::relocate_farm(AiPlayer& p, const City& c, CityPlan& r) {
     return true;
 }
 
+namespace {
+
+/// The walls and gates one sweep orders at most.
+constexpr std::uint32_t kSweepWalls = 5;
+
+}  // namespace
+
 void Engine::sweep(AiPlayer& p) {
     CityPlan* r = current_plan(p);
     City* c = current_city(p);
@@ -2507,7 +2514,7 @@ void Engine::sweep(AiPlayer& p) {
             }
             continue;
         }
-        if (walls && rebuild.size() < 5) {
+        if (walls && rebuild.size() < kSweepWalls) {
             if (std::optional<BuildItem> wall = wall_item(p, *c, t, x, y, war)) {
                 rebuild.push_back(*wall);
                 if (t.kind == kind::kRoad) {
@@ -2647,11 +2654,46 @@ bool Engine::at_war_with_a_human(const AiPlayer& p) const {
     return false;
 }
 
+bool Engine::under_threat(const AiPlayer& p) const {
+    if (at_war_with_a_human(p) || threatened(p) || intruder_strength(p) != 0) {
+        return true;
+    }
+    for (std::size_t i = 0; i < m_world.players().size(); ++i) {
+        const Player& other = m_world.players()[i];
+        if (other.role == PlayerRole::Computer && other.status == PlayerStatus::Playing &&
+            m_world.behaviour(other) == FactionBehaviour::Settlers &&
+            m_world.diplomacy().hostile(p.player, static_cast<PlayerId>(i))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Engine::peace_walls_affordable(AiPlayer& p) {
+    const assets::BuildingType* wall = by_id(id::kWall);
+    if (!rivals() || p.pirates || wall == nullptr) {
+        return true;
+    }
+    // Without a sale's gold in the income: one large sale paid for 56 walls of a computer that was
+    // back in debt five minutes later (docs/industrialist/peace-walls.md).
+    Budget budget = gold_budget(p);
+    budget.reserved += yard_savings(p);
+    budget.net = std::min<std::int64_t>(budget.net, net_income(p));
+    // All that one sweep may order: its walls and gates are paid together, after the last look here.
+    const assets::BuildingType* gate = by_id(id::kGate);
+    const std::int64_t each = std::max(wall->build_cost.money, gate != nullptr ? gate->build_cost.money : 0);
+    const Commitment plan{std::int64_t{kSweepWalls} * each, std::int64_t{kSweepWalls} * wall->running_cost};
+    return budget.allows(plan) || under_threat(p);
+}
+
 std::optional<BuildItem> Engine::wall_item(AiPlayer& p, const City& c, const Tile& t, std::int32_t x, std::int32_t y,
                                            bool war) {
     // As in the original: enough gold, and 16 t of bricks at war or more than 40 t at peace.
     const std::uint32_t bricks = c.stock(m_buildings.materials().bricks);
     if (player(p).money <= 4000 || (war ? bricks < 16U * kTon : bricks <= 40U * kTon)) {
+        return std::nullopt;
+    }
+    if (!war && !peace_walls_affordable(p)) {
         return std::nullopt;
     }
     const auto scan = [&](std::int32_t n) {
