@@ -282,3 +282,5 @@ kGainDelay | engine/sim/src/ai/ai_engine.hpp | derived from: the logged colony o
 10 | engine/sim/src/ai/ai_planner.cpp | derived from: the church's 7 t of wood and a house's 3 t, left to buildings before a smelter burns it (docs/industrialist/toolmakers.md)
 40 | engine/sim/src/ai/ai_planner.cpp | derived from: the 40 t of tools at which production_switches stops every other computer's toolmakers
 3 | engine/sim/src/ai/ai_logistics.cpp | derived from: the three goods the player sells by ship, tools, alcohol and bricks (docs/industrialist/human-games.md)
+kAround | engine/sim/src/ai/ai_sites.cpp | derived from: 2 * kJoinPath + 1, the tiles around a building from which a road of kJoinPath tiles can meet another way of kJoinPath tiles to a tile beside it; the answer is the same as with the whole island
+2 | engine/sim/src/ai/ai_sites.cpp | derived from: kAround, twice kJoinPath

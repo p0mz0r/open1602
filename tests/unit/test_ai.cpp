@@ -8660,7 +8660,7 @@ TEST_CASE("ai: a pasture demolishes the trees of its catchment as the key \"plan
         run(s, 60'000);
         const sim::IslandMap& map = g.world.islands()[1].map;
         const sim::Catchment area = sim::catchment_of(*g.buildings.by_id(20597), 0, {40, 18});
-        const std::vector<std::uint8_t>& half = sim::circle_table(area.radius);
+        const std::vector<std::uint8_t>& half = sim::circle_table(static_cast<std::uint8_t>(area.radius));
         std::size_t trees = 0;
         for (std::int32_t y = area.min().y; y < area.min().y + static_cast<std::int32_t>(area.height()); ++y) {
             for (std::int32_t x = area.min().x; x < area.min().x + static_cast<std::int32_t>(area.width()); ++x) {
@@ -8723,7 +8723,7 @@ TEST_CASE("ai: a woodcutter takes no meadow a pasture of its city needs") {
         (void)sim::execute_build(g.world, g.buildings, road, {}, nullptr);
         (void)s.take_construction_events();
         const sim::Catchment area = sim::catchment_of(*g.buildings.by_id(20597), 0, {40, 18});
-        const std::vector<std::uint8_t>& half = sim::circle_table(area.radius);
+        const std::vector<std::uint8_t>& half = sim::circle_table(static_cast<std::uint8_t>(area.radius));
         const auto grazed = [&](std::int32_t x, std::int32_t y) {
             std::int32_t dx = x - area.centre.x;
             std::int32_t dy = y - area.centre.y;
@@ -10064,6 +10064,50 @@ TEST_CASE("ai: an improved computer lays the missing road to a mine no road touc
         const bool touched =
             road(41, 20) || road(41, 21) || road(39, 20) || road(39, 21) || road(40, 19) || road(40, 22);
         CHECK(touched == (!original && kind == 3U));
+    }
+}
+
+TEST_CASE("ai: the missing road to a mine is found far from the corner of a large island too") {
+    using namespace sim::ai;
+    Game g;
+    g.buildings = make_buildings(
+        "  @Nummer: 13\n  Id: 22401\n  Kind: 11\n  Gfx: 13\n  Size: 1, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 54\n  EndObj\n");
+    const std::vector<sim::Player> players = g.world.players();
+    g.world = sim::World{200, 140};
+    g.world.set_players(players);
+    const auto island = g.add_coast_island(10, 10, 160, 120);
+    sim::City c;
+    c.island = island;
+    c.owner = kComputer;
+    c.inhabitants = {100};
+    g.world.add_city(c);
+    sim::IslandMap& map = g.world.island(island).map;
+    for (std::uint32_t y = 80; y <= 100; ++y) {
+        for (std::uint32_t x = 90; x <= 130; ++x) {
+            map.set_city(x, y, 0, kComputer);
+        }
+    }
+    for (std::int32_t y = 85; y <= 95; ++y) {
+        REQUIRE(map.place(*g.buildings.by_id(20411), 100, y, 0, 0, kComputer, 0).ok());
+    }
+    REQUIRE(map.place(*g.buildings.by_id(22401), 110, 90, 0, 0, kComputer, 0).ok());
+    sim::Production mine;
+    mine.island = island;
+    mine.x = 110;
+    mine.y = 90;
+    g.world.set_production(mine);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    AiPlayer p;
+    p.player = kComputer;
+    p.island = island;
+    engine.mine_roads(p, *g.world.city(island, 0));
+    // Nine tiles of road between column 100 and the mine, in its upper row.
+    for (std::uint32_t x = 101; x <= 109; ++x) {
+        const assets::BuildingType* b = g.buildings.by_sprite(map.top(x, 90).sprite);
+        CHECK((b != nullptr && b->kind == sim::kind::kRoad));
     }
 }
 

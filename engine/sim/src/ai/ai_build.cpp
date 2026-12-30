@@ -1187,7 +1187,7 @@ bool in_circle(const Catchment& a, std::int32_t x, std::int32_t y) {
     dx = dx > 0 ? dx - a.parity_x : -dx;
     dy = dy > 0 ? dy - a.parity_y : -dy;
     return dy <= a.radius && dx <= a.radius &&
-           (a.radius <= 1 || dx <= circle_table(a.radius)[static_cast<std::size_t>(dy)]);
+           (a.radius <= 1 || dx <= circle_table(static_cast<std::uint8_t>(a.radius))[static_cast<std::size_t>(dy)]);
 }
 
 bool Engine::masons_reach(std::span<const Catchment> circles, const assets::BuildingType& quarry, std::int32_t x0,

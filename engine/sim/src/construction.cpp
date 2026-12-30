@@ -3538,7 +3538,7 @@ template <typename Visit>
 void for_catchment(const IslandMap& map, const assets::BuildingType& farm, const MapCell& cell, TilePos origin,
                    Visit visit) {
     const Catchment area = catchment_of(farm, cell.rotation, origin);
-    const std::vector<std::uint8_t>& half = circle_table(area.radius);
+    const std::vector<std::uint8_t>& half = circle_table(static_cast<std::uint8_t>(area.radius));
     for (std::int32_t y = area.min().y; y < area.min().y + static_cast<std::int32_t>(area.height()); ++y) {
         for (std::int32_t x = area.min().x; x < area.min().x + static_cast<std::int32_t>(area.width()); ++x) {
             std::int32_t dx = x - area.centre.x;

@@ -623,8 +623,8 @@ const TownZone& Engine::plan_zone(const AiPlayer& p, AiPlayer* draw) {
     for (std::size_t i = 0; i < circles.size(); ++i) {
         const auto& a = circles[i];
         if (const auto* service = by_id(ids[i])) {
-            z.services.push_back(
-                {service_of(*service), a.centre.x, a.centre.y, 1U + a.parity_x, 1U + a.parity_y, a.radius});
+            z.services.push_back({service_of(*service), a.centre.x, a.centre.y, 1U + a.parity_x, 1U + a.parity_y,
+                                  static_cast<std::uint8_t>(a.radius)});
         }
     }
     choose_district(p, z);
@@ -790,8 +790,8 @@ std::vector<ServiceArea> Engine::plan_services(const AiPlayer& p, TilePos centre
     for (std::size_t i = 0; i < standing.size(); ++i) {
         const Catchment& a = standing[i];
         if (const auto* b = by_id(ids[i]);
-            b != nullptr &&
-            reaches(a.centre.x, a.centre.y, 1U + a.parity_x, 1U + a.parity_y, a.radius, centre.x, centre.y, 1, 1)) {
+            b != nullptr && reaches(a.centre.x, a.centre.y, 1U + a.parity_x, 1U + a.parity_y,
+                                    static_cast<std::uint8_t>(a.radius), centre.x, centre.y, 1, 1)) {
             have |= service_of(*b);
         }
     }
@@ -3619,8 +3619,13 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
     constexpr std::int32_t kJoinPath = 24;
     road.clear();
     const IslandMap& map = m_world.islands()[p.island].map;
-    const auto width = static_cast<std::int32_t>(map.width());
-    const auto height = static_cast<std::int32_t>(map.height());
+    // Only the land a way can use: it ends beside the building, so it and any other way that meets it
+    // start within twice kJoinPath tiles of there. On a giant island the whole map takes far longer.
+    constexpr std::int32_t kAround = 2 * kJoinPath + 1;
+    const std::int32_t left = std::max(x - kAround, 0);
+    const std::int32_t top = std::max(y - kAround, 0);
+    const std::int32_t width = std::min(x + w + kAround, static_cast<std::int32_t>(map.width())) - left;
+    const std::int32_t height = std::min(y + h + kAround, static_cast<std::int32_t>(map.height())) - top;
     if (width <= 0 || height <= 0 || w <= 0 || h <= 0) {
         return false;
     }
@@ -3681,7 +3686,7 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
     std::int64_t seq = 0;
     for (std::int32_t ty = 0; ty < height; ++ty) {
         for (std::int32_t tx = 0; tx < width; ++tx) {
-            if (own_road(tx, ty)) {
+            if (own_road(left + tx, top + ty)) {
                 prev[static_cast<std::size_t>(ty * width + tx)] = -1;
                 queue.push(Step{0, 0, seq++, ty * width + tx});
             }
@@ -3695,10 +3700,10 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             continue;
         }
         done[i] = 1;
-        if (prev[i] != -1 && beside(at.at % width, at.at / width)) {
+        if (prev[i] != -1 && beside(left + at.at % width, top + at.at / width)) {
             for (auto k = at.at; prev[static_cast<std::size_t>(k)] != -1; k = prev[static_cast<std::size_t>(k)]) {
-                const std::int32_t kx = k % width;
-                const std::int32_t ky = k / width;
+                const std::int32_t kx = left + k % width;
+                const std::int32_t ky = top + k / width;
                 road.push_back(on_pier[static_cast<std::size_t>(k)] != 0
                                    ? BuildItem{id::kPier, kx, ky, sea_side(kx, ky), 0}
                                    : BuildItem{id::kRoadDirt, kx, ky, 0, 0});
@@ -3716,12 +3721,12 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
                 continue;
             }
             const auto n = static_cast<std::size_t>(ny * width + nx);
-            const Tile t = tile(p.island, nx, ny);
+            const Tile t = tile(p.island, left + nx, top + ny);
             if (prev[n] == -1 || done[n] != 0 || !t.valid() || t.city != p.city) {
                 continue;
             }
             const bool land = t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin;
-            if (!land && !(piers && pier_fits(nx, ny))) {
+            if (!land && !(piers && pier_fits(left + nx, top + ny))) {
                 continue;
             }
             const std::int64_t c = at.cost + (land ? road_cost : pier_cost);
