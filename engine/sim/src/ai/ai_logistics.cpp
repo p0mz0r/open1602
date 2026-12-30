@@ -2252,8 +2252,9 @@ bool Engine::selling_trip(AiPlayer& p, const City& home) {
         std::uint64_t gold = 0;
         std::uint64_t seconds = 1;
     } best;
-    for (const City& c : m_world.cities()) {
-        if (c.owner == p.player || c.island == home.island || m_world.player(c.owner) == nullptr ||
+    for (const City& c : m_world.cities()) {  // ai-view: gesehen: only a Kontor it knows, by kontor_known
+        if (c.owner == p.player || c.island == home.island ||
+            m_world.player(c.owner) == nullptr ||                   // ai-view: Regel: the city has an owner
             m_world.acts_as(c.owner, FactionBehaviour::Natives) ||  // they pay in goodwill
             m_world.diplomacy().relation(p.player, c.owner).trade != Treaty::Signed ||
             m_world.diplomacy().hostile(p.player, c.owner) || !kontor_known(p, c)) {

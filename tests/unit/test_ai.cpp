@@ -6601,6 +6601,62 @@ TEST_CASE("ai: an Industrialist budgets both foreign pickups above its trade res
     CHECK(planned(character::kSettler, 0) > 0);
 }
 
+TEST_CASE("ai: the Industrialist's idle ship takes its surplus to a Kontor that asks for it") {
+    using namespace sim::ai;
+    struct Sale {
+        std::uint32_t stock = 40;  // t in store at home, 15 t of them kept
+        std::uint16_t pays = 50;   // the partner's price; the home Kontor asks 40
+        bool treaty = true;
+        bool known = true;
+    };
+    const auto sold = [](const Sale& sale) {
+        FreightGame g(100, 0);
+        const auto rules = sim::Rules::open1602();
+        const auto tools = g.buildings.materials().tools;
+        g.p.strategy.character = character::kIndustrialist;
+        auto& home = *g.world.city(g.west, 0);
+        auto& partner = *g.world.city(1, 0);
+        partner.owner = kHuman;
+        if (sale.known) {
+            g.world.island(1).discover(kComputer);
+        }
+        if (sale.treaty) {
+            g.world.diplomacy().relation(kComputer, kHuman).trade = sim::Treaty::Signed;
+        }
+        g.world.player(kHuman)->money = 10000;
+        for (sim::City* c : {&home, &partner}) {
+            c->capacity = 100 * kTon;
+            c->ensure_ware(tools);
+            c->trade.resize(std::max(c->trade.size(), std::size_t{tools} + 1));
+        }
+        home.goods[tools] = sale.stock * kTon;
+        home.trade[tools].sell = true;
+        home.trade[tools].sell_price = 40;
+        home.trade[tools].keep = 15 * kTon;
+        partner.trade[tools].buy = true;
+        partner.trade[tools].buy_price = sale.pays;
+        partner.trade[tools].limit = 20 * kTon;
+        const auto gold = g.world.player(kComputer)->money;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
+        State state;
+        Engine engine(s, state);
+        if (!engine.selling_trip(g.p, home)) {
+            return std::pair{0U, 0};
+        }
+        CHECK(!engine.selling_trip(g.p, home));  // its only ship is under way
+        g.sail(fleet, g.world.ships().front());
+        CHECK(home.stock(tools) == (sale.stock - partner.stock(tools) / kTon) * kTon);
+        return std::pair{partner.stock(tools) / kTon, g.world.player(kComputer)->money - gold};
+    };
+    CHECK(sold({}) == std::pair{20U, 1000});            // up to what the Kontor asks for
+    CHECK(sold({.stock = 27}) == std::pair{12U, 600});  // what the home city keeps stays
+    CHECK(sold({.stock = 20}).first == 0);              // too little for a run
+    CHECK(sold({.pays = 39}).first == 0);               // the free trader at home pays more
+    CHECK(sold({.treaty = false}).first == 0);
+    CHECK(sold({.known = false}).first == 0);
+}
+
 TEST_CASE("ai: freight benchmark compares a second pickup with combining at the first port") {
     using namespace sim::ai;
     unsigned combined = 0;
