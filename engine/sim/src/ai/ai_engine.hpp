@@ -215,8 +215,9 @@ public:
     /// change and land_use() is asked again for the city (the scans themselves stay in place).
     [[nodiscard]] const LandUse& land_use(const AiPlayer& p);
     /// Scope of housing beyond basic stage orders in the current city. Supply: no houses, but the
-    /// Industrialist's capital may order what its people lack.
-    enum class Growth { District, Frontier, ScaledOrder, Supply };
+    /// Industrialist's capital may order what its people lack. Deficit: its capital's houses while the
+    /// taxes fall short of the costs (deficit_houses weighs the gold).
+    enum class Growth { District, Frontier, ScaledOrder, Supply, Deficit };
     [[nodiscard]] bool district_growth_allowed(AiPlayer& p, Growth growth = Growth::District);
     /// Improved Industrialist: the own city that opens the iron mine for a growth capital whose
     /// island has no vein while it buys tools and its tool chain waits on ore (tool_link): the one
@@ -1281,6 +1282,10 @@ private:
     /// improved computer that earns, grown from kGrowLand tiles of land on.
     [[nodiscard]] std::uint32_t houses_wanted(const City& c, const CityPlan& r, std::uint32_t n,
                                               bool home = false) const;
+    /// Industrialist (docs/industrialist/deficit-housing.md): the houses of a merchants' or later order
+    /// of `n` while the taxes fall short of the costs: up to a district more for a supplied growth
+    /// capital whose gold carries the loss, else `n`.
+    [[nodiscard]] std::uint32_t deficit_houses(AiPlayer& p, const City& c, const CityPlan& r, std::uint32_t n);
     /// `grow`: with the numbers `grown` by the city's land (houses: `houses_wanted`).
     bool first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int32_t money, std::span<const StageNeed> needs,
                     bool grow = false);
