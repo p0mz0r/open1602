@@ -1091,6 +1091,36 @@ bool Engine::losing_gold(const AiPlayer& p) const {
     return loses(past.size()) && loses(past.size() - half);
 }
 
+bool Engine::sold_out_of_debt(const AiPlayer& p) const {
+    const GoodsScope own{p.player, std::nullopt};
+    const std::vector<CitySample> past = city_history(m_world, own, false);
+    const std::vector<GoodsSample> wood = goods_history(m_world, own, m_buildings.materials().wood, false);
+    // The books' trade is an average that takes in a fifteenth of the rest each minute
+    // (Player::sales): what it still holds came in too, a sale of the running minute and those of
+    // ships included.
+    constexpr std::int64_t kTradeMinutes = 15;
+    const std::int64_t trade = trade_balance(player(p));
+    std::int64_t before = player(p).money;  // the gold at the start of the minute, going back
+    std::int64_t earned = 0;                // taxes less all costs since then
+    bool built = false;
+    for (std::size_t back = 1; back <= past.size(); ++back) {
+        const CitySample& s = past[past.size() - back];
+        const std::int64_t traded = std::int64_t{s.of(CityFigure::Sales)} - s.of(CityFigure::Purchases);
+        const std::int64_t net =
+            std::int64_t{s.of(CityFigure::Taxes)} - s.of(CityFigure::RunningCosts) - military_cost(p);
+        earned += net;
+        before -= net + traded;
+        built = built || (back <= wood.size() && wood[wood.size() - back].of(GoodsFlow::Construction) != 0);
+        // The books do not show what it paid for buildings, so a town that builds looks poorer in the
+        // past than it was, by hundreds in an opening: only one that built nothing or lived on sales,
+        // and only below the gold at which the debt had switched its producers off.
+        if (before - (trade - traded) * kTradeMinutes < kLeanMoney && (!built || earned < 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void Engine::shed_crops(AiPlayer& p, City& c) {
     // docs/industrialist/crop-capacity.md: 24 plantations and 12 workshops, all switched off, cost
     // 480 gold a minute for hours. One a game minute, so that each next one is weighed with what the
@@ -1566,8 +1596,10 @@ void Engine::production_switches(AiPlayer& p, City& c) {
     // gold does not carry an hour of the city's restarts together, the Industrialist starts what is
     // needed (wanted_producers), and the rest only out of debt and as far as the income pays for it.
     // The income counts what every earlier visit started, here and in its other cities.
-    bool tight = false;
-    if (industrialist(p)) {
+    // Only in debt or just out of a deep one: a new town's costs outrun its taxes as a matter of course,
+    // and its foresters and butcher waited with thousands of gold in hand.
+    bool tight = industrialist(p) && player(p).money < 0;
+    if (!tight && industrialist(p)) {
         std::int64_t all = 0;
         for (const Production& pr : productions_on(c.island)) {
             if (!pr.enabled && map.contains(pr.x, pr.y) && map.top(pr.x, pr.y).city == c.index &&
@@ -1576,7 +1608,7 @@ void Engine::production_switches(AiPlayer& p, City& c) {
                 all += b != nullptr ? std::int64_t{b->running_cost} - b->idle_cost : 0;
             }
         }
-        tight = player(p).money < 0 || heading_for_debt(player(p).money, net_income(p) - all);
+        tight = heading_for_debt(player(p).money, net_income(p) - all) && sold_out_of_debt(p);
     }
     std::int64_t room = 0;
     std::vector<bool> wanted;

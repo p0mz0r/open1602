@@ -1,6 +1,6 @@
 # Restarting idle producers
 
-30 December 2026, `p0mz0r/grez-restart` from `82deea27`. Industrialist only. The case comes from [Grez](grez.md). Verified on synthetic fixtures. No game has been played with it yet.
+30 December 2026, `p0mz0r/grez-restart` from `82deea27`. Industrialist only. The case comes from [Grez](grez.md). Verified on synthetic fixtures and in four pairs of games, which led to a [correction](#only-in-debt-or-just-out-of-it). No game has reached a debt like Grez's yet.
 
 ## Cause
 
@@ -15,12 +15,23 @@ Nothing then asked what a restart costs. Every idle producer with room in store 
 
 ## Rule
 
-Before each visit the Industrialist adds up what all idle producers of the city would cost running beyond standing idle. If its gold and income carry that for an hour (`heading_for_debt`) and it is not in debt, nothing changes. Otherwise:
+The rule applies in debt, and in the hour after a deep debt ([below](#only-in-debt-or-just-out-of-it)) if gold and income would not carry all idle producers of the city for an hour (`heading_for_debt` with what they cost running beyond standing idle). Otherwise nothing changes. Where it applies:
 
 1. **Needed producers start** (`wanted_producers`), in debt too. They also stay on when the debt rules would stop them, so the next visit does not undo the restart.
 2. **All others wait** until the gold is at least 0 and the income, less the cost of all needed restarts in every city, pays for them one by one. While in debt, a surplus pays off the debt first.
 
 The income already contains what earlier visits started, in this city and the others, so repeated visits cannot add up to more than it carries. No counter is kept, and nothing is saved.
+
+### Only in debt or just out of it
+
+The first version applied whenever the gold would not carry the restarts for an hour. That is the normal state of a new town, whose costs outrun its taxes. In three of four games it kept a butcher or foresters off at minutes 14 to 27, with 769 to 3,296 gold in hand, and the Industrialist had 211 fewer residents on average at minute 300.
+
+`sold_out_of_debt` now looks back through the last hour of the cities' books (`city_history`, already saved) and works out what the gold was: the gold now, less taxes and trade since, plus running costs and the army. The trade figures are averages that fade by a fifteenth a minute, so what they still hold is added. That covers a sale of the running minute, before its books are closed, and recent sales by ship. The rule applies if the gold was below −1,000 (`kLeanMoney`, where the debt starts to switch producers off) and either
+
+- nothing was built since, so the sum is close to exact, or
+- taxes fell short of costs since, so only sales can have lifted it.
+
+The books do not show what buildings cost, so a town that builds looks poorer in the past than it was. In the openings of the four games this error came to several hundred gold. The two conditions and the −1,000 keep it from counting as debt there.
 
 ### What counts as needed
 
@@ -41,7 +52,7 @@ There is no fixed cap. The number of restarts follows from use and income.
 
 ## Evidence
 
-Five tests named `ai restarts:` in `tests/unit/test_ai.cpp`. All five fail on the engine of `82deea27` and pass with the change. The Settler in the first one is the control.
+Seven tests named `ai restarts:` in `tests/unit/test_ai.cpp`. The first five fail on the engine of `82deea27` and pass with the change. The Settler in the first one is the control. The last two came with the correction: the solvent town fails with the first version, and the Grez sale fails if only actual debt counts.
 
 | Test | Before | Now |
 |---|---|---|
@@ -53,14 +64,41 @@ Five tests named `ai restarts:` in `tests/unit/test_ai.cpp`. All five fail on th
 | Income of 201, two cities, repeated visits | All 81, income −879 | 15 start, income 1. Later visits add none, and more start after taxes rise. None while in debt |
 | Food, wood, tools, iron and ore at zero, gold −3,000, −900 and 600 | Smith waits for 4 t of iron | Fisher, forester and mine start at once, smelter and smith as their material arrives. No tobacco |
 | 27 stopped mills, no cloth, 114 t of wool, gold from −20,000 to 600, with and without earlier deliveries | All 27 start | One mill starts at the first visit and stays on |
+| New town: 769 gold, −15 a minute, four foresters and a fisher idle, 10 t of wood and food; books empty, of losses, of growth with building, or with a sale of 1,500 | The first version starts none | All five start |
+| Grez's sale: −2,605 gold, −270 a minute with everything off, 6,208 from a sale, wood built with at once | | None starts, seconds after the sale or in the next 38 minutes (6 for a sale by ship) |
+| The same with an income of 30 | | Three workshops, which that income pays for |
 
 Gold of 1,000,000 still starts all 81.
 
-Build: `ci` preset as Release with `O1602_WARNINGS_AS_ERRORS=ON`, LLVM-MinGW clang, 2 jobs. All unit tests: 2,519 run, 1 failed. The failure (`history edition: Game.dat and the savegames…`) also occurs in the build of `82deea27`. `check_ai_view.py origin/main` and `check_ai_constants.py origin/main`: both pass.
+### Games
+
+Four games of 300 minutes, seeds 3, 17, 18 and 19, phase 0, five players, one Industrialist in the same seat. Control `ef7a5c21`; first version `149e7b1e`, which also has the [crop](crop-capacity.md) and [housing](deficit-housing.md) changes; corrected version on top of `49e85de8`.
+
+| At minute 300 | Control | First version | Corrected |
+|---|---:|---:|---:|
+| Residents, seed 3 | 913 | 747 | 852 |
+| Residents, seed 17 | 545 | 622 | 642 |
+| Residents, seed 18 | 972 | 535 | 874 |
+| Residents, seed 19 | 789 | 471 | 802 |
+| Residents, mean difference to the control | | −211 ± 111 | −12 ± 43 |
+| Taxes less running costs a minute, mean difference | | −245 ± 130 | +98 ± 91 |
+| The same, averaged over the whole game | | −24 ± 28 | +64 ± 28 |
+
+(± is the standard error of four pairs.)
+
+- **Openings are those of the control.** The first difference comes at minutes 157.7, 186.2, 107.6 and 146.6 instead of 13.7, 186.2, 26.6 and 22.6. In seeds 3, 17 and 18 the restart rule is not the cause: the control orders a plantation there or has just done so, and the new version does not go on with the crop. In seed 19 it is the restart rule.
+- **The rule applied in 1, 12, 0 and 2 minutes** of the four games, none before minute 145. No sampled gold was below zero, so these are not real debts. They are towns that lived on sales while taxes fell short, and whose building costs the books do not show.
+- Four games show that the clear loss is gone. They do not show a gain.
+
+First version, build: `ci` preset as Release with `O1602_WARNINGS_AS_ERRORS=ON`, LLVM-MinGW clang, 2 jobs. All unit tests: 2,519 run, 1 failed. The failure (`history edition: Game.dat and the savegames…`) also occurs in the build of `82deea27`. `check_ai_view.py origin/main` and `check_ai_constants.py origin/main`: both pass.
 
 ## Limits
 
-- Not measured in a game. The effect on Grez, on collapses and on tick time is open.
+- No measured game reached a deep debt. The effect on Grez itself, on collapses and on tick time is open.
+- An hour after the debt the protection ends. If everything is still off and the gold is above zero, all may start together once. The next hour is protected again if that leads below −1,000.
+- A sale that lifts a debt of less than 1,000 gives no protection. The restart may then bring one deeper debt.
+- Sales by the own ships show only in the fading average, so their protection lasts about ten minutes in the Grez case and not an hour.
+- Heavy building paid by sales while taxes fall short can still look like a past debt, as in the games above.
 - A treasury that carries all of a city's restarts for an hour still starts them together.
 - A producer is counted at half its full rate at least, because old statistics say little. Where plantations with few fields make less, too few may start, and people can go short of a good while the computer is poor. For food this does not apply once less than a quarter of an hour is in store.
 - Cargo already at sea is not counted.

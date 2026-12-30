@@ -1227,6 +1227,9 @@ private:
     void shed_crops(AiPlayer& p, City& c);
     /// Whether the cities lost gold, trade and army counted, in each half of the last half hour.
     [[nodiscard]] bool losing_gold(const AiPlayer& p) const;
+    /// Whether the gold was below kLeanMoney within the last hour and came back, as far as the cities'
+    /// books show it (docs/industrialist/producer-restarts.md).
+    [[nodiscard]] bool sold_out_of_debt(const AiPlayer& p) const;
     void shed_public(AiPlayer& p, City& c);
     /// With `sales` also the wares its cities sold in the last hour (sold_wares): kept standing in
     /// debt (shed_producers), not kept running (production_switches).
