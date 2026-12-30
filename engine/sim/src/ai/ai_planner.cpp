@@ -1639,6 +1639,52 @@ std::uint32_t Engine::houses_wanted(const City& c, const CityPlan& r, std::uint3
     return pioneers * 8 <= houses ? wanted : n;
 }
 
+std::uint32_t Engine::deficit_houses(AiPlayer& p, const City& c, const CityPlan& r, std::uint32_t n) {
+    // A rich capital stood at its order's 40 houses for hours because a colony's costs outran the
+    // taxes, though more taxpayers were what it needed (docs/industrialist/grez.md).
+    const std::uint32_t houses = r.slots[kSlotHouses].count;
+    if (houses < n || houses >= n + kDistrictHouses || r.stage < stage::kMerchants || !industrialist(p) ||
+        net_income(p) >= 0 || &c != growth_capital(p) || !district_growth_allowed(p, Growth::Deficit) ||
+        !supplies_growth(c)) {
+        return n;
+    }
+    // The next few houses only once the last ones rose and pay a settler's taxes.
+    constexpr std::uint32_t kBatch = 4;
+    const auto* house = by_id(id::kHouse);
+    if (house == nullptr || pioneer_houses(c) >= kBatch) {
+        return n;
+    }
+    const std::uint64_t people = std::uint64_t{kBatch} * m_sheet.max_per_house(1);
+    const Commitment plan{std::int64_t{kBatch} * house->build_cost.money, std::int64_t{kBatch} * house->running_cost};
+    if (class_taxes(c, 1, people) <= plan.upkeep) {
+        return n;
+    }
+    // Neither the materials nor the gold set aside for ascents, mine, toolsmith, colony and yard.
+    if (!affordable(p, c, *house) || !keeps_upgrades(c, house->build_cost) || saving_for_mine(p, c, r) ||
+        saving_for_smith(p, c, r)) {
+        return n;
+    }
+    // The gold carries the loss to the horizon without the houses' taxes or a lucky sale.
+    Budget budget = gold_budget(p);
+    budget.reserved = std::max(budget.reserved, colony_savings(p)) + yard_savings(p);
+    budget.net = std::min<std::int64_t>(budget.net, net_income(p));
+    if (!budget.allows(plan)) {
+        return n;
+    }
+    // What the newcomers eat and use as settlers comes in, or the store covers the rest.
+    const auto covered = [&](std::uint8_t ware, std::uint64_t each) {
+        const std::uint64_t use = demand(c, ware) + Sheet::per_minute(people * each);
+        const std::uint64_t made = supply(c, ware);
+        return made >= use || c.stock(ware) >= (use - made) * kFoodAheadMinutes;
+    };
+    const auto classes = m_sheet.classes();
+    if (!covered(m_buildings.food_ware(), m_sheet.food_need()) || classes.size() < 2 ||
+        !std::ranges::all_of(classes[1].needs, [&](const auto& need) { return covered(need.ware, need.amount); })) {
+        return n;
+    }
+    return std::min(houses_wanted(c, r, n), n + kDistrictHouses);
+}
+
 bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int32_t money,
                         std::span<const StageNeed> needs, bool grow) {
     const auto count = [&](std::uint32_t n) { return grow ? grown(r, n) : n; };
@@ -1704,7 +1750,9 @@ bool Engine::first_need(AiPlayer& p, const City& c, const CityPlan& r, std::int3
                     break;
                 }
                 const bool scale = ((grow && supplied) || home) && district_growth_allowed(p, Growth::ScaledOrder);
-                found = need_houses(p, scale ? houses_wanted(c, r, n.n, home) : n.n);
+                found = need_houses(p, scale  ? houses_wanted(c, r, n.n, home)
+                                       : grow ? deficit_houses(p, c, r, n.n)
+                                              : n.n);
             } break;
             case StageNeed::Kind::Public:
                 found = need_public(p, n.slot, count(n.n), holds(n.flag));
@@ -3506,6 +3554,10 @@ bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
     if (growth == Growth::ScaledOrder && !industrialist) {
         return true;
     }
+    const bool deficit = growth == Growth::Deficit;
+    if (deficit && !industrialist) {
+        return false;
+    }
     if (!industrialist && (!rivals() || p.pirates || p.strategy.character != character::kSettler)) {
         return false;
     }
@@ -3513,10 +3565,14 @@ bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
         return true;
     }
     const City* capital = industrialist ? growth_capital(p) : home_city(p);
-    if (!capital || !population(*capital) || capital->food_ratio < 128 || food_short(*capital) || net_income(p) < 0) {
+    if (!capital || !population(*capital) || capital->food_ratio < 128 || food_short(*capital) ||
+        (!deficit && net_income(p) < 0)) {
         return false;
     }
     const City* here = current_city(p);
+    if (deficit && here != capital) {
+        return false;
+    }
     if (industrialist && here != capital) {
         // House searches exhaust their sites only after repeated failures. Unaffordable
         // houses never reach the search, and a successful build clears the failure.
@@ -3556,6 +3612,9 @@ bool Engine::district_growth_allowed(AiPlayer& p, Growth growth) {
         return (plan != p.plans.end() && plan->slots[kSlotToolsmith].count != 0) ||
                std::ranges::none_of(view(p).own_cities(), [&](const City* c) { return has_ore_vein(p, *c); });
     };
+    if (deficit && !tools()) {
+        return false;
+    }
     const bool settlers = growth == Growth::ScaledOrder && population(*capital, 2) == 0 && tools();
     const auto& classes = m_buildings.resident_classes();
     for (std::size_t k = 0; !settlers && k < classes.size() && k < capital->inhabitants.size(); ++k) {

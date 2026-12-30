@@ -1256,6 +1256,11 @@ struct SupplyTest {
     static void production_switches(Engine& engine, AiPlayer& p, City& c) { engine.production_switches(p, c); }
     static void refresh_city(Engine& engine, AiPlayer& p) { engine.refresh_city(p); }
     static void run_stage(Engine& engine, AiPlayer& p, City& c, CityPlan& r) { engine.run_stage(p, c, r); }
+    /// The visit's second pass over an order that asks for `houses` houses.
+    static bool grow_houses(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r, std::uint16_t houses) {
+        const std::array<StageNeed, 1> order{{{StageNeed::Kind::Houses, 0, houses}}};
+        return engine.first_need(p, c, r, engine.player(p).money, order, true);
+    }
     static const char* war_supply_gap(Engine& engine, AiPlayer& p) { return engine.war_supply_gap(p); }
     static bool ships_ore(const Engine& engine, const AiPlayer& p, const City& to) {
         std::uint32_t target = 0;
@@ -3348,6 +3353,146 @@ TEST_CASE("ai: an Industrialist's order grows its settlers' houses before their 
         CHECK(engine.district_growth_allowed(p, Growth::ScaledOrder));
         CHECK(engine.district_growth_allowed(p) == false);
         g.world.city(0, 0)->inhabitants = {1, 2, 1};
+    }
+}
+
+TEST_CASE("ai: a rich, supplied Industrialist capital adds a bounded district of houses during a deficit") {
+    // docs/industrialist/deficit-housing.md: Grez stood at the merchants' 40 houses with 40,127 gold and -846 a minute.
+    using namespace sim::ai;
+    struct Setup {
+        std::uint8_t character = character::kIndustrialist;
+        std::uint8_t at = stage::kMerchants;
+        std::uint32_t houses = 40;
+        std::uint32_t land = 8000;  // eight times the order: 320 houses
+        std::uint32_t pioneers = 0;
+        std::int32_t money = 40'127;
+        std::int32_t loss = 846;
+        std::uint32_t tax = 32;
+        std::uint8_t food_ratio = 128;
+        std::uint32_t food = 60 * kTon;
+        std::uint32_t cloth = 25 * kTon;
+        std::uint32_t wood = 20 * kTon;
+        std::uint8_t content = 128;
+        bool served = true;
+        bool vein = false;
+        bool mine_waits = false;
+        bool founding = false;
+        bool larger_city = false;
+    };
+    const auto builds = [](const Setup& set) {
+        LongCity g;
+        std::vector<assets::ResidentClass> classes(2);
+        classes[1].max_per_house = 6;
+        classes[1].tax = set.tax;
+        classes[1].needs = {{assets::ware::kCloth, 4}};
+        classes[1].public_needs = std::vector<assets::ServiceBits>{sim::house_service::kKapelle};
+        g.buildings.set_resident_classes(std::move(classes));
+        if (set.vein) {
+            assets::IslandHeader::Deposit vein;
+            vein.ware = assets::ware::kOre;
+            vein.kind = 1;
+            vein.amount = 200 * kTon;
+            g.world.island(0).header.deposits.push_back(vein);
+        }
+        auto& c = *g.world.city(0, 0);
+        c.inhabitants = {0, 160};
+        c.satisfaction = {128, set.content};
+        c.food_ratio = set.food_ratio;
+        c.supply.resize(256);
+        c.supply[assets::ware::kCloth].ratio = 128;
+        c.ensure_ware(assets::ware::kCloth);
+        c.ensure_ware(g.buildings.food_ware());
+        c.goods[g.buildings.food_ware()] = set.food;
+        c.goods[assets::ware::kCloth] = set.cloth;
+        c.goods[g.buildings.materials().wood] = set.wood;
+        sim::Production workshop;
+        workshop.x = 30;
+        workshop.y = 94;
+        workshop.enabled = true;
+        g.world.set_production(workshop);
+        g.buildings.by_id(20990)->running_cost = static_cast<std::uint16_t>(sim::tax_income(c, g.buildings) + set.loss);
+        auto p = g.player();
+        p.home_valid = true;
+        p.home_island = p.island;
+        p.home_city = p.city;
+        p.strategy.character = set.character;
+        p.settle.active = set.founding;
+        if (set.larger_city) {
+            auto other = c;
+            other.index = 1;
+            g.world.add_city(other);
+            auto& plan = p.plans.emplace_back();
+            plan.city = 1;
+            plan.land = 2 * set.land;
+            plan.stage = stage::kMerchants;
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        g.world.player(kComputer)->money = set.money;
+        // The simulation takes the services anew from the map, which has none.
+        for (std::uint32_t i = 0; i < set.houses; ++i) {
+            sim::House h;
+            h.x = static_cast<std::uint16_t>(2 * (i % 8));
+            h.y = static_cast<std::uint16_t>(20 + 2 * (i / 8));
+            h.city = 0;
+            h.resident_class = i < set.pioneers ? 0 : 1;
+            h.market = true;
+            h.inhabitants64 = 4 * 64;
+            h.services = set.served ? sim::house_service::kKapelle : assets::ServiceBits{};
+            g.world.add_house(h);
+        }
+        State state;
+        Engine engine(s, state);
+        CityPlan plan;
+        plan.stage = set.at;
+        plan.land = set.land;
+        plan.slots[kSlotHouses].count = static_cast<std::uint16_t>(set.houses);
+        plan.slots[kSlotIronMine].attempts = set.mine_waits ? 20990 : 0;  // any building's id
+        p.plans.insert(p.plans.begin(), plan);
+        if (!set.larger_city) {
+            CHECK(SupplyTest::net_income(engine, p) == -set.loss);
+        }
+        (void)SupplyTest::grow_houses(engine, p, *g.world.city(0, 0), p.plans.front(), 40);
+        CHECK(p.stack.size() <= 1);  // one house a visit
+        return !p.stack.empty() && p.search.slot == kSlotHouses;
+    };
+    CHECK(builds({}));
+    // A district past the order, not the 320 houses of the land; a small island adds none.
+    CHECK(builds({.houses = 40 + kDistrictHouses - 1}));
+    CHECK(!builds({.houses = 40 + kDistrictHouses}));
+    CHECK(!builds({.land = kGrowFrom}));
+    // The next houses once the last ones rose.
+    CHECK(builds({.pioneers = 3}));
+    CHECK(!builds({.pioneers = 4}));
+    // The gold lasts half an hour with the cushion, without what a founding keeps.
+    CHECK(builds({.money = 30'000}));
+    CHECK(!builds({.money = 29'000}));
+    CHECK(!builds({.money = 1000}));
+    CHECK(!builds({.money = 30'000, .founding = true}));
+    CHECK(!builds({.loss = 1300}));
+    // Food, cloth, content, services and houses that pay.
+    CHECK(!builds({.food_ratio = 127}));
+    CHECK(!builds({.food = 0}));
+    CHECK(!builds({.cloth = 0}));
+    // Half an hour's cloth for the people here is 14 t, with the newcomers 16 t.
+    CHECK(!builds({.cloth = 15 * kTon}));
+    CHECK(builds({.cloth = 17 * kTon}));
+    CHECK(!builds({.content = 0}));
+    CHECK(!builds({.served = false}));
+    CHECK(!builds({.tax = 0}));
+    // Materials, the mine and the toolsmith come first.
+    CHECK(!builds({.wood = 0}));
+    CHECK(!builds({.mine_waits = true}));
+    CHECK(!builds({.vein = true}));
+    // The merchants' and later orders of the growth capital only.
+    CHECK(builds({.at = stage::kAristocrats}));
+    CHECK(!builds({.at = stage::kCitizens2}));
+    CHECK(!builds({.larger_city = true}));
+    // With an income the land's own number holds as before.
+    CHECK(builds({.houses = 40 + kDistrictHouses, .loss = -100}));
+    // The other characters never waited for the income, and still do not.
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        CHECK(builds({.character = other}));
+        CHECK(builds({.character = other, .houses = 40 + kDistrictHouses, .money = 1000}));
     }
 }
 
