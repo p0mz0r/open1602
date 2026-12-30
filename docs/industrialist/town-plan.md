@@ -106,7 +106,7 @@ The unit test "a workshop's last search takes a poor site before the Industriali
 
 ## Farm fields and block openings, 30 December
 
-Two defects against the rules above, both fixed, on base `505809b4`. Evidence: 600-minute replays of seeds 3 and 19 (phase 0, five computers, level 2) with added log lines, and the existing 600-minute saves of seeds 1 to 6, 17 to 19 and 21 (seed 7 had fallen). **One game per seed and version shows the mechanism, not a gain. Run a paired comparison before relying on it.**
+Two defects against the rules above, both fixed, on base `505809b4`. Evidence: 600-minute replays of seeds 3 and 19 (phase 0, five computers, level 2) with added log lines, and the existing 600-minute saves of seeds 1 to 6, 17 to 19 and 21 (seed 7 had fallen). **One game per seed and version shows the mechanism, not a gain.** The [paired comparison](#paired-comparison-on-ad3b1b03) came out neutral.
 
 ### Farm fields took the plot on the first search
 
@@ -131,6 +131,32 @@ A doctor or fire station in the opening is different and stays allowed: its own 
 | 19 | after | 11,272 s, after a spice plantation at 37,26 on its last search | 20,807 s, off the plot | 52, 1,096 |
 
 The plots last longer (about 25 and 31 minutes), but **no church came onto one, and both games ended with fewer residents**. Two games cannot tell that from noise. No building shut in a house after the 48th house in the later replays, against two before.
+
+### Paired comparison on `ad3b1b03`
+
+**Neutral. No regression is shown, and neither is the intended benefit.** Keep the change as a correction of the rule, not for its numbers.
+
+Control `ad3b1b03`, candidate `cd0aaa83` (the same change cherry-picked, nothing else), built separately. Seeds 3, 17, 18 and 19 at phases 0, 300, 600 and 900, five computers, level 2, one Industrialist, 600 minutes. All 32 games ended normally with the same seats in each pair. In 5 of the 16 pairs the change never mattered and the savegames are identical. Data: `measurements/bench/town-plan-pairs.csv`.
+
+| Industrialist, 16 games | Control | Candidate |
+|---|---|---|
+| Residents, mean | 1,012 | 1,092 (+80 ± 79) |
+| Gold, mean | 75,101 | 87,872 (+12,770 ± 19,400) |
+| Collapsed (residents below 70% of their peak) | 1 | 1 (the same game, identical save) |
+| In debt | 1 | 1 |
+| Games with a church at the end | 14 | 13 |
+| Churches that touch ground once kept for one | 5 | 3 |
+| Houses with a building on every side, of all houses | 47 of 1,130 | 46 of 1,150 |
+| Blocks with seven or more houses, and those with a shut-in house | 13, 11 | 12, 8 |
+
+- **Residents.** Six pairs went up and five down. Without seed 3 phase 0 (+1,023) the mean is +17 ± 52. The largest loss is seed 19 phase 300 (−465).
+- **Plot.** Of the 11 pairs that differ, the first core plot lasted longer in six, shorter in two (seed 3, phases 0 and 600) and as long in three.
+- **Church.** First ordered earlier in six pairs and later in five. No more churches came onto a plot.
+- **Openings.** Three blocks with a shut-in house hold a workshop in the candidate, two in the control. Whether those workshops came before the 48th house or on a last search was not traced, so the games do not show that the opening rule helps.
+- **Worst case.** Seed 18 phase 900 has two churches in the control and none in the candidate, which ordered one 38 times from 19,339 s on without building it, with 107,429 gold in hand. Not traced.
+- **Other computers.** 9 of 64 collapsed in the control, 11 in the candidate (6 new, 4 gone).
+
+Sixteen pairs on four seeds cannot rule out an effect of about 150 residents either way.
 
 ### Finished blocks in the ten saves
 
