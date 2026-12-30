@@ -2150,6 +2150,35 @@ bool Engine::search_public(AiPlayer& p) {
                 (void)(along ? fits(h, w) : fits(w, h));
             }
         }
+        // The runs offer only places with a whole side along one straight run. Before the Industrialist
+        // gives its church up, it takes one at a bend, a junction or a road's end too.
+        const ComputerSlot* def = computer_slot(slots(), s.slot);
+        if (s.slot == kSlotKirche && def != nullptr && s.extra < def->min_houses && industrialist(p) &&
+            !searches_again(p)) {
+            const IslandMap& map = island_of(p.island).map;
+            const auto w = static_cast<std::int32_t>(b->size_x);
+            const auto h = static_cast<std::int32_t>(b->size_y);
+            const auto at = [&](std::int32_t x, std::int32_t y, std::int32_t sw, std::int32_t sh) {
+                bool road = false;
+                rings(p, RingFilter::Own, x, y, x + sw - 1, y + sh - 1, 1,
+                      [&](const Tile& t, std::int32_t, std::int32_t, std::int32_t) { road |= t.kind == kind::kRoad; });
+                if (road && can_place(p, *b, x, y, sw, sh)) {
+                    consider(Site{x, y, x + sw - 1, y + sh - 1}, false);
+                }
+            };
+            for (std::int32_t y = 0; y < static_cast<std::int32_t>(map.height()); ++y) {
+                for (std::int32_t x = 0; x < static_cast<std::int32_t>(map.width()); ++x) {
+                    const Tile t = tile(p.island, x, y);
+                    if (!t.valid() || t.city != p.city || (t.kind != kind::kGround && t.kind != kind::kForest)) {
+                        continue;
+                    }
+                    at(x, y, w, h);
+                    if (w != h) {
+                        at(x, y, h, w);
+                    }
+                }
+            }
+        }
         return true;
     };
     for (std::int32_t visited = 1;; ++visited) {

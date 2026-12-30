@@ -4771,6 +4771,64 @@ TEST_CASE("ai: a workshop takes the opening of the Industrialist's block only on
     CHECK(best(character::kSettler, false) > 0);
 }
 
+TEST_CASE("ai: the Industrialist's last search puts a church at a road too short to lie along") {
+    using namespace sim::ai;
+    // The only road is two tiles long, so no side of a church lies along a run.
+    const auto built = [](std::uint8_t character, bool last_try, int houses) {
+        LongCity g;
+        for (const int x : {20, 21}) {
+            g.place(20411, x, 59);
+        }
+        for (int i = 0; i < houses; ++i) {
+            sim::House h;
+            h.x = static_cast<std::uint16_t>(12 + 2 * (i % 9));
+            h.y = static_cast<std::uint16_t>(66 + 2 * (i / 9));
+            h.city = 0;
+            g.place(20605, h.x, h.y);
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        if (last_try) {
+            p.plans[0].slots[kSlotKirche].fail_level = kNoSiteLevel - 1;
+            p.plans[0].slots[kSlotKirche].attempts = 1;
+        }
+        p.segments = {{20, 59, 21, 59, 1, 0, 0, 1, false}};
+        p.stack = {kKirche};
+        p.search.slot = kSlotKirche;
+        p.search.building = 20805;
+        p.search.x = p.search.ref_x = 21;
+        p.search.y = p.search.ref_y = 59;
+        p.search.remaining = 1;
+        for (int i = 0; i < 40 && !p.stack.empty() && p.stack.back() == kKirche; ++i) {
+            engine.tick(50);
+        }
+        const auto& map = g.world.island(0).map;
+        const auto& prods = g.world.productions();
+        const auto church = std::ranges::find_if(prods, [&](const sim::Production& pr) {
+            return pr.used && g.buildings.by_sprite(map.top(pr.x, pr.y).sprite)->id == 20805;
+        });
+        if (church != prods.end()) {
+            // Beside the road.
+            CHECK(p.search.best_x0 <= 22);
+            CHECK(p.search.best_x1 >= 19);
+            CHECK(p.search.best_y0 <= 60);
+            CHECK(p.search.best_y1 >= 58);
+        }
+        return church != prods.end();
+    };
+    CHECK(!built(character::kIndustrialist, false, 18));  // more roads first
+    CHECK(built(character::kIndustrialist, true, 18));
+    CHECK(!built(character::kIndustrialist, true, 15));  // too few houses for a church
+    CHECK(!built(character::kSettler, true, 18));
+}
+
 TEST_CASE("ai: the Industrialist's farm prefers ground of its own and a processor in reach") {
     using namespace sim::ai;
     enum class Better { None, Processor, OwnGround };

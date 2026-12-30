@@ -153,10 +153,34 @@ Control `ad3b1b03`, candidate `cd0aaa83` (the same change cherry-picked, nothing
 - **Plot.** Of the 11 pairs that differ, the first core plot lasted longer in six, shorter in two (seed 3, phases 0 and 600) and as long in three.
 - **Church.** First ordered earlier in six pairs and later in five. No more churches came onto a plot.
 - **Openings.** Three blocks with a shut-in house hold a workshop in the candidate, two in the control. Whether those workshops came before the 48th house or on a last search was not traced, so the games do not show that the opening rule helps.
-- **Worst case.** Seed 18 phase 900 has two churches in the control and none in the candidate, which ordered one 38 times from 19,339 s on without building it, with 107,429 gold in hand. Not traced.
+- **Worst case.** Seed 18 phase 900 has two churches in the control and none in the candidate, which ordered one 38 times from 19,339 s on without building it, with 107,429 gold in hand. Traced and fixed [below](#38-church-orders-without-a-church).
 - **Other computers.** 9 of 64 collapsed in the control, 11 in the candidate (6 new, 4 gone).
 
 Sixteen pairs on four seeds cannot rule out an effect of about 150 residents either way.
+
+### 38 church orders without a church
+
+**The search missed the places that were there. Fixed for the church.** Seed 18 phase 900, candidate `cd0aaa83`, replayed with log lines only (identical savegame).
+
+- **Not a missing resource.** Gold, wood, bricks and tools were there at every order. The orders are seven attempts between 19,339 and 34,367 s; in each the search ran two or six times and found nothing.
+- **What was rejected.** Nothing: every search ended without a single candidate. Yet a church fitted beside a road at 28,40 with 25 houses in reach all along (16 are needed), and from 30,647 s at 20,10 with 48.
+- **Why.** `gen_sized` offers only places whose whole side lies along one straight run of road. The place at 28,40 spans the bend at 31,43, the one at 20,10 reaches past the road's end at 19,11.
+- **Control.** It could pay at 13,441 and 14,651 s and found a place along a run both times (55,12 and 14,26). The candidate was held back, mostly by gold, materials and the merchants' goods, until 19,339 s. By then no such place was left, and 68 houses of content citizens waited to the end.
+
+**Fix.** On its last search before the slot is given up, the Industrialist's church takes any place beside a road, if the runs offered none with enough houses. The 16 houses still count, more roads are still tried first, and the plot of another service still comes last. This follows the player's rule to place services individually where terrain forces it ([playbook](playbook.md#residential-growth)).
+
+| Seed 18 phase 900 | Control | Candidate | With the fix |
+|---|---|---|---|
+| Churches at the end | 2 | 0 | 1, at 28,40, ordered at 19,340 s |
+| Merchants' houses in the capital | 12 | 0 | 25 |
+| Residents | 1,176 | 1,160 | 1,414 |
+| Gold | 25,646 | 112,642 | 78,406 |
+
+The fixed game still orders a second church 28 times from 19,769 s on and never builds it. A trace shows that no place reaches 16 houses still without a church (at most 11), so refusing it is right.
+
+One game shows that the rule works, not how much it brings. **No paired comparison has run with it.** The unit test "the Industrialist's last search puts a church at a road too short to lie along" fails without the fix and has the Settler as control.
+
+**Left open.** Bath house, theatre, tavern, school and college use the same search and may miss places the same way; that was not seen in a game, so they are unchanged. The other computers' churches are unchanged too.
 
 ### Finished blocks in the ten saves
 
