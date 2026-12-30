@@ -3528,6 +3528,7 @@ TEST_CASE("ai: the Industrialist's main city gets a stonemason when its tool cha
         std::uint32_t tools = 20;       // tons
         std::uint8_t quarry_tries = 0;  // searches that found no rock
         std::uint8_t mason_tries = 0;
+        bool rock = true;  // a slope beside rock in its land
         std::int32_t money = 20'000;
         std::uint8_t locked = 0;  // 1 the quarry, 2 the toolsmith
         std::uint8_t stage = stage::kMain2;
@@ -3548,7 +3549,9 @@ TEST_CASE("ai: the Industrialist's main city gets a stonemason when its tool cha
                       "    Werkzeug: 3\n    Ziegel: 5\n    Money: 150\n") +
                 works(16, 22407, 34, "1, 2", "    Kind: 11\n    Ware: 54\n", "    Werkzeug: 6\n    Money: 150\n") +
                 works(17, 20513, 14, "2, 2", "    Kind: 1\n    Ware: 24\n    Rohstoff: 54\n",
-                      "    Werkzeug: 5\n    Money: 100\n"),
+                      "    Werkzeug: 5\n    Money: 100\n") +
+                "  @Nummer: 18\n  Id: 22201\n  Kind: 15\n  Gfx: 180\n  Size: 3, 3\n"
+                "  @Nummer: 19\n  Id: 22302\n  Kind: 31\n  Gfx: 190\n  Size: 1, 1\n",
             "    Maxlager: 30\n", "Nahrung: 1.3\n");
         if (t.locked != 0) {
             g.buildings.by_id(t.locked == 1 ? 22407 : 20515)->infra = 20;
@@ -3563,6 +3566,11 @@ TEST_CASE("ai: the Industrialist's main city gets a stonemason when its tool cha
             c.ensure_ware(ware);
             c.goods[ware] = tons * kTon;
         }
+        // A mountain; its slope is in the town's land or just outside.
+        auto& map = g.world.island(home).map;
+        REQUIRE(map.place(*g.buildings.by_id(22201), 30, 20, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), 33, 21, 0, 0).ok());
+        map.set_city(33, 21, t.rock ? c.index : sim::MapCell::kNoCity, kComputer);
         assets::IslandHeader::Deposit vein;
         vein.ware = assets::ware::kOre;
         vein.x = 10;
@@ -3603,6 +3611,7 @@ TEST_CASE("ai: the Industrialist's main city gets a stonemason when its tool cha
     // Controls: nothing is ordered, and the list goes on.
     CHECK(decide({.quarries = 1, .masons = 1}) == kNoSlot);
     CHECK(decide({.quarry_tries = 1}) == kNoSlot);
+    CHECK(decide({.rock = false}) == kNoSlot);  // the one search waits for the rock
     CHECK(decide({.quarries = 1, .mason_tries = 1}) == kNoSlot);
     CHECK(decide({.tools = 5}) == kNoSlot);                 // the quarry takes 6 t
     CHECK(decide({.quarries = 1, .tools = 4}) == kNoSlot);  // the stonemason 5 t

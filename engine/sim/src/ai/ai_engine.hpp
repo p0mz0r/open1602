@@ -1472,12 +1472,15 @@ private:
                                     const assets::BuildingType::BuildCost& cost) const;
     /// Industrialist: the growth capital's ore mine, smelter and toolsmith before the rest of its
     /// stage's list; true while the visit is theirs. Food comes first, houses and chapel go on. A city
-    /// without a stonemason gets its quarry and stonemason first when the chain lacks bricks.
+    /// without a stonemason gets its quarry and stonemason first when the chain lacks bricks and
+    /// rock lies in its land.
     bool tools_first(AiPlayer& p, const City& c, const CityPlan& r, ComputerList order);
     bool residents_ready(const City& c) const;
     bool district_services(AiPlayer& p, const City& c, const CityPlan& r);
     bool develop_district(AiPlayer& p, const City& c, const CityPlan& r);
     [[nodiscard]] const City* growth_capital(const AiPlayer& p) const;
+    /// Whether a mountain slope beside rock, where a quarry goes, lies in the city's land.
+    [[nodiscard]] bool owns_rock_slope(const City& c) const;
     [[nodiscard]] bool has_ore_vein(const AiPlayer& p, const City& c) const;
     [[nodiscard]] const City* capital_needing_ore(const AiPlayer& p) const;
     [[nodiscard]] bool has_iron_mine(const AiPlayer& p) const;

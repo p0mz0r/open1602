@@ -3853,12 +3853,15 @@ bool Engine::tools_first(AiPlayer& p, const City& c, const CityPlan& r, Computer
         return now_ms() - r.stage_ms < kToolGrowthMinutes * 60'000 && grow();
     }
     // A rich city skips the order with the quarry, and the next one waits for a vineyard's bricks:
-    // one capital had none for 50 minutes beside its rock. Counts only once a task is pushed, so a
-    // spent search or missing materials hold nothing.
+    // one capital had none for 50 minutes beside its rock. Only once a task is pushed, so a spent
+    // search or missing materials hold nothing, and only with rock in town: a search without it would
+    // spend the one try the list has left when the mine's market brings the rock.
     if (bill.bricks > c.available(m_buildings.materials().bricks) && r.slots[kSlotStonemason].count == 0) {
         const auto before = p.stack.size();
-        if (!need(p, kSlotQuarry, 1)) {
+        if (r.slots[kSlotQuarry].count != 0) {
             (void)need(p, kSlotStonemason, 1);
+        } else if (r.slots[kSlotQuarry].attempts == 0 && owns_rock_slope(c)) {
+            (void)need(p, kSlotQuarry, 1);
         }
         if (p.stack.size() != before) {
             log(p, "city %u/%u: slot %u first for the bricks of its own tools", c.island, c.index,
@@ -3888,6 +3891,25 @@ bool Engine::tools_first(AiPlayer& p, const City& c, const CityPlan& r, Computer
         return true;
     }
     return within_reach(p, c, r, link->build_cost) && grow();
+}
+
+bool Engine::owns_rock_slope(const City& c) const {
+    constexpr std::array<std::array<std::int32_t, 2>, 4> kSteps{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
+    const IslandMap& map = island_of(c.island).map;
+    const auto width = static_cast<std::int32_t>(map.width());
+    const auto height = static_cast<std::int32_t>(map.height());
+    for (std::int32_t y = 0; y < height; ++y) {
+        for (std::int32_t x = 0; x < width; ++x) {
+            if (map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city == c.index &&
+                tile(c.island, x, y).kind == kind::kSlope && std::ranges::any_of(kSteps, [&](const auto& d) {
+                    const Tile o = tile(c.island, x + d[0], y + d[1]);
+                    return o.valid() && o.kind == kind::kRock;
+                })) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool Engine::has_ore_vein(const AiPlayer& p, const City& c) const {
