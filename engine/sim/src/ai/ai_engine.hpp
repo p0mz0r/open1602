@@ -174,6 +174,10 @@ public:
     /// Open1602 (feedback 18, K6): a mine of the city (not a quarry) that no road touches gets join_roads'
     /// road, one a call, as a player lays the missing piece (not with the original's computers).
     void mine_roads(AiPlayer& p, const City& c);
+    /// Whether the city may mine the deposit: a slope of its mountain lies on the city's land, on free
+    /// land (the nearest to the Kontor in free_x, free_y) or neither. Kept while no tile there changes.
+    [[nodiscard]] DepositAccess deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d,
+                                               std::int32_t& free_x, std::int32_t& free_y);
     /// The city's straight pieces of road, which the site searches walk (ai_sites.cpp).
     void build_segments(AiPlayer& p);
     /// Searches the site of the quarry or mine on top of the stack and builds it with its road.
@@ -1199,8 +1203,9 @@ private:
     bool join_roads(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h);
     /// Open1602: join_roads for the shipyard just built at x, y (not with the original's computers).
     void join_yard(AiPlayer& p, std::int32_t x, std::int32_t y);
-    [[nodiscard]] DepositAccess deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d,
-                                               std::int32_t& free_x, std::int32_t& free_y);
+    [[nodiscard]] DepositAccess find_deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d,
+                                                    std::int32_t kx, std::int32_t ky, std::int32_t& free_x,
+                                                    std::int32_t& free_y);
     [[nodiscard]] std::int32_t market_distance(const AiPlayer& p, std::int32_t x, std::int32_t y);
     bool search_public(AiPlayer& p);
     bool search_military(AiPlayer& p);
@@ -1997,6 +2002,17 @@ private:
         std::int64_t lost = 0;
     };
     mutable std::map<std::pair<std::uint16_t, std::uint8_t>, std::vector<FreeLandBlock>> m_free_land;
+    /// deposit_access by island, city and the mountain's origin: the newest block revision around the
+    /// mountain (0: not looked at yet) and the city's Kontor it was found with.
+    struct DepositFound {
+        std::uint64_t revision = 0;
+        std::int32_t kx = 0;
+        std::int32_t ky = 0;
+        DepositAccess access{};
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+    };
+    std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint32_t, std::uint32_t>, DepositFound> m_deposits;
     /// cart_reach() by island and city, and its finder.
     mutable std::map<std::pair<std::uint16_t, std::uint8_t>, CartReach> m_cart_reach;
     mutable PathFinder m_reach_finder;
