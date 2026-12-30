@@ -14197,6 +14197,34 @@ TEST_CASE("ai crop capacity: an Industrialist in lasting losses sheds its idle p
     CHECK(!t.asks(engine, true));
 }
 
+TEST_CASE("ai crop capacity: a full colony sheds idle surplus after restart decisions and keeps a working chain") {
+    using namespace sim::ai;
+    TobaccoColony t(600, 16, 8);
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    t.store();
+    t.home().goods[t.kGood] = t.colony().goods[t.kGood] = 145 * kTon;
+    t.work(false);
+    t.money(-3000);
+    t.minutes(30, 300);
+    for (int visit = 0; visit < 40; ++visit) {
+        SupplyTest::production_switches(engine, t.p, t.colony());
+        t.shed(engine, 1);
+    }
+    CHECK(t.standing(t.kFarm) == 4);
+    CHECK(t.standing(t.kShop) == 2);
+    const auto active_farm = [&] {
+        return std::ranges::any_of(t.g.world.productions(), [&](const sim::Production& pr) {
+            return pr.used && pr.island == t.island && pr.y == t.kY && pr.enabled;
+        });
+    };
+    CHECK(!active_farm());
+    t.home().goods[t.kGood] = t.colony().goods[t.kGood] = 0;
+    SupplyTest::production_switches(engine, t.p, t.colony());
+    CHECK(active_farm());
+}
+
 TEST_CASE("ai crop capacity: the Industrialist keeps running producers, its last chain and what it sells") {
     using namespace sim::ai;
     const auto left = [](std::uint32_t people, bool on, std::uint32_t sold, std::int32_t gold = -3000) {

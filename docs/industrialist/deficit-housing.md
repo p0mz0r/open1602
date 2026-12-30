@@ -1,6 +1,6 @@
 # Houses during a deficit
 
-30 December 2026, `p0mz0r/grez-housing` from `82deea27`. This is the housing half of what [Grez](grez.md) left to test. Unit tested only. No games were run, so no benefit is claimed yet.
+30 December 2026, `p0mz0r/grez-housing` from `82deea27`. This is the housing part of what [Grez](grez.md) left to test.
 
 ## Cause
 
@@ -40,6 +40,12 @@ At −846 the gold limit in the test lies between 29,000 and 30,000. The purse t
 * Trader, Conqueror, Settler and Aggressor decide as before. Their stage orders never waited for the income.
 
 On the old code only the cases that should now build fail.
+
+## Grez replay
+
+I applied just the housing change to a private build matching the recording and replayed minutes 105 to 110 offline. Grez stayed at 40 houses. All 296 logged house orders came on the first pass. In a separate diagnostic run I tried the deficit check on that pass too. Of 296 checks, 294 failed the reserve for house upgrades (291 of those also failed affordability) and two failed the budget. Moving the check earlier would not have helped here, so the order priority is unchanged.
+
+The replay ended with 32,546 gold and 718 residents across the empire. The recording had 32,332 and 717. The replay shows why this build waited in that interval. It cannot establish why every later order failed or how the combined economic changes affect growth.
 
 ## Limits
 
