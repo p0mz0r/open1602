@@ -3852,6 +3852,20 @@ bool Engine::tools_first(AiPlayer& p, const City& c, const CityPlan& r, Computer
     if (locked || heading_for_debt(left, income)) {
         return now_ms() - r.stage_ms < kToolGrowthMinutes * 60'000 && grow();
     }
+    // A rich city skips the order with the quarry, and the next one waits for a vineyard's bricks:
+    // one capital had none for 50 minutes beside its rock. Counts only once a task is pushed, so a
+    // spent search or missing materials hold nothing.
+    if (bill.bricks > c.available(m_buildings.materials().bricks) && r.slots[kSlotStonemason].count == 0) {
+        const auto before = p.stack.size();
+        if (!need(p, kSlotQuarry, 1)) {
+            (void)need(p, kSlotStonemason, 1);
+        }
+        if (p.stack.size() != before) {
+            log(p, "city %u/%u: slot %u first for the bricks of its own tools", c.island, c.index,
+                unsigned{p.search.slot});
+            return true;
+        }
+    }
     if (link == nullptr) {
         // The mine comes elsewhere: its gold waits with the materials of the workshops here.
         return within_reach(p, c, r, bill) && grow();
