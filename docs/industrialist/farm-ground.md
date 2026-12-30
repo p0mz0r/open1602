@@ -61,9 +61,40 @@ The phase 0 games keep most of their gain to the end, and the others never had o
 - 128 of 131 public buildings placed there by score, and 98 of 101 last-search houses, went up while the city still had ten or more clear 2 x 2 lots. Whether a road reached those lots, or a larger building fitted, was not checked.
 - Fire station, doctor, school, bath house and tavern account for 106 of the 138 public buildings on farm ground.
 
-To try next: refuse public buildings farm ground until the last search, as houses are, and charge a farm site for the houses and public buildings inside its circle.
+## Waiting for clear ground: tried, not merged
 
-Per game in `measurements/bench/farm-ground.csv`, scripts in `measurements/farm-ground/`.
+Code `8fadc9ea` on `p0mz0r/farm-wait`, control `ab02688a`. Two rules, Industrialist only:
+
+- A public building takes farm ground only on the last search before its slot is given up, and no house is pulled down for a service while it waits.
+- A farm site's score is divided by one plus the house and public tiles in the farm's reach.
+
+80 pairs, 1,200 minutes, all eight phases:
+
+| | Base | New | Difference |
+|---|---:|---:|---:|
+| Farms with 6 or more tiles lost, per 100 farms | 4.0 | 3.7 | −0.4 ± 0.4 |
+| House tiles per 100 farms | 22 | 20 | −2.5 ± 2.6 |
+| Public tiles per 100 farms | 38 | 36 | −3.2 ± 3.8 |
+| Mean farm use, points | | | +0.8 ± 0.9 |
+| Residents | 1,069 | 1,044 | −25 ± 39 |
+| Collapses | 4 | 7 | five new, two gone |
+| Houses a fire station reaches | 97% | 95% | −1.8 ± 0.5 |
+| Houses a bath house reaches | 71% | 64% | −6.7 ± 3.5 |
+
+No proven gain on farm ground, and slightly fewer houses with a fire station. Not worth merging.
+
+The same 20 seeds and phases were traced again. Public buildings placed on farm ground:
+
+| | First rule only (`ef7a5c21`) | With both rules |
+|---|---:|---:|
+| Chapel, doctor, school, fire station, gallows | 66 of 413 (16%) | 36 of 437 (8%) |
+| Church, bath house, theatre, college, tavern | 72 of 147 (49%) | 77 of 164 (47%) |
+
+The wait helps the small buildings. The large ones take most of the ground, and for them it changes nothing: 102 of the 113 placements on farm ground came on the last search, so the roads laid in between had opened no clear place. Farms were built with 298 town tiles in their reach instead of 344.
+
+Untested idea: keep plots for the large buildings before farms and houses take the ground. Today only the growth capital keeps a centre plot, from its first chapel on.
+
+Per game in `measurements/bench/farm-ground.csv` and `farm-wait.csv`, scripts in `measurements/farm-ground/`.
 
 ## Measuring
 
