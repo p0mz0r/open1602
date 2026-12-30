@@ -133,13 +133,15 @@ void Engine::diplomacy(AiPlayer& p) {
                         if (n.mission == 0) {
                             continue;
                         }
+                        // The parameter names a player from the landing to its end (7 to 9), an island for a
+                        // scout (10), a fetch or a defense, and else a city.
                         const City* c = param_city(n.param);
+                        const bool at_city = (n.mission != 2 && n.mission < kMissionLanding) ||
+                                             n.mission == kMissionBreach || n.mission == kMissionTakeover;
                         const bool against =
                             (n.mission == kMissionStage || n.mission == kMissionSurprise) ? n.param >> 24 == b
-                            : n.mission == kMissionTakeover
-                                ? c != nullptr && c->owner == b
-                                : (n.mission >= 7 && (n.param & 0xFF) == b) ||
-                                      (n.mission != 2 && n.mission < 7 && c != nullptr && c->owner == b);
+                            : at_city ? c != nullptr && c->owner == b
+                                      : n.mission >= kMissionLanding && n.mission <= 9 && (n.param & 0xFF) == b;
                         if (Ship* s = m_world.ship(n.id); against && s != nullptr) {
                             mission_end(p, *s, n, "peace signed");
                         }
