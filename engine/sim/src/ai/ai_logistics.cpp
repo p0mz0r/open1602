@@ -2366,15 +2366,6 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
             } else if (!own_home && tools_short == 0 && run_urgency(p, home, w, target) == kNoUrgency) {
                 continue;  // another city gets only what runs out there or holds its rise
             }
-            // The Industrialist's home city fetches no food while its own farms carry its people and its
-            // next rise: keep, below, grows with the way, so the furthest source made a full store look
-            // short, and the only ship left the timber for 42 minutes. Kontors sell down to a quarter of
-            // an hour of use, so a sale does not call for a run either.
-            if (own_home && industrialist(p) && w == m_buildings.food_ware() &&
-                run_urgency(p, home, w, target) == kNoUrgency &&
-                home.stock(w) >= std::uint64_t{kHomeFirstMinutes} * demand(home, w)) {
-                continue;
-            }
             std::uint32_t pickup = 0;
             const auto src = supply_source(p, home, w, &pickup, &s, via, kMinSupplyRun, committed);
             if (!src) {
@@ -2390,6 +2381,16 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
                 const auto need_src = previous ? supply_source(p, home, w, &alone, &s).value_or(*src) : *src;
                 const auto seconds = sail_seconds(p, city_point(home), city_point(m_world.cities()[need_src]), &s);
                 keep = std::max(supply_buffer(target, 2 * seconds), pause_stock(p, home, w));
+                // The Industrialist's home city whose farms carry its people and its next rise fetches no
+                // food from far away: only the way made a store of 37 t look short of 80 t, and its only
+                // ship left the timber for 42 minutes. A ship back within kHomeFirstMinutes is in time
+                // for whatever runs out meanwhile (supply_destination), so shorter runs go on.
+                if (own_home && industrialist(p) && w == m_buildings.food_ware() &&
+                    2 * seconds > kHomeFirstMinutes * 60 && home.stock(w) >= target &&
+                    home.stock(w) >= std::uint64_t{kHomeFirstMinutes} * demand(home, w) &&
+                    run_urgency(p, home, w, target) == kNoUrgency) {
+                    continue;
+                }
                 // Food for kHomeFirstMinutes of what the city eats, up to half its Kontor: 40 t
                 // lasted a colony of 450 people four minutes.
                 if (w == m_buildings.food_ware()) {

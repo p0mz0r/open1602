@@ -28,14 +28,37 @@ Turquoise did the same at second 1,334: 46.5 t in store, 2.97 made, 0.75 eaten, 
 The home city's runs leave food out while all of these hold:
 
 - the computer is an Industrialist,
-- `run_urgency` finds no need: the farms make a quarter more than is eaten, and no rise waits for food,
-- ten minutes of use are in store (`kHomeFirstMinutes`). A Kontor sells down to a quarter of an hour of use, so a sale does not trigger a run.
+- the source is more than ten minutes away there and back (`kHomeFirstMinutes`),
+- the store holds what the city wants without the way added (10 to 40 t by stage) and ten minutes of use,
+- `run_urgency` finds no need: the farms make a quarter more than is eaten, and no rise waits for food.
 
-Everything else goes as before: real shortages at any distance, food for other cities, and other wares. The four other improved characters keep the old rule, although they share the defect. The original's computers ignore distance and are unaffected. No new save fields.
+**Why ten minutes.** The computer already treats a ware that lasts less than ten minutes as urgent, and `supply_buffer` doubles the wanted stock at that round trip. A ship back within ten minutes is in time for whatever becomes urgent while it is away. A longer trip is not.
+
+Everything else goes as before: shorter runs, real shortages at any distance, food for other cities, and other wares. The four other improved characters keep the old rule, although they share the defect. The original's computers ignore distance and are unaffected. No new save fields.
+
+### The first version was too wide
+
+`d4a199b6` had no limit on the way and did not ask for the usual stock. It also cancelled a run in seed 18 that brought 10 t in 6 minutes:
+
+| | Grez, minute 27 | Turquoise, minute 22 | Seed 18, minute 35 |
+|---|---:|---:|---:|
+| In store | 37.2 t | 46.5 t | 32.3 t |
+| Wanted without the way | 20 t | 20 t | 20 t |
+| Wanted with it | 80 t | 80 t | 34.4 t |
+| There and back | 47.6 min | 36.5 min | 7.2 min |
+| Now | no run | no run | **runs** |
+
+The run in seed 18 was ordered because of the distance too: without it 20 t would have been enough, and the farms made twice what was eaten. The stock alone therefore does not tell the cases apart. The length of the absence does. The run is kept because it is short and cheap, not because the city needed it.
 
 ## Tests
 
-`ai: an Industrialist's ship leaves the timber for no distant food while its home city makes its own`. Without the change its four checks for the needless trip fail and all controls pass. With it everything passes.
+`ai: an Industrialist's ship leaves the timber for no distant food while its home city makes its own`.
+
+| Version | Failing checks |
+|---|---|
+| Before the change | the four for the needless trip |
+| First version | the short run, and a store below the usual 10 t |
+| Now | none |
 
 Controls that still fetch food: an empty store near and far, less than ten minutes in store, no farms, farms that make under a quarter more than is eaten, the four other characters, the original's computers.
 
@@ -43,7 +66,7 @@ LLVM-MinGW clang, Release, warnings as errors. All 307 AI tests pass, as do `che
 
 ## Replays of the player's game
 
-`ceddda39` with the change backported, each to minute 100. "Magenta only" and "Turquoise only" apply it to one of them.
+`ceddda39` with the change backported, each to minute 100. "Magenta only" and "Turquoise only" apply it to one of them. The first version and the present one give the same game from both starts: gold, stores and ships of both computers match every minute. The two single-player rows were played with the first version only.
 
 | Start | Change | First needless trip, Magenta / Turquoise | Timber shipped to Grez | Grez, first ore mine | First own tools, Magenta / Turquoise |
 |---|---|---|---:|---:|---|
@@ -64,23 +87,24 @@ First ore mine: the first one Magenta places, which may be in its outpost.
 
 ## Paired games
 
-Seeds 3, 17, 18 and 19, phase 0, level 2, five players, 240 minutes, same Industrialist seat in both arms. The runner accepts only these four.
+Seeds 3, 17, 18 and 19, phase 0, level 2, five players, 240 minutes, same Industrialist seat in all versions. The runner accepts only these four.
 
-| Seed | Affected | First own tools, by | Tools made / bought | Residents 120 | Residents 240 | Food shortages | Collapses |
-|---|---|---:|---:|---:|---:|---:|---:|
-| 3 | no, same save | 90 | 250 / 149 | 177 | 532 | 0 | 0 |
-| 17 | no, same save | 120 | 219 / 196 | 192 | 613 | 0 | 0 |
-| 19 | no, same save | 90 | 353 / 159 | 184 | 760 | 0 | 0 |
-| 18, before | yes | 70 | 400 / 153 | 293 | 755 | 0 | 0 |
-| 18, now | yes | 90 | 273 / 176 | 316 | 715 | 0 | 0 |
+**All four games now end in the same save as before the change.** Nothing in them is affected, so they show no harm and no benefit.
+
+| Seed | First own tools, by | Tools made / bought | Residents 120 | Residents 240 | Food shortages | Collapses |
+|---|---:|---:|---:|---:|---:|---:|
+| 3 | 90 | 250 / 149 | 177 | 532 | 0 | 0 |
+| 17 | 120 | 219 / 196 | 192 | 613 | 0 | 0 |
+| 18 | 70 | 400 / 153 | 293 | 755 | 0 | 0 |
+| 19 | 90 | 353 / 159 | 184 | 760 | 0 | 0 |
+| 18, first version | 90 | 273 / 176 | 316 | 715 | 0 | 0 |
 
 Tools are read in ten-minute windows. A shortage is a window in which people got less food than they asked for. A collapse is a loss of over 40 % of residents in ten minutes.
 
-In seed 18 the old rule fetched 10 t of food in 6 minutes at minute 35. Now the ship brings 30 t of timber instead. First tools come later: the capital bought its shipyard at minute 60 with the gold the mine needed, and placed the mine at minute 72 instead of 55. No link to the missing 10 t of food was found, but one game cannot rule it out.
-
 ## Limits
 
-- The bench worlds are small. The defect needs distant sources and hardly shows there, so these games say little about its benefit.
+- The bench worlds are small and hold no case of the defect in these four games. The evidence for the benefit is one map, the player's.
 - Later long food trips remain, where farms make less than a quarter more than is eaten. In the replay one starts at minute 59 with 2,273 s to sail. That margin is a shared rule with its own reason (a colony that made 220 against 207 ran dry).
 - `supply_ships_wanted` still counts a distant food run for such a home city. Fleet targets are other work.
 - The distance rule for other wares was not examined.
+- Freed from food, Magenta's ship sails 3,014 s for 14 t of timber at minute 29 (start 20). That trip answers a real shortage, but it is as long as the one removed.

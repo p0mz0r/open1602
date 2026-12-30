@@ -9268,13 +9268,15 @@ TEST_CASE("ai: an Industrialist's colony without people gets tools an own city h
 TEST_CASE("ai: an Industrialist's ship leaves the timber for no distant food while its home city makes its own") {
     using namespace sim::ai;
     constexpr auto food = assets::ware::kFood;
+    constexpr std::uint32_t kNear = 50;  // there and back in under ten minutes
     struct Home {
         std::uint8_t who = character::kIndustrialist;
         std::uint32_t stock = 30;  // t of food in store
         std::uint16_t made = 90;   // 1/32 t a minute; 100 people eat 39
         std::uint32_t wood = 12;   // t in store, not yet urgent
         bool classic = false;
-        bool slow = true;  // the partner's Kontor is a quarter of an hour away
+        std::uint32_t speed = 5;  // of the ship: the partner's Kontor is far away
+        unsigned people = 100;
     };
     struct Run {
         std::uint32_t food = 0;  // t loaded
@@ -9282,16 +9284,14 @@ TEST_CASE("ai: an Industrialist's ship leaves the timber for no distant food whi
         bool operator==(const Run&) const = default;
     };
     const auto run = [&](const Home& at) {
-        FreightGame g(100, 0);
+        FreightGame g(at.people, 0);
         g.buildings = make_buildings(
             "  @Nummer: 13\n  Id: 20503\n  Kind: 14\n  Gfx: 102\n  Size: 1, 1\n"
             "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 14\n    Rohstoff: 9\n"
             "    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n  EndObj\n",
             "    Maxlager: 100\n", "Nahrung: 1.3\n");
         g.p.strategy.character = at.who;
-        if (at.slow) {
-            g.figures.get(kShipFigure)->speed = 5;
-        }
+        g.figures.get(kShipFigure)->speed = at.speed;
         auto& home = *g.world.city(g.west, 0);
         auto& partner = *g.world.city(1, 0);
         auto& timber = *g.world.city(g.south, 0);
@@ -9323,7 +9323,7 @@ TEST_CASE("ai: an Industrialist's ship leaves the timber for no distant food whi
         home.capacity = partner.capacity = timber.capacity = 100 * kTon;
         State state;
         Engine engine(s, state);
-        REQUIRE(SupplyTest::demand(engine, home, food) == 39);
+        REQUIRE((at.people != 100 || SupplyTest::demand(engine, home, food) == 39));
         auto& ship = g.world.ships().front();
         Run loads;
         if (engine.home_supply_route(g.p, ship, home)) {
@@ -9344,13 +9344,17 @@ TEST_CASE("ai: an Industrialist's ship leaves the timber for no distant food whi
     CHECK(timber.food == 0);
     CHECK(timber.wood != 0);
     CHECK((run({.wood = 90}) == Run{}));  // nothing to fetch: the ship stays free
+    // A run that is back within ten minutes goes on, for the stock its way asks for.
+    CHECK(run({.stock = 14, .wood = 90, .speed = kNear}).food != 0);
+    CHECK(run({.stock = 30, .wood = 90, .speed = kNear}).food == 0);
     // Whatever really runs out is still fetched, near or far.
     CHECK(run({.stock = 0, .wood = 90}).food != 0);
-    CHECK(run({.stock = 0, .wood = 90, .slow = false}).food != 0);
+    CHECK(run({.stock = 0, .wood = 90, .speed = kNear}).food != 0);
     CHECK(run({.stock = 12, .wood = 90}).food != 0);  // less than ten minutes of use
     CHECK(run({.stock = 14, .wood = 90}).food == 0);
-    CHECK(run({.made = 0, .wood = 90}).food != 0);   // it lives on its store
-    CHECK(run({.made = 48, .wood = 90}).food != 0);  // the farms' best is hardly its use
+    CHECK(run({.stock = 8, .wood = 90, .people = 50}).food != 0);  // enough for them, but below the usual 10 t
+    CHECK(run({.made = 0, .wood = 90}).food != 0);                 // it lives on its store
+    CHECK(run({.made = 48, .wood = 90}).food != 0);                // the farms' best is hardly its use
     CHECK(run({.made = 49, .wood = 90}).food == 0);
     // The other improved characters and the original's computers go on as before.
     for (const auto who : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
