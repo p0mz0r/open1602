@@ -2366,6 +2366,15 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
             } else if (!own_home && tools_short == 0 && run_urgency(p, home, w, target) == kNoUrgency) {
                 continue;  // another city gets only what runs out there or holds its rise
             }
+            // The Industrialist's home city fetches no food while its own farms carry its people and its
+            // next rise: keep, below, grows with the way, so the furthest source made a full store look
+            // short, and the only ship left the timber for 42 minutes. Kontors sell down to a quarter of
+            // an hour of use, so a sale does not call for a run either.
+            if (own_home && industrialist(p) && w == m_buildings.food_ware() &&
+                run_urgency(p, home, w, target) == kNoUrgency &&
+                home.stock(w) >= std::uint64_t{kHomeFirstMinutes} * demand(home, w)) {
+                continue;
+            }
             std::uint32_t pickup = 0;
             const auto src = supply_source(p, home, w, &pickup, &s, via, kMinSupplyRun, committed);
             if (!src) {

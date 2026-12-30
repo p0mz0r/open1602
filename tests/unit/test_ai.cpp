@@ -9265,6 +9265,100 @@ TEST_CASE("ai: an Industrialist's colony without people gets tools an own city h
     CHECK(!to_colony());                                                   // under way: no second one
 }
 
+TEST_CASE("ai: an Industrialist's ship leaves the timber for no distant food while its home city makes its own") {
+    using namespace sim::ai;
+    constexpr auto food = assets::ware::kFood;
+    struct Home {
+        std::uint8_t who = character::kIndustrialist;
+        std::uint32_t stock = 30;  // t of food in store
+        std::uint16_t made = 90;   // 1/32 t a minute; 100 people eat 39
+        std::uint32_t wood = 12;   // t in store, not yet urgent
+        bool classic = false;
+        bool slow = true;  // the partner's Kontor is a quarter of an hour away
+    };
+    struct Run {
+        std::uint32_t food = 0;  // t loaded
+        std::uint32_t wood = 0;
+        bool operator==(const Run&) const = default;
+    };
+    const auto run = [&](const Home& at) {
+        FreightGame g(100, 0);
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20503\n  Kind: 14\n  Gfx: 102\n  Size: 1, 1\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 14\n    Rohstoff: 9\n"
+            "    Rohmenge: 1\n    Prodmenge: 1\n    Interval: 20\n  EndObj\n",
+            "    Maxlager: 100\n", "Nahrung: 1.3\n");
+        g.p.strategy.character = at.who;
+        if (at.slow) {
+            g.figures.get(kShipFigure)->speed = 5;
+        }
+        auto& home = *g.world.city(g.west, 0);
+        auto& partner = *g.world.city(1, 0);
+        auto& timber = *g.world.city(g.south, 0);
+        const auto wood = g.buildings.materials().wood;
+        partner.owner = kHuman;
+        g.world.island(1).discover(kComputer);
+        g.world.diplomacy().relation(kComputer, kHuman).trade = sim::Treaty::Signed;
+        partner.goods[food] = 90 * kTon;
+        partner.trade.resize(food + 1);
+        partner.trade[food].sell = true;
+        partner.trade[food].sell_price = 13;
+        partner.trade[food].keep = 17 * kTon;
+        home.ensure_ware(wood);
+        timber.ensure_ware(wood);
+        home.goods[food] = at.stock * kTon;
+        home.goods[wood] = at.wood * kTon;
+        timber.goods[wood] = 90 * kTon;
+        REQUIRE(g.world.island(g.west).map.place(*g.buildings.by_id(20503), 12, 12, 0, 0, kComputer, 0).ok());
+        sim::Production farm;
+        farm.island = g.west;
+        farm.x = 12;
+        farm.y = 12;
+        farm.elapsed = 60;
+        farm.produced = at.made;
+        g.world.set_production(farm);
+        auto rules = sim::Rules::open1602();
+        rules.bugs.classic_ai = at.classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        home.capacity = partner.capacity = timber.capacity = 100 * kTon;
+        State state;
+        Engine engine(s, state);
+        REQUIRE(SupplyTest::demand(engine, home, food) == 39);
+        auto& ship = g.world.ships().front();
+        Run loads;
+        if (engine.home_supply_route(g.p, ship, home)) {
+            for (const auto& stop : ship.route.stops) {
+                for (const auto& e : stop.entries) {
+                    if (!e.unload && e.ware == food) {
+                        loads.food += e.amount / kTon;
+                    } else if (!e.unload && e.ware == wood) {
+                        loads.wood += e.amount / kTon;
+                    }
+                }
+            }
+        }
+        return loads;
+    };
+    // The food would be the first ware and the timber only the second one on the way.
+    const Run timber = run({});
+    CHECK(timber.food == 0);
+    CHECK(timber.wood != 0);
+    CHECK((run({.wood = 90}) == Run{}));  // nothing to fetch: the ship stays free
+    // Whatever really runs out is still fetched, near or far.
+    CHECK(run({.stock = 0, .wood = 90}).food != 0);
+    CHECK(run({.stock = 0, .wood = 90, .slow = false}).food != 0);
+    CHECK(run({.stock = 12, .wood = 90}).food != 0);  // less than ten minutes of use
+    CHECK(run({.stock = 14, .wood = 90}).food == 0);
+    CHECK(run({.made = 0, .wood = 90}).food != 0);   // it lives on its store
+    CHECK(run({.made = 48, .wood = 90}).food != 0);  // the farms' best is hardly its use
+    CHECK(run({.made = 49, .wood = 90}).food == 0);
+    // The other improved characters and the original's computers go on as before.
+    for (const auto who : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        CHECK(run({.who = who, .wood = 90}).food != 0);
+    }
+    CHECK(run({.stock = 9, .wood = 90, .classic = true}).food != 0);
+}
+
 TEST_CASE("ai: an Industrialist keeps a colony's tools from sale while a ship can bring them") {
     using namespace sim::ai;
     // What the home city keeps of 60 t, in 1/32 t.
