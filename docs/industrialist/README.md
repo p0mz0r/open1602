@@ -31,7 +31,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [No second town](no-second-town.md) | New base with the game's own values: 13 of 64 Industrialists collapse. Forbidding its second town makes it worse (22 of 64, residents 948 to 609): not merged |
 | [Emergency freight](freight-relief.md) | Small urgent runs, armed freighters and the diagnosis of waiting cargo: built and unit tested, no games run |
 | [Military behaviour](military-behaviour.md) | Defence, fleet, landings, sieges and the army after a war: what was added, exceptions, tests and gaps. Unit tested, three paired games |
-| [Farm ground](farm-ground.md) | Houses and public buildings keep off the ground farms work from the first town plan on. Less farm ground lost in the first ten hours, no lasting effect at 20 hours, neutral over 80 paired games |
+| [Farm ground](farm-ground.md) | Houses and public buildings keep off the ground farms work from the first town plan on. No proven effect on farm ground and neutral on growth over 80 paired games; public buildings still take most of it |
 | [Town plan](town-plan.md) | Reserved service plots, open house blocks, fuller farms and safe redevelopment. The first plot waits for the first chapel, the rest for 48 houses. Lower than the base in six long games, not benched at scale |
 | [Next rise](next-rise.md) | Ascents pause before food or goods run out, home production and purchases for the next rise, and recovery after a lost capital. Unit tested, four paired games |
 | [Early tools](early-tools.md) | Ore mine, smelter and toolsmith before other spending, and bounded holds for a mine. Unit tested, two paired games |

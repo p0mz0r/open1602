@@ -31,7 +31,37 @@ Control `ad3b1b03`, candidate `0796ca3c`, five computers, one Industrialist. The
 | Same games: residents (difference +22, standard error 57) | 1,029 | 1,051 |
 | Same games: collapses | 9 | 5 |
 
-The gain is early and gone by minute 1,200. Why it fades was not traced. Residents are neutral. 9 against 5 collapses (eight gone, four new) is within chance. Residents lag slightly at minutes 240 and 360 (−43 ± 20 and −66 ± 33) and catch up by minute 600.
+Residents are neutral. 9 against 5 collapses (eight gone, four new) is within chance. Residents lag slightly at minutes 240 and 360 (−43 ± 20 and −66 ± 33) and catch up by minute 600.
+
+## No fade: the first 12 games were not typical
+
+An earlier version of this page said that the gain came early and faded by minute 1,200. It does not fade. The 12 games all started at AI phase 0. The other 70 pairs were then played to minute 600 as well. Differences per 100 farms, new less base, with the standard error:
+
+| | Phase 0 (10 pairs) | Other phases (70 pairs) | All 80 |
+|---|---:|---:|---:|
+| Farms with 6 or more tiles lost, minute 600 | −3.3 ± 2.1 | −0.3 ± 0.6 | −0.7 ± 0.6 |
+| The same, minute 1,200 | −2.3 ± 1.4 | −0.3 ± 0.5 | −0.5 ± 0.5 |
+| House tiles, minute 600 | −18 ± 9 | 0 ± 4 | −3 ± 4 |
+| Public tiles, minute 600 | −20 ± 11 | −6 ± 5 | −8 ± 5 |
+
+The phase 0 games keep most of their gain to the end, and the others never had one. Over all 80 pairs the rule has no proven effect on farm ground. Mean farm use is 2.6 ± 1.2 points higher at minute 600 and 0.6 ± 1.3 at minute 1,200.
+
+## What still takes the ground
+
+20 games of the merged code (`ef7a5c21`), 1,200 minutes, phases 0 and 600, with every placement logged (`trace.patch`, `an.py`). Of the 495 farm tiles under houses or public buildings at the end:
+
+| Share | Cause |
+|---:|---|
+| 55% | A public building chosen by its score, not on a reserved plot |
+| 30% | The farm was built beside houses (27%) or public buildings (3%) that already stood |
+| 11% | A house on the last search |
+| 5% | Farms or buildings the trace did not see, or ground that was clear at the time |
+
+- Of 583 houses and public buildings placed after minute 300, 90 went on farm ground. After minute 600 it was 18 of 230.
+- 128 of 131 public buildings placed there by score, and 98 of 101 last-search houses, went up while the city still had ten or more clear 2 x 2 lots. Whether a road reached those lots, or a larger building fitted, was not checked.
+- Fire station, doctor, school, bath house and tavern account for 106 of the 138 public buildings on farm ground.
+
+To try next: refuse public buildings farm ground until the last search, as houses are, and charge a farm site for the houses and public buildings inside its circle.
 
 Per game in `measurements/bench/farm-ground.csv`, scripts in `measurements/farm-ground/`.
 

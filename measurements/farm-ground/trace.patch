@@ -1,0 +1,85 @@
+diff --git a/engine/sim/src/ai/ai_build.cpp b/engine/sim/src/ai/ai_build.cpp
+index 612c7211..3ea4fd59 100644
+--- a/engine/sim/src/ai/ai_build.cpp
++++ b/engine/sim/src/ai/ai_build.cpp
+@@ -4,6 +4,8 @@
+ // search step by step and builds the best site through the normal build order; roads, fields,
+ // the survey of a city (task 8) and the maintenance sweep.
+ #include <algorithm>
++#include <cstdio>
++#include <cstdlib>
+ #include <array>
+ #include <optional>
+ #include <utility>
+@@ -118,8 +120,70 @@ std::size_t Engine::build(AiPlayer& p, std::vector<BuildItem> items, bool orient
+     order.island = p.island;
+     order.items = std::move(items);
+     order.orient_to_road = orient;
++    // TRACE (not for merge)
++    static const bool trace = std::getenv("FARMTRACE") != nullptr;
++    const std::vector<BuildItem> traced = trace && industrialist(p) ? order.items : std::vector<BuildItem>{};
++    const std::vector<Catchment> circles = traced.empty() ? std::vector<Catchment>{} : work_circles(p);
+     const CommandResult r = execute(order);
+-    return r.build ? r.build->placed : 0;
++    const std::size_t placed = r.build ? r.build->placed : 0;
++    for (const BuildItem& it : traced) {
++        const assets::BuildingType* b = by_id(it.building);
++        if (placed == 0 || b == nullptr) {
++            continue;
++        }
++        const bool house = b->prod_kind == prod::kHouse;
++        const bool pub = b->prod_kind >= prod::kPublicFirst && b->prod_kind <= prod::kPublicLast;
++        const bool farm = b->raw_ware != 0 && (b->prod_kind == prod::kFarm || b->prod_kind == prod::kPasture) && b->id != 22001 && b->id != 20513;
++        if (!house && !pub && !farm) {
++            continue;
++        }
++        int houses = 0;
++        for (const House& h : m_world.houses()) {
++            houses += h.island == p.island && h.city == p.city ? 1 : 0;
++        }
++        const int w = static_cast<int>(it.rotation & 1U ? b->size_y : b->size_x);
++        const int h = static_cast<int>(it.rotation & 1U ? b->size_x : b->size_y);
++        int over = 0;
++        int town = 0;
++        if (farm) {
++            const Catchment a = catchment_of(*b, it.rotation, {it.x, it.y});
++            for (int y = a.min().y; y < a.min().y + static_cast<int>(a.height()); ++y) {
++                for (int x = a.min().x; x < a.min().x + static_cast<int>(a.width()); ++x) {
++                    const Tile t = tile(p.island, x, y);
++                    town += in_circle(a, x, y) && t.valid() && (t.prod == prod::kHouse || (t.prod >= prod::kPublicFirst && t.prod <= prod::kPublicLast));
++                }
++            }
++        } else {
++            for (int y = it.y; y < it.y + h; ++y) {
++                for (int x = it.x; x < it.x + w; ++x) {
++                    over += std::ranges::any_of(circles, [&](const Catchment& a) { return in_circle(a, x, y); });
++                }
++            }
++        }
++        // Clear lots: 2 x 2 of open city ground off every circle; near: within 16 tiles of the zone's market.
++        int clear = 0;
++        const IslandMap& map = m_world.islands()[p.island].map;
++        if (over != 0) {
++            const auto free = [&](int x, int y) {
++                const Tile t = tile(p.island, x, y);
++                return t.valid() && t.city == p.city && (t.kind == kind::kGround || t.kind == kind::kForest) &&
++                       std::ranges::none_of(circles, [&](const Catchment& a) { return in_circle(a, x, y); });
++            };
++            for (int y = 0; y + 1 < static_cast<int>(map.height()); y += 2) {
++                for (int x = 0; x + 1 < static_cast<int>(map.width()); x += 2) {
++                    clear += free(x, y) && free(x + 1, y) && free(x, y + 1) && free(x + 1, y + 1);
++                }
++            }
++        }
++        const CityPlan* plan = current_plan(p);
++        const SlotState* slot = plan != nullptr && p.search.slot < plan->slots.size() ? &plan->slots[p.search.slot] : nullptr;
++        std::fprintf(stderr, "FT %llu %s id %u island %u city %u at %d,%d houses %d over %d town %d clear %d slot %u level %u tries %u best %d zone %d reserved %d\n",
++                     static_cast<unsigned long long>(now_ms() / 60000), house ? "house" : pub ? "public" : "farm", b->id,
++                     unsigned{p.island}, unsigned{p.city}, it.x, it.y, houses, over, town, clear, unsigned{p.search.slot},
++                     slot ? unsigned{slot->fail_level} : 99U, slot ? unsigned{slot->attempts} : 99U, p.search.best,
++                     houses >= 12, std::ranges::any_of(city_scans(p.island, p.city).areas, [&](const ServiceArea& a) { return a.overlaps(it.x, it.y, it.x + w - 1, it.y + h - 1); }));
++    }
++    return placed;
+ }
+ 
+ std::size_t Engine::demolish_tile(AiPlayer& p, std::int32_t x, std::int32_t y) {
