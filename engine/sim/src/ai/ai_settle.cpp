@@ -124,13 +124,15 @@ bool Engine::shares_island(const AiPlayer& p, std::uint16_t island) const {
 }
 
 bool Engine::crowds_neighbour(const AiPlayer& p, std::uint16_t island, std::int32_t x, std::int32_t y) const {
-    // ai-view: gesehen: only the cities it knows of (city_known)
-    return std::ranges::any_of(m_world.cities(), [&](const City& c) {
-        return c.island == island && c.owner != p.player && is_settler(c.owner) && city_known(p, c) && c.warehouse_x &&
-               c.warehouse_y &&
-               std::max(std::abs(static_cast<std::int32_t>(*c.warehouse_x) - x),
-                        std::abs(static_cast<std::int32_t>(*c.warehouse_y) - y)) < WorldIsland::kGiantSpacing;
-    });
+    for (const City& c : m_world.cities()) {  // ai-view: gesehen: only the cities it knows of (city_known)
+        if (c.island == island && c.owner != p.player && is_settler(c.owner) && city_known(p, c) && c.warehouse_x &&
+            c.warehouse_y &&
+            std::max(std::abs(static_cast<std::int32_t>(*c.warehouse_x) - x),
+                     std::abs(static_cast<std::int32_t>(*c.warehouse_y) - y)) < WorldIsland::kGiantSpacing) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool Engine::gold_islet(const AiPlayer& p, std::uint16_t island) const {
