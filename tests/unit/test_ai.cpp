@@ -6625,7 +6625,6 @@ TEST_CASE("ai: the Industrialist's idle ship takes its surplus to a Kontor that 
         }
         g.world.player(kHuman)->money = 10000;
         for (sim::City* c : {&home, &partner}) {
-            c->capacity = 100 * kTon;
             c->ensure_ware(tools);
             c->trade.resize(std::max(c->trade.size(), std::size_t{tools} + 1));
         }
@@ -6636,11 +6635,15 @@ TEST_CASE("ai: the Industrialist's idle ship takes its surplus to a Kontor that 
         partner.trade[tools].buy = true;
         partner.trade[tools].buy_price = sale.pays;
         partner.trade[tools].limit = 20 * kTon;
+        for (auto& hold : g.world.ships().front().cargo) {
+            hold = {};  // the goods it came to found with
+        }
         const auto gold = g.world.player(kComputer)->money;
         sim::Simulation s(g.world, g.buildings, g.figures, rules);
         sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
         State state;
         Engine engine(s, state);
+        home.capacity = partner.capacity = 100 * kTon;  // the simulation sets them by the Kontors
         if (!engine.selling_trip(g.p, home)) {
             return std::pair{0U, 0};
         }
@@ -6649,10 +6652,10 @@ TEST_CASE("ai: the Industrialist's idle ship takes its surplus to a Kontor that 
         CHECK(home.stock(tools) == (sale.stock - partner.stock(tools) / kTon) * kTon);
         return std::pair{partner.stock(tools) / kTon, g.world.player(kComputer)->money - gold};
     };
-    CHECK(sold({}) == std::pair{20U, 1000});            // up to what the Kontor asks for
-    CHECK(sold({.stock = 27}) == std::pair{12U, 600});  // what the home city keeps stays
-    CHECK(sold({.stock = 20}).first == 0);              // too little for a run
-    CHECK(sold({.pays = 39}).first == 0);               // the free trader at home pays more
+    CHECK((sold({}) == std::pair{20U, 1000}));            // up to what the Kontor asks for
+    CHECK((sold({.stock = 27}) == std::pair{12U, 600}));  // what the home city keeps stays
+    CHECK(sold({.stock = 20}).first == 0);                // too little for a run
+    CHECK(sold({.pays = 39}).first == 0);                 // the free trader at home pays more
     CHECK(sold({.treaty = false}).first == 0);
     CHECK(sold({.known = false}).first == 0);
 }
