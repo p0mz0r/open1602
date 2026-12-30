@@ -10,6 +10,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Behaviour checks](behaviour.md) | Decisions to test against the player's games, controls and implementation evidence |
 | [Grez and Zurich](grez.md) | Why housing stalled at 40 houses while the Industrialist kept expanding tobacco production |
 | [Houses during a deficit](deficit-housing.md) | A bounded district of houses for a rich, supplied capital whose taxes fall short. Unit tested, no games run |
+| [Crop capacity](crop-capacity.md) | Plantations and their workshops follow the need and proven sales, and spare ones go in lasting losses. Synthetic tests only, no game played yet |
 | [Founding and timber](timber-outpost.md) | First island selection, timber deliveries and conversion to crop production |
 | [Diplomacy](diplomatic-behaviour.md) | When it goes to war, makes peace, trades and shares its island, with the tests |
 | [Your own games](human-games.md) | How to play the bench maps in the Industrialist's seat and keep the saves |

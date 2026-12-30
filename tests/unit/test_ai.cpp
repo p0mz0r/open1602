@@ -1255,6 +1255,11 @@ struct SupplyTest {
     static std::int32_t net_income(const Engine& engine, const AiPlayer& p) { return engine.net_income(p); }
     static void production_switches(Engine& engine, AiPlayer& p, City& c) { engine.production_switches(p, c); }
     static void refresh_city(Engine& engine, AiPlayer& p) { engine.refresh_city(p); }
+    static void shed_producers(Engine& engine, AiPlayer& p, City& c) { engine.shed_producers(p, c); }
+    static bool processing(Engine& engine, AiPlayer& p) { return engine.processing(p); }
+    static bool colony_luxury(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
+        return engine.colony_luxury(p, c, r, 128);
+    }
     static void run_stage(Engine& engine, AiPlayer& p, City& c, CityPlan& r) { engine.run_stage(p, c, r); }
     /// The visit's second pass over an order that asks for `houses` houses.
     static bool grow_houses(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r, std::uint16_t houses) {
@@ -1566,7 +1571,7 @@ TEST_CASE("ai: an Industrialist's ore outpost is weighed with its own bill, not 
         "  @Nummer: 14\n  Id: 21507\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: " +
             std::to_string(assets::ware::kSpices) + "\n    Rohstoff: " + std::to_string(assets::ware::kSpiceField) +
-            "\n    Kosten: 1, 1\n    Radius: 5\n  EndObj\n",
+            "\n    Kosten: 1, 1\n    Radius: 5\n    Interval: 30\n    Prodmenge: 1\n    Rohmenge: 1\n  EndObj\n",
         "    Maxlager: 30\n", "Nahrung: 1.3\n");
     REQUIRE(g.buildings.by_id(21507)->kind == kPlantation);
     const std::uint16_t capital = 1;
@@ -1585,6 +1590,7 @@ TEST_CASE("ai: an Industrialist's ore outpost is weighed with its own bill, not 
     assets::ResidentClass payers;
     payers.max_per_house = 4;
     payers.tax = 1600;
+    payers.needs.push_back({assets::ware::kSpices, 100});  // somebody the plantation is for
     g.buildings.set_resident_classes({payers, payers});
     sim::Simulation s(g.world, g.buildings, g.figures);
     home.capacity = 80 * kTon;  // the simulation recounts it from production records
@@ -13602,4 +13608,290 @@ TEST_CASE("ai: the soldiers a storm needs are found in whole numbers and never o
     CHECK(Engine::storm_party(640, 100, 1, kHuge, kHuge) == SIZE_MAX);
     CHECK(Engine::storm_party(kHuge * kHuge / 2 + 640, 1, 1, 1, 1) != 0);
     CHECK(Engine::storm_party(0, 1, 1, 1, 1) == SIZE_MAX);
+}
+
+namespace {
+
+/// A capital whose settlers smoke and a colony with `farms` tobacco plantations and `shops` workshops
+/// (docs/industrialist/crop-capacity.md). A plantation makes 60 of the harvest a minute, a workshop 60
+/// of the good from 120 of it.
+struct TobaccoColony {
+    static constexpr std::uint16_t kCapital = 1;
+    static constexpr std::uint32_t kFarm = 20990;
+    static constexpr std::uint32_t kShop = 20991;
+    static constexpr std::uint8_t kGood = assets::ware::kTobaccoGoods;
+    static constexpr std::uint8_t kLeaf = assets::ware::kTobacco;
+    static constexpr std::uint16_t kY = 2;
+    Game g;
+    std::uint16_t island = 0;
+    sim::ai::AiPlayer p;
+
+    TobaccoColony(std::uint32_t people, std::uint16_t farms, std::uint16_t shops) {
+        g.buildings = make_buildings(
+            "  @Nummer: 13\n  Id: 20990\n  Kind: 14\n  Gfx: 40\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 20991\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 1\n  EndObj\n",
+            "    Maxlager: 30\n", "Nahrung: 1.3\n");
+        const auto define = [&](std::uint32_t id, std::int32_t kind, std::uint8_t ware, std::uint8_t raw,
+                                std::uint32_t uses, std::uint32_t cost, std::uint32_t idle) {
+            auto& b = *g.buildings.by_id(id);
+            b.prod_kind = kind;
+            b.ware = ware;
+            b.raw_ware = raw;
+            b.raw_amount = uses;
+            b.produce_amount = 32;
+            b.interval = 32;
+            b.max_stock = 128;
+            b.running_cost = cost;
+            b.idle_cost = idle;
+            b.build_cost.money = 300;
+        };
+        define(kFarm, assets::prod::kFarm, kLeaf, assets::ware::kTobaccoField, 32, 35, 15);
+        define(kShop, assets::prod::kWorkshop, kGood, kLeaf, 64, 60, 10);
+        assets::ResidentClass smokers;
+        smokers.max_per_house = 6;
+        smokers.needs.push_back({kGood, 6});
+        g.buildings.set_resident_classes({smokers});
+        island = g.add_coast_island(40, 72, 50, 17);
+        g.food_port(kCapital, 45, people);
+        g.food_port(island, 45, 0);
+        for (const auto at : {kCapital, island}) {
+            g.world.island(at).explore(kComputer);
+            g.world.island(at).discover(kComputer);
+            g.world.city(at, 0)->ensure_ware(kGood);
+            g.world.city(at, 0)->ensure_ware(kLeaf);
+            auto& plan = p.plans.emplace_back();
+            plan.island = at;
+            plan.land = 3000;
+            plan.stage = at == kCapital ? sim::ai::stage::kMerchants : sim::ai::stage::kColony;
+        }
+        for (std::uint16_t k = 0; k < farms; ++k) {
+            place(kFarm, static_cast<std::uint16_t>(2 * k), kY, true);
+        }
+        for (std::uint16_t k = 0; k < shops; ++k) {
+            place(kShop, static_cast<std::uint16_t>(2 * k), kY + 3, true);
+        }
+        plan().slots[sim::ai::kSlotTobacco].count = farms;
+        plan().slots[sim::ai::kSlotTobaccoGoods].count = shops;
+        p.player = kComputer;
+        p.island = island;
+        p.home_island = kCapital;
+        p.has_city = p.home_valid = true;
+        p.budget = 10;
+        p.cities = 2;
+        p.max_stage = sim::ai::stage::kMerchants;
+        p.strategy.character = sim::ai::character::kIndustrialist;
+        money(100'000);
+    }
+    sim::ai::CityPlan& plan() { return p.plans.back(); }
+    sim::City& home() { return *g.world.city(kCapital, 0); }
+    sim::City& colony() { return *g.world.city(island, 0); }
+    void money(std::int32_t gold) { g.world.player(kComputer)->money = gold; }
+    void place(std::uint32_t id, std::uint16_t x, std::uint16_t y, bool on) {
+        REQUIRE(g.world.island(island).map.place(*g.buildings.by_id(id), x, y, 0, 0, kComputer, 0).ok());
+        sim::Production pr;
+        pr.island = island;
+        pr.x = x;
+        pr.y = y;
+        pr.enabled = on;
+        g.world.set_production(pr);
+    }
+    /// Each producer on or off, with `made` in the last minute.
+    void work(bool on, std::uint32_t made = 0) {
+        for (sim::Production pr : std::vector<sim::Production>(g.world.productions())) {
+            pr.enabled = on;
+            pr.elapsed = 60;
+            pr.produced = static_cast<std::uint16_t>(made);
+            g.world.set_production(pr);
+        }
+    }
+    void store() {  // the simulation recounts it from production records
+        home().capacity = colony().capacity = 145 * assets::kStockUnitsPerTon;
+    }
+    [[nodiscard]] std::uint32_t standing(std::uint32_t id) const {
+        std::uint32_t n = 0;
+        const auto& map = g.world.islands()[island].map;
+        for (const sim::Production& pr : g.world.productions()) {
+            const auto* b =
+                pr.used && pr.island == island ? g.buildings.by_sprite(map.top(pr.x, pr.y).sprite) : nullptr;
+            n += b != nullptr && b->id == id ? 1U : 0U;
+        }
+        return n;
+    }
+    /// `n` game minutes of the capital's books, a loss of `loss` gold in each.
+    void minutes(std::uint32_t n, std::int32_t loss = 0, std::uint32_t sold = 0, std::uint32_t price = 0) {
+        for (std::uint32_t k = 0; k < n; ++k) {
+            home().ledger.add(kGood, sim::GoodsFlow::Sold, sold);
+            home().ledger.add(kGood, sim::GoodsFlow::SoldValue, price);
+            home().ledger.close_minute(home().goods);
+            sim::CitySample s;
+            s.set(sim::CityFigure::RunningCosts, loss);
+            home().history.close_minute(s);
+        }
+    }
+    /// What the colony asks for of `slot` (its fields or its workshop).
+    bool asks(sim::ai::Engine& engine, bool shop) {
+        p.stack.clear();
+        plan().slots[sim::ai::kSlotTobacco].attempts = plan().slots[sim::ai::kSlotTobaccoGoods].attempts = 0;
+        if (shop) {
+            (void)sim::ai::SupplyTest::processing(engine, p);
+        } else {
+            (void)sim::ai::SupplyTest::colony_luxury(engine, p, colony(), plan());
+        }
+        return !p.stack.empty();
+    }
+    /// The colony's look at its producers, `n` times a game minute apart.
+    void shed(sim::ai::Engine& engine, std::uint32_t n) {
+        for (std::uint32_t k = 0; k < n; ++k) {
+            g.world.set_time_ms(g.world.time_ms() + 60'000);
+            sim::ai::SupplyTest::shed_producers(engine, p, colony());
+            p.refresh_ms = g.world.time_ms();
+        }
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai crop capacity: the Industrialist's colony plants for what its cities use, not for its land") {
+    using namespace sim::ai;
+    TobaccoColony t(600, 4, 2);
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    t.store();
+    const std::uint32_t used = SupplyTest::demand(engine, t.home(), t.kGood);
+    REQUIRE(used > 60);
+    REQUIRE(used <= 120);  // two of the four plantations' harvest make one workshop's 60
+    t.work(true, 60);
+    // Every plantation at full speed covers the people's use.
+    CHECK(!t.asks(engine, false));
+    t.p.strategy.character = character::kSettler;
+    CHECK(t.asks(engine, false));  // another character goes by the land
+    t.p.strategy.character = character::kIndustrialist;
+    // Switched off they still count; at a third of the speed they do not cover it.
+    t.work(false);
+    CHECK(!t.asks(engine, false));
+    t.work(true, 20);
+    CHECK(t.asks(engine, false));
+    // An hour's use in the colony's store, which no ship has fetched, comes first.
+    t.colony().goods[t.kGood] = 60 * used;
+    CHECK(!t.asks(engine, false));
+    t.colony().goods[t.kGood] = 60 * used - 1;
+    CHECK(t.asks(engine, false));
+    // Nobody wants the good.
+    t.home().inhabitants = {0};
+    t.colony().goods[t.kGood] = 0;
+    CHECK(!t.asks(engine, false));
+}
+
+TEST_CASE("ai crop capacity: repeated sales order the Industrialist's plantations, one bulk sale does not") {
+    using namespace sim::ai;
+    const auto asks = [](std::uint32_t minutes, std::uint32_t sold, std::uint32_t price) {
+        TobaccoColony t(0, 2, 1);
+        sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        t.store();
+        t.work(true, 60);
+        t.minutes(60);
+        t.minutes(minutes, 0, sold, price);
+        t.minutes(60 - minutes);
+        return t.asks(engine, false);
+    };
+    CHECK(asks(60, 200, 600));
+    CHECK(!asks(1, 12'000, 36'000));  // as much, to one ship
+    CHECK(!asks(60, 200, 20));        // below what it costs to make
+    CHECK(!asks(60, 20, 60));         // what stands makes that much
+}
+
+TEST_CASE("ai crop capacity: the Industrialist adds a workshop only for what its cities need") {
+    using namespace sim::ai;
+    TobaccoColony t(300, 8, 1);
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    t.store();
+    t.work(true, 60);
+    REQUIRE(SupplyTest::demand(engine, t.home(), t.kGood) <= 60);
+    CHECK(!t.asks(engine, true));
+    t.p.strategy.character = character::kSettler;
+    CHECK(t.asks(engine, true));
+    t.p.strategy.character = character::kIndustrialist;
+    t.home().inhabitants = {600};
+    CHECK(t.asks(engine, true));
+    // The first one always, while somebody wants the good.
+    t.home().inhabitants = {10};
+    t.plan().slots[kSlotTobaccoGoods].count = 0;
+    CHECK(t.asks(engine, true));
+    t.home().inhabitants = {0};
+    CHECK(!t.asks(engine, true));
+}
+
+TEST_CASE("ai crop capacity: an Industrialist in lasting losses sheds its idle plantations down to the need") {
+    using namespace sim::ai;
+    // Zurich in docs/industrialist/grez.md: a full store, 16 plantations and 8 workshops, all off.
+    TobaccoColony t(600, 16, 8);
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    t.store();
+    t.colony().goods[t.kGood] = 145 * kTon;
+    t.work(false);
+    t.money(-3000);
+    REQUIRE(SupplyTest::net_income(engine, t.p) < 0);
+    // Not before the books show half an hour of losses, nor for another character.
+    t.minutes(29, 300);
+    t.shed(engine, 1);
+    CHECK(t.standing(t.kFarm) == 16);
+    t.minutes(1, 300);
+    t.p.strategy.character = character::kSettler;
+    t.shed(engine, 1);
+    CHECK(t.standing(t.kFarm) == 16);
+    t.p.strategy.character = character::kIndustrialist;
+    // One a minute, however often it looks.
+    t.shed(engine, 1);
+    SupplyTest::shed_producers(engine, t.p, t.colony());
+    SupplyTest::shed_producers(engine, t.p, t.colony());
+    CHECK(t.standing(t.kFarm) + t.standing(t.kShop) == 23);
+    t.shed(engine, 40);
+    const std::uint32_t farms = t.standing(t.kFarm);
+    const std::uint32_t shops = t.standing(t.kShop);
+    const std::uint32_t used = SupplyTest::demand(engine, t.home(), t.kGood);
+    CHECK(farms * 30 * 4 >= used * 5);
+    CHECK(shops * 60 * 4 >= used * 5);
+    CHECK((farms - 1) * 30 * 4 < used * 5);
+    CHECK((shops - 1) * 60 * 4 < used * 5);
+    CHECK(t.plan().slots[kSlotTobacco].count == farms);
+    CHECK(t.plan().slots[kSlotTobaccoGoods].count == shops);
+    // It stays so: nothing more goes, and with gold and an empty store nothing is built again.
+    t.shed(engine, 5);
+    CHECK(t.standing(t.kFarm) == farms);
+    t.colony().goods[t.kGood] = 0;
+    t.money(100'000);
+    CHECK(!t.asks(engine, false));
+    CHECK(!t.asks(engine, true));
+}
+
+TEST_CASE("ai crop capacity: the Industrialist keeps running producers, its last chain and what it sells") {
+    using namespace sim::ai;
+    const auto left = [](std::uint32_t people, bool on, std::uint32_t sold, std::int32_t gold = -3000) {
+        TobaccoColony t(people, 6, 3);
+        sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        t.store();
+        t.work(on, 60);
+        t.money(gold);
+        t.minutes(120, 300, sold, 3 * sold);
+        t.shed(engine, 20);
+        return std::pair{t.standing(t.kFarm), t.standing(t.kShop)};
+    };
+    CHECK(left(10, false, 0) == std::pair(2U, 1U));
+    CHECK(left(0, false, 0) == std::pair(2U, 1U));           // nobody wants it now: the last chain stays
+    CHECK(left(0, false, 0, -20'000) == std::pair(0U, 0U));  // deep in debt nothing is kept for later
+    CHECK(left(10, false, 0, -20'000) == std::pair(2U, 1U));
+    CHECK(left(10, true, 0) == std::pair(6U, 3U));    // at work
+    CHECK(left(0, false, 170) == std::pair(6U, 3U));  // sold every minute
+    CHECK(left(10, false, 0, 100'000) == std::pair(6U, 3U));
 }

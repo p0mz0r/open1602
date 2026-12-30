@@ -20,6 +20,7 @@
 #include "o1602/sim/goods_statistics.hpp"
 #include "o1602/sim/houses.hpp"
 #include "o1602/sim/mission.hpp"
+#include "o1602/sim/production_cycle.hpp"
 #include "o1602/sim/ships.hpp"
 
 namespace o1602::sim::ai {
@@ -1072,6 +1073,108 @@ bool Engine::saving_costs(const AiPlayer& p) const {
            upkeep + unit_upkeep_estimate(p) > army_budget(p);
 }
 
+bool Engine::losing_gold(const AiPlayer& p) const {
+    const std::vector<CitySample> past = city_history(m_world, GoodsScope{p.player, std::nullopt}, false);
+    const std::size_t half = CityHistory::kQuarterMinutes;
+    if (past.size() < 2 * half) {
+        return false;
+    }
+    const auto loses = [&](std::size_t end) {
+        std::int64_t sum = 0;
+        for (std::size_t k = end - half; k < end; ++k) {
+            sum += std::int64_t{past[k].of(CityFigure::Taxes)} + past[k].of(CityFigure::Sales) -
+                   past[k].of(CityFigure::RunningCosts) - past[k].of(CityFigure::Purchases) - military_cost(p);
+        }
+        return sum < 0;
+    };
+    return loses(past.size()) && loses(past.size() - half);
+}
+
+void Engine::shed_crops(AiPlayer& p, City& c) {
+    // docs/industrialist/crop-capacity.md: 24 plantations and 12 workshops, all switched off, cost
+    // 480 gold a minute for hours. One a game minute, so that each next one is weighed with what the
+    // rest then makes.
+    CityPlan* r = current_plan(p);
+    if (r == nullptr || c.island != p.island || c.index != p.city || now_ms() / 60'000 == p.refresh_ms / 60'000 ||
+        !heading_for_debt(player(p).money, earned_income(p)) || !losing_gold(p)) {
+        return;
+    }
+    const bool far = player(p).money < kShedFarMoney;
+    const IslandMap& map = island_of(c.island).map;
+    struct Part {
+        std::uint8_t slot = 0;
+        std::uint32_t keep = 0;
+        std::uint32_t count = 0;
+        const Production* idle = nullptr;
+        const assets::BuildingType* type = nullptr;
+    };
+    for (const Crop& crop : m_crops) {
+        // Not cotton: the orders for sheep ask for it again.
+        if (!crop.only_source || crop.good == 0) {
+            continue;
+        }
+        const bool worked = crop.good != crop.harvest;
+        std::array<Part, 2> parts{};
+        parts[0].slot = crop.slot;
+        parts[0].keep = worked ? 2 : 1;
+        parts[1].keep = 1;
+        for (const Production& pr : productions_on(c.island)) {
+            if (!map.contains(pr.x, pr.y)) {
+                continue;
+            }
+            const MapCell& cell = map.top(pr.x, pr.y);
+            const assets::BuildingType* b =
+                cell.city != c.index || cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+            if (b == nullptr) {
+                continue;
+            }
+            const bool farm = b->ware == crop.harvest && b->raw_ware == crop.field;
+            if (!farm && (!worked || b->ware != crop.good || b->raw_ware != crop.harvest)) {
+                continue;
+            }
+            Part& part = parts[farm ? 0 : 1];
+            ++part.count;
+            if (!pr.enabled && part.idle == nullptr) {
+                part.idle = &pr;
+                part.type = b;
+            }
+        }
+        if (std::ranges::none_of(parts, [](const Part& k) { return k.idle != nullptr; })) {
+            continue;
+        }
+        if (worked) {
+            parts[1].slot = producer_slot(slots(), crop.good, crop.harvest, 0).value_or(0);
+        }
+        const std::uint64_t need = crop_need(p, crop.good);
+        for (const Part& part : parts) {
+            // A quarter more than the need stays, so that luxury() and processing() do not ask for it again.
+            if (part.idle == nullptr || part.count <= (far && need == 0 ? 0 : part.keep) ||
+                crop_capacity(p, crop.good, true, part.idle) * 4 < need * 5) {
+                continue;
+            }
+            // Its fields go with it and refund nothing.
+            const auto def = need_def(slots(), part.slot, m_world.balance().computer_producers);
+            const std::uint64_t paid = build_value(part.type->build_cost);
+            const std::uint64_t value = paid + (def ? static_cast<std::uint64_t>(fields_money(*def)) : 0);
+            const std::uint64_t refund = value != 0 ? m_sim.rules().refund_share() * paid / value : 0;
+            if (!far && !worth_demolishing(part.type->idle_cost, value, static_cast<std::uint32_t>(refund), true)) {
+                continue;
+            }
+            const std::uint32_t id = part.type->id;
+            if (demolish_tile(p, part.idle->x, part.idle->y) == 0) {
+                continue;
+            }
+            if (part.slot != 0 && r->slots[part.slot].count != 0) {
+                --r->slots[part.slot].count;
+            }
+            log(p, "city %u/%u: tears down spare building %u for ware %u, %u of %u left (need %llu, gold %d)", c.island,
+                c.index, id, crop.good, part.count - 1, part.count, static_cast<unsigned long long>(need),
+                player(p).money);
+            return;
+        }
+    }
+}
+
 void Engine::shed_producers(AiPlayer& p, City& c) {
     // Open1602: an improved computer whose gold runs out (heading_for_debt) gets rid of the producers
     // of the city whose ware none of its cities needs (needed_wares). It weighs switching off
@@ -1079,6 +1182,10 @@ void Engine::shed_producers(AiPlayer& p, City& c) {
     // city, weapons at war) only goes off (production_switches); another is torn down where the
     // idle costs it would still cost and what the game refunds outweigh building it again later
     // (worth_demolishing, by the game's refund rule), else it stays switched off. A few at a time.
+    // The Industrialist's plantations and their workshops go by what they can make (shed_crops).
+    if (industrialist(p)) {
+        shed_crops(p, c);
+    }
     if (!rivals() || p.pirates || !heading_for_debt(p)) {
         return;
     }
@@ -1103,6 +1210,11 @@ void Engine::shed_producers(AiPlayer& p, City& c) {
             continue;
         }
         const assets::BuildingType* b = m_buildings.by_sprite(cell.sprite);
+        if (b != nullptr && industrialist(p) && std::ranges::any_of(m_crops, [&](const Crop& k) {
+                return k.only_source && b->ware != 0 && (b->ware == k.harvest || b->ware == k.good);
+            })) {
+            continue;
+        }
         if (b == nullptr || !may_shed(*b, soon)) {
             if (b != nullptr && b->ware != 0 && soon[b->ware] && !unsold[b->ware] &&
                 (may_shed(*b, unsold) || b->prod_kind == prod::kFarm)) {
@@ -5000,6 +5112,14 @@ bool Engine::processing(AiPlayer& p) {
         const std::uint32_t want =
             k->process_round_up ? (from + k->process_per - 1) / k->process_per : from / k->process_per;
         if (r->slots[k->number].count < want) {
+            // The Industrialist's next workshop for a plantation's good only for what is needed of it.
+            if (industrialist(p) && std::ranges::any_of(m_crops, [&](const Crop& crop) {
+                    return crop.only_source && crop.good == k->ware && crop.harvest == k->raw &&
+                           (r->slots[k->number].count != 0 ? crop_covered(p, crop.good, true)
+                                                           : crop_need(p, crop.good) == 0);
+                })) {
+                continue;
+            }
             // Open1602 (feedback 19, K8): an improved computer goes on to the next workshop when this
             // one waits (no site, its tries spent, its store full); the original stops at the first,
             // and a workshop that could not be built kept the tobacco works behind it from ever coming.
@@ -5326,6 +5446,126 @@ std::vector<Engine::ColonyBuild> Engine::colony_buildout(const AiPlayer& p, std:
     return out;
 }
 
+std::uint64_t Engine::crop_capacity(const AiPlayer& p, std::uint8_t good, bool worked,
+                                    const Production* without) const {
+    std::uint64_t sum = 0;
+    for (const Crop& crop : m_crops) {
+        if (crop.good != good || crop.harvest == 0) {
+            continue;
+        }
+        const bool shops = crop.good != crop.harvest;
+        const assets::BuildingType* shop = shops ? producer(crop.good, crop.harvest) : nullptr;
+        const Sheet::Producer* rates = shop != nullptr ? m_sheet.producer(*shop) : nullptr;
+        if (shops && (rates == nullptr || rates->raw_use == 0)) {
+            continue;
+        }
+        for (const City* c : view(p).own_cities()) {
+            const IslandMap& map = island_of(c->island).map;
+            std::uint64_t harvest = 0;
+            std::uint64_t made = 0;
+            for (const Production& pr : productions_on(c->island)) {
+                if (&pr == without || !map.contains(pr.x, pr.y)) {
+                    continue;
+                }
+                const MapCell& cell = map.top(pr.x, pr.y);
+                const assets::BuildingType* b =
+                    cell.city != c->index || cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+                if (b == nullptr) {
+                    continue;
+                }
+                // Wool from sheep counts for cotton's cloth too.
+                const bool farm = b->ware == crop.harvest && (shops || b->raw_ware == crop.field);
+                const Sheet::Producer* full = farm || (shops && b->ware == crop.good && b->raw_ware == crop.harvest)
+                                                  ? m_sheet.producer(*b)
+                                                  : nullptr;
+                if (full == nullptr) {
+                    continue;
+                }
+                // At full speed, with its workers' way and as the island grows the crop.
+                std::uint64_t rate = full->output;
+                if (const std::uint32_t cycle = full_speed_seconds(*b, m_sim.figures()); cycle > b->interval) {
+                    rate = rate * b->interval / cycle;
+                }
+                if (b->raw_ware == crop.field) {
+                    rate = rate * std::min(view(p).fertility(c->island, crop.field).value_or(kFullSupply), 128U) / 128;
+                }
+                if (pr.enabled && !stock_full(*c, b->ware) && !waits_for_room(pr, *b, *c)) {
+                    // One that has made nothing yet counts half (made_rate): its fields may still grow.
+                    const std::uint64_t now = has_window(pr) ? made_rate(pr, rate) : 0;
+                    rate = now != 0 ? now : rate / 2;
+                }
+                (farm ? harvest : made) += rate;
+            }
+            if (shops) {
+                harvest = harvest * rates->output / rates->raw_use;
+            }
+            sum += shops && worked ? std::min(harvest, made) : harvest;
+        }
+    }
+    return sum;
+}
+
+std::uint64_t Engine::crop_need(const AiPlayer& p, std::uint8_t good) const {
+    std::uint64_t need = 0;
+    for (const City* c : view(p).own_cities()) {
+        need += planned_use(p, *c, good);
+        const IslandMap& map = island_of(c->island).map;
+        for (const Production& pr : productions_on(c->island)) {
+            if (!map.contains(pr.x, pr.y)) {
+                continue;
+            }
+            const MapCell& cell = map.top(pr.x, pr.y);
+            const assets::BuildingType* b =
+                cell.city != c->index || cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+            if (b != nullptr && b->raw_ware == good) {
+                const Sheet::Producer* user = m_sheet.producer(*b);
+                need += user != nullptr ? user->raw_use : 0;
+            }
+        }
+    }
+    // Its sales of the last two hours without their best quarter: one ship that emptied the store
+    // once is no customer.
+    const std::vector<GoodsSample> past = goods_history(m_world, GoodsScope{p.player, std::nullopt}, good, true);
+    const std::size_t n = std::min(past.size(), 2 * GoodsLedger::kMinutes / GoodsLedger::kQuarterMinutes);
+    std::uint64_t sold = 0;
+    std::uint64_t best = 0;
+    std::uint64_t gold = 0;
+    for (std::size_t k = past.size() - n; k < past.size(); ++k) {
+        sold += past[k].of(GoodsFlow::Sold);
+        best = std::max(best, past[k].of(GoodsFlow::Sold));
+        gold += past[k].of(GoodsFlow::SoldValue);
+    }
+    if (sold == best) {
+        return need;
+    }
+    // Only at a price that pays the running costs of a plantation and its share of a workshop.
+    const bool pays = std::ranges::any_of(m_crops, [&](const Crop& crop) {
+        const assets::BuildingType* farm = crop.good == good ? producer(crop.harvest, crop.field) : nullptr;
+        const Sheet::Producer* grows = farm != nullptr ? m_sheet.producer(*farm) : nullptr;
+        if (grows == nullptr || grows->output == 0) {
+            return false;
+        }
+        if (crop.good == crop.harvest) {
+            return gold * grows->output >= sold * grows->running_cost;
+        }
+        const assets::BuildingType* shop = producer(crop.good, crop.harvest);
+        const Sheet::Producer* works = shop != nullptr ? m_sheet.producer(*shop) : nullptr;
+        return works != nullptr &&
+               gold * works->output * grows->output >=
+                   sold * (works->running_cost * grows->output + works->raw_use * grows->running_cost);
+    });
+    return need + (pays ? (sold - best) / n : 0);
+}
+
+bool Engine::crop_covered(const AiPlayer& p, std::uint8_t good, bool worked) const {
+    const std::uint64_t need = crop_need(p, good);
+    std::uint64_t stock = 0;
+    for (const City* c : view(p).own_cities()) {
+        stock += c->stock(good);
+    }
+    return need == 0 || stock >= need * kDemolishMinutes || crop_capacity(p, good, worked) >= need;
+}
+
 bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
     // Luxury raw materials by the island's fertility, what the home city lacks and
     // what the computer can afford to run.
@@ -5432,6 +5672,10 @@ bool Engine::luxury(AiPlayer& p, std::uint32_t n, bool exclusive) {
             }
         }
         if (r->slots[crop.slot].count >= want || home->stock(crop.good) >= cap || crop.upkeep >= budget) {
+            continue;
+        }
+        // The order's number grows with the land (grown), not with who wants the good.
+        if (industrialist(p) && crop_covered(p, crop.good, false)) {
             continue;
         }
         if (need(p, crop.slot, want)) {
