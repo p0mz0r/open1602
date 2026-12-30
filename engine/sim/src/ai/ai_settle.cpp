@@ -34,10 +34,6 @@ constexpr std::uint32_t kOreLowTons = 80;  // improved computers look for new or
 constexpr std::uint32_t kReach = 5;        // a ship within 5 tiles of a Kontor lies at it
 constexpr std::uint32_t kLandRange = 12;   // founding: the ship within 12 tiles of the site
 
-// On a giant island (WorldIsland::giant) several improved computers found their cities, each at the
-// nearest site to its ship among those with this share of the best one's green, in percent.
-constexpr std::int32_t kSharedSiteBand = 80;
-
 bool in_circle(std::int32_t dx, std::int32_t dy, std::uint32_t r) {
     static const std::vector<std::uint8_t> kNear = circle_half_widths(kReach);
     static const std::vector<std::uint8_t> kLand = circle_half_widths(kLandRange);
@@ -128,8 +124,10 @@ bool Engine::shares_island(const AiPlayer& p, std::uint16_t island) const {
 }
 
 bool Engine::crowds_neighbour(const AiPlayer& p, std::uint16_t island, std::int32_t x, std::int32_t y) const {
+    // ai-view: gesehen: only the cities it knows of (city_known)
     return std::ranges::any_of(m_world.cities(), [&](const City& c) {
-        return c.island == island && c.owner != p.player && is_settler(c.owner) && c.warehouse_x && c.warehouse_y &&
+        return c.island == island && c.owner != p.player && is_settler(c.owner) && city_known(p, c) && c.warehouse_x &&
+               c.warehouse_y &&
                std::max(std::abs(static_cast<std::int32_t>(*c.warehouse_x) - x),
                         std::abs(static_cast<std::int32_t>(*c.warehouse_y) - y)) < WorldIsland::kGiantSpacing;
     });
@@ -1020,7 +1018,9 @@ void Engine::task_settle_site(AiPlayer& p) {
         ship = ships.front();
         s.ship = ship->id;
     }
-    const std::int32_t enough = best.green / 100 * kSharedSiteBand;
+    // Good is a site with the green land around it that the search asks of a first island, by a vein
+    // where the best one is.
+    const std::int32_t enough = std::min(best.green, best.green >= kVeinBonus ? kVeinBonus + kColonyNeed : kColonyNeed);
     std::int64_t nearest = std::numeric_limits<std::int64_t>::max();
     for (const Best& site : sites) {
         const std::int64_t dx = std::int64_t{isl.x} + site.x - ship->x;
