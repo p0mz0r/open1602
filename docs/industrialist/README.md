@@ -13,6 +13,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Crop capacity](crop-capacity.md) | Plantations and their workshops follow the need and proven sales, and spare ones go in lasting losses. Synthetic tests only, no game played yet |
 | [Restarting idle producers](producer-restarts.md) | One sale out of debt restarted everything: now what is needed, then what the income carries, only in debt or just out of it. Four pairs of games: openings as before, residents level |
 | [Every town gets its refresh](refresh-turns.md) | One town could take every refresh while the others kept old prices, taxes and producers for minutes. Now each gets one a round. Unit tested and one replay, no paired games |
+| [Own goods before the free trader](colony-bids.md) | Towns bought goods their own colony had in store. Now a bid waits while an own ship can bring them in time. Four pairs of games: 985 to 710 t bought, no gain in gold shown |
 | [Founding and timber](timber-outpost.md) | First island selection, timber deliveries and conversion to crop production |
 | [Diplomacy](diplomatic-behaviour.md) | When it goes to war, makes peace, trades and shares its island, with the tests |
 | [Your own games](human-games.md) | How to play the bench maps in the Industrialist's seat and keep the saves |
