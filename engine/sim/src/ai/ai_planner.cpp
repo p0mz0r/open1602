@@ -8,6 +8,7 @@
 #include <limits>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "ai_engine.hpp"
 #include "ai_tables.hpp"
@@ -1328,6 +1329,209 @@ Engine::WareSet Engine::spare_materials(const AiPlayer& p) const {
     return spare;
 }
 
+std::vector<bool> Engine::wanted_producers(const AiPlayer& p, std::int64_t& upkeep) const {
+    struct Maker {
+        std::uint32_t index = 0;  // in World::productions
+        std::size_t city = 0;     // in `cities`
+        const Sheet::Producer* sheet = nullptr;
+        std::uint64_t left = 0;  // what it makes a minute that no use has taken yet, 1/32 t
+        std::int64_t extra = 0;  // what it costs a minute running beyond idle
+        bool on = false;
+        bool ready = false;  // it lacks no raw material now
+        bool can = false;    // its raw material is there, comes by ship or can be made in its city
+        bool wanted = false;
+        bool busy = false;
+    };
+    const std::vector<const City*> cities = view(p).own_cities();
+    const std::uint8_t food = m_buildings.food_ware();
+    // Ships cover a use only by what they landed in both of the last half hours.
+    const auto steady = [](const City& c, std::uint8_t w, GoodsFlow flow) {
+        const std::uint64_t hour = c.ledger.totals(w, GoodsLedger::kMinutes).of(flow);
+        const std::uint64_t half = c.ledger.totals(w, kFoodAheadMinutes).of(flow);
+        return std::min(half, hour - half) / kFoodAheadMinutes;
+    };
+    std::vector<Maker> makers;
+    WareSet made{};
+    for (std::size_t at = 0; at < cities.size(); ++at) {
+        const City& c = *cities[at];
+        const bool hungry = c.stock(food) < std::uint64_t{demand(c, food)} * GoodsLedger::kQuarterMinutes;
+        const IslandMap& map = island_of(c.island).map;
+        for (const Production& pr : productions_on(c.island)) {
+            if (!map.contains(pr.x, pr.y) || map.top(pr.x, pr.y).empty() || map.top(pr.x, pr.y).city != c.index) {
+                continue;
+            }
+            const assets::BuildingType* b = m_buildings.by_sprite(map.top(pr.x, pr.y).sprite);
+            const Sheet::Producer* sheet = b != nullptr ? m_sheet.producer(*b) : nullptr;
+            if (sheet == nullptr || b->ware == 0 || b->prod_kind == prod::kMarket || b->prod_kind == prod::kKontor ||
+                b->prod_kind < prod::kWorkshop || b->prod_kind > prod::kFisher) {
+                continue;
+            }
+            Maker m;
+            m.index = static_cast<std::uint32_t>(
+                &pr - std::as_const(m_world).productions().data());  // ai-view: eigen: slots of its own producers
+            m.city = at;
+            m.sheet = sheet;
+            m.extra = std::int64_t{b->running_cost} - b->idle_cost;
+            m.on = pr.enabled;
+            const bool fed = !assets::is_trade_ware(b->raw_ware);
+            m.ready = fed || c.stock(b->raw_ware) > kTon;
+            m.can = m.ready || steady(c, b->raw_ware, GoodsFlow::ShippedIn) != 0;
+            // At least half the full rate: the statistics of one switched off are those of its last
+            // minutes, often of a full store. One that runs without making anything counts for
+            // nothing, and where people go hungry only what a running one really makes.
+            const std::uint64_t rate = has_window(pr) ? made_rate(pr, sheet->output) : 0;
+            const bool dead = fed && pr.idle_cycles >= std::max<std::uint32_t>(b->max_idle_cycles, 1);
+            const bool real = pr.enabled && ((rate == 0 && dead) || (rate != 0 && hungry && b->ware == food));
+            m.left = real ? rate : std::max<std::uint64_t>({rate, sheet->output / 2, 1});
+            made[b->ware] = true;
+            makers.push_back(m);
+        }
+    }
+    // Down the chain: a workshop whose raw material nobody can bring covers no use.
+    std::vector<WareSet> supplied(cities.size());
+    for (bool more = true; more;) {
+        more = false;
+        for (Maker& m : makers) {
+            m.can = m.can || supplied[m.city][m.sheet->raw];
+            if (m.can && !supplied[m.city][m.sheet->ware]) {
+                supplied[m.city][m.sheet->ware] = more = true;
+            }
+        }
+    }
+    // Those that can start at once first, then the cheapest for what they make.
+    std::ranges::stable_sort(makers, [](const Maker& a, const Maker& b) {
+        if (a.ready != b.ready) {
+            return a.ready;
+        }
+        return a.extra * static_cast<std::int64_t>(std::max<std::uint64_t>(b.left, 1)) <
+               b.extra * static_cast<std::int64_t>(std::max<std::uint64_t>(a.left, 1));
+    });
+    // By city and ware, 1/32 t a minute.
+    std::vector<std::array<std::uint64_t, std::tuple_size_v<WareSet>>> uses(cities.size());
+    // Marks the makers for `rate` of `w` used in a city, and those of their raw materials; returns
+    // what the marked ones give of it.
+    const auto serve = [&](const auto& self, std::size_t at, std::uint8_t w, std::uint64_t rate) -> std::uint64_t {
+        const std::uint64_t use = uses[at][w] += rate;
+        // Idle ones start below half an hour's use in store and stay wanted up to an hour's: between
+        // the two nothing changes, so that no visit undoes the one before.
+        const std::uint64_t low = std::max<std::uint64_t>(use * kFoodAheadMinutes, 4 * kTon);
+        const std::uint64_t enough = std::max<std::uint64_t>(use * GoodsLedger::kMinutes, 10 * kTon);
+        const std::uint64_t stock = cities[at]->stock(w);
+        std::uint64_t served = 0;
+        const auto take = [&](bool running, bool here) {
+            for (Maker& m : makers) {
+                if (rate == 0) {
+                    return;
+                }
+                if (m.sheet->ware != w || (m.on || m.wanted) != running || (m.city == at) != here || m.left == 0 ||
+                    !m.can || m.busy) {
+                    continue;
+                }
+                const std::uint64_t part = std::min(rate, m.left);
+                m.left -= part;
+                rate -= part;
+                if (stock >= enough || cities[m.city]->stock(w) >= enough) {
+                    continue;  // the store covers it: it may go off
+                }
+                m.wanted = m.busy = true;
+                served += part;
+                for (const auto& [raw, amount] :
+                     {std::pair{m.sheet->raw, m.sheet->raw_use}, std::pair{m.sheet->raw2, m.sheet->raw2_use}}) {
+                    if (assets::is_trade_ware(raw) && amount != 0 && m.sheet->output != 0) {
+                        self(self, m.city, raw, (part * amount + m.sheet->output - 1) / m.sheet->output);
+                    }
+                }
+                m.busy = false;
+            }
+        };
+        take(true, true);
+        if (stock >= kTon) {  // with nothing left, the ships do not bring enough
+            rate -= std::min(rate, steady(*cities[at], w, GoodsFlow::ShippedIn));
+        }
+        if (stock < low) {
+            take(false, true);
+        }
+        take(true, false);
+        std::uint64_t elsewhere = 0;
+        for (std::size_t o = 0; o < cities.size(); ++o) {
+            elsewhere += o != at ? cities[o]->stock(w) : 0;
+        }
+        if (stock < low && elsewhere < std::max<std::uint64_t>(rate * kFoodAheadMinutes, 4 * kTon)) {
+            take(false, false);  // no other city has it lying there for the ships
+        }
+        return served;
+    };
+    const auto& mat = m_buildings.materials();
+    const bool war = p.strategy.goal == goal::kMilitary || p.strategy.war_target != kNoPlayer || threatened(p);
+    for (std::size_t at = 0; at < cities.size(); ++at) {
+        const City& c = *cities[at];
+        for (std::size_t i = 0; i < made.size(); ++i) {
+            const auto w = static_cast<std::uint8_t>(i);
+            if (!made[i]) {
+                continue;
+            }
+            if (const std::uint32_t eaten = demand(c, w); eaten != 0) {
+                serve(serve, at, w, eaten);
+            }
+            const City::Trade* t = c.trade_of(w);
+            if ((w == mat.wood || w == mat.tools || w == mat.bricks) && t != nullptr && t->buy &&
+                c.stock(w) < t->limit) {
+                serve(serve, at, w, t->limit / GoodsLedger::kQuarterMinutes);  // making it costs less than buying
+            } else if (w == mat.wood || w == mat.tools ||
+                       (war && (w == ware::kSwords || w == ware::kMuskets || w == mat.cannons))) {
+                serve(serve, at, w,
+                      c.stock(w) < 4 * kTon ? 10 * kTon / GoodsLedger::kQuarterMinutes : 4 * kTon / kFoodAheadMinutes);
+            }
+        }
+    }
+    if (tools_pay(p)) {
+        for (std::size_t at = 0; at < cities.size(); ++at) {
+            for (std::size_t i = 0; i < makers.size(); ++i) {
+                Maker& m = makers[i];
+                if (m.city != at || m.sheet->ware != mat.tools || !m.can || m.left == 0) {
+                    continue;
+                }
+                m.wanted = true;
+                const std::uint64_t part = std::exchange(m.left, 0);
+                if (assets::is_trade_ware(m.sheet->raw) && m.sheet->output != 0) {
+                    serve(serve, at, m.sheet->raw, (part * m.sheet->raw_use + m.sheet->output - 1) / m.sheet->output);
+                }
+            }
+        }
+    }
+    // Exports last: only what sold in both of the last half hours, and only where that pays for the
+    // whole chain it takes beyond the city's own use. One large sale starts nothing.
+    for (std::size_t at = 0; at < cities.size(); ++at) {
+        for (std::size_t i = 0; i < made.size(); ++i) {
+            const auto w = static_cast<std::uint8_t>(i);
+            const std::uint64_t sold = made[i] ? steady(*cities[at], w, GoodsFlow::Sold) : 0;
+            if (sold == 0) {
+                continue;
+            }
+            const FlowTotals hour = cities[at]->ledger.totals(w, GoodsLedger::kMinutes);
+            const std::vector<Maker> before = makers;
+            const auto uses_before = uses;
+            const std::uint64_t served = serve(serve, at, w, sold);
+            std::int64_t cost = 0;
+            for (std::size_t k = 0; k < makers.size(); ++k) {
+                cost += makers[k].wanted && !before[k].wanted ? makers[k].extra : 0;
+            }
+            if (static_cast<std::int64_t>(served * hour.of(GoodsFlow::SoldValue) / hour.of(GoodsFlow::Sold)) < cost) {
+                makers = before;
+                uses = uses_before;
+            }
+        }
+    }
+    std::vector<bool> wanted(
+        std::as_const(m_world).productions().size());  // ai-view: eigen: slots of its own producers
+    upkeep = 0;
+    for (const Maker& m : makers) {
+        wanted[m.index] = m.wanted;
+        upkeep += m.wanted && !m.on ? m.extra : 0;
+    }
+    return wanted;
+}
+
 void Engine::production_switches(AiPlayer& p, City& c) {
     // Every producer of the current city, by the ware it makes. Each check looks at the
     // building's switch first: one that is on can only go off, one that is off only on.
@@ -1357,6 +1561,31 @@ void Engine::production_switches(AiPlayer& p, City& c) {
     }
     std::uint32_t saved = 0;
     std::uint32_t idled = 0;
+    // One sale that lifted the gold out of debt ended every hold above, and all that stood idle
+    // started at once, until the debt was back (docs/industrialist/producer-restarts.md). So where the
+    // gold does not carry an hour of the city's restarts together, the Industrialist starts what is
+    // needed (wanted_producers), and the rest only out of debt and as far as the income pays for it.
+    // The income counts what every earlier visit started, here and in its other cities.
+    bool tight = false;
+    if (industrialist(p)) {
+        std::int64_t all = 0;
+        for (const Production& pr : productions_on(c.island)) {
+            if (!pr.enabled && map.contains(pr.x, pr.y) && map.top(pr.x, pr.y).city == c.index &&
+                !map.top(pr.x, pr.y).empty()) {
+                const assets::BuildingType* b = m_buildings.by_sprite(map.top(pr.x, pr.y).sprite);
+                all += b != nullptr ? std::int64_t{b->running_cost} - b->idle_cost : 0;
+            }
+        }
+        tight = player(p).money < 0 || heading_for_debt(player(p).money, net_income(p) - all);
+    }
+    std::int64_t room = 0;
+    std::vector<bool> wanted;
+    if (tight) {
+        std::int64_t upkeep = 0;
+        wanted = wanted_producers(p, upkeep);
+        room = player(p).money >= 0 ? net_income(p) - upkeep : 0;
+    }
+    std::uint32_t waiting = 0;
     // Open1602: the food of the city and what its producers work into food (cattle, grain, flour)
     // keep running in debt; without it the people leave faster than any saving pays back.
     WareSet feeds{};
@@ -1399,14 +1628,24 @@ void Engine::production_switches(AiPlayer& p, City& c) {
         bool enabled = pr.enabled;
         // Open1602: what its cities go short of (critical_short) keeps running in debt; the ships
         // carry the stock to where it is missing.
-        const bool short_of = rivals() && b->ware != 0 && (feeds[b->ware] || goods_short(p.player, b->ware) != 0);
+        const bool want = tight && wanted[index];
+        const bool short_of =
+            want || (rivals() && b->ware != 0 && (feeds[b->ware] || goods_short(p.player, b->ware) != 0));
         const bool pays = b->ware == m.tools && tools_pay(p);
-        const bool idle = saving && b->ware != 0 && !needed[b->ware] && !pays;
-        const bool sheds = (lean && !short_of && !pays) || spare[b->ware];
+        const bool idle = saving && b->ware != 0 && !needed[b->ware] && !pays && !want;
+        const bool sheds = (lean && !short_of && !pays) || (spare[b->ware] && !want);
         const bool hold = (sheds && c.stock(b->ware) >= 4 * kTon) || idle;
         const auto set = [&](bool on) {
             if (on && hold) {
                 return;
+            }
+            if (on && tight && !want && !pr.enabled) {
+                const std::int64_t extra = std::int64_t{b->running_cost} - b->idle_cost;
+                if (extra > 0 && extra > room) {
+                    ++waiting;
+                    return;
+                }
+                room -= extra;
             }
             changes.emplace_back(index, on);
             enabled = on;
@@ -1486,6 +1725,15 @@ void Engine::production_switches(AiPlayer& p, City& c) {
     if (idled != 0) {
         log(p, "city %u/%u: switches %u producers off nobody needs now (gold %d, income %d)", c.island, c.index, idled,
             player(p).money, net_income(p));
+    }
+    if (tight && logging()) {
+        const auto& list = m_world.productions();  // ai-view: Buchung: the log's count of restarts
+        const auto started =
+            std::ranges::count_if(changes, [&](const auto& ch) { return ch.second && !list[ch.first].enabled; });
+        if (started != 0) {
+            log(p, "city %u/%u: starts %lld idle producers, %u wait (gold %d, income %d)", c.island, c.index,
+                static_cast<long long>(started), waiting, player(p).money, net_income(p));
+        }
     }
     for (const auto& [index, on] : changes) {
         const Production& pr = m_world.productions()[index];
