@@ -4,9 +4,9 @@ For a fresh agent. Replaces the 29 December handoff as the starting point. Read 
 
 ## State
 
-- Work in `D:/orca-workspaces/open1602/industrialist`, local branch `p0mz0r/industrialist-fidelity`. **Not pushed.** Last gameplay commit: the smelters that leave the last wood (30 December). An older Codex session may commit here too: check `git log` first.
-- Tests: 2,417 run, 8 failures, all in original-data and history-edition tests; no AI test fails. Both AI checkers are clean.
-- No games or builds are running. The PC was shut down after this was written.
+- Work in `D:/orca-workspaces/open1602/industrialist`, local branch `p0mz0r/industrialist-fidelity`. **Not pushed.** The selling trips and the tear-down fix are in (30 December), and another session added the giant-island commits `0c00c4ae` and `505809b4`, which are in none of the games below. An older Codex session may commit here too: check `git log` first.
+- Tests at `e50dcd3c`, before the giant-island commits: 2,418 run, 8 failures, all in original-data and history-edition tests; no AI test fails. Both AI checkers are clean.
+- The user plays from `C:/tmp/gigantes` (own build and worktree). Leave that folder alone.
 - Upstream: stonemason fix for all improved computers, PR [#1247](https://github.com/x4rd4s/open1602/pull/1247), closes #1246, branch `p0mz0r/stonemason-road` in its own worktree. Check it for feedback.
 
 ## The goal
@@ -30,11 +30,13 @@ The user's rules:
 | More toolmakers | Merged; neutral over 80 paired games, 8 to 7 collapses | [toolmakers.md](toolmakers.md) |
 | Service plots | Looked into, no code merged: plots exist already, ground is rarely the block. Gold savings trial on `p0mz0r/church-savings` | [toolmakers.md](toolmakers.md#what-the-first-church-waits-for) |
 | Smelters leave the last wood | Merged; church earlier in 4 of 12 games, 80 paired games neutral, 7 to 7 collapses | [toolmakers.md](toolmakers.md#smelters-leave-the-last-wood-to-buildings) |
+| Tear-down counts earned income | Merged; tear-downs 72 to 12 in 12 games, 80 paired games neutral, 7 to 5 collapses | [selling-trips.md](selling-trips.md#build-and-tear-down-loop) |
+| Selling trips | Merged; median gold 312,689 to 400,670, residents −42 ± 48, 5 to 8 collapses | [selling-trips.md](selling-trips.md#selling-trips) |
 
 ## Open, in order
 
-1. **Church and bath house (rest of the service plots).** Bricks and wood are traced ([toolmakers.md](toolmakers.md#where-the-bricks-and-wood-go)): bricks go into the rises, wood into the smelters (fixed), and half the time the materials are there. Left: seed 3, whose plot was given up at 6,663 s and where no other site reached 16 houses; what took it is not traced. "Finished blocks" has not been looked at. Then the merchants' goods, which hold the church for about 250 minutes over 12 games.
-2. **Selling trips** of alcohol, tools and bricks to other players' Kontors. The AI now has tools to sell.
+1. **Church and bath house (rest of the service plots).** Bricks, wood and seed 3 are traced ([toolmakers.md](toolmakers.md#where-the-bricks-and-wood-go), [selling-trips.md](selling-trips.md)). Left: "finished blocks" has not been looked at, and the merchants' goods hold the church for about 250 minutes over 12 games.
+2. Selling trips: **done**, see [selling-trips.md](selling-trips.md). Watch the collapses (5 to 8 of 80) in the next comparison.
 3. One war at a time with a remembered grudge.
 4. Big shipyard more urgent under pirate pressure.
 5. Planned relays, only on a map with many adjacent settlements.
@@ -52,6 +54,8 @@ python tools/check_ai_constants.py 9a0f3bc3
 python tools/check_ai_view.py 9a0f3bc3
 ```
 
+Both checkers compare commits: commit first, then run them, and look at the exit code.
+
 If the build fails, the old test program is still there and still runs. Check the build output first. Format only touched lines with clang-format 18 (`/c/tmp/clang-format-18`).
 
 ## Games
@@ -64,7 +68,7 @@ Compare paired games only: same seed, same phase. Copy `build/werror/bin/*` to a
 | 80 games, 1,200 minutes, no log | `C:/tmp/smith-full/q.py`, then `python measurements/industrialist-final/summarize.py RUNS CSV` and `cmp.py` | about 1 hour |
 
 - Each script has its folder and its comparison folder written into it. Change both when copying.
-- **Baselines for the next change:** logged `C:/tmp/church6/new/runs`; 80 games `measurements/bench/last-wood.csv` = `C:/tmp/wood-full/new.csv`. Copy `C:/tmp/wood-full/cmp.py` and change `new=` and `old=`.
+- **Baselines for the next change:** logged `C:/tmp/sell/new/runs`; 80 games `measurements/bench/selling-trips.csv` = `C:/tmp/sell-full/new.csv`. Copy `C:/tmp/sell-full/cmp.py` and change `new=` and `old=`.
 - Do not add up minutes from the "held" lines, as `C:/tmp/church3/gate.py` does: they are written only when the reason changes. `C:/tmp/church4/real.py` counts by the stock; `C:/tmp/church4/instrumentation.patch` logs every spend with its building.
 - In the log, a public building held by `materials` names the ware (22 tools, 23 wood, 24 bricks); `cost` is gold, `kept` is what the rises keep. "rise value ... refused" is only logged and decides nothing.
 - 12 games are too few to judge residents: the standard error is 40 to 120.
