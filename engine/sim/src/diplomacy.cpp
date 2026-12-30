@@ -655,7 +655,9 @@ std::int32_t Diplomacy::mood(const World& world, PlayerId a, PlayerId b, std::ui
             }
             for (const Soldier& s : world.soldiers()) {
                 if (s.island < islands.size() && islands[s.island] != 0) {
-                    islands[s.island] |= s.owner == b && threatens(s) ? kBTroops : 0;
+                    if (s.owner == b && threatens(s)) {
+                        islands[s.island] |= kBTroops;
+                    }
                     islands[s.island] |= s.owner == a ? kATroops : 0;
                 }
             }
