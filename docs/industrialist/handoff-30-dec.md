@@ -4,6 +4,11 @@ For a fresh agent. Replaces the 29 December handoff as the starting point. Read 
 
 ## State
 
+The [upstream merge](merge-3e69.md) is integrated at `bea02503`. Keep pre-merge experimental saves with their original builds because several identifiers changed meaning. The selling-trip measurements predate both the giant-island changes and upstream integration. Use a fresh matched control for the next comparison.
+
+- `ea1de5c3` prioritizes the [big shipyard under pirate pressure](military-behaviour.md#the-big-yard-under-pirate-pressure) once unlocked.
+- `f2b8636e` adds [one war at a time](diplomatic-behaviour.md#one-war-at-a-time). A remembered attack can justify breaking signed peace after the first war ends and the Industrialist is ready again. Only games with outstanding grievances need AIST 32.
+
 - Work in `D:/orca-workspaces/open1602/industrialist`, local branch `p0mz0r/industrialist-fidelity`. **Not pushed.** The selling trips and the tear-down fix are in (30 December), and another session added the giant-island commits `0c00c4ae` and `505809b4`, which are in none of the games below. An older Codex session may commit here too: check `git log` first.
 - Tests at `e50dcd3c`, before the giant-island commits: 2,418 run, 8 failures, all in original-data and history-edition tests; no AI test fails. Both AI checkers are clean.
 - The user plays from `C:/tmp/gigantes` (own build and worktree). Leave that folder alone.
@@ -37,9 +42,8 @@ The user's rules:
 
 1. **Church and bath house (rest of the service plots).** Bricks, wood and seed 3 are traced ([toolmakers.md](toolmakers.md#where-the-bricks-and-wood-go), [selling-trips.md](selling-trips.md)). Left: "finished blocks" has not been looked at, and the merchants' goods hold the church for about 250 minutes over 12 games.
 2. Selling trips: **done**, see [selling-trips.md](selling-trips.md). Watch the collapses (5 to 8 of 80) in the next comparison.
-3. One war at a time with a remembered grudge. Done: [diplomacy](diplomatic-behaviour.md#one-war-at-a-time).
-4. Big shipyard more urgent under pirate pressure.
-5. Planned relays, only on a map with many adjacent settlements.
+3. Measure how often remembered attacks and shipyard priority affect real games.
+4. Planned relays, only on a map with many adjacent settlements.
 
 Not traced: the five new collapses of the toolmaker run (seed 17 phase 0, seed 18 phase 300, seed 2 phase 1050, seed 3 phase 150, seed 7 phase 0), and fewer residents at minute 600 in its 12 logged games. In the logged seed 7 game the city fell to a landing between minutes 210 and 240.
 
