@@ -12,6 +12,7 @@
 #include "ai_engine.hpp"
 #include "ai_tables.hpp"
 #include "ai_view.hpp"
+#include "ai_war.hpp"
 
 #include "o1602/assets/resident_classes.hpp"
 #include "o1602/sim/consumption.hpp"
@@ -1976,6 +1977,9 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
                 return;
             }
         }
+    }
+    if (yard_against_pirates(p, c, r)) {
+        return;
     }
     if (settling_district(p, r) && r.land >= kGrowFrom && develop_district(p, c, r)) {
         return;
@@ -4540,6 +4544,41 @@ bool Engine::need_shipyard(AiPlayer& p) {
         return true;
     }
     return false;
+}
+
+bool Engine::pirates_press(const AiPlayer& p) const {
+    for (std::size_t i = 0; i < m_world.players().size(); ++i) {  // ai-view: Regel: public faction
+        const auto o = static_cast<PlayerId>(i);
+        if (!m_world.acts_as(o, FactionBehaviour::Pirates)) {
+            continue;
+        }
+        const Relation& r = m_world.diplomacy().relation(p.player, o);  // ai-view: eigen: its own treaty and harm
+        if (r.peace == Treaty::None && r.damage != 0) {
+            return true;
+        }
+    }
+    return std::ranges::any_of(view(p).own_cities(), [&](const City* c) {
+        return hostile_fleet(p, c->island, kNearIsland, true).second != nullptr;
+    });
+}
+
+bool Engine::yard_against_pirates(AiPlayer& p, const City& c, const CityPlan& r) {
+    // docs/industrialist/playbook.md: "The big shipyard becomes urgent when pirates do." The stage
+    // lists ask for it only after their houses, and a growing capital's districts come before the
+    // lists. Food, and the materials kept for the ore mine or another toolsmith, still go first.
+    const assets::BuildingType* big = by_id(id::kShipyardBig);
+    if (!industrialist(p) || r.slots[kSlotShipyard].count != 1 || big == nullptr || !unlocked(p, *big) ||
+        food_short(c) || !pirates_press(p) || saving_for_mine(p, c, r) || saving_for_smith(p, c, r)) {
+        return false;
+    }
+    // Only a search that started takes the visit.
+    const std::size_t before = p.stack.size();
+    (void)need_shipyard(p);
+    if (p.stack.size() == before) {
+        return false;
+    }
+    log(p, "city %u/%u: the big yard first, pirates press", c.island, c.index);
+    return true;
 }
 
 bool Engine::need_tower(AiPlayer& p, std::uint8_t type, std::uint32_t n) {

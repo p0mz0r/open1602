@@ -2284,6 +2284,128 @@ TEST_CASE("ai: the Industrialist's capital lets a few houses rise for the deep o
     CHECK(locked({.citizens = 5, .merchants = 20, .smith = false, .yard = 1}));   // enough houses
 }
 
+TEST_CASE("ai: the Industrialist builds the big shipyard ahead of its list while pirates press") {
+    // docs/industrialist/playbook.md: "The big shipyard becomes urgent when pirates do."
+    using namespace sim::ai;
+    constexpr sim::PlayerId kPirates = 4;
+    constexpr std::uint32_t kPrice = 2800;
+    enum class Sea { Quiet, Ship, FarShip, NestShip, Harm };
+    struct Setup {
+        Sea sea = Sea::Ship;
+        std::uint8_t character = character::kIndustrialist;
+        std::uint16_t yard = 1;
+        sim::Treaty peace = sim::Treaty::None;
+        bool unlocked = true;
+        std::int32_t money = 50'000;
+        std::uint32_t wood = 40;  // t
+        bool fed = true;
+        bool mine_waits = false;
+        std::uint16_t attempts = 0;
+    };
+    // The building searched first at a visit whose list asks for a hunter before the yard.
+    const auto first = [&](const Setup& set) -> std::uint32_t {
+        RiseCity t(
+            "  @Nummer: 13\n  Id: 22403\n  Kind: 34\n  Gfx: 42\n  Size: 1, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 3\n    Ware: 2\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Werkzeug: 60\n  EndObj\n"
+            "  @Nummer: 14\n  Id: 22111\n  Kind: 36\n  Gfx: 50\n  Size: 4, 3\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 14\n    Bauinfra: 31\n  EndObj\n"
+            "  Objekt: HAUS_BAUKOST\n    Holz: 20\n    Money: " +
+            std::to_string(kPrice) +
+            "\n  EndObj\n"
+            "  @Nummer: 15\n  Id: 22990\n  Kind: 35\n  Gfx: 120\n  Size: 2, 3\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 8\n    Radius: 8\n    Maxware: 6\n    Maxlager: 30\n  EndObj\n"
+            "  @Nummer: 16\n  Id: 22003\n  Kind: 14\n  Gfx: 130\n  Size: 2, 2\n"
+            "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 24\n  EndObj\n");
+        auto& world = t.g.world;
+        add_pirates(t.g);
+        if (set.sea == Sea::Ship || set.sea == Sea::FarShip || set.sea == Sea::NestShip) {
+            // Off the east beach of the island, whose columns are 30 to 79, or more than sixteen tiles away.
+            t.g.add_ship(kPirates, set.sea == Sea::FarShip ? 2 : 78, 45).cannons = 6;
+        }
+        if (set.sea == Sea::NestShip) {
+            REQUIRE(world.island(1).map.build(*t.g.buildings.by_id(22990), 44, 25, 0, 0, kPirates, 1).ok());
+            sim::City nest;
+            nest.island = 1;
+            nest.index = 1;
+            nest.owner = kPirates;
+            nest.warehouse_x = 44;
+            nest.warehouse_y = 25;
+            world.add_city(nest);
+        }
+        if (set.sea == Sea::Harm) {
+            world.diplomacy().add_damage(kComputer, kPirates, 1000);
+        }
+        world.diplomacy().relation(kComputer, kPirates).peace = set.peace;
+        world.diplomacy().relation(kPirates, kComputer).peace = set.peace;
+        for (sim::Ship& s : world.ships()) {
+            s.cannons = 6;  // it expects of others the cannons its own ships carry
+        }
+        sim::Balance balance = world.balance();
+        balance.computer_orders = {
+            {sim::ComputerList::Merchants,
+             {{sim::ComputerNeed::Kind::Building, kSlotHunter, 1}, {sim::ComputerNeed::Kind::Shipyard}}}};
+        world.set_balance(balance);
+        sim::Player& owner = *world.player(kComputer);
+        owner.money = set.money;
+        owner.set_unlocked(31, set.unlocked);
+        sim::Simulation s(world, t.g.buildings, t.g.figures);
+        State state;
+        Engine engine(s, state);
+        auto& c = t.city();
+        c.capacity = 1000 * RiseCity::kTon;
+        c.goods[t.food()] = set.fed ? 900 * RiseCity::kTon : 0;
+        const auto& m = t.g.buildings.materials();
+        c.ensure_ware(m.wood);
+        c.ensure_ware(m.tools);
+        c.goods[m.wood] = set.wood * RiseCity::kTon;
+        c.goods[m.tools] = 40 * RiseCity::kTon;
+        t.p.cities = t.p.surveyed = 1;
+        t.p.budget = 10;
+        t.p.strategy.character = set.character;
+        auto& plan = t.p.plans.front();
+        plan.stage = stage::kMerchants;
+        plan.slots[kSlotWebstube].count = 1;
+        plan.slots[kSlotShipyard].count = set.yard;
+        plan.slots[kSlotShipyard].attempts = set.attempts;
+        if (set.mine_waits) {
+            plan.slots[kSlotIronMine].attempts = 22403;  // the building its slot waits for
+        }
+        SupplyTest::run_stage(engine, t.p, c, plan);
+        if (std::ranges::find(t.p.stack, kShipyard) != t.p.stack.end()) {
+            CHECK(t.p.search.building == 22111);
+            CHECK(t.p.reserved.money == kPrice);
+            CHECK(owner.money == set.money - static_cast<std::int32_t>(kPrice));
+        }
+        return t.p.stack.empty() ? 0 : t.p.search.building;
+    };
+    const auto urgent = [&](const Setup& set) { return first(set) == 22111; };
+    CHECK(urgent({}));                  // a pirate off its coast
+    CHECK(urgent({.sea = Sea::Harm}));  // harm done lately, wherever the ship is now
+    CHECK(!urgent({.sea = Sea::Quiet}));
+    CHECK(!urgent({.sea = Sea::FarShip}));
+    CHECK(!urgent({.sea = Sea::NestShip}));  // it hunts nobody
+    CHECK(!urgent({.peace = sim::Treaty::Signed}));
+    CHECK(!urgent({.sea = Sea::Harm, .peace = sim::Treaty::Signed}));  // paid
+    for (const std::uint8_t other :
+         {character::kSettler, character::kTrader, character::kConqueror, character::kAggressor}) {
+        CHECK(!urgent({.character = other}));
+        CHECK(!urgent({.sea = Sea::Harm, .character = other}));
+    }
+    CHECK(!urgent({.unlocked = false}));
+    CHECK(!urgent({.money = 2000}));
+    CHECK(!urgent({.wood = 10}));
+    CHECK(!urgent({.yard = 0}));  // the first yard keeps its own rules
+    CHECK(!urgent({.yard = 2}));  // it stands
+    CHECK(!urgent({.attempts = 4}));
+    CHECK(!urgent({.fed = false}));
+    CHECK(!urgent({.mine_waits = true}));
+    // Where the yard cannot be built the visit goes on with the list.
+    const std::uint32_t listed = first({.sea = Sea::Quiet});
+    CHECK(listed == 22003);
+    CHECK(first({.unlocked = false}) == listed);
+}
+
 TEST_CASE("ai: an Industrialist city counts on imports only while they are reliable") {
     using namespace sim::ai;
     const auto held = [](std::size_t steady, std::uint32_t last_tons_of_use, std::size_t silent) {

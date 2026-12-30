@@ -1412,6 +1412,12 @@ private:
     bool colony_kontor(AiPlayer& p, const City& c);
     bool need_stone_roads(AiPlayer& p);
     bool need_shipyard(AiPlayer& p);
+    /// Whether pirates without peace with `p` did it harm lately (Relation::damage, which decays) or
+    /// have an armed ship off an own island (hostile_fleet).
+    [[nodiscard]] bool pirates_press(const AiPlayer& p) const;
+    /// Industrialist: the big yard in place of the city's small one ahead of its houses while
+    /// pirates_press; true once the search for its site started.
+    bool yard_against_pirates(AiPlayer& p, const City& c, const CityPlan& r);
     bool need_tower(AiPlayer& p, std::uint8_t type, std::uint32_t n);
     bool need_denkmal(AiPlayer& p);
     bool need_castle(AiPlayer& p, bool priority = false);

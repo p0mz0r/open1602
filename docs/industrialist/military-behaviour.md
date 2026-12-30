@@ -33,6 +33,7 @@ Tests are in `tests/unit/test_ai_landing.cpp` unless named otherwise.
 | Watch off a yard | With no such fleet to meet, two or three warships lie in the nearest open water out of tower reach beside a known enemy yard, and attack an armed ship that appears | Never one ship alone. They stay available for a landing, for shelling and for the defence of an own island | "lie off an enemy yard" |
 | Extra ship for an expedition | In a war with four soldiers at the port and no ship able to land them, the fleet target rises by one | Not while a ship is away on the attack or against a fleet, damaged or waiting for cannons, or while in debt. Counted anew each time, so it never adds a second | "orders one ship when none can land its soldiers" |
 | Large warships | A large yard builds the large warship | Falls back to the usual draw where the price or a commitment forbids it. The draw is still taken, so the random stream does not move | "builds the large warship when the gold allows it" |
+| Big yard against pirates | Pirates without peace did it harm lately, or have an armed ship off an own island: the city with the small yard asks for the big one before its district growth and its stage's list | Only once the big yard is unlocked, and paid from the usual budget. Not while food is short or materials are kept for the ore mine or another toolsmith ([details](#the-big-yard-under-pirate-pressure)) | `test_ai.cpp`: "builds the big shipyard ahead of its list while pirates press" |
 | Cannoneers first | At war or arming, the castle trains cannoneers before musketeers | Only with cannons to spare | "trains cannoneers first for its war" |
 | Landing sized to the defenders | Without towers too, the convoy grows until it beats the soldiers on the island with a quarter to spare | One shipload for an undefended city. If all ships are too few, the war notes the party it lacks | "sizes its landing to the soldiers on the island" |
 | Landing sized to every tower at its goals | The plan counts the towers over every market and the Kontor of the city, not only those over the straight way to the first market. Warships shell those they reach, the party is sized for the rest | Too few soldiers or ships: no attack, the war arms for the party it lacks | "sizes its landing to the towers over every market" |
@@ -60,6 +61,23 @@ Tests are in `tests/unit/test_ai_landing.cpp` unless named otherwise.
 
 * **Two missions, no new state.** A fleet on its way and a watch off a yard use the saved mission of the fleet defence with the enemy's island as its parameter. The ship's order tells which of the two it is.
 * **One minute of holding**: a defender walks from twice the cannoneers' range to their range in about 25 seconds.
+
+## The big yard under pirate pressure
+
+**Basis.** The playbook says: "The big shipyard becomes urgent when pirates do." In the seed 20 game the player rushed merchants for it because the pirates became a threat ([answers](seed-20-comparison.md#the-players-answers-29-december)).
+
+**Before.** `need_shipyard` upgraded the yard only from the lists of the second merchants stage and the aristocrats, after their markets, castle, services and houses. A capital that still grows its districts tries those before any list. Threat information went to ships only: `fleet_defense` and the white flag. No building decision read it.
+
+**Rule.** `yard_against_pirates` calls the same `need_shipyard` earlier in the visit when `pirates_press`. Either sign is enough, both only without a peace signed or offered:
+
+| Sign | Existing source | Ends |
+|---|---|---|
+| Harm by the pirates, also far from its coast | `Relation::damage`, the "harmed lately" of the raids on nests | Fades by 1/256 every 5 seconds, cleared when it buys peace |
+| An armed pirate ship within 16 tiles of an own island, not lying at its nest | `hostile_fleet`, as the coast defence sees it | When the ship leaves or sinks |
+
+**What stays.** Price, materials, budget, unlocking, the limit on failed tries and the site search are those of `need_shipyard`. The small yard stays until the site for the big one is found. A visit that starts no search goes on with the list. A city without a yard keeps the rules for its first one.
+
+**Limits.** The rule changes the order of building only. It saves no gold or materials for the yard, and it does not hurry the merchants that unlock it (`rises_for_milestone` does that with or without pirates). Heavy damage takes hours to fade, so the pressure can outlast the raid. **Shown by unit tests only: no game was run**, so nothing is known about its effect on fleets, growth or collapses.
 
 ## What the running attack did to freight
 
