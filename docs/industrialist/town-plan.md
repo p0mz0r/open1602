@@ -4,8 +4,8 @@
 
 | Behaviour | Trigger | Action | Exceptions |
 |---|---|---|---|
-| Reserved plots (`service_areas`) | The growth capital has a chapel or church, and its centre lacks a service. Corners join from 48 houses and the citizens' stage on | Keeps 8 × 6 tiles for church, bath house and theatre, 10 tiles from the middle of the market built first; later up to four corners of 5 × 6 for the small services. Roads stop before them. Houses, workshops, markets and other buildings take them only on the last search before their slot is given up, and a workshop then still takes any other site by a road and a market first, even one that scores nothing; farms also avoid them with their fields. Services prefer their plot unless a site elsewhere reaches more than a quarter more houses | Fewer than 336 tiles of town land about the market, or no open ground outside the work circles: no plot, and the usual search along the roads. A service the centre has releases its plot |
-| Open blocks (`shuts_in`) | Any Industrialist town with 48 houses and the citizens' stage | Roads seven tiles apart (6 × 6 between them). No house where it would shut in itself, a neighbour or a free lot, so a full block has eight houses and an opening | The opening stays open ground, or takes a doctor or fire station found by the normal search. No road is laid into it |
+| Reserved plots (`service_areas`) | The growth capital has a chapel or church, and its centre lacks a service. Corners join from 48 houses and the citizens' stage on | Keeps 8 × 6 tiles for church, bath house and theatre, 10 tiles from the middle of the market built first; later up to four corners of 5 × 6 for the small services. Roads stop before them. Houses, workshops, markets and other buildings take them only on the last search before their slot is given up, and a workshop then still takes any other site by a road and a market first, even one that scores nothing; farms also avoid them with their fields, until that same last search ([30 December](#farm-fields-and-block-openings-30-december)). Services prefer their plot unless a site elsewhere reaches more than a quarter more houses | Fewer than 336 tiles of town land about the market, or no open ground outside the work circles: no plot, and the usual search along the roads. A service the centre has releases its plot |
+| Open blocks (`shuts_in`) | Any Industrialist town with 48 houses and the citizens' stage | Roads seven tiles apart (6 × 6 between them). No house where it would shut in itself, a neighbour or a free lot, so a full block has eight houses and an opening | The opening stays open ground, or takes a doctor or fire station found by the normal search. A workshop takes it only on its last search. No road is laid into it |
 | Farm sites (`FieldFit`) | Every pasture, plantation and grain search | Adds the ground of the farm's reach that no other producer works, up to 11 grain or 26 plantation fields, and a processor whose reach covers the site | The minimum fields are unchanged, so marginal sites still count |
 | Replaced services (`drop_replaced_service`) | Every house a chapel or school serves has the church or college. A fire station qualifies only when fires are disabled. | Removes the building and reopens the house search. The planner orders no other while that holds. | One uncovered house keeps its service. New pioneers on the reclaimed site would need fire protection even if every current house had reached citizens. |
 | Industry for housing (`reclaim_industry`) | The mature capital has no house site left, is not heading for debt, and a consumer good's store is full although the capital makes less than it uses, with the other cities' surplus above its coming demand and proof of supply (below) | Pulls down that good's producer on house land | Never food. Raw materials and building materials have no consumer demand, so they stay too |
@@ -104,10 +104,57 @@ On seed 19 the plot was lost to a tobacco workshop (20525) at 29,17. Its search 
 
 The unit test "a workshop's last search takes a poor site before the Industrialist's reserved centre" fails without the change. One replay shows the mechanism, not a gain in residents, and no long game has run with it.
 
+## Farm fields and block openings, 30 December
+
+Two defects against the rules above, both fixed, on base `505809b4`. Evidence: 600-minute replays of seeds 3 and 19 (phase 0, five computers, level 2) with added log lines, and the existing 600-minute saves of seeds 1 to 6, 17 to 19 and 21 (seed 7 had fallen). **One game per seed and version shows the mechanism, not a gain. Run a paired comparison before relying on it.**
+
+### Farm fields took the plot on the first search
+
+- **Seed 3.** The woodcutter at 7,32 took the plot 11,25 to 16,32 (built 6,592 s, loss logged 6,662 s). Its reach is 3 tiles and covers 11,31 and 11,32. The chapel ordered in the same second is not the cause: it stands at 19,30, off the plot. This confirms the trace in `selling-trips.md` (commit `881ee601`) and adds that it was the slot's **first** search, not its last.
+- **Cause.** `spare_service_land` lowered the score of a farm whose fields reach into a plot, but asked `keeps_for_services` about the building's own tiles only. Such a site scored 1 instead of 0 and won wherever nothing else scored, before any new road was tried. Of five such sites in the two replays, three were taken on a first search.
+- **Fix.** The fields count too. The last search before the slot is given up still takes the site. So does a farm that is being moved, because it has one search only and is pulled down without a site.
+
+### A workshop filled a block's opening
+
+- **Seed 19.** The block 31,39 to 36,44 had eight houses. At 30,442 s an ore smelter went into its opening at 35,41 and shut in the middle house at 33,41. `shuts_in` was asked for houses only.
+- **Fix.** `search_workshop` asks it too, for workshops of 2 x 2 tiles. A site that shuts in a house or a free lot is left for the last search.
+
+A doctor or fire station in the opening is different and stays allowed: its own figure starts from the building and reaches the house beside it.
+
+### Replays with both fixes
+
+| Seed | Version | First core plot lost | Church | Houses, residents of the capital at 600 min |
+|---|---|---|---|---|
+| 3 | before | 6,662 s | none | 44, 633 |
+| 3 | after | 8,195 s, to a tobacco plantation at 14,30 on its last search | none | 44, 606 |
+| 19 | before | 9,387 s | 16,097 s, off the plot | 66, 1,189 |
+| 19 | after | 11,272 s, after a spice plantation at 37,26 on its last search | 20,807 s, off the plot | 52, 1,096 |
+
+The plots last longer (about 25 and 31 minutes), but **no church came onto one, and both games ended with fewer residents**. Two games cannot tell that from noise. No building shut in a house after the 48th house in the later replays, against two before.
+
+### Finished blocks in the ten saves
+
+- Strict blocks (6 x 6 tiles, road on all four sides) are rare: two with eight houses, on seeds 5 and 19. None has nine.
+- Seed 5, block 40,28: the free lot is the middle one, so every house stands at a road.
+- Seed 19, block 31,39: a chapel and the monument stand in the opening in this older save. One tile is left, with no way to the road.
+- Every house of both blocks has a chapel or church, a doctor and a fire station in reach.
+- Of 601 houses in the ten capitals, 18 have a building on every side and 5 more only a closed-off patch. No house lacks a chapel or church, 22 are out of a doctor's reach and 15 out of a fire station's.
+- In the two replays before the fix, 20 of the 22 logged shut-ins happened while the rule did not apply: before the 48th house or in a smaller town.
+
+### Tests
+
+"a farm's fields reach into the Industrialist's reserved centre only on the last search or a move" and "a workshop takes the opening of the Industrialist's block only on its last search". Both fail without their fix, both have the Settler as control.
+
+### Gaps
+
+- A chapel, the monument or a castle can still fill an opening (seed 19: castle at 45,25, house at 45,27, 15,180 s). Only the workshop was changed.
+- Seed 3's capital stays at 44 to 47 houses, so the block rule hardly ever applies there.
+- A field's reach is tested as a square, so a site whose round reach just misses the plot also waits for the last search.
+
 ## Left open
 
 - One church on its plot in three whole bench games. How often it happens over all 64 is not known.
-- Houses, workshops, farms and markets may still take the plot on their last search, on seed 18 within twenty minutes of the 48th house.
+- Houses, workshops, farms and markets may still take the plot on their last search, on seed 18 within twenty minutes of the 48th house, on seed 3 at 8,192 s.
 - No whole game has run with the monument change.
 - The [64-game comparison](behaviour.md#final-integrated-run-at-b1ec3c23) tests the whole candidate, not the town plan alone.
 - Two of the six 600-minute games of `010c09d3` reached 48 houses (60 and 55), so corners, seven-tile roads and open blocks hardly ran.

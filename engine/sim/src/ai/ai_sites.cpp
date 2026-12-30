@@ -929,9 +929,10 @@ bool Engine::on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std:
 }
 
 bool Engine::keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
-    if (!on_service_land(p, x0, y0, x1, y1)) {
-        return false;
-    }
+    return on_service_land(p, x0, y0, x1, y1) && searches_again(p);
+}
+
+bool Engine::searches_again(AiPlayer& p) {
     // Every failed search lays more roads first; only the one before the slot is given up may take it.
     const CityPlan* r = current_plan(p);
     const SlotState* s = r != nullptr && p.search.slot < r->slots.size() ? &r->slots[p.search.slot] : nullptr;
@@ -943,7 +944,9 @@ std::int32_t Engine::spare_service_land(AiPlayer& p, std::int32_t score, std::in
     if (score <= 0 || !on_service_land(p, x0 - reach, y0 - reach, x1 + reach, y1 + reach)) {
         return score;
     }
-    return keeps_for_services(p, x0, y0, x1, y1) ? 0 : 1;
+    // A farm that moves has this one search and is pulled down without a site: its fields may reach in.
+    const std::int32_t kept = p.search.move_x >= 0 ? 0 : reach;
+    return keeps_for_services(p, x0 - kept, y0 - kept, x1 + kept, y1 + kept) ? 0 : 1;
 }
 
 bool Engine::shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const {
@@ -1268,9 +1271,9 @@ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
     }
     const std::uint8_t raw = b->raw_ware;
     const TownZone* zone = !classic() && town_zone(p).valid ? &town_zone(p) : nullptr;
-    const std::vector<ServiceArea>& plots = service_areas(p);
-    const bool last_search =
-        !plots.empty() && !keeps_for_services(p, plots[0].x0, plots[0].y0, plots[0].x1, plots[0].y1);
+    const bool more_searches = searches_again(p);
+    const bool last_search = !more_searches && !service_areas(p).empty();
+    const bool open_blocks = plans_districts(p) && b->size_x == 2 && b->size_y == 2;  // the size of a lot
     for (std::int32_t visited = 1;; ++visited) {
         if (s.segment >= static_cast<std::int32_t>(p.segments.size())) {
             return true;
@@ -1327,6 +1330,10 @@ bool Engine::search_workshop(AiPlayer& p, bool cannons) {
                 score = any_site(score);
             }
             score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1);
+            // Nor the opening of a block, which would shut in the house in its middle.
+            if (score > 0 && open_blocks && shuts_in(p, c.x0, c.y0)) {
+                score = more_searches ? 0 : 1;
+            }
             tally_site(p, acc.road, acc.market, score);
             if (acc.market && acc.road && score > s.best) {
                 s.best = score;

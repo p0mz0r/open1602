@@ -4646,6 +4646,131 @@ TEST_CASE("ai: the Industrialist leaves one side of a block of houses open") {
     }
 }
 
+TEST_CASE("ai: a farm's fields reach into the Industrialist's reserved centre only on the last search or a move") {
+    using namespace sim::ai;
+    enum class Try { First, Last, Move };
+    // The score of the best site along a road whose farms stand off the plot and work into it, and
+    // with `other_road` along one further off too.
+    const auto best = [](std::uint8_t character, Try which, bool other_road) {
+        LongCity g;
+        auto& farm = *g.buildings.by_id(20990);
+        farm.prod_kind = assets::prod::kFarm;
+        farm.ware = assets::ware::kTobacco;
+        farm.raw_ware = assets::ware::kTobaccoField;
+        farm.radius = 3;
+        g.buildings.by_id(20809)->ware = 1;
+        g.buildings.by_id(20809)->radius = 16;
+        g.buildings.by_id(kGround)->ware = assets::ware::kGrass;
+        place_working(g, 20809, 17, 60);
+        for (int y = 57; y <= 59; ++y) {
+            for (int x = 2; x <= 30; ++x) {
+                g.place(20411, x, y);
+            }
+        }
+        place_working(g, 20803, 20, 60);
+        g.world.city(0, 0)->inhabitants = {10};
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        Engine engine(s, state);
+        if (which == Try::Last) {
+            p.plans[0].slots[kSlotTobacco].fail_level = kNoSiteLevel - 1;
+            p.plans[0].slots[kSlotTobacco].attempts = 1;
+        }
+        if (character == character::kIndustrialist) {
+            const auto areas = SupplyTest::areas(engine, p);
+            REQUIRE(areas.size() == 2);
+            CHECK(areas[0].x0 == 13);
+            CHECK(areas[1].x1 == 20);
+            CHECK(areas[0].y0 == 48);
+            CHECK(areas[0].y1 == 53);
+        }
+        p.segments = {{14, 57, 19, 57, 1, 0, 0, 5, false}};
+        if (other_road) {
+            p.segments.push_back({2, 57, 7, 57, 1, 0, 0, 5, false});
+        }
+        p.stack = {kTobacco};
+        p.search.slot = kSlotTobacco;
+        p.search.building = 20990;
+        p.search.x = p.search.ref_x = 19;
+        p.search.y = p.search.ref_y = 57;
+        p.search.remaining = 5;
+        if (which == Try::Move) {
+            p.search.move_x = p.search.move_y = 100;
+        }
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kTobacco; ++i) {
+            engine.tick(50);
+        }
+        return p.search.best;
+    };
+    constexpr auto kInd = character::kIndustrialist;
+    CHECK(best(kInd, Try::First, false) == 0);  // more roads first
+    CHECK(best(kInd, Try::First, true) > 1);
+    CHECK(best(kInd, Try::Last, false) == 1);  // before the slot is given up
+    CHECK(best(kInd, Try::Move, false) == 1);  // without a site the farm would be pulled down
+    CHECK(best(character::kSettler, Try::First, false) > 1);
+}
+
+TEST_CASE("ai: a workshop takes the opening of the Industrialist's block only on its last search") {
+    using namespace sim::ai;
+    // Eight houses about the lot at 18,60; the ground across the road is another's.
+    const auto best = [](std::uint8_t character, bool last_try) {
+        LongCity g;
+        g.buildings.by_id(20809)->ware = 1;
+        auto& map = g.world.island(0).map;
+        for (std::uint32_t y = 12; y < 110; ++y) {
+            for (std::uint32_t x = 0; x < 36; ++x) {
+                if (x < 15 || x > 24 || y < 59 || y > 66) {
+                    map.set_city(x, y, sim::MapCell::kNoCity, sim::kNoPlayer);
+                }
+            }
+        }
+        for (int x = 15; x <= 22; ++x) {
+            g.place(20411, x, 59);
+        }
+        for (const auto& [x, y] : {std::pair{16, 60}, std::pair{20, 60}, std::pair{16, 62}, std::pair{18, 62},
+                                   std::pair{20, 62}, std::pair{16, 64}, std::pair{18, 64}, std::pair{20, 64}}) {
+            g.place(20605, x, y);
+        }
+        place_working(g, 20809, 23, 60);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        mature(g, p);
+        Engine engine(s, state);
+        if (last_try) {
+            p.plans[0].slots[kSlotTobaccoGoods].fail_level = kNoSiteLevel - 1;
+            p.plans[0].slots[kSlotTobaccoGoods].attempts = 1;
+        }
+        p.segments = {{16, 59, 21, 59, 1, 0, 0, 5, false}};
+        p.stack = {kTobaccoGoods};
+        p.search.slot = kSlotTobaccoGoods;
+        p.search.building = 20701;
+        p.search.x = p.search.ref_x = 21;
+        p.search.y = p.search.ref_y = 59;
+        p.search.remaining = 5;
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kTobaccoGoods; ++i) {
+            engine.tick(50);
+        }
+        if (p.search.best > 0) {
+            CHECK(p.search.best_x0 == 18);
+            CHECK(p.search.best_y0 == 60);
+        }
+        return p.search.best;
+    };
+    CHECK(best(character::kIndustrialist, false) == 0);  // more roads first
+    CHECK(best(character::kIndustrialist, true) == 1);   // before the slot is given up
+    CHECK(best(character::kSettler, false) > 0);
+}
+
 TEST_CASE("ai: the Industrialist's farm prefers ground of its own and a processor in reach") {
     using namespace sim::ai;
     enum class Better { None, Processor, OwnGround };
