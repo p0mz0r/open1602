@@ -167,18 +167,21 @@ Sixteen pairs on four seeds cannot rule out an effect of about 150 residents eit
 - **Why.** `gen_sized` offers only places whose whole side lies along one straight run of road. The place at 28,40 spans the bend at 31,43, the one at 20,10 reaches past the road's end at 19,11.
 - **Control.** It could pay at 13,441 and 14,651 s and found a place along a run both times (55,12 and 14,26). The candidate was held back, mostly by gold, materials and the merchants' goods, until 19,339 s. By then no such place was left, and 68 houses of content citizens waited to the end.
 
-**Fix.** On its last search before the slot is given up, the Industrialist's church takes any place beside a road, if the runs offered none with enough houses. The 16 houses still count, more roads are still tried first, and the plot of another service still comes last. This follows the player's rule to place services individually where terrain forces it ([playbook](playbook.md#residential-growth)).
+**Fix.** On its last search before the slot is given up, the Industrialist's church takes any place with a road along part of a side, if the runs offered none with enough houses. A road that meets only its corner does not count: figures never enter a building over a corner (`kEntrySteps`), and `join_path` lays roads by the same rule. The 16 houses still count, more roads are still tried first, and the plot of another service still comes last. This follows the player's rule to place services individually where terrain forces it ([playbook](playbook.md#residential-growth)).
 
-| Seed 18 phase 900 | Control | Candidate | With the fix |
-|---|---|---|---|
-| Churches at the end | 2 | 0 | 1, at 28,40, ordered at 19,340 s |
-| Merchants' houses in the capital | 12 | 0 | 25 |
-| Residents | 1,176 | 1,160 | 1,414 |
-| Gold | 25,646 | 112,642 | 78,406 |
+**Cost.** The first version (`25fae5c2`) looked at the whole island in one call and accepted a corner. Now the search goes on where the last step stopped, as the wide mine search does: a step looks at no more than 1,024 tiles and stops once 32 places were tried. It covers only the land from which a church reaches a house without one, and ends at once where fewer than 16 such houses are left in the city.
 
-The fixed game still orders a second church 28 times from 19,769 s on and never builds it. A trace shows that no place reaches 16 houses still without a church (at most 11), so refusing it is right.
+| Seed 18 phase 900 | Control | Candidate | First version | Bounded search |
+|---|---|---|---|---|
+| Churches at the end | 2 | 0 | 1, at 28,40 | 2, at 28,40 and 20,10 |
+| Church orders | 2 | 38 | 32 | 16 |
+| Merchants' houses in the capital | 12 | 0 | 25 | 37 |
+| Residents | 1,176 | 1,160 | 1,414 | 1,534 |
+| Gold | 25,646 | 112,642 | 78,406 | 74,524 |
 
-One game shows that the rule works, not how much it brings. **No paired comparison has run with it.** The unit test "the Industrialist's last search puts a church at a road too short to lie along" fails without the fix and has the Settler as control.
+The first church is ordered at 19,340 s in both versions. The search now takes a few steps longer, so the games part after it, and the difference between the last two columns is chance, not a gain. In the first version's game no place reached 16 more houses (at most 11); in the bounded one 20,10 did, and the last order, at 23,463 s, built the second church.
+
+One game shows that the rule works, not how much it brings. **No paired comparison has run with it.** Two unit tests cover it: "the Industrialist's last search puts a church at a bend of the road" (controls: Settler, an earlier search, 15 houses, a road that meets only corners) and "the church's search beside the roads goes a few tiles a step and ends without a site" (two groups of houses too far apart, and too few houses). Both fail with the first version.
 
 **Left open.** Bath house, theatre, tavern, school and college use the same search and may miss places the same way; that was not seen in a game, so they are unchanged. The other computers' churches are unchanged too.
 

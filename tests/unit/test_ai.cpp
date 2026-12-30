@@ -1177,6 +1177,7 @@ struct LongCity {
 namespace o1602::sim::ai {
 
 struct SupplyTest {
+    static bool search_public(Engine& engine, AiPlayer& p) { return engine.search_public(p); }
     static bool timber_covers(const Engine& engine, const AiPlayer& p, const City& home) {
         return engine.timber_covers(p, home, p.plans.front());
     }
@@ -4771,13 +4772,21 @@ TEST_CASE("ai: a workshop takes the opening of the Industrialist's block only on
     CHECK(best(character::kSettler, false) > 0);
 }
 
-TEST_CASE("ai: the Industrialist's last search puts a church at a road too short to lie along") {
+TEST_CASE("ai: the Industrialist's last search puts a church at a bend of the road") {
     using namespace sim::ai;
-    // The only road is two tiles long, so no side of a church lies along a run.
-    const auto built = [](std::uint8_t character, bool last_try, int houses) {
+    enum class Road { Bend, CornerOnly };
+    // Runs of two tiles: no side of a church lies along one.
+    const auto built = [](std::uint8_t character, bool last_try, int houses, Road road) {
         LongCity g;
-        for (const int x : {20, 21}) {
-            g.place(20411, x, 59);
+        g.place(20411, 20, 59);
+        if (road == Road::Bend) {
+            g.place(20411, 21, 59);
+            g.place(20411, 21, 60);
+        } else {
+            // Water on the road's four sides: a church fits only corner to corner with it.
+            for (const auto& [x, y] : {std::pair{19, 59}, {21, 59}, {20, 58}, {20, 60}}) {
+                REQUIRE(g.world.island(0).map.place(*g.buildings.by_id(kSea), x, y, 0, 0).ok());
+            }
         }
         for (int i = 0; i < houses; ++i) {
             sim::House h;
@@ -4799,34 +4808,92 @@ TEST_CASE("ai: the Industrialist's last search puts a church at a road too short
             p.plans[0].slots[kSlotKirche].fail_level = kNoSiteLevel - 1;
             p.plans[0].slots[kSlotKirche].attempts = 1;
         }
-        p.segments = {{20, 59, 21, 59, 1, 0, 0, 1, false}};
+        if (road == Road::Bend) {
+            p.segments = {{20, 59, 21, 59, 1, 0, 0, 1, false}, {21, 59, 21, 60, 0, 1, 1, 1, false}};
+        }
         p.stack = {kKirche};
         p.search.slot = kSlotKirche;
         p.search.building = 20805;
         p.search.x = p.search.ref_x = 21;
         p.search.y = p.search.ref_y = 59;
-        p.search.remaining = 1;
-        for (int i = 0; i < 40 && !p.stack.empty() && p.stack.back() == kKirche; ++i) {
+        p.search.remaining = road == Road::Bend ? 1 : 0;
+        for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == kKirche; ++i) {
             engine.tick(50);
         }
+        CHECK((p.stack.empty() || p.stack.back() != kKirche));
         const auto& map = g.world.island(0).map;
         const auto& prods = g.world.productions();
         const auto church = std::ranges::find_if(prods, [&](const sim::Production& pr) {
             return pr.used && g.buildings.by_sprite(map.top(pr.x, pr.y).sprite)->id == 20805;
         });
         if (church != prods.end()) {
-            // Beside the road.
-            CHECK(p.search.best_x0 <= 22);
-            CHECK(p.search.best_x1 >= 19);
-            CHECK(p.search.best_y0 <= 60);
-            CHECK(p.search.best_y1 >= 58);
+            // A side of it touches a road tile, not only a corner.
+            const Search& c = p.search;
+            const auto touches = [&](int x, int y) {
+                const bool column = x >= c.best_x0 && x <= c.best_x1;
+                const bool row = y >= c.best_y0 && y <= c.best_y1;
+                return (column && (y == c.best_y0 - 1 || y == c.best_y1 + 1)) ||
+                       (row && (x == c.best_x0 - 1 || x == c.best_x1 + 1));
+            };
+            CHECK((touches(20, 59) || touches(21, 59) || touches(21, 60)));
         }
         return church != prods.end();
     };
-    CHECK(!built(character::kIndustrialist, false, 18));  // more roads first
-    CHECK(built(character::kIndustrialist, true, 18));
-    CHECK(!built(character::kIndustrialist, true, 15));  // too few houses for a church
-    CHECK(!built(character::kSettler, true, 18));
+    CHECK(!built(character::kIndustrialist, false, 18, Road::Bend));  // more roads first
+    CHECK(built(character::kIndustrialist, true, 18, Road::Bend));
+    CHECK(!built(character::kIndustrialist, true, 15, Road::Bend));  // too few houses for a church
+    CHECK(!built(character::kSettler, true, 18, Road::Bend));
+    CHECK(!built(character::kIndustrialist, true, 18, Road::CornerOnly));
+}
+
+TEST_CASE("ai: the church's search beside the roads goes a few tiles a step and ends without a site") {
+    using namespace sim::ai;
+    // Steps beside the roads until the search ends; `most` tiles were passed in the longest one.
+    const auto search = [](int houses, int& steps, int& most) {
+        LongCity g;
+        for (int y = 15; y < 80; ++y) {
+            g.place(20411, 20, y);
+        }
+        // Two groups too far apart for one church.
+        for (int i = 0; i < houses; ++i) {
+            sim::House h;
+            h.x = static_cast<std::uint16_t>(2 * (i / 2));
+            h.y = static_cast<std::uint16_t>(i % 2 == 0 ? 10 : 90);
+            h.city = 0;
+            g.place(20605, h.x, h.y);
+            g.world.add_house(h);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        State state;
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character::kIndustrialist;
+        p.cities = p.surveyed = 1;
+        p.plans.emplace_back();
+        p.plans[0].slots[kSlotKirche].fail_level = kNoSiteLevel;
+        Engine engine(s, state);
+        p.search.slot = kSlotKirche;
+        p.search.building = 20805;
+        steps = most = 0;
+        REQUIRE(!SupplyTest::search_public(engine, p));  // no runs: on to the roads' sides
+        REQUIRE(p.search.phase == 1);
+        const int width = static_cast<int>(g.world.island(0).map.width());
+        for (bool done = false; !done && steps < 1000; ++steps) {
+            const int from = (p.search.phase - 1) * width + p.search.x;
+            done = SupplyTest::search_public(engine, p);
+            most = std::max(most, (p.search.phase - 1) * width + p.search.x - from);
+        }
+        CHECK(p.search.best == 0);
+    };
+    int steps = 0;
+    int most = 0;
+    search(18, steps, most);
+    CHECK(steps > 4);
+    CHECK(steps < 1000);
+    CHECK(most <= 1024 + 40);  // the columns past the city's reach count too
+    search(15, steps, most);   // no place can reach 16: nothing is looked at
+    CHECK(steps == 1);
+    CHECK(most == 0);
 }
 
 TEST_CASE("ai: the Industrialist's farm prefers ground of its own and a processor in reach") {
