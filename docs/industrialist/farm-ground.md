@@ -57,7 +57,7 @@ The phase 0 games keep most of their gain to the end, and the others never had o
 | 11% | A house on the last search |
 | 5% | Farms or buildings the trace did not see, or ground that was clear at the time |
 
-- Of 583 houses and public buildings placed after minute 300, 90 went on farm ground. After minute 600 it was 18 of 230.
+- Of 633 houses and public buildings placed after minute 300, 90 went on farm ground. After minute 600 it was 18 of 219.
 - 128 of 131 public buildings placed there by score, and 98 of 101 last-search houses, went up while the city still had ten or more clear 2 x 2 lots. Whether a road reached those lots, or a larger building fitted, was not checked.
 - Fire station, doctor, school, bath house and tavern account for 106 of the 138 public buildings on farm ground.
 
