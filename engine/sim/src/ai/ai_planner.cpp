@@ -1144,6 +1144,11 @@ void Engine::shed_public(AiPlayer& p, City& c) {
     if (!rivals() || p.pirates || !heading_for_debt(p) || c.island != p.island) {
         return;
     }
+    // The Industrialist counts its trade, as the budget that bought the building does (can_commit): it lives
+    // on tools sold, and by taxes less costs alone it tore down one bath house 24 times in two hours.
+    if (industrialist(p) && !heading_for_debt(player(p).money, earned_income(p))) {
+        return;
+    }
     const bool far = player(p).money < kShedFarMoney;
     std::vector<std::uint32_t> unused;
     for (const ComputerSlot& def : slots()) {
