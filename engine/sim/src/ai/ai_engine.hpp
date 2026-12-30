@@ -1215,6 +1215,12 @@ private:
     [[nodiscard]] bool heading_for_debt(const AiPlayer& p) const;
     /// Heading for debt: tears down the city's producers of wares none of the computer's cities needs.
     void shed_producers(AiPlayer& p, City& c);
+    /// The Industrialist (docs/industrialist/crop-capacity.md): in lasting losses, one switched-off
+    /// plantation or workshop a minute that its cities' needs of the good leave over, never a city's
+    /// last chain.
+    void shed_crops(AiPlayer& p, City& c);
+    /// Whether the cities lost gold, trade and army counted, in each half of the last half hour.
+    [[nodiscard]] bool losing_gold(const AiPlayer& p) const;
     void shed_public(AiPlayer& p, City& c);
     /// With `sales` also the wares its cities sold in the last hour (sold_wares): kept standing in
     /// debt (shed_producers), not kept running (production_switches).
@@ -1479,6 +1485,17 @@ private:
         bool eligible;
     };
     [[nodiscard]] std::vector<LuxuryCrop> luxury_crops(const AiPlayer& p) const;
+    /// What the plantations for `good` in all own cities can make of it, 1/32 t a minute; `worked`:
+    /// no more than each city's workshops work up. One switched off or without room counts in full,
+    /// one that works with what it makes. `without` is left out.
+    [[nodiscard]] std::uint64_t crop_capacity(const AiPlayer& p, std::uint8_t good, bool worked,
+                                              const Production* without = nullptr) const;
+    /// What all own cities need of `good`, 1/32 t a minute: planned_use, the workshops that work it
+    /// up and what they sell again and again for more than it costs to make.
+    [[nodiscard]] std::uint64_t crop_need(const AiPlayer& p, std::uint8_t good) const;
+    /// Whether another plantation (or, `worked`, workshop) for `good` would make it for nobody: no
+    /// need of it, an hour's in the own stores, or capacity for it.
+    [[nodiscard]] bool crop_covered(const AiPlayer& p, std::uint8_t good, bool worked) const;
     [[nodiscard]] static std::optional<std::int64_t> luxury_budget(const AiPlayer& p, std::int64_t net,
                                                                    std::int64_t money) noexcept;
     bool roads_if_mason(AiPlayer& p);
