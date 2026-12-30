@@ -306,7 +306,7 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
         // trader does, who brings the limit on top of the reservations.
         // Residents' goods that own ships bring in time need no bid, whichever rule below asks for them.
         if ((rivals() && !p.pirates ? c.available(w) : c.stock(w)) < target &&
-            (std::ranges::count(goods, w) == 0 || !own_freight_covers(p, c, w, use(w)))) {
+            (std::ranges::count(goods, w) == 0 || !own_freight_covers(p, c, w, use(w), target))) {
             wanted.push_back({w, buy_limit(target)});
             counted += counts ? 1U : 0U;
         }

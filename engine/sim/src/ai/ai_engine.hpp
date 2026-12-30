@@ -1774,9 +1774,10 @@ private:
     };
     [[nodiscard]] Inbound inbound(const AiPlayer& p, const City& to, std::uint8_t ware);
     /// The Industrialist: whether own ships bring `c` a good its people use `use` of a minute before
-    /// it runs out, so that it needs no bid. Not for good: a stock below what the runs fill up to for
-    /// a quarter of an hour counts as not served.
-    [[nodiscard]] bool own_freight_covers(AiPlayer& p, const City& c, std::uint8_t ware, std::uint32_t use);
+    /// it runs out, and own cities can fill its store up to `wanted`, so that it needs no bid. Not for good: a stock
+    /// below what the runs fill up to for a quarter of an hour counts as not served.
+    [[nodiscard]] bool own_freight_covers(AiPlayer& p, const City& c, std::uint8_t ware, std::uint32_t use,
+                                          std::uint32_t wanted);
     /// The Industrialist's colony without people and without a toolsmith: the tools it would bid for
     /// (buy_settings), less what own ships bring. Ships fetch them from own cities only.
     [[nodiscard]] std::uint32_t colony_tools_short(const AiPlayer& p, const City& c);

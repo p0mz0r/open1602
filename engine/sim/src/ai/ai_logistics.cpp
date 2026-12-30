@@ -997,7 +997,7 @@ Engine::Inbound Engine::inbound(const AiPlayer& p, const City& to, std::uint8_t 
     return in;
 }
 
-bool Engine::own_freight_covers(AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t use) {
+bool Engine::own_freight_covers(AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t use, std::uint32_t wanted) {
     // The bid asks for ten minutes of the next rise's use, own runs stop far below that: the free
     // trader filled the gap at up to twice what the colony got for the same good
     // (docs/industrialist/colony-bids.md).
@@ -1028,7 +1028,7 @@ bool Engine::own_freight_covers(AiPlayer& p, const City& c, std::uint8_t w, std:
     // an own port the ship can call at, as far as other own runs leave it any: it may be used up or sold
     // since the run was planned. A partner's goods count once aboard. A run with a few tonnes covers
     // nothing: they followed each other while the town ran dry.
-    const auto arrives = [&](const Ship& s) {
+    const auto brings = [&](const Ship& s) -> std::uint32_t {
         std::pair<std::int32_t, std::int32_t> x{s.x, s.y};
         std::uint32_t seconds = 0;
         std::uint32_t load = s.load(w);
@@ -1049,7 +1049,7 @@ bool Engine::own_freight_covers(AiPlayer& p, const City& c, std::uint8_t w, std:
             }
             unloads = std::min(unloads, load);
             if (stop.target == port && unloads >= kMinSupplyRun) {
-                return lasts(seconds);
+                return lasts(seconds) ? unloads : 0;
             }
             load -= unloads;
             if (fills > load && to->owner == p.player && port_safe(p, s, x)) {
@@ -1058,23 +1058,35 @@ bool Engine::own_freight_covers(AiPlayer& p, const City& c, std::uint8_t w, std:
                 load += std::min(fills - load, unbooked(p, *to, w, to->stock(w) + own, 0));
             }
         }
-        return false;
+        return 0;
     };
     const auto ships = own_ships(p);
-    if (std::ranges::any_of(ships, [&](const Ship* s) {
-            return s->route.active && !s->held && !s->sinking && sails_safe(p, *s, at) && arrives(*s);
-        })) {
+    std::uint64_t held = c.available(w);
+    bool coming = false;
+    for (const Ship* s : ships) {
+        if (s->route.active && !s->held && !s->sinking && sails_safe(p, *s, at)) {
+            const std::uint32_t load = brings(*s);
+            held += load;
+            coming = coming || load != 0;
+        }
+    }
+    if (coming && held >= wanted) {
         return true;
     }
-    // Else a ship that can still be sent, to an own city that keeps enough.
+    // Else a ship that can still be sent, to an own city that keeps enough. Own goods replace the
+    // purchase only where they fill the bid: a town that uses more than its colony makes needs both.
     std::uint32_t pickup = 0;
     const auto src = supply_source(p, c, w, &pickup);
-    if (!src || pickup < kMinSupplyRun || (&c != home_city(p) && run_urgency(p, c, w, supply_target) == kNoUrgency)) {
+    if (!src || pickup < kMinSupplyRun || held + pickup < wanted ||
+        (&c != home_city(p) && run_urgency(p, c, w, supply_target) == kNoUrgency)) {
         return false;
     }
     const City& source = m_world.cities()[*src];  // ai-view: eigen: only the owner of another's is read
     if (source.owner != p.player) {
         return false;
+    }
+    if (coming) {
+        return true;
     }
     // What the runs fill up to (home_supply_route). Where the next rise asks for more (ascent_ready),
     // the bid still brings the rest.

@@ -9433,6 +9433,8 @@ TEST_CASE("ai: an Industrialist's town buys no goods its own colony can bring in
     CHECK(goods_bids(GoodsTown(), 8, 199) == 2);
     CHECK(goods_bids(GoodsTown(), 60, 14) == 2);
     CHECK(goods_bids(GoodsTown(), 60, 0) == 2);
+    // A colony that has a run to spare, but less than the bid asks for, does not replace the trader.
+    CHECK(goods_bids(GoodsTown(), 42, 25) == 2);
     for (const auto other : {character::kSettler, character::kTrader, character::kAggressor}) {
         CHECK(goods_bids(GoodsTown(other), 60, 199) == 2);
     }
@@ -9502,11 +9504,13 @@ TEST_CASE("ai: an Industrialist's town counts the own goods already under way") 
     ship.cargo[1] = {GoodsTown::kGoods[1], 40 * kTon};
     ship.x = 30;
     ship.y = 70;
-    g.hold(14, 0);
+    g.hold(14, 199);
     CHECK(g.bids(engine) == 0);
-    g.hold(2, 0);
-    CHECK(g.bids(engine) == 2);
     g.hold(14, 0);
+    CHECK(g.bids(engine) == 2);  // the load alone does not fill the store
+    g.hold(2, 199);
+    CHECK(g.bids(engine) == 2);
+    g.hold(14, 199);
     ship.cargo[1].amount = 4 * kTon;
     CHECK(g.bids(engine) == 1);  // a few tonnes do not last until the next run
     ship.cargo[1] = {};
@@ -9538,8 +9542,8 @@ TEST_CASE("ai: an Industrialist's town counts only what its runs can still bring
         ship.cargo[1] = {GoodsTown::kGoods[1], 40 * kTon};
     };
     CHECK(bids(40, nothing) == 0);  // all that is left, booked for this run
-    CHECK(bids(12, nothing) == 0);
-    CHECK(bids(4, nothing) == 2);  // sold or used up since the run was planned
+    CHECK(bids(12, nothing) == 2);  // less than the bid asks for
+    CHECK(bids(4, nothing) == 2);   // sold or used up since the run was planned
     CHECK(bids(0, nothing) == 2);
     CHECK(bids(0, aboard) == 0);
     // The colony is lost, or its port closed to the ship; what is aboard still comes.
@@ -9568,7 +9572,7 @@ TEST_CASE("ai: an Industrialist's town counts only what its runs can still bring
           }) == 2);
     // Unloaded on the way: no planned run does so, but the ship would arrive with the rest only.
     const auto calls = [&](std::uint32_t tons) {
-        return bids(0, [&](GoodsTown& g, sim::Ship& ship) {
+        return bids(199, [&](GoodsTown& g, sim::Ship& ship) {
             aboard(g, ship);
             ship.route.stops[0].target = sim::Target::city_of(g.west, 0);
             for (std::size_t i = 0; i < GoodsTown::kGoods.size(); ++i) {
