@@ -3535,6 +3535,114 @@ TEST_CASE("ai: the Industrialist's main city builds its tool chain before the re
     CHECK(!decide(character::kIndustrialist, Case::Smelter, true).first);  // the original's computers
 }
 
+TEST_CASE("ai: the Industrialist's main city gets a stonemason when its tool chain lacks bricks") {
+    // A rich city skips the order with the quarry and the next one asks for none (Gigantes, 50 minutes).
+    using namespace sim::ai;
+    struct Town {
+        std::uint16_t quarries = 0;
+        std::uint16_t masons = 0;
+        std::uint32_t bricks = 0;       // tons
+        std::uint32_t tools = 20;       // tons
+        std::uint8_t quarry_tries = 0;  // searches that found no rock
+        std::uint8_t mason_tries = 0;
+        bool rock = true;  // a slope beside rock in its land
+        std::int32_t money = 20'000;
+        std::uint8_t locked = 0;  // 1 the quarry, 2 the toolsmith
+        std::uint8_t stage = stage::kMain2;
+    };
+    const auto decide = [](const Town& t, std::uint8_t character = character::kIndustrialist, bool classic = false) {
+        Game g;
+        const auto works = [](int n, int id, int kind, const char* size, const char* prod, const char* cost) {
+            return "  @Nummer: " + std::to_string(n) + "\n  Id: " + std::to_string(id) +
+                   "\n  Kind: " + std::to_string(kind) + "\n  Gfx: " + std::to_string(10 * n) + "\n  Size: " + size +
+                   "\n  Objekt: HAUS_PRODTYP\n" + prod + "  EndObj\n  Objekt: HAUS_BAUKOST\n" + cost + "  EndObj\n";
+        };
+        g.buildings = make_buildings(
+            works(13, 22401, 34, "1, 2", "    Kind: 3\n    Ware: 2\n    Kosten: 60, 20\n",
+                  "    Werkzeug: 10\n    Ziegel: 5\n    Money: 1000\n") +
+                works(14, 20521, 14, "2, 2", "    Kind: 1\n    Ware: 10\n    Rohstoff: 2\n    Kosten: 25, 10\n",
+                      "    Werkzeug: 3\n    Ziegel: 4\n    Money: 200\n") +
+                works(15, 20515, 14, "2, 2", "    Kind: 1\n    Ware: 22\n    Rohstoff: 10\n    Kosten: 25, 10\n",
+                      "    Werkzeug: 3\n    Ziegel: 5\n    Money: 150\n") +
+                works(16, 22407, 34, "1, 2", "    Kind: 11\n    Ware: 54\n", "    Werkzeug: 6\n    Money: 150\n") +
+                works(17, 20513, 14, "2, 2", "    Kind: 1\n    Ware: 24\n    Rohstoff: 54\n",
+                      "    Werkzeug: 5\n    Money: 100\n") +
+                "  @Nummer: 18\n  Id: 22201\n  Kind: 15\n  Gfx: 180\n  Size: 3, 3\n"
+                "  @Nummer: 19\n  Id: 22302\n  Kind: 31\n  Gfx: 190\n  Size: 1, 1\n",
+            "    Maxlager: 30\n", "Nahrung: 1.3\n");
+        if (t.locked != 0) {
+            g.buildings.by_id(t.locked == 1 ? 22407 : 20515)->infra = 20;
+        }
+        const std::uint16_t home = 1;
+        g.food_port(home, 45, 0);
+        auto& c = *g.world.city(home, 0);
+        c.inhabitants = {0, 120};
+        const auto& m = g.buildings.materials();
+        for (const auto [ware, tons] : std::initializer_list<std::pair<std::uint8_t, std::uint32_t>>{
+                 {g.buildings.food_ware(), 60U}, {m.tools, t.tools}, {m.wood, 30U}, {m.bricks, t.bricks}}) {
+            c.ensure_ware(ware);
+            c.goods[ware] = tons * kTon;
+        }
+        // A mountain; its slope is in the town's land or just outside.
+        auto& map = g.world.island(home).map;
+        REQUIRE(map.place(*g.buildings.by_id(22201), 30, 20, 0, 0).ok());
+        REQUIRE(map.place(*g.buildings.by_id(22302), 33, 21, 0, 0).ok());
+        map.set_city(33, 21, t.rock ? c.index : sim::MapCell::kNoCity, kComputer);
+        assets::IslandHeader::Deposit vein;
+        vein.ware = assets::ware::kOre;
+        vein.x = 10;
+        vein.y = 5;
+        vein.kind = 1;
+        vein.amount = 200 * kTon;
+        g.world.island(home).header.deposits.push_back(vein);
+        sim::Rules rules;
+        rules.bugs.classic_ai = classic;
+        sim::Simulation s(g.world, g.buildings, g.figures, rules);
+        g.world.player(kComputer)->money = t.money;
+        g.world.set_time_ms(kToolGrowthMinutes * 60'000);
+        State state;
+        Engine engine(s, state);
+        AiPlayer p;
+        p.player = kComputer;
+        p.island = home;
+        p.has_city = p.home_valid = true;
+        p.home_island = home;
+        p.budget = 10;
+        p.strategy.character = character;
+        auto& plan = p.plans.emplace_back();
+        plan.island = home;
+        plan.land = 1000;
+        plan.stage = t.stage;
+        plan.slots[kSlotQuarry].count = t.quarries;
+        plan.slots[kSlotQuarry].attempts = t.quarry_tries;
+        plan.slots[kSlotStonemason].count = t.masons;
+        plan.slots[kSlotStonemason].attempts = t.mason_tries;
+        const bool held = SupplyTest::tools_first(engine, p, c, plan);
+        CHECK(held == !p.stack.empty());  // it never holds the list without an order
+        return p.stack.empty() ? kNoSlot : p.search.slot;
+    };
+    CHECK(decide({}) == kSlotQuarry);
+    CHECK(decide({.stage = stage::kMain}) == kSlotQuarry);
+    CHECK(decide({.stage = stage::kCitizens}) == kSlotQuarry);
+    CHECK(decide({.quarries = 1}) == kSlotStonemason);
+    // Controls: nothing is ordered, and the list goes on.
+    CHECK(decide({.quarries = 1, .masons = 1}) == kNoSlot);
+    CHECK(decide({.quarry_tries = 1}) == kNoSlot);
+    CHECK(decide({.rock = false}) == kNoSlot);  // the one search waits for the rock
+    CHECK(decide({.quarries = 1, .mason_tries = 1}) == kNoSlot);
+    CHECK(decide({.tools = 5}) == kNoSlot);                 // the quarry takes 6 t
+    CHECK(decide({.quarries = 1, .tools = 4}) == kNoSlot);  // the stonemason 5 t
+    CHECK(decide({.money = 100}) == kNoSlot);
+    CHECK(decide({.locked = 1}) == kNoSlot);
+    CHECK(decide({.locked = 2}) == kNoSlot);
+    CHECK(decide({.bricks = 14}) == kNoSlot);  // enough for the whole chain (the mine has no site here)
+    CHECK(decide({.bricks = 13}) == kSlotQuarry);
+    for (const auto other : {character::kTrader, character::kConqueror, character::kSettler, character::kAggressor}) {
+        CHECK(decide({}, other) == kNoSlot);
+    }
+    CHECK(decide({}, character::kIndustrialist, true) == kNoSlot);  // the original's computers
+}
+
 TEST_CASE("ai: an Industrialist left with colonies alone settles its home colony") {
     using namespace sim::ai;
     Game g;
