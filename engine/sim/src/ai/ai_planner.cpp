@@ -3894,17 +3894,16 @@ bool Engine::tools_first(AiPlayer& p, const City& c, const CityPlan& r, Computer
 }
 
 bool Engine::owns_rock_slope(const City& c) const {
-    constexpr std::array<std::array<std::int32_t, 2>, 4> kSteps{{{1, 0}, {0, 1}, {-1, 0}, {0, -1}}};
     const IslandMap& map = island_of(c.island).map;
-    const auto width = static_cast<std::int32_t>(map.width());
-    const auto height = static_cast<std::int32_t>(map.height());
-    for (std::int32_t y = 0; y < height; ++y) {
-        for (std::int32_t x = 0; x < width; ++x) {
+    const auto rock = [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(c.island, x, y);
+        return t.valid() && t.kind == kind::kRock;
+    };
+    for (std::int32_t y = 0; y < static_cast<std::int32_t>(map.height()); ++y) {
+        for (std::int32_t x = 0; x < static_cast<std::int32_t>(map.width()); ++x) {
             if (map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).city == c.index &&
-                tile(c.island, x, y).kind == kind::kSlope && std::ranges::any_of(kSteps, [&](const auto& d) {
-                    const Tile o = tile(c.island, x + d[0], y + d[1]);
-                    return o.valid() && o.kind == kind::kRock;
-                })) {
+                tile(c.island, x, y).kind == kind::kSlope &&
+                (rock(x + 1, y) || rock(x - 1, y) || rock(x, y + 1) || rock(x, y - 1))) {
                 return true;
             }
         }

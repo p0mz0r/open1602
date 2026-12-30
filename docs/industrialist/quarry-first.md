@@ -55,7 +55,7 @@ Seeds 3, 17, 18 and 19, phase 0, 240 minutes, five players, one Industrialist in
 | 18 (7) | 70 | 153 t | 293 | 755 | 0 | no |
 | 19 (7) | 90 | 159 t | 184 | 760 | 0 | no |
 
-These towns are too poor to skip the main stage's order, or have no rock in their land while they lack the bricks. Food shortages are those in the half-hourly reports.
+These towns are too poor to skip the main stage's order, or have no rock in their land while they lack the bricks. Food shortages are those in the periodic city reports of the log.
 
 ## Open
 
