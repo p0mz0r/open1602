@@ -728,6 +728,14 @@ public:
     [[nodiscard]] bool colony_stays_small_for(const AiPlayer& p, const CityPlan& r) const {
         return colony_stays_small(p, r);
     }
+    /// Industrialist: whether its tools bring gold when it has too little: it may sell them.
+    [[nodiscard]] bool tools_pay(const AiPlayer& p) const;
+    /// Whether iron for one toolsmith more waits: what came `in` over `minutes` and an eighth of the
+    /// `stock` cover `smiths` + 1 of them at `raw_use` a minute, so that the stock lasts two hours.
+    [[nodiscard]] static bool iron_waits(std::uint64_t stock, std::uint64_t in, std::uint32_t smiths,
+                                         std::uint64_t raw_use, std::uint32_t minutes) noexcept {
+        return raw_use != 0 && in + stock / 8 >= (std::uint64_t{smiths} + 1) * raw_use * minutes;
+    }
     [[nodiscard]] static bool gain_carries_for(std::int64_t gain, std::int64_t upkeep, std::int64_t net) noexcept {
         return gain_carries(gain, upkeep, net);
     }
@@ -1757,6 +1765,9 @@ private:
     bool tool_capacity_short(const City& c, const CityPlan& r, std::uint8_t link, std::uint32_t target) const;
     const assets::BuildingType* additional_smith(AiPlayer& p, const City& c, const CityPlan& r);
     bool saving_for_smith(AiPlayer& p, const City& c, const CityPlan& r);
+    /// Industrialist: another toolsmith for the iron its smiths leave over (iron_waits), in a city of any
+    /// size: what it builds itself needs no purchase, and what is left sells. Else nullptr.
+    const assets::BuildingType* smith_for_iron(const AiPlayer& p, const City& c, const CityPlan& r) const;
     /// Industrialist: the growth capital keeps its materials for its first ore mine while the mine
     /// waits for supplies and neither iron nor ore waits (tool_link); so does ore_supplier's city.
     /// Only while the mine comes within_reach.

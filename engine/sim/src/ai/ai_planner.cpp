@@ -536,6 +536,9 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
     const auto& m = m_buildings.materials();
     const auto offer_material = [&](std::uint8_t w, std::uint32_t forecast) {
         auto keep = std::max<std::uint32_t>((civ + 1) * 15 * kTon, forecast);
+        if (const CityPlan* r = current_plan(p); w == m.tools && r != nullptr && tools_pay(p) && heading_for_debt(p)) {
+            keep = std::min(keep, tool_stock(p, c, *r));  // its gold runs out: the tools bring some
+        }
         if (w == m.tools && industrialist(p)) {
             const auto stock = c.available(w);
             if (stock <= keep || c.ledger.totals(w, GoodsLedger::kMinutes).of(GoodsFlow::Produced) == 0) {
@@ -1180,6 +1183,12 @@ void Engine::shed_public(AiPlayer& p, City& c) {
     }
 }
 
+bool Engine::tools_pay(const AiPlayer& p) const {
+    // A smith costs 25 gold a minute and makes tools for over 100. Switched off at 10 t to save gold, below
+    // the stock the city sells from, it stood for hours over 130 t of iron while the colonies bought theirs.
+    return industrialist(p) && player(p).unlocked(infra::kLevel2C);
+}
+
 Engine::WareSet Engine::spare_materials(const AiPlayer& p) const {
     WareSet spare{};
     if (!industrialist(p) || !heading_for_debt(p)) {
@@ -1188,7 +1197,7 @@ Engine::WareSet Engine::spare_materials(const AiPlayer& p) const {
     const WareSet sold = sold_wares(m_world, p.player);
     const auto& m = m_buildings.materials();
     spare[m.bricks] = !sold[m.bricks];
-    spare[m.tools] = !sold[m.tools];
+    spare[m.tools] = !sold[m.tools] && !tools_pay(p);
     for (bool more = true; more;) {
         more = false;
         for (const ComputerSlot& k : slots()) {
@@ -1274,8 +1283,9 @@ void Engine::production_switches(AiPlayer& p, City& c) {
         // Open1602: what its cities go short of (critical_short) keeps running in debt; the ships
         // carry the stock to where it is missing.
         const bool short_of = rivals() && b->ware != 0 && (feeds[b->ware] || goods_short(p.player, b->ware) != 0);
-        const bool idle = saving && b->ware != 0 && !needed[b->ware];
-        const bool sheds = (lean && !short_of) || spare[b->ware];
+        const bool pays = b->ware == m.tools && tools_pay(p);
+        const bool idle = saving && b->ware != 0 && !needed[b->ware] && !pays;
+        const bool sheds = (lean && !short_of && !pays) || spare[b->ware];
         const bool hold = (sheds && c.stock(b->ware) >= 4 * kTon) || idle;
         const auto set = [&](bool on) {
             if (on && hold) {
@@ -1923,6 +1933,15 @@ void Engine::run_stage(AiPlayer& p, City& c, CityPlan& r) {
     }
     if (&c == home_city(p) && r.stage >= stage::kSettlers && alcohol_first(p)) {
         return;
+    }
+    if (smith_for_iron(p, c, r) != nullptr) {
+        const auto before = p.stack.size();
+        (void)need(p, kSlotToolsmith, r.slots[kSlotToolsmith].count + 1U);
+        if (p.stack.size() > before) {
+            log(p, "city %u/%u: toolsmith %u for its iron (%u t)", c.island, c.index,
+                r.slots[kSlotToolsmith].count + 1U, c.available(ware::kIron) / kTon);
+            return;
+        }
     }
     if (settling_district(p, r)) {
         if (const auto* smith = additional_smith(p, c, r);
@@ -3147,6 +3166,30 @@ const assets::BuildingType* Engine::additional_smith(AiPlayer& p, const City& c,
     const auto batch = growth_batch(gold_budget(p), {});
     const auto target = growth_materials(c, r, batch ? town_zone(p) : TownZone{}, batch).forecast.tools;
     return tool_capacity_short(c, r, kSlotToolsmith, target) ? smith : nullptr;
+}
+
+const assets::BuildingType* Engine::smith_for_iron(const AiPlayer& p, const City& c, const CityPlan& r) const {
+    // One smith used two thirds of the iron of one mine and smelter: 80 to 150 t of it stood in the
+    // warehouse for hours while the city bought its tools at 110 gold.
+    const auto& slot = r.slots[kSlotToolsmith];
+    const auto tools = m_buildings.materials().tools;
+    if (!industrialist(p) || slot.count == 0 || slot.fail_level >= kNoSiteLevel || stock_full(c, tools)) {
+        return nullptr;
+    }
+    const auto* smith = producer(tools, ware::kIron);
+    const auto* rates = smith != nullptr ? m_sheet.producer(*smith) : nullptr;
+    constexpr std::uint32_t minutes = GoodsLedger::kQuarterMinutes;
+    const auto made = c.ledger.totals(tools, minutes);
+    if (rates == nullptr || rates->output == 0 || made.minutes < minutes ||
+        c.available(tools) < smith->build_cost.tools || player(p).money < smith->build_cost.money) {
+        return nullptr;
+    }
+    // The smiths it has are at work: one built lately, or without a cart for its iron, is not yet.
+    const bool busy = 4 * made.of(GoodsFlow::Produced) >= 3 * slot.count * rates->output * minutes;
+    return busy && iron_waits(c.available(ware::kIron), c.ledger.totals(ware::kIron, minutes).in(), slot.count,
+                              rates->raw_use, minutes)
+               ? smith
+               : nullptr;
 }
 
 bool Engine::saving_for_smith(AiPlayer& p, const City& c, const CityPlan& r) {
@@ -4726,7 +4769,14 @@ bool Engine::need_public(AiPlayer& p, std::uint8_t which, std::uint32_t n, bool 
                                                   h.resident_class == 0 && has_services(h, m_buildings, 1);
                                        }));
     if (!affordable(p, *c, *b) || (preserve && settling_district(p, *r) && !keeps_upgrades(*c, b->build_cost))) {
-        if (held("cost", 0)) {
+        const auto& m = m_buildings.materials();
+        const auto& cost = b->build_cost;
+        // The material it is short of, else the gold, else what the rises keep.
+        const unsigned lacks = c->stock(m.wood) < cost.wood       ? m.wood
+                               : c->stock(m.bricks) < cost.bricks ? m.bricks
+                               : c->stock(m.tools) < cost.tools   ? m.tools
+                                                                  : 0U;
+        if (held(lacks != 0 ? "materials" : !affordable(p, *c, *b) ? "cost" : "kept", lacks)) {
             log_rise_value(p, *c, *b, which, gate);
         }
         return false;

@@ -2572,6 +2572,12 @@ TEST_CASE("ai: an Industrialist whose gold runs out stops its full tool and bric
     // Once off until the stock is down to 4 t.
     CHECK(!runs(character::kIndustrialist, 3000, 4, false));
     CHECK(runs(character::kIndustrialist, 3000, 3, false));
+    // Allowed to sell them, it keeps them running, in debt too; another character's stop all the same.
+    g.world.player(kComputer)->set_unlocked(assets::infra::kLevel2C, true);
+    CHECK(runs(character::kIndustrialist, 3000, 10));
+    CHECK(runs(character::kIndustrialist, -3000, 10));
+    CHECK(!runs(character::kSettler, -3000, 10));
+    g.world.player(kComputer)->set_unlocked(assets::infra::kLevel2C, false);
     // Tools that sell bring the gold it lacks.
     c.book(tools, sim::GoodsFlow::Sold, kTon);
     c.ledger.close_minute(c.goods);
@@ -2620,6 +2626,18 @@ TEST_CASE("ai: the Industrialist stops buying tools while its smith can cover th
         c.ledger.close_minute(c.goods);
     }
     CHECK(buys(15));
+}
+
+TEST_CASE("ai: the Industrialist adds a toolsmith for the iron its smiths leave over") {
+    // One smith left 80 to 150 t of iron lying for hours. A quarter's use of a smith here: 15 t.
+    using sim::ai::Engine;
+    constexpr std::uint32_t minutes = sim::GoodsLedger::kQuarterMinutes;
+    constexpr std::uint32_t kTon = RiseCity::kTon;
+    CHECK(Engine::iron_waits(120 * kTon, 15 * kTon, 1, kTon, minutes));
+    CHECK(!Engine::iron_waits(120 * kTon, 15 * kTon, 2, kTon, minutes));  // the mine feeds no third
+    CHECK(!Engine::iron_waits(100 * kTon, 0, 1, kTon, minutes));          // a stock alone runs out
+    CHECK(!Engine::iron_waits(20 * kTon, 15 * kTon, 1, kTon, minutes));
+    CHECK(!Engine::iron_waits(120 * kTon, 15 * kTon, 1, 0, minutes));
 }
 
 TEST_CASE("ai: the Industrialist makes surplus tools above the reserve and protects booked freight") {
