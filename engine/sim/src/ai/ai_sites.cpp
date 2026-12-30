@@ -33,9 +33,6 @@ constexpr std::int32_t kRings = 16;
 /// `p.search`, so the next step goes on where this one stopped. Without the cap a built-up city
 /// with no free site walked its whole road list with up to four `plan_build` calls per position.
 constexpr std::int32_t kSearchPositions = 32;
-/// Open1602: map tiles one step of the church's search beside the roads looks at (search_public); it
-/// also stops after kSearchPositions places tried.
-constexpr std::int32_t kRoadsideTiles = 1024;
 /// Open1602: the trees next to a woodcutter enough where no place has the usual 10 (search_farm).
 constexpr std::int32_t kSparseWoodTrees = 4;
 /// Open1602, develop_mine(): a mine slot's attempts after a search that failed, past any computer
@@ -2222,7 +2219,9 @@ bool Engine::search_public(AiPlayer& p) {
         const auto h = static_cast<std::int32_t>(b->size_y);
         std::int32_t y = std::max(s.phase - 1, top);
         std::int32_t x = std::max(s.x, left);
-        for (std::int32_t tiles = 0; y <= bottom && tiles < kRoadsideTiles && tries < kSearchPositions; ++tiles) {
+        // A step tries kSearchPositions places at most and passes kSearchPositions tiles for each of them.
+        constexpr std::int32_t most_tiles = kSearchPositions * kSearchPositions;
+        for (std::int32_t tiles = 0; y <= bottom && tiles < most_tiles && tries < kSearchPositions; ++tiles) {
             const Tile t = tile(p.island, x, y);
             if (t.valid() && t.city == p.city && (t.kind == kind::kGround || t.kind == kind::kForest)) {
                 at(x, y, w, h);
