@@ -6627,6 +6627,36 @@ TEST_CASE("ai: a walled-in town short of gold or tools waits, then crosses the m
     }
 }
 
+TEST_CASE("ai: a farm's town crosses the mountains when no market gets nearer to open land it can walk to") {
+    // Open land past a ledge too narrow for a market counted as a way out, and the town stayed small.
+    struct Case {
+        std::uint8_t slot;
+        bool gap;
+        bool crosses;
+    };
+    for (const Case& c : {Case{sim::ai::kSlotGrain, false, true}, Case{sim::ai::kSlotGrain, true, false},
+                          Case{sim::ai::kSlotIronMine, false, false}}) {
+        Basin g(c.gap);
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        auto p = g.town();
+        auto& plan = p.plans.front();
+        // The claim's search has no road run to put a market on.
+        p.stack = {sim::ai::kClaimLand};
+        p.search.building = 20809;
+        p.search.slot = c.slot;
+        p.search.target_x = 1;
+        p.search.target_y = 47;
+        engine.task_claim_land(p);
+        CHECK((plan.slots[sim::ai::kSlotMarket].count == 3) == c.crosses);
+        CHECK((g.roads_behind() > 0) == c.crosses);
+        // The farm searches anew in the new land; without a crossing its slot rests.
+        CHECK(plan.slots[c.slot].attempts == (c.crosses ? 0 : 2));
+        CHECK(plan.slots[c.slot].fail_level == (c.crosses ? 0 : 2));
+    }
+}
+
 TEST_CASE("ai: another city's land in the way is no mountain range to cross") {
     Basin g(true);
     auto& map = g.world.island(0).map;

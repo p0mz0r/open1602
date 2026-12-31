@@ -1061,12 +1061,13 @@ void Engine::task_claim_land(AiPlayer& p) {
     pop(p);
     refund(p);
     const Search s = p.search;
+    const bool farm = std::ranges::find(kFieldSlots, s.slot) != kFieldSlots.end();
     if (s.best > 0 && build(p, {BuildItem{id::kMarket, s.best_x0, s.best_y0, static_cast<std::uint8_t>(s.rotation), 0}},
                             false) != 0) {
         slot_built(p, kSlotMarket);
         log(p, "claim market at %d,%d towards %d,%d", s.best_x0, s.best_y0, s.target_x, s.target_y);
         // A farm's slot searches its sites anew in the land the market brought in.
-        if (std::ranges::find(kFieldSlots, s.slot) != kFieldSlots.end()) {
+        if (farm) {
             if (CityPlan* r = current_plan(p)) {
                 r->slots[s.slot].attempts = 0;
                 r->slots[s.slot].fail_level = 0;
@@ -1077,9 +1078,12 @@ void Engine::task_claim_land(AiPlayer& p) {
     // No site on the way: the deposit is given up until land changes (land_freed) or the hourly
     // new start, rather than searched again at once.
     log(p, "no market site towards %d,%d", s.target_x, s.target_y);
+    // Open land no market gets nearer to, as past a ledge too narrow for one: a farm's town crosses
+    // the mountains as if they closed it in.
+    const bool crossed = farm && s.best <= 0 && cross_range(p);
     if (CityPlan* r = current_plan(p)) {
-        r->slots[s.slot].attempts = 2;
-        r->slots[s.slot].fail_level = 2;
+        r->slots[s.slot].attempts = crossed ? 0 : 2;
+        r->slots[s.slot].fail_level = crossed ? 0 : 2;
     }
 }
 

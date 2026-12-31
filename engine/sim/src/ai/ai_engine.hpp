@@ -286,6 +286,9 @@ public:
     [[nodiscard]] bool crossing_affordable(const AiPlayer& p) const;
     /// The next market of a crossing that waited for its goods or gold (CityPlan::crossing).
     void go_on_crossing(AiPlayer& p);
+    /// Task kClaimLand: the market claim_land() asked for. Without a site for it a farm's town
+    /// crosses the mountains (cross_range).
+    void task_claim_land(AiPlayer& p);
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
     /// about it, near the city's markets on foot (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
@@ -1945,7 +1948,6 @@ private:
     void task_houses(AiPlayer& p);
     void task_public(AiPlayer& p, std::uint8_t task);
     void task_market(AiPlayer& p);
-    void task_claim_land(AiPlayer& p);
     void task_kontor_more(AiPlayer& p);
     void task_fisher(AiPlayer& p);
     void task_shipyard(AiPlayer& p);
