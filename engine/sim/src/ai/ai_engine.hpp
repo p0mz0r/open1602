@@ -1224,6 +1224,11 @@ private:
     /// Whether the computer builds a razed Kontor again at any stage, with goods it buys.
     [[nodiscard]] bool restores_kontor(const AiPlayer& p) const;
     void sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials);
+    /// What a Kontor that sells `w`, a good of its residents, keeps of it for them, no loads counted.
+    [[nodiscard]] std::uint32_t resident_floor(const AiPlayer& p, const City& c, std::uint8_t w) const;
+    /// resident_floor; where keeps_booked holds, plus what own ships have still to load there, or for a
+    /// good its people do not use now the higher of the floor and those loads plus supply_reserve.
+    [[nodiscard]] std::uint32_t resident_keep(AiPlayer& p, const City& c, std::uint8_t w);
     void production_switches(AiPlayer& p, City& c);
     /// By World::productions: which producers of its cities, running or idle, `p` needs now, down each
     /// chain (production_switches): for what its people use, building material, weapons in war, and
@@ -1812,6 +1817,11 @@ private:
         std::uint32_t total = 0;
     };
     [[nodiscard]] Inbound inbound(const AiPlayer& p, const City& to, std::uint8_t ware);
+    /// The Industrialist: whether own ships bring `c` a good its people use `use` of a minute before
+    /// it runs out, and own cities can fill its store up to `wanted`, so that it needs no bid. Not for good: a stock
+    /// below what the runs fill up to for a quarter of an hour counts as not served.
+    [[nodiscard]] bool own_freight_covers(AiPlayer& p, const City& c, std::uint8_t ware, std::uint32_t use,
+                                          std::uint32_t wanted);
     /// The Industrialist's colony without people and without a toolsmith: the tools it would bid for
     /// (buy_settings), less what own ships bring. Ships fetch them from own cities only.
     [[nodiscard]] std::uint32_t colony_tools_short(const AiPlayer& p, const City& c);
@@ -1943,14 +1953,23 @@ private:
     /// Improved computers: what is left to buy of `w` at a partner's city `c` (0 for nothing).
     [[nodiscard]] std::uint32_t partner_spare(AiPlayer& p, const City& c, std::uint8_t w,
                                               std::uint32_t min_run = kMinSupplyRun);
+    /// `spare` less what ships have still to load of it. `offered`: it is part of the Kontor's offer,
+    /// which may leave out the owner's own bookings already (keeps_booked).
     [[nodiscard]] std::uint32_t unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare,
-                                         std::uint32_t min_run = kMinSupplyRun);
+                                         std::uint32_t min_run = kMinSupplyRun, bool offered = false);
+    /// What the ships whose routes `p` sees have still to load of `w` at `c`; `offered` as for unbooked.
+    [[nodiscard]] std::uint64_t booked(AiPlayer& p, const City& c, std::uint8_t w, bool offered = false);
+    /// Whether `c` is an Industrialist's town with people and `w` a good of residents, theirs or a
+    /// higher class's: its Kontor does not offer what own ships have booked there.
+    [[nodiscard]] bool keeps_booked(const AiPlayer& owner, const City& c, std::uint8_t w) const;
     /// Improved computers: what one supply run brings of a ware, by the computer's ships.
     [[nodiscard]] std::uint32_t supply_load(AiPlayer& p);
     /// Improved computers: how many supply runs bring ware `w` to `to` at a time from city `src`,
     /// `seconds` away, so that the city does not run short while they sail.
     [[nodiscard]] std::uint32_t supply_ships_for(AiPlayer& p, const City& to, std::uint8_t w, std::size_t src,
                                                  std::uint32_t seconds);
+    /// What a donor keeps of `w` whatever its people use: kMaterialReserve, 5 t of other goods.
+    [[nodiscard]] std::uint32_t supply_reserve(std::uint8_t w) const;
     static constexpr std::uint32_t kMaxRunsPerWare = 4;
     static constexpr std::uint32_t kMaxSupplyShips = 8;
     static constexpr std::uint32_t kMaterialReserve = 28 * kTon;  ///< wood, tools and bricks a donor keeps

@@ -354,3 +354,4 @@ kApart | engine/sim/src/ai/ai_sites.cpp | derived from: a mark for roads not rea
 kStateWithPlots | engine/sim/src/ai/ai_state.hpp | derived from: the save version after kStateWithRefreshRound
 kBlockFirst | engine/sim/src/ai/ai_sites.cpp | derived from: 16 of kZoneTier, twice the eight tiers search_houses can add to an ordinary site
 1000 | engine/sim/src/ai/ai_sites.cpp | derived from: need_houses's stage_gold(1000), the gold houses leave in hand, which the roads of a block leave too (pays_block)
+kYardRecall | engine/sim/src/ai/ai_logistics.cpp | derived from: 32, the quarter of its hull below which yard_service calls a ship off its route, named because own_freight_covers asks for it too

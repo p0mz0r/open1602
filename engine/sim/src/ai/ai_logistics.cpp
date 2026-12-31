@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -21,6 +22,7 @@ constexpr std::uint32_t kHealthy = 0x5F;  // health * 128 / max above this: at l
 /// Open1602 (Industrialist, docs/industrialist/playbook.md): it takes a ship out of a fight at 28 % of
 /// its hull, above the quarter at which the yard calls a ship from its job.
 constexpr std::uint32_t kWithdraw = 36;
+constexpr std::uint32_t kYardRecall = 32;         // the yard calls a ship this badly damaged off its route
 constexpr std::uint32_t kWornPatrol = 64;         // a patrol below half its health goes off duty while the yard repairs
 constexpr std::uint64_t kFleetHoldMs = 600'000;   // improved computers: a fleet target holds 10 min
 constexpr std::uint16_t kSpareShipFactor = 0x40;  // a spare ship for half its price
@@ -702,7 +704,7 @@ bool Engine::yard_service(AiPlayer& p) {
         if (h > kHealthy || s->repairing || s->id == p.settle.ship) {
             continue;
         }
-        if (h < 32 || ship_idle(p, *s)) {
+        if (h < kYardRecall || ship_idle(p, *s)) {
             if (weakest == nullptr || h < health128(*weakest)) {
                 weakest = s;
             }
@@ -996,6 +998,126 @@ Engine::Inbound Engine::inbound(const AiPlayer& p, const City& to, std::uint8_t 
     return in;
 }
 
+bool Engine::own_freight_covers(AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t use, std::uint32_t wanted) {
+    // The bid asks for ten minutes of the next rise's use, own runs stop far below that: the free
+    // trader filled the gap at up to twice what the colony got for the same good
+    // (docs/industrialist/colony-bids.md).
+    if (!industrialist(p)) {
+        return false;
+    }
+    std::uint32_t supply_target = 0;
+    const auto wares = supply_wares(p, c, &supply_target);
+    if (std::ranges::count(wares, w) == 0) {
+        return false;
+    }
+    // No run has filled it up for a quarter of an hour: they come back empty, or go elsewhere.
+    const std::uint32_t target = std::max(supply_target, pause_stock(p, c, w));
+    const auto minutes = c.ledger.last_minutes(w);
+    if (minutes.size() >= GoodsLedger::kQuarterMinutes &&
+        std::all_of(minutes.end() - std::ptrdiff_t{GoodsLedger::kQuarterMinutes}, minutes.end(),
+                    [&](const GoodsLedger::Sample& m) { return m.stock < target; })) {
+        return false;
+    }
+    const auto at = city_point(c);
+    const Target port = Target::city_of(c.island, c.index);
+    constexpr std::uint32_t loading = 60;  // seconds at each end, as in supply_ships_for
+    const auto lasts = [&](std::uint64_t stock, std::uint32_t seconds) {
+        return stock * 60 >= std::uint64_t{use} * seconds;
+    };
+    // A run that has the good aboard or loads it on its way here, followed as Fleet::route_city_stop
+    // moves goods: each stop unloads first and then fills up to its amount. A booked load counts only at
+    // an own port the ship can call at, as far as other own runs leave it any: it may be used up or sold
+    // since the run was planned. A partner's goods count once aboard. A run with a few tonnes covers
+    // nothing: they followed each other while the town ran dry.
+    struct Delivery {
+        std::uint32_t load = 0;
+        std::uint32_t seconds = 0;  ///< until it is unloaded
+    };
+    const auto brings = [&](const Ship& s) -> Delivery {
+        if (!s.route.active || s.held || s.sinking || s.repairing || (p.yard_valid && health128(s) < kYardRecall) ||
+            !sails_safe(p, s, at)) {
+            return {};
+        }
+        std::pair<std::int32_t, std::int32_t> x{s.x, s.y};
+        std::uint32_t seconds = 0;
+        std::uint32_t load = s.load(w);
+        for (const RouteStop& stop : s.route.stops | std::views::drop(s.route.current)) {
+            const City* to =
+                stop.target.kind == Target::Kind::City ? city(stop.target.island, stop.target.city) : nullptr;
+            if (to == nullptr) {
+                continue;
+            }
+            seconds += sail_seconds(p, x, city_point(*to), &s) + loading;
+            x = city_point(*to);
+            std::uint32_t unloads = 0;
+            std::uint32_t fills = 0;
+            for (const RouteEntry& e : stop.entries) {
+                if (e.ware == w) {
+                    (e.unload ? unloads : fills) += e.amount;
+                }
+            }
+            unloads = std::min(unloads, load);
+            if (stop.target == port && unloads >= kMinSupplyRun) {
+                return lasts(c.available(w), seconds) ? Delivery{unloads, seconds} : Delivery{};
+            }
+            load -= unloads;
+            if (fills > load && to->owner == p.player && port_safe(p, s, x)) {
+                // unbooked() takes off this ship's own booking too.
+                const std::uint64_t own = still_loads(fills, s.load(w), false);
+                load += std::min(fills - load, unbooked(p, *to, w, to->stock(w) + own, 0));
+            }
+        }
+        return {};
+    };
+    const auto ships = own_ships(p);
+    std::uint64_t held = c.available(w);
+    for (const Ship* s : ships) {
+        held += brings(*s).load;
+    }
+    if (held > c.available(w) && held >= wanted) {
+        return true;
+    }
+    // Else a ship that can still be sent for the rest, to an own city that keeps enough. Own goods replace the
+    // purchase only where they fill the bid: a town that uses more than its colony makes needs both.
+    std::uint32_t pickup = 0;
+    const auto src = supply_source(p, c, w, &pickup);
+    if (!src || pickup < kMinSupplyRun || held + pickup < wanted ||
+        (&c != home_city(p) && run_urgency(p, c, w, supply_target) == kNoUrgency)) {
+        return false;
+    }
+    const City& source = m_world.cities()[*src];  // ai-view: eigen: only the owner of another's is read
+    if (source.owner != p.player) {
+        return false;
+    }
+    // What the runs fill up to (home_supply_route). Where the next rise asks for more (ascent_ready),
+    // the bid still brings the rest.
+    const auto from = city_point(source);
+    const std::uint32_t full = std::max(target, supply_buffer(supply_target, 2 * sail_seconds(p, at, from)));
+    if (full < std::uint64_t{kAscentStockMinutes} * use) {
+        return false;
+    }
+    return std::ranges::any_of(ships, [&](const Ship* s) {
+        // A damaged ship goes to the yard next, where there is one (yard_service).
+        if (s->held || s->sinking || s->repairing || (p.yard_valid && !healthy(*s)) || !port_safe(p, *s, from) ||
+            !port_safe(p, *s, at)) {
+            return false;
+        }
+        const std::uint32_t back = sail_seconds(p, from, at, s) + 2 * loading;
+        const ShipNote& n = note(p, s->id);
+        if ((ship_idle(p, *s) || (n.patrol && s->route.active)) && n.cooldown == 0 && free_holds(*s) != 0 &&
+            sails_safe(p, *s, from)) {
+            return lasts(held, sail_seconds(p, {s->x, s->y}, from, s) + back);
+        }
+        // One that brings a part goes again once it has landed.
+        const std::uint32_t round = sail_seconds(p, at, from, s) + back;
+        if (const Delivery run = brings(*s); run.load != 0) {
+            return lasts(held, run.seconds + round);
+        }
+        // Busy elsewhere, it is needed only once the stock falls below what the runs fill up to.
+        return c.stock(w) >= full && lasts(held, round);
+    });
+}
+
 std::uint32_t Engine::colony_tools_short(const AiPlayer& p, const City& c) {
     if (!industrialist(p) || is_home(p, c) || population(c) != 0 || !c.warehouse_x) {
         return 0;
@@ -1039,13 +1161,18 @@ std::uint32_t Engine::tools_for_colonies(const AiPlayer& p, const City& from) {
     return held;
 }
 
+std::uint32_t Engine::supply_reserve(std::uint8_t w) const {
+    const auto& m = m_buildings.materials();
+    return (w == m.tools || w == m.bricks || w == m.wood) ? kMaterialReserve : 5 * kTon;
+}
+
 std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, std::uint8_t w, std::uint32_t* pickup,
                                                  const Ship* ship, const City* previous, std::uint32_t min_run,
                                                  std::int64_t committed) {
     // An own city on another island with goods to spare, else the cheapest Kontor
     // of a partner with a trade treaty.
     const auto& m = m_buildings.materials();
-    const std::uint32_t reserve = (w == m.tools || w == m.bricks || w == m.wood) ? kMaterialReserve : 5 * kTon;
+    const std::uint32_t reserve = supply_reserve(w);
     const auto& cities = m_world.cities();
     if (rivals()) {
         // Open1602: an improved computer weighs the way. Its nearest own city with goods to spare,
@@ -1951,10 +2078,20 @@ std::uint32_t Engine::partner_spare(AiPlayer& p, const City& c, std::uint8_t w, 
         const std::uint32_t per_ton = std::max<std::uint32_t>(1, m_world.goods().price(w) * 42U / 128U);
         spare = std::min<std::uint64_t>(spare, std::uint64_t{goodwill} / per_ton * kTon);
     }
-    return unbooked(p, c, w, spare, min_run);
+    return unbooked(p, c, w, spare, min_run, true);
 }
 
-std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare, std::uint32_t min_run) {
+bool Engine::keeps_booked(const AiPlayer& owner, const City& c, std::uint8_t w) const {
+    return industrialist(owner) && population(c) != 0 && std::ranges::count(consumer_goods(m_buildings), w) != 0;
+}
+
+std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare, std::uint32_t min_run,
+                               bool offered) {
+    const auto loads = booked(p, c, w, offered);
+    return spare >= loads + min_run ? static_cast<std::uint32_t>(spare - loads) : 0;
+}
+
+std::uint64_t Engine::booked(AiPlayer& p, const City& c, std::uint8_t w, bool offered) {
     // Every ship's route that loads there, the computer's own and other buyers': bought on its own
     // runs alone, every other purchase at a computer's Kontor still came back empty. Open1602 (C2):
     // a player sees only the Kontor's offer, not where others' ships are bound or what they carry,
@@ -1964,10 +2101,14 @@ std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::
     // amount, runs that had loaded and sailed on kept a Kontor's spare booked to the end of their
     // way, and a computer whose luxury ran out found no seller among Kontors that held it.
     const bool all = c.owner != p.player && view(p).omniscient_level();
+    // The owner's own loads are out of such an offer already.
+    const bool kept = offered && all && std::ranges::any_of(m_state.players, [&](const AiPlayer& owner) {
+                          return owner.player == c.owner && keeps_booked(owner, c, w);
+                      });
     const Target at = Target::city_of(c.island, c.index);
-    std::uint64_t booked = 0;
+    std::uint64_t loads = 0;
     for (const Ship& o : m_world.ships()) {
-        if (!o.route.active || o.sinking || (!all && o.owner != p.player)) {
+        if (!o.route.active || o.sinking || (!all && o.owner != p.player) || (kept && o.owner == c.owner)) {
             continue;
         }
         for (std::size_t i = 0; i < o.route.stops.size(); ++i) {
@@ -1981,10 +2122,10 @@ std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::
                     amount += e.amount;
                 }
             }
-            booked += still_loads(amount, o.load(w), o.route.one_way && i < o.route.current);
+            loads += still_loads(amount, o.load(w), o.route.one_way && i < o.route.current);
         }
     }
-    return spare >= booked + min_run ? static_cast<std::uint32_t>(spare - booked) : 0;
+    return loads;
 }
 
 std::uint32_t Engine::supply_load(AiPlayer& p) {
@@ -2218,6 +2359,29 @@ void Engine::start_freight(AiPlayer& p, const Ship& s, std::span<const RouteStop
     start.ship = s.id;
     start.op = RouteEdit::Op::Start;
     execute(start);
+    // A buyer may call before the towns look at their offers again (sell_settings).
+    for (const RouteStop& stop : stops) {
+        const City* town =
+            stop.target.kind == Target::Kind::City ? city(stop.target.island, stop.target.city) : nullptr;
+        for (const RouteEntry& e : stop.entries) {
+            if (town == nullptr || town->owner != p.player || e.ware == 0 || e.unload ||
+                !keeps_booked(p, *town, e.ware)) {
+                continue;
+            }
+            const City::Trade* t = town->trade_of(e.ware);
+            const auto keep = resident_keep(p, *town, e.ware);
+            if (t != nullptr && t->sell && t->keep != keep) {
+                TradeSetting offer;
+                offer.player = p.player;
+                offer.island = town->island;
+                offer.city = town->index;
+                offer.ware = e.ware;
+                offer.mode = TradeSetting::Mode::Sell;
+                offer.amount = keep;
+                execute(offer);
+            }
+        }
+    }
     ShipNote& n = note(p, s.id);
     n.patrol = false;
     n.supply = true;
@@ -2233,7 +2397,19 @@ bool Engine::selling_trip(AiPlayer& p, const City& home) {
     const std::array<std::uint8_t, 3> wares{m.tools, ware::kAlcohol, m.bricks};
     std::array<std::uint32_t, wares.size()> spare{};
     for (std::size_t i = 0; i < wares.size(); ++i) {
-        spare[i] = unbooked(p, home, wares[i], kontor_offer(home, wares[i]), kTon);
+        const auto offer = kontor_offer(home, wares[i]);
+        if (!keeps_booked(p, home, wares[i])) {
+            spare[i] = unbooked(p, home, wares[i], offer, kTon);
+            continue;
+        }
+        // The offer leaves out the loads already. Only beside loads of a good the people do not use yet may it
+        // go below the usual floor, and this trip does not.
+        std::uint64_t left = offer;
+        if (const auto held = demand(home, wares[i]) == 0 ? booked(p, home, wares[i]) : 0; held != 0) {
+            const std::uint64_t stock = home.stock(wares[i]);
+            left = std::min(left, stock - std::min(stock, held + resident_floor(p, home, wares[i])));
+        }
+        spare[i] = left >= kTon ? static_cast<std::uint32_t>(left) : 0;
     }
     if (std::ranges::all_of(spare, [](std::uint32_t n) { return n == 0; })) {
         return false;

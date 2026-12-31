@@ -289,6 +289,11 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
     const std::uint32_t max_entries = k.valid() ? k.type->max_wares2 : 0;
     std::vector<Want> wanted;
     std::uint32_t counted = 0;
+    // Open1602: the Industrialist, while its gold lasts, by what its next rise will use.
+    const bool plans_rise =
+        industrialist(p) && living_classes(c, c.inhabitants.size()) > kLockFromClass && !heading_for_debt(p);
+    const auto use = [&](std::uint8_t w) { return plans_rise ? rise_use(c, w) : demand(c, w); };
+    constexpr std::array goods{ware::kAlcohol, ware::kTobaccoGoods, ware::kSpices, ware::kCocoa, ware::kClothes};
     const auto want = [&](std::uint8_t w, std::uint32_t target, bool counts = true) {
         if (counts && counted >= max_entries) {
             return;
@@ -300,16 +305,14 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
         target = std::max(target, pause_stock(p, c, w));
         // Open1602: an improved computer counts what its building sites have not reserved, as the
         // trader does, who brings the limit on top of the reservations.
-        if ((rivals() && !p.pirates ? c.available(w) : c.stock(w)) < target) {
+        // Residents' goods that own ships bring in time need no bid, whichever rule below asks for them.
+        if ((rivals() && !p.pirates ? c.available(w) : c.stock(w)) < target &&
+            (std::ranges::count(goods, w) == 0 || !own_freight_covers(p, c, w, use(w), target))) {
             wanted.push_back({w, buy_limit(target)});
             counted += counts ? 1U : 0U;
         }
     };
     // Luxury goods by demand: ten minutes' worth, at least 21 t (below 20 t it is raised, as in the original).
-    // Open1602: the Industrialist, while its gold lasts, by what its next rise will use.
-    const bool plans_rise =
-        industrialist(p) && living_classes(c, c.inhabitants.size()) > kLockFromClass && !heading_for_debt(p);
-    const auto use = [&](std::uint8_t w) { return plans_rise ? rise_use(c, w) : demand(c, w); };
     const auto lux = [&](std::uint8_t w, std::uint32_t factor) {
         std::uint32_t t = factor * use(w);
         if (t < 20 * kTon) {
@@ -381,8 +384,7 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
             std::uint64_t lasts;  ///< stock * 256 / demand
         };
         std::vector<Lack> lacks;
-        for (const std::uint8_t w :
-             {ware::kAlcohol, ware::kTobaccoGoods, ware::kSpices, ware::kCocoa, ware::kClothes}) {
+        for (const std::uint8_t w : goods) {
             const std::uint32_t used = use(w);
             if (used != 0 && supply(c, w) < used) {
                 lacks.push_back({w, std::uint64_t{c.stock(w)} * 256 / used});
@@ -518,6 +520,32 @@ void Engine::set_buying(AiPlayer& p, const City& c, std::span<const Want> wanted
     }
 }
 
+std::uint32_t Engine::resident_floor(const AiPlayer& p, const City& c, std::uint8_t w) const {
+    if (w == ware::kJewellery) {
+        return 25 * kTon;
+    }
+    if (w == ware::kCloth) {
+        return 17 * kTon;
+    }
+    // Open1602: an improved rival keeps also what its houses will use once they rise (demand_ahead),
+    // the store ascent_ready waits for.
+    return std::max(15 * (rivals() ? planned_use(p, c, w) : demand(c, w)), std::uint32_t{17 * kTon});
+}
+
+std::uint32_t Engine::resident_keep(AiPlayer& p, const City& c, std::uint8_t w) {
+    const std::uint64_t floor = resident_floor(p, c, w);
+    if (!keeps_booked(p, c, w)) {
+        return static_cast<std::uint32_t>(floor);
+    }
+    // Sold as well, what own ships still load here would come out of the people's reserve. Of a good
+    // they do not use yet a run leaves only supply_reserve (own_spare), and so may a sale. The limit
+    // leaves room for what is added to a Kontor's keep in 32 bits (Fleet::move_goods).
+    const auto loads = booked(p, c, w);
+    const auto keep = demand(c, w) != 0 ? floor + loads : std::max(floor, loads + supply_reserve(w));
+    const std::uint64_t most = std::numeric_limits<std::int32_t>::max();
+    return static_cast<std::uint32_t>(std::min(keep, most));
+}
+
 void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials) {
     // A player offers what is spare from the first day; without it a town short of gold and tools never recovered.
     if (!player(p).unlocked(infra::kLevel2C) && !industrialist(p)) {
@@ -548,11 +576,6 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
             counted += counts ? 1U : 0U;
         }
     };
-    // Open1602: an improved rival keeps also what its houses will use once they rise (demand_ahead),
-    // the store ascent_ready waits for.
-    const auto by_demand = [&](std::uint8_t w) {
-        return std::max(15 * (rivals() ? planned_use(p, c, w) : demand(c, w)), std::uint32_t{17 * kTon});
-    };
     const std::uint32_t civ = civ_level(p);
     struct Lux {
         std::uint8_t ware;
@@ -565,7 +588,7 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
                                        {ware::kClothes, kSlotTailor}}};
     for (const Lux& l : kLux) {
         if (p.present[l.slot]) {
-            const std::uint32_t keep = by_demand(l.ware);
+            const std::uint32_t keep = resident_keep(p, c, l.ware);
             offer(l.ware, keep, keep + 8 * kTon);
         }
     }
@@ -595,12 +618,15 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
     offer(ware::kOre, (civ + 1) * 10 * kTon, (civ + 1) * 10 * kTon + 8 * kTon);
     offer(ware::kIron, (civ + 1) * 15 * kTon, (civ + 1) * 15 * kTon + 8 * kTon);
     offer(ware::kGold, 25 * kTon, 30 * kTon);
-    offer(ware::kJewellery, 25 * kTon, 30 * kTon);
-    offer(ware::kCloth, 17 * kTon, 25 * kTon);
+    const auto jewellery = resident_keep(p, c, ware::kJewellery);
+    offer(ware::kJewellery, jewellery, jewellery + 5 * kTon);
+    const auto cloth = resident_keep(p, c, ware::kCloth);
+    offer(ware::kCloth, cloth, cloth + 8 * kTon);
     offer_material(m.bricks, materials.bricks);
     offer_material(m.wood, materials.wood);
     const std::uint8_t food = m_buildings.food_ware();
-    offer(food, by_demand(food), by_demand(food) + 8 * kTon, false);
+    const auto meals = resident_keep(p, c, food);
+    offer(food, meals, meals + 8 * kTon, false);
     for (const std::uint8_t w : m_world.goods().trade_wares()) {
         const City::Trade* t = c.trade_of(w);
         const auto it = std::find_if(offers.begin(), offers.end(), [&](const Offer& x) { return x.ware == w; });
