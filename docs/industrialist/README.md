@@ -16,6 +16,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 | [Walls at peace](peace-walls.md) | All improved characters: at peace, walls need the budget's consent without counting sales. Unit tested and checked on recorded saves, no games run |
 | [Distant food trips](food-trips.md) | A home city with a food surplus sent its only ship away for 42 minutes, because the stock it wants grows with the distance. Fixed for trips of over ten minutes; no effect on tools or residents shown |
 | [Every town gets its refresh](refresh-turns.md) | One town could take every refresh while the others kept old prices, taxes and producers for minutes. Now each gets one a round. Unit tested and one replay, no paired games |
+| [Own goods before the free trader](colony-bids.md) | Towns bought goods their own colony had in store. Now a bid waits while own ships can fill the store in time. On the user's save 156 to 88 t of tobacco goods and alcohol bought in 40 minutes; four pairs of fresh games show no gain in gold |
 | [Founding and timber](timber-outpost.md) | First island selection, timber deliveries and conversion to crop production |
 | [Diplomacy](diplomatic-behaviour.md) | When it goes to war, makes peace, trades and shares its island, with the tests |
 | [Your own games](human-games.md) | How to play the bench maps in the Industrialist's seat and keep the saves |

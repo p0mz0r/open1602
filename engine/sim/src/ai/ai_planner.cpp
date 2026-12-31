@@ -288,6 +288,11 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
     const std::uint32_t max_entries = k.valid() ? k.type->max_wares2 : 0;
     std::vector<Want> wanted;
     std::uint32_t counted = 0;
+    // Open1602: the Industrialist, while its gold lasts, by what its next rise will use.
+    const bool plans_rise =
+        industrialist(p) && living_classes(c, c.inhabitants.size()) > kLockFromClass && !heading_for_debt(p);
+    const auto use = [&](std::uint8_t w) { return plans_rise ? rise_use(c, w) : demand(c, w); };
+    constexpr std::array goods{ware::kAlcohol, ware::kTobaccoGoods, ware::kSpices, ware::kCocoa, ware::kClothes};
     const auto want = [&](std::uint8_t w, std::uint32_t target, bool counts = true) {
         if (counts && counted >= max_entries) {
             return;
@@ -299,16 +304,14 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
         target = std::max(target, pause_stock(p, c, w));
         // Open1602: an improved computer counts what its building sites have not reserved, as the
         // trader does, who brings the limit on top of the reservations.
-        if ((rivals() && !p.pirates ? c.available(w) : c.stock(w)) < target) {
+        // Residents' goods that own ships bring in time need no bid, whichever rule below asks for them.
+        if ((rivals() && !p.pirates ? c.available(w) : c.stock(w)) < target &&
+            (std::ranges::count(goods, w) == 0 || !own_freight_covers(p, c, w, use(w), target))) {
             wanted.push_back({w, buy_limit(target)});
             counted += counts ? 1U : 0U;
         }
     };
     // Luxury goods by demand: ten minutes' worth, at least 21 t (below 20 t it is raised, as in the original).
-    // Open1602: the Industrialist, while its gold lasts, by what its next rise will use.
-    const bool plans_rise =
-        industrialist(p) && living_classes(c, c.inhabitants.size()) > kLockFromClass && !heading_for_debt(p);
-    const auto use = [&](std::uint8_t w) { return plans_rise ? rise_use(c, w) : demand(c, w); };
     const auto lux = [&](std::uint8_t w, std::uint32_t factor) {
         std::uint32_t t = factor * use(w);
         if (t < 20 * kTon) {
@@ -380,8 +383,7 @@ void Engine::buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudge
             std::uint64_t lasts;  ///< stock * 256 / demand
         };
         std::vector<Lack> lacks;
-        for (const std::uint8_t w :
-             {ware::kAlcohol, ware::kTobaccoGoods, ware::kSpices, ware::kCocoa, ware::kClothes}) {
+        for (const std::uint8_t w : goods) {
             const std::uint32_t used = use(w);
             if (used != 0 && supply(c, w) < used) {
                 lacks.push_back({w, std::uint64_t{c.stock(w)} * 256 / used});

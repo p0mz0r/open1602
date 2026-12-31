@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <ranges>
 #include <tuple>
 #include <utility>
 
@@ -994,6 +995,119 @@ Engine::Inbound Engine::inbound(const AiPlayer& p, const City& to, std::uint8_t 
         }
     }
     return in;
+}
+
+bool Engine::own_freight_covers(AiPlayer& p, const City& c, std::uint8_t w, std::uint32_t use, std::uint32_t wanted) {
+    // The bid asks for ten minutes of the next rise's use, own runs stop far below that: the free
+    // trader filled the gap at up to twice what the colony got for the same good
+    // (docs/industrialist/colony-bids.md).
+    if (!industrialist(p)) {
+        return false;
+    }
+    std::uint32_t supply_target = 0;
+    const auto wares = supply_wares(p, c, &supply_target);
+    if (std::ranges::count(wares, w) == 0) {
+        return false;
+    }
+    // No run has filled it up for a quarter of an hour: they come back empty, or go elsewhere.
+    const std::uint32_t target = std::max(supply_target, pause_stock(p, c, w));
+    const auto minutes = c.ledger.last_minutes(w);
+    if (minutes.size() >= GoodsLedger::kQuarterMinutes &&
+        std::all_of(minutes.end() - std::ptrdiff_t{GoodsLedger::kQuarterMinutes}, minutes.end(),
+                    [&](const GoodsLedger::Sample& m) { return m.stock < target; })) {
+        return false;
+    }
+    const auto at = city_point(c);
+    const Target port = Target::city_of(c.island, c.index);
+    constexpr std::uint32_t loading = 60;  // seconds at each end, as in supply_ships_for
+    const auto lasts = [&](std::uint32_t seconds) {
+        return std::uint64_t{c.available(w)} * 60 >= std::uint64_t{use} * seconds;
+    };
+    // A run that has the good aboard or loads it on its way here, followed as Fleet::route_city_stop
+    // moves goods: each stop unloads first and then fills up to its amount. A booked load counts only at
+    // an own port the ship can call at, as far as other own runs leave it any: it may be used up or sold
+    // since the run was planned. A partner's goods count once aboard. A run with a few tonnes covers
+    // nothing: they followed each other while the town ran dry.
+    const auto brings = [&](const Ship& s) -> std::uint32_t {
+        std::pair<std::int32_t, std::int32_t> x{s.x, s.y};
+        std::uint32_t seconds = 0;
+        std::uint32_t load = s.load(w);
+        for (const RouteStop& stop : s.route.stops | std::views::drop(s.route.current)) {
+            const City* to =
+                stop.target.kind == Target::Kind::City ? city(stop.target.island, stop.target.city) : nullptr;
+            if (to == nullptr) {
+                continue;
+            }
+            seconds += sail_seconds(p, x, city_point(*to), &s) + loading;
+            x = city_point(*to);
+            std::uint32_t unloads = 0;
+            std::uint32_t fills = 0;
+            for (const RouteEntry& e : stop.entries) {
+                if (e.ware == w) {
+                    (e.unload ? unloads : fills) += e.amount;
+                }
+            }
+            unloads = std::min(unloads, load);
+            if (stop.target == port && unloads >= kMinSupplyRun) {
+                return lasts(seconds) ? unloads : 0;
+            }
+            load -= unloads;
+            if (fills > load && to->owner == p.player && port_safe(p, s, x)) {
+                // unbooked() takes off this ship's own booking too.
+                const std::uint64_t own = still_loads(fills, s.load(w), false);
+                load += std::min(fills - load, unbooked(p, *to, w, to->stock(w) + own, 0));
+            }
+        }
+        return 0;
+    };
+    const auto ships = own_ships(p);
+    std::uint64_t held = c.available(w);
+    bool coming = false;
+    for (const Ship* s : ships) {
+        if (s->route.active && !s->held && !s->sinking && sails_safe(p, *s, at)) {
+            const std::uint32_t load = brings(*s);
+            held += load;
+            coming = coming || load != 0;
+        }
+    }
+    if (coming && held >= wanted) {
+        return true;
+    }
+    // Else a ship that can still be sent, to an own city that keeps enough. Own goods replace the
+    // purchase only where they fill the bid: a town that uses more than its colony makes needs both.
+    std::uint32_t pickup = 0;
+    const auto src = supply_source(p, c, w, &pickup);
+    if (!src || pickup < kMinSupplyRun || held + pickup < wanted ||
+        (&c != home_city(p) && run_urgency(p, c, w, supply_target) == kNoUrgency)) {
+        return false;
+    }
+    const City& source = m_world.cities()[*src];  // ai-view: eigen: only the owner of another's is read
+    if (source.owner != p.player) {
+        return false;
+    }
+    if (coming) {
+        return true;
+    }
+    // What the runs fill up to (home_supply_route). Where the next rise asks for more (ascent_ready),
+    // the bid still brings the rest.
+    const auto from = city_point(source);
+    const std::uint32_t full = std::max(target, supply_buffer(supply_target, 2 * sail_seconds(p, at, from)));
+    if (full < std::uint64_t{kAscentStockMinutes} * use) {
+        return false;
+    }
+    return std::ranges::any_of(ships, [&](const Ship* s) {
+        if (s->held || s->sinking || !port_safe(p, *s, from) || !port_safe(p, *s, at)) {
+            return false;
+        }
+        const std::uint32_t back = sail_seconds(p, from, at, s) + 2 * loading;
+        const ShipNote& n = note(p, s->id);
+        if ((ship_idle(p, *s) || (n.patrol && s->route.active)) && n.cooldown == 0 && free_holds(*s) != 0 &&
+            sails_safe(p, *s, from)) {
+            return lasts(sail_seconds(p, {s->x, s->y}, from, s) + back);
+        }
+        // Busy elsewhere, it is needed only once the stock falls below what the runs fill up to.
+        return c.stock(w) >= full && lasts(sail_seconds(p, at, from, s) + back);
+    });
 }
 
 std::uint32_t Engine::colony_tools_short(const AiPlayer& p, const City& c) {
