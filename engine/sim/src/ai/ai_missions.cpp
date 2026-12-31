@@ -265,10 +265,16 @@ void Engine::troops_home(AiPlayer& p, ShipNote& n) {
     // with too few, an unload that failed) takes them home and unloads them there; before, it was
     // taken for supply runs with the soldiers aboard. Boarding happens only in missions 1 and 5.
     Ship* s = m_world.ship(n.id);
-    const City* home =
-        aggressor(p) && !player(p).scenario.has(scenario_flag::kPassive) ? staging_city(p) : home_city(p);
-    if (s == nullptr || home == nullptr || s->held || s->repairing || ship_moving(*s) || s->id == p.settle.ship ||
+    if (s == nullptr || s->held || s->repairing || ship_moving(*s) || s->id == p.settle.ship ||
         s->id == p.settle.plan_ship || soldiers_aboard(*s) == 0) {
+        return;
+    }
+    // In a war on an enemy team to the port its attacks start from (fetch_garrisons).
+    const PlayerId enemy = p.strategy.war_target;
+    const City* home = enemy != kNoPlayer && team_enemies(m_world, p.player, enemy)       ? attack_port(p)
+                       : aggressor(p) && !player(p).scenario.has(scenario_flag::kPassive) ? staging_city(p)
+                                                                                          : home_city(p);
+    if (home == nullptr) {
         return;
     }
     if (!ship_at_city(*s, *home)) {
@@ -704,7 +710,7 @@ void Engine::missions(AiPlayer& p) {
                 const Target at = Target::building(t->island, static_cast<std::uint32_t>(wall->first),
                                                    static_cast<std::uint32_t>(wall->second));
                 const std::uint8_t tries = n.counter;
-                ship_send(p, *s, at, kMissionBreach, n.param);
+                shell(p, *s, at, n.param);
                 n.counter = static_cast<std::uint8_t>(tries - 1);
                 break;
             }
@@ -1515,9 +1521,12 @@ Ship* Engine::best_armed_ship(AiPlayer& p, const Target& ref, std::uint32_t max_
                               std::uint32_t at_least) {
     // An armed ship with room, well armed (and healthy, for an improved computer: takes_landing).
     (void)max_same;
+    // Pressing an enemy team, a ship on its way home holds no other up: more than half of the
+    // attacks that could have started waited for one.
+    const bool waits = classic() || !presses_team_enemy(p);
     for (const ShipNote& n : p.ships) {
         const Ship* s = m_world.ship(n.id);
-        if (s != nullptr && (n.mission == 1 || n.mission == 2 || n.mission == 5) && s->order == ref) {
+        if (s != nullptr && (n.mission == 1 || (n.mission == 2 && waits) || n.mission == 5) && s->order == ref) {
             return nullptr;
         }
     }

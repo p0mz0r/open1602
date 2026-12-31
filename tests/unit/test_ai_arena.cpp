@@ -1746,6 +1746,86 @@ TEST_CASE("ai arena: damaged warships wait for the yard where they are, not by s
     }
     CHECK(patrolled.empty());
     CHECK(sent_home.empty());
+    // A yard that stood without material repairs again once the city's store holds it: without a ship
+    // to build it fetches none itself, and the ships lay damaged beside it to the end.
+    for (const std::uint32_t id : damaged) {
+        a.world.ship(id)->health = max_health / 5;
+        a.world.ship(id)->repairing = false;
+    }
+    bool repairs = false;
+    for (int k = 0; k < 120 && !repairs; ++k) {
+        for (sim::CostBuilding& b : a.world.cost_buildings()) {
+            if (b.kind == sim::CostBuilding::Kind::Shipyard && b.island == island) {
+                b.repair_ship = 0;
+                b.order = sim::CostBuilding::kNoOrder;
+                b.wood = 0;
+                b.cloth = 0;
+                b.idle_cycles = 20;
+            }
+        }
+        run(s, 1'000);
+        repairs = std::ranges::any_of(a.world.cost_buildings(), [&](const sim::CostBuilding& b) {
+            return b.kind == sim::CostBuilding::Kind::Shipyard && b.island == island && b.repair_ship != 0;
+        });
+    }
+    CHECK(repairs);
+    // One off its patrol comes too, but not under the white flag with a pirate near: it takes no order
+    // then, and its patrol was forgotten all the same, so that it sailed on for good.
+    sim::Ship& patrol = *a.world.ship(damaged.front());
+    for (sim::Ship& ship : a.world.ships()) {
+        if (ship.owner == kFirst) {
+            ship.health = ship.id == patrol.id ? max_health * 2 / 5 : max_health;
+            ship.repairing = false;
+        }
+    }
+    std::vector<sim::Player> players = a.world.players();
+    const auto pirates = static_cast<sim::PlayerId>(players.size());
+    players.emplace_back();
+    sim::make_neutral(players.back(), sim::faction::kPirates);
+    a.world.set_players(players);
+    const std::uint32_t called = patrol.id;
+    a.world.add_ship(
+        sim::make_ship("Ship", a.world.ship(called)->x + 5U, a.world.ship(called)->y, kShipFigure, pirates, 2));
+    for (const bool flag : {true, false}) {
+        sim::Ship& ship = *a.world.ship(called);
+        ship.held = flag;
+        ship.route.active = true;
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kFirst;
+        p.home_valid = true;
+        p.home_island = island;
+        p.home_city = index;
+        p.cities = 1;
+        for (sim::CostBuilding& b : a.world.cost_buildings()) {
+            if (b.kind == sim::CostBuilding::Kind::Shipyard && b.island == island) {
+                b.repair_ship = 0;
+                p.yard_valid = true;
+                p.yard_island = b.island;
+                p.yard_x = b.x;
+                p.yard_y = b.y;
+            }
+        }
+        sim::ai::ShipNote n;
+        n.id = called;
+        n.patrol = true;
+        p.ships.push_back(n);
+        engine.logistics_for(p);
+        const auto after = std::ranges::find(p.ships, called, &sim::ai::ShipNote::id);
+        REQUIRE(after != p.ships.end());
+        CHECK(after->patrol == flag);
+        for (const bool stop : {true, false}) {  // a worn patrol stops or goes home
+            after->patrol = true;
+            ship.held = flag;
+            if (stop) {
+                engine.stop_ship_for(p, ship);
+            } else {
+                engine.send_to_city_for(p, ship, *a.world.city(island, index));
+            }
+            CHECK(after->patrol == flag);
+        }
+    }
 }
 
 TEST_CASE("ai arena: an improved computer passes over a yard site its carriers reach no store from") {

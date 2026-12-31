@@ -25,6 +25,8 @@ the logged game; part (b) never fired there.
   floor of half its inhabitants' army, fixed scenario armies whole). Two guards were added: the
   income must also be negative with trade counted, and no enemy soldier may stand in its cities. At
   the floor and not in debt, `recruit` goes on, so towers are still built.
+* Since the [merge of #1282](merge-1282.md): under a threat the army also stays while the debt is no larger
+  than the 2,000 gold upstream allows for one. Not measured in games.
 * `engine/sim/src/ai/ai_strategy.cpp:483` (`restructure`): a city without inhabitants needs a loss
   of `kRestructureSaving` only. Home, largest, `supplies`, one at a time and the pause are unchanged.
 * No new constants. Tests: `tests/unit/test_ai_landing.cpp:3365` and `:3413`, beside the existing

@@ -14,10 +14,13 @@
 
 #include "ai_engine.hpp"
 #include "ai_tables.hpp"
+#include "ai_view.hpp"
 #include "ai_war.hpp"
 
 #include "o1602/sim/combat.hpp"
+#include "o1602/sim/land_paths.hpp"
 #include "o1602/sim/mission.hpp"
+#include "o1602/sim/sea_paths.hpp"
 #include "o1602/sim/ships.hpp"
 
 namespace o1602::sim::ai {
@@ -54,7 +57,8 @@ void Engine::plan_landing(AiPlayer& p, Ship& s, ShipNote& n) {
     if (t == nullptr || t->owner == p.player ||
         (building_count(*t) <= 3 && !team_enemies(m_world, p.player, t->owner)) ||
         m_world.diplomacy().relation(p.player, t->owner).peace == Treaty::Signed ||
-        soldiers_on_island(p.player, t->island) >= landing_most()) {
+        ((!rivals() || !team_enemies(m_world, p.player, t->owner)) &&
+         soldiers_on_island(p.player, t->island) >= landing_most())) {
         mission_end(p, s, n);
         return;
     }
@@ -100,12 +104,29 @@ std::size_t Engine::attack_keeps(std::size_t soldiers) noexcept {
     return std::min(soldiers / 3, soldiers - std::min(soldiers, kLeastParty));
 }
 
-std::size_t Engine::attack_goes(std::size_t home, const std::vector<Ship*>& ships) const {
+std::size_t Engine::attack_keeps(const AiPlayer& p, std::size_t soldiers) const {
+    const std::size_t third = attack_keeps(soldiers);
+    if (third <= kColonyGuard || !presses_team_enemy(p)) {
+        return third;
+    }
+    // No more than the enemy team could land with: against its last city an army stood at home.
+    const View seen = view(p);
+    std::size_t enemies = 0;
+    for (const Soldier& u : m_world.soldiers()) {  // ai-view: gesehen: soldiers on the islands it knows
+        enemies += !u.away() && team_enemies(m_world, p.player, u.owner) &&
+                           (seen.omniscient_level() || seen.knows_island(u.island))
+                       ? 1U
+                       : 0U;
+    }
+    return std::min(third, std::max(kColonyGuard, enemies));
+}
+
+std::size_t Engine::attack_goes(const AiPlayer& p, std::size_t home, const std::vector<Ship*>& ships) const {
     std::size_t aboard = 0;
     for (const Ship* s : ships) {
         aboard += soldiers_aboard(*s);
     }
-    return home - std::min(home, attack_keeps(home + aboard));
+    return home - std::min(home, attack_keeps(p, home + aboard));
 }
 
 std::uint32_t Engine::attack_room(AiPlayer& p, const Ship& s, const City& home, std::uint32_t param) {
@@ -132,7 +153,7 @@ std::uint32_t Engine::attack_room(AiPlayer& p, const Ship& s, const City& home, 
     }
     const std::size_t ashore = soldiers_on_island(p.player, t->island);
     const std::size_t most = attack_most(p, *t);
-    const std::size_t go = std::min<std::size_t>(party - attack_keeps(party), most - std::min(most, ashore));
+    const std::size_t go = std::min<std::size_t>(party - attack_keeps(p, party), most - std::min(most, ashore));
     // Those at their posts stay first, then some of those at the Kontor.
     const std::size_t posted = all.size() - near.size() - walking_to_port(p.player, home);
     const std::size_t stay = party - go > posted ? party - go - posted : std::size_t{0};
@@ -141,15 +162,27 @@ std::uint32_t Engine::attack_room(AiPlayer& p, const Ship& s, const City& home, 
 }
 
 std::size_t Engine::attack_most(const AiPlayer& p, const City& t) const {
-    return city_towers(p, t).empty() ? landing_most() : SIZE_MAX;
+    return city_towers(p, t).empty() && !team_enemies(m_world, p.player, t.owner) ? landing_most() : SIZE_MAX;
 }
 
 std::vector<Soldier*> Engine::muster(const AiPlayer& p, const City& home) {
     std::vector<Soldier*> out = soldiers_near(p.player, home, 8, SIZE_MAX);
     const std::unordered_set<const Soldier*> near(out.begin(), out.end());
+    // Not those no way leads from to the Kontor: counted for each attack, they never came, and the
+    // ships left empty.
+    const WorldIsland& isl = island_of(home.island);
+    const std::vector<std::uint8_t> reach = rivals() ? walk_reach_to(p, home, true) : std::vector<std::uint8_t>{};
+    const auto comes = [&](const Soldier& s) {
+        const std::int32_t x = s.cell_x() / 2 - static_cast<std::int32_t>(isl.x);
+        const std::int32_t y = s.cell_y() / 2 - static_cast<std::int32_t>(isl.y);
+        return reach.empty() ||
+               (isl.map.contains(x, y) &&
+                reach[static_cast<std::size_t>(y) * isl.map.width() + static_cast<std::size_t>(x)] != 0);
+    };
     for (Soldier& s : m_world.soldiers()) {  // ai-view: eigen: its own soldiers
         if (s.owner == p.player && s.island == home.island && !s.away() && !near.contains(&s) &&
-            (s.target.empty() || s.target.kind == Target::Kind::Position || s.target.kind == Target::Kind::Spot)) {
+            (s.target.empty() || s.target.kind == Target::Kind::Position || s.target.kind == Target::Kind::Spot) &&
+            comes(s)) {
             out.push_back(&s);
         }
     }
@@ -178,13 +211,26 @@ Engine::Convoy Engine::plan_garrison(AiPlayer& p, const City& t, const City& hom
         guarded = guarded || (o.island == t.island && !o.away() && fought_at(p, t, o.owner));
     }
     if (!guarded) {
-        return Convoy{1, 0, 0, 0};
+        // One ship, if it takes more than kFewSoldiers (start_attack), or as many small ones as do.
+        std::size_t holds = 0;
+        std::size_t small = 0;
+        for (const Ship* s : ships) {
+            const std::size_t takes = free_berths(*s) + soldiers_aboard(*s);
+            if (takes > kFewSoldiers) {
+                return Convoy{1, 0, 0, 0};
+            }
+            if (holds <= kFewSoldiers) {
+                holds += takes;
+                ++small;
+            }
+        }
+        return ships.empty() ? Convoy{1, 0, 0, 0} : holds > kFewSoldiers ? Convoy{small, 0, 0, 0} : Convoy{};
     }
     std::vector<std::pair<std::uint32_t, std::uint32_t>> party = party_ashore(p, t.island);
     const std::size_t ashore = party.size();
     const auto near = muster(p, home);
     const std::size_t most = attack_most(p, t);
-    const std::size_t go = std::min<std::size_t>(attack_goes(near.size(), ships), most - std::min(most, ashore));
+    const std::size_t go = std::min<std::size_t>(attack_goes(p, near.size(), ships), most - std::min(most, ashore));
     Convoy out;
     std::size_t boarded = 0;
     for (std::size_t k = 0; k < ships.size() && party.size() < most; ++k) {
@@ -452,29 +498,33 @@ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const s
     }
     std::vector<std::pair<std::int32_t, std::int32_t>> spots;  // half tiles
     for (const TowerCover& c : targets) {
-        const Target w = water_near(t.island, c.x, c.y);
+        const Target w = *shelling_water(*fleet.front(), t.island, c.x, c.y);
         spots.emplace_back(2 * static_cast<std::int32_t>(w.x) + 1, 2 * static_cast<std::int32_t>(w.y) + 1);
     }
     const Combat& combat = m_sim.combat();
     const assets::FigureTable* figures = m_sim.figures();
-    std::uint64_t health = 0;  // the targets' buildings, 1/32
-    std::uint64_t threat = 0;  // the fire on the ships, 1/32 per second
-    std::uint64_t gain = 0;    // gold
-    for (const TowerCover& c : targets) {
-        health += c.health;
-        gain += c.value;
-    }
-    for (const Tower& tw : m_world.towers()) {
-        if (tw.island != t.island || !fought_at(p, t, tw.owner)) {
-            continue;
+    // The targets fall one after the other (shell_towers): while one is shelled only those still
+    // standing that reach the ships off it fire. Counted as if all fired until the last had fallen,
+    // the fleets refused most of the cities with many towers.
+    std::uint64_t fire_on_work = 0;  // the fire on the ships times the health it takes to end it
+    std::uint64_t gain = 0;          // gold
+    for (std::size_t j = 0; j < targets.size(); ++j) {
+        const auto& [sx, sy] = spots[j];
+        std::uint64_t threat = 0;  // 1/32 per second
+        for (const Tower& tw : m_world.towers()) {
+            if (tw.island != t.island || !fought_at(p, t, tw.owner) ||
+                std::any_of(targets.begin(), targets.begin() + static_cast<std::ptrdiff_t>(j),
+                            [&](const TowerCover& c) { return c.x == tw.x && c.y == tw.y; })) {
+                continue;
+            }
+            const auto f = combat.fighter(Target::building(tw.island, tw.x, tw.y));
+            const Tile b = tile(tw.island, tw.x, tw.y);
+            if (f && b.valid() && !b.type->destroyed && f->cells.distance(sx, sy) <= f->range8 / 4) {
+                threat += f->threat;
+            }
         }
-        const auto f = combat.fighter(Target::building(tw.island, tw.x, tw.y));
-        const Tile b = tile(tw.island, tw.x, tw.y);
-        if (f && b.valid() && !b.type->destroyed && std::ranges::any_of(spots, [&](const auto& w) {
-                return f->cells.distance(w.first, w.second) <= f->range8 / 4;
-            })) {
-            threat += f->threat;
-        }
+        fire_on_work += threat * targets[j].health;
+        gain += targets[j].value;
     }
     // The soldiers aboard count only when no covering tower is left for them to land under.
     if (troops != nullptr && targets.size() == towers.size()) {
@@ -501,7 +551,7 @@ Engine::Shelling Engine::plan_shelling(const AiPlayer& p, const City& t, const s
         if (fire == 0) {
             continue;
         }
-        const std::uint64_t taken = threat * health / fire;  // 1/32 HP the fleet takes
+        const std::uint64_t taken = fire_on_work / fire;  // 1/32 HP the fleet takes
         std::uint64_t spare = 0;
         for (std::size_t i = 0; i <= k; ++i) {
             spare += hull_to_spare(p, *fleet[i]);
@@ -679,7 +729,7 @@ void Engine::shell_towers(AiPlayer& p, Ship& s, ShipNote& n, const City& t, cons
         log(p, "ship %u shells %zu of %zu towers of city %u/%u for ship %u (%zu ships, loss %llu, gain %llu)",
             fleet[k]->id, plan.targets.size(), towers.size(), t.island, t.index, s.id, plan.ships,
             static_cast<unsigned long long>(plan.loss), static_cast<unsigned long long>(plan.gain));
-        ship_send(p, *fleet[k], at, kMissionBreach, param);
+        shell(p, *fleet[k], at, param);
     }
 }
 
@@ -699,9 +749,9 @@ std::size_t Engine::attack_needs(const AiPlayer& p, const City& c, const std::ve
         }
     }
     const std::size_t needs = storm_needs(p, c, towers, units, from, plain, later);
-    // Twice as many: on the way from one tower to the next hardly half of the party fires (measured
-    // in ten games; parties of the bare number wrecked one of three towers).
-    return needs == SIZE_MAX || (towers.empty() && later.empty()) ? needs : 2 * needs;
+    // A handful goes twice as strong: of 21 measured storms parties of three to six lost though they
+    // had the number, those of eight and more took the city.
+    return towers.empty() && later.empty() ? needs : std::max(needs, std::min(kStormParty, needs + needs));
 }
 
 std::size_t Engine::storm_needs(const AiPlayer& p, const City& c, const std::vector<TowerCover>& towers,
@@ -925,19 +975,66 @@ std::vector<std::pair<std::int32_t, std::int32_t>> Engine::walk_path(const AiPla
     return out;
 }
 
-bool Engine::shells_from_water(const Ship& s, std::uint16_t island, std::uint32_t x, std::uint32_t y) const {
-    // As the ship's cannons reach (Fleet::bearing_to): the building's nearest cell within its
-    // Shotradius of the open water nearest to it.
-    const auto f = m_sim.combat().fighter(Target::building(island, x, y));
+/// Whether cannons that reach `range` half tiles shoot `f` from tile (x, y), as Fleet::bearing_to.
+static bool clear_shot(const LandMap& land, const Fighter& f, std::int32_t range, std::int32_t x, std::int32_t y) {
+    const std::int32_t cx = 2 * x + 1;
+    const std::int32_t cy = 2 * y + 1;
+    const auto [nx, ny] = f.cells.nearest(cx, cy);
+    return f.cells.distance(cx, cy) <= range && line_of_sight(land, cx, cy, nx, ny, f.cells);
+}
+
+std::optional<Target> Engine::shelling_water(const Ship& s, std::uint16_t island, std::uint32_t x,
+                                             std::uint32_t y) const {
+    // As the ship's cannons reach (Fleet::bearing_to): of the water it can sail to within its
+    // Shotradius of the building, with nothing in between that stops a shot, the nearest to it. The
+    // open water nearest to a tower alone lay behind a wall, or where no ship gets: most fleets
+    // fired no shot there.
+    const Combat& combat = m_sim.combat();
+    const auto f = combat.fighter(Target::building(island, x, y));
     const assets::FigureType* ft = ship_type(s);
     if (!f || ft == nullptr) {
-        return false;
+        return std::nullopt;
     }
-    const Target w = water_near(island, static_cast<std::int32_t>(x), static_cast<std::int32_t>(y));
-    // water_near gives the tile itself when no water lies near.
-    return m_sim.fleet().sea().sailable(static_cast<std::int32_t>(w.x), static_cast<std::int32_t>(w.y)) &&
-           f->cells.distance(2 * static_cast<std::int32_t>(w.x) + 1, 2 * static_cast<std::int32_t>(w.y) + 1) <=
-               static_cast<std::int32_t>(ft->combat.range8 / 4);
+    const SeaMap& sea = m_sim.fleet().sea();
+    const std::uint32_t water = sea.water_of_ship(s.x, s.y);
+    const auto range = static_cast<std::int32_t>(ft->combat.range8 / 4);  // half tiles
+    std::int32_t best = range + 1;
+    std::optional<Target> out;
+    for (std::int32_t wy = (f->cells.y0 - range) / 2; wy <= (f->cells.y1 + range) / 2; ++wy) {
+        for (std::int32_t wx = (f->cells.x0 - range) / 2; wx <= (f->cells.x1 + range) / 2; ++wx) {
+            const std::int32_t d = f->cells.distance(2 * wx + 1, 2 * wy + 1);
+            if (d < best && sea.sailable(wx, wy) && sea.water_at(wx, wy) == water &&
+                clear_shot(combat.land(), *f, range, wx, wy)) {
+                best = d;
+                out = Target::position(static_cast<std::uint32_t>(wx), static_cast<std::uint32_t>(wy));
+            }
+        }
+    }
+    return out;
+}
+
+bool Engine::shells_from_water(const Ship& s, std::uint16_t island, std::uint32_t x, std::uint32_t y) const {
+    return shelling_water(s, island, x, y).has_value();
+}
+
+void Engine::shell(AiPlayer& p, Ship& s, const Target& at, std::uint32_t param) {
+    // Straight at the building where it can shoot it, else first to the water it can from.
+    const auto f = m_sim.combat().fighter(at);
+    const assets::FigureType* ft = ship_type(s);
+    const auto water = shelling_water(s, at.island, at.x, at.y);
+    if (f && ft != nullptr && water &&
+        !clear_shot(m_sim.combat().land(), *f, static_cast<std::int32_t>(ft->combat.range8 / 4), s.x, s.y)) {
+        ship_send(p, s, *water, kMissionBreach, param);
+        // It fires as soon as it lies there: until the missions' next look it only took fire.
+        ShipOrder fire;
+        fire.player = p.player;
+        fire.ship = s.id;
+        fire.target = at;
+        fire.queue = true;
+        execute(fire);
+        return;
+    }
+    ship_send(p, s, at, kMissionBreach, param);
 }
 
 bool Engine::beach_wall(std::uint16_t island, std::uint32_t x, std::uint32_t y) const {
@@ -998,7 +1095,7 @@ void Engine::breach(AiPlayer& p, Ship& s, ShipNote& n, const City& t) {
     if (best != nullptr) {
         log(p, "ship %u breaches the %s at %d,%d of city %u/%u for ship %u", best->id, what, wall->first, wall->second,
             t.island, t.index, s.id);
-        ship_send(p, *best, at, kMissionBreach, param);
+        shell(p, *best, at, param);
         return;
     }
     if (n.counter != 0 && defends_home(p)) {
@@ -1013,7 +1110,7 @@ void Engine::breach(AiPlayer& p, Ship& s, ShipNote& n, const City& t) {
     }
     log(p, "ship %u breaches the %s at %d,%d of city %u/%u itself, %u soldiers aboard (no warship free)", s.id, what,
         wall->first, wall->second, t.island, t.index, soldiers_aboard(s));
-    ship_send(p, s, at, kMissionBreach, param);
+    shell(p, s, at, param);
 }
 
 std::optional<std::pair<std::int32_t, std::int32_t>> Engine::breach_target(const AiPlayer& p, const City& c,
@@ -1290,6 +1387,15 @@ bool Engine::storms_alone(const AiPlayer& p, const Ship& s, PlayerId owner) {
     return true;
 }
 
+bool Engine::carries_party(const AiPlayer& p, const Ship& s) const {
+    const auto on = std::ranges::find(p.ships, s.id, &ShipNote::id);
+    return on != p.ships.end() && on->mission == 0 && s.id != p.settle.ship && s.id != p.settle.plan_ship && !s.held &&
+           !s.repairing && healthy(s) && !(industrialist(p) && has_goods(s)) &&
+           free_berths(s) + soldiers_aboard(s) >= kLandingHolds &&
+           (!on->supply || (std::ranges::none_of(s.cargo, [](const CargoSlot& c) { return c.ware != 0; }) &&
+                            !supply_run_urgent(p, s)));
+}
+
 std::vector<Ship*> Engine::landing_ships(AiPlayer& p) {
     // As best_armed_ship: strength above 8, equals in the order of the ships. Only notes the
     // computer has: a ship without one is idle.
@@ -1332,6 +1438,15 @@ std::vector<Ship*> Engine::landing_ships(AiPlayer& p) {
     for (const auto& [score, s] : supply) {
         out.push_back(s);
     }
+    // Pressing an enemy team, last the ships without cannons, as a player loads whatever floats, in
+    // the convoy of an armed one: 27 ships, one of them armed, left 139 soldiers waiting at a port.
+    if (!out.empty() && presses_team_enemy(p)) {
+        for (Ship* s : own_ships(p)) {
+            if (s->cannons == 0 && carries_party(p, *s)) {
+                out.push_back(s);
+            }
+        }
+    }
     return out;
 }
 
@@ -1349,7 +1464,7 @@ Engine::Convoy Engine::plan_convoy(const AiPlayer& p, const City& t, const City&
         aboard = party_ashore(p, t.island);
     }
     const std::vector<Soldier*> near = muster(p, home);
-    const std::size_t go = attack_goes(near.size(), ships);
+    const std::size_t go = attack_goes(p, near.size(), ships);
     for (std::size_t k = 0; k < ships.size(); ++k) {
         holds += free_berths(*ships[k]);
         for (const CargoSlot& h : ships[k]->cargo) {

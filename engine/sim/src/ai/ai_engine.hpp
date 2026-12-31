@@ -362,6 +362,7 @@ public:
     void plan_strategy_for(AiPlayer& p) { plan_strategy(p); }
     /// The war plan's step for tests (war_plan).
     void war_plan_for(AiPlayer& p) { war_plan(p, false); }
+    [[nodiscard]] bool war_carried_for(const AiPlayer& p) const { return war_carried(p); }
     /// One recruitment step for tests.
     void recruit_for(AiPlayer& p) { recruit(p); }
     void raid_towers_for(AiPlayer& p) { raid_towers(p); }
@@ -462,6 +463,10 @@ public:
     [[nodiscard]] bool pirate_raid_pays_for(const AiPlayer& p, std::uint16_t island, PlayerId pirates) const {
         return pirate_raid_pays(p, island, pirates);
     }
+    /// Whether the warships `p` has free wreck the towers of `t` before they turn away; for tests.
+    [[nodiscard]] bool fleet_wrecks_towers_for(AiPlayer& p, const City& t) {
+        return plan_shelling(p, t, city_towers(p, t), attack_fleet(p), nullptr).ships != 0;
+    }
     /// Sends `p`'s attack on city `t` (start_attack); for tests.
     void start_attack_for(AiPlayer& p, const City& t, std::size_t convoy = 1) { start_attack(p, t, convoy); }
     /// One step of `p`'s look for a city to attack (target_scan); for tests.
@@ -528,8 +533,11 @@ public:
     /// damaged ship in (`calling`) and no repair runs, so that the build leaves the wood to the repair.
     [[nodiscard]] static bool yard_builds(bool improved, bool order, bool repairing, bool calling) noexcept;
     /// Whether a yard starts a repair or calls a damaged ship in: after a stall without material
-    /// (`stalled`) an improved computer waits until the yard itself holds it (`in_yard`).
-    [[nodiscard]] static bool repair_may_start(bool improved, bool stalled, bool in_yard) noexcept;
+    /// (`stalled`) an improved computer waits until the yard holds it or the Kontor a cart's load (`supplied`).
+    [[nodiscard]] static bool repair_may_start(bool improved, bool stalled, bool supplied) noexcept;
+    /// Whether a ship of `health` (of 128) is called to the yard: a damaged one that is idle, any below a
+    /// quarter, and an improved computer's off its patrol too, which it sailed damaged for hours.
+    [[nodiscard]] static bool yard_calls(bool improved, std::uint32_t health, bool idle, bool patrol) noexcept;
     /// Whether a city leaves a citizens' stage on gold alone (`rich`): the original's computers at
     /// once, an improved computer's once its citizens have begun to come (`risen`).
     [[nodiscard]] static bool gold_exit(bool improved, bool rich, bool risen) noexcept;
@@ -673,6 +681,9 @@ public:
     /// Of `soldiers` for an attack without towers over the landing, how many stay at home: a third,
     /// as long as kLeastParty go.
     [[nodiscard]] static std::size_t attack_keeps(std::size_t soldiers) noexcept;
+    /// The same of `p`'s; while it presses an enemy team no more than the soldiers it sees of that
+    /// team, but at least kColonyGuard.
+    [[nodiscard]] std::size_t attack_keeps(const AiPlayer& p, std::size_t soldiers) const;
     /// Whether a party of `party` storms towers that take `needs` (storm_needs) with a quarter to spare.
     [[nodiscard]] static bool raid_strong(std::size_t party, std::size_t needs) noexcept;
     /// Improved computers: whether a pirate ship `distance` tiles off keeps a held ship waiting:
@@ -734,6 +745,10 @@ public:
     bool takes_over(AiPlayer& a, const City& c);
     /// What the ship of a takeover loads.
     [[nodiscard]] BuildBill takeover_goods() const;
+    /// Open1602: whether a computer of a fixed team lost its last city and has not the goods aboard,
+    /// or not the gold, to found another: it gives its ships up (logistics).
+    [[nodiscard]] bool beaten(const AiPlayer& p);
+    void give_up(AiPlayer& p);  ///< scuttles its ships
     /// The ship of a takeover (takes_over) has stopped: it loads at home or builds the Kontor.
     void takeover(AiPlayer& p, Ship& s, ShipNote& n);
     /// Open1602 (feedback 22): sends `a`'s free ship nearest to `soldiers`, stranded on `island`, to
@@ -743,11 +758,15 @@ public:
     [[nodiscard]] bool fetches(const AiPlayer& a, std::uint16_t island) const;
     [[nodiscard]] bool boards_here(const AiPlayer& p, const Ship& s, std::uint16_t island,
                                    const std::vector<std::uint32_t>& soldiers) const;
+    /// Has ships fetch the garrisons of quiet colonies, but for kColonyGuard, to the attack port.
+    void fetch_garrisons(AiPlayer& p);
     /// The fetch at the water off them: orders them aboard, then frees the ship.
     void fetch_aboard(AiPlayer& p, Ship& s, ShipNote& n);
     /// Open1602 (F4): whether units released from `p`'s castle `e` on `island` can walk from the
     /// cell they step out on to the city's Kontor (true too where the check does not apply).
     [[nodiscard]] bool way_out(const AiPlayer& p, std::uint16_t island, const CastleEntry& e) const;
+    /// Builds a road through the trees and fields that shut that way out off.
+    void open_way(AiPlayer& p, std::uint16_t island, const CastleEntry& e);
 
     friend class View;
     friend struct SupplyTest;
@@ -1409,10 +1428,15 @@ private:
     [[nodiscard]] bool settle_room(const AiPlayer& p) const;
     /// Open1602: whether its income carries the army at war (civil income, upkeep within arming_budget).
     [[nodiscard]] bool war_carried(const AiPlayer& p) const;
+    /// Whether its gold above the war reserve pays the army and what its cities lose for the span of
+    /// a war without progress (kPartyRunwayMinutes).
+    [[nodiscard]] bool war_chest(const AiPlayer& p) const;
     [[nodiscard]] WarGold war_gold_input(const AiPlayer& p) const;
     /// What the first landing's ship costs: 0 with an idle armed ship, the yard's warship's price,
     /// -1 without a yard (ai_strategy.cpp).
     [[nodiscard]] std::int64_t landing_ship_cost(const AiPlayer& p) const;
+    /// The price of the warship its yard builds, -1 without a yard.
+    [[nodiscard]] std::int64_t warship_price(const AiPlayer& p) const;
     /// Whether `s` can take a landing party now: armed, room for one, and free (ai_military.cpp).
     [[nodiscard]] bool takes_landing(const AiPlayer& p, const Ship& s, const ShipNote& n) const;
     /// Whether the computer's yard builds the small ships (ai_logistics.cpp).
@@ -1832,6 +1856,9 @@ private:
     /// computer's ship that does not outgun a danger off it (port_safe) makes for safe_port instead,
     /// or stops where it is safe.
     void send_to_city(AiPlayer& p, Ship& s, const City& c);
+    /// Whether `s` is on patrol and refuses orders for its white flag (execute): its patrol is not to be
+    /// forgotten then, or it sails the route on for good.
+    [[nodiscard]] bool patrols_under_flag(AiPlayer& p, const Ship& s);
     /// Stops the ship where it is, its route and job ended.
     void stop_ship(AiPlayer& p, Ship& s);
     void arm_one(AiPlayer& p, City& c, Ship& s);
@@ -2040,7 +2067,8 @@ private:
     /// Improved computers (issue 1210): the ships of four holds a war or the arming for one lacks to
     /// carry the soldiers that would go at once (attack_keeps, landing_most), at most kWarShips.
     [[nodiscard]] std::int32_t war_ships_wanted(AiPlayer& p);
-    [[nodiscard]] std::int32_t war_ships_most() const;  ///< kWarShips of this difficulty
+    /// kWarShips of this difficulty; in a war on an enemy team as many as its gold buys.
+    [[nodiscard]] std::int32_t war_ships_most(const AiPlayer& p) const;
     /// Improved computers (issue 1210): the soldiers an attack may take: those at the home Kontor first, then
     /// those at guard posts or without an order elsewhere on its island.
     [[nodiscard]] std::vector<Soldier*> muster(const AiPlayer& p, const City& home);
@@ -2055,8 +2083,9 @@ private:
     /// How many of `owner`'s soldiers are still on their way to the port of `home` (port_rally).
     [[nodiscard]] std::size_t walking_to_port(PlayerId owner, const City& home);
     /// How many of `home` soldiers at home go when `ships` with some aboard already attack (attack_keeps).
-    [[nodiscard]] std::size_t attack_goes(std::size_t home, const std::vector<Ship*>& ships) const;
-    /// The most soldiers ashore for an attack on `t`: landing_most, as many as it takes against towers.
+    [[nodiscard]] std::size_t attack_goes(const AiPlayer& p, std::size_t home, const std::vector<Ship*>& ships) const;
+    /// The most soldiers ashore for an attack on `t`: landing_most, as many as it takes against towers
+    /// or an enemy team.
     [[nodiscard]] std::size_t attack_most(const AiPlayer& p, const City& t) const;
     /// Improved computers: where a city lies on the map, its Kontor (else its island's middle).
     [[nodiscard]] std::pair<std::int32_t, std::int32_t> city_point(const City& c) const;
@@ -2233,8 +2262,13 @@ private:
     [[nodiscard]] std::vector<std::pair<std::int32_t, std::int32_t>> walk_path(
         const AiPlayer& p, std::uint16_t island, std::pair<std::int32_t, std::int32_t> from, const Fighter& f,
         std::int32_t reach8) const;
-    /// Open1602 (3b): whether ship `s` can shell the building at (x, y) of `island` from the open
-    /// water nearest to it (water_near), within its Shotradius.
+    /// The water nearest to the building at (x, y) of `island` from which ship `s` can shoot it: one
+    /// it can sail to, within its Shotradius, no wall in between. Nothing without any.
+    [[nodiscard]] std::optional<Target> shelling_water(const Ship& s, std::uint16_t island, std::uint32_t x,
+                                                       std::uint32_t y) const;
+    /// Sends `s` to shoot the building `at` (kMissionBreach), by the water it can shoot it from.
+    void shell(AiPlayer& p, Ship& s, const Target& at, std::uint32_t param);
+    /// Open1602 (3b): whether ship `s` can shell that building (shelling_water).
     [[nodiscard]] bool shells_from_water(const Ship& s, std::uint16_t island, std::uint32_t x, std::uint32_t y) const;
     /// Open1602: the healthy armed ships without a mission or troops, the strongest first.
     /// With `shelling` also the Industrialist's that shell a Kontor (raid_outpost), for the defence.
@@ -2258,8 +2292,10 @@ private:
     bool attack_ok(AiPlayer& p, const City& t, std::size_t& convoy);
     void start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* staging = nullptr);
     /// Open1602: the ships that take a party, as best_armed_ship picks one (takes_landing, well
-    /// armed), the strongest first.
+    /// armed), the strongest first; pressing an enemy team, after them the unarmed (carries_party).
     [[nodiscard]] std::vector<Ship*> landing_ships(AiPlayer& p);
+    /// Whether `s`, whatever its cannons, is free to carry a party: idle or empty on a supply run.
+    [[nodiscard]] bool carries_party(const AiPlayer& p, const Ship& s) const;
     /// Open1602: whether a ware a supply ship's route brings to a city of the computer's runs out
     /// there within kHomeFirstMinutes (supply_urgency), so that the ship stays on it.
     [[nodiscard]] bool supply_run_urgent(const AiPlayer& p, const Ship& s) const;
@@ -2774,6 +2810,8 @@ private:
     CityVisits& visits_of(const AiPlayer& p, const City& c) const;
     /// Per player: war_supplied's gold held back by the floor alone at the last look (only the log).
     std::vector<bool> m_floor_logged;
+    /// Per player: why its war on a rival it presses waited at the last look (war_plan; only the log).
+    std::vector<std::string_view> m_war_held_logged;
     /// Per island and city: the fires and plagues logged at the last look (only the log).
     struct DisasterLog {
         std::uint16_t island = 0;
