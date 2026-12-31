@@ -82,6 +82,9 @@ public:
     /// Version 28 of unreleased builds with the industrialist: a game skips such a state as
     /// one of a later version, and its computers look at the world anew.
     [[nodiscard]] static bool trial_state_version(std::uint16_t version) noexcept;
+    /// Version 27: upstream's, but such trial builds wrote another layout under it. A game skips a
+    /// state of it that cannot be read.
+    [[nodiscard]] static bool shared_state_version(std::uint16_t version) noexcept;
     void save(annokit::core::ByteWriter& out) const;
     /// Restores what save() of `version` wrote; an error if the data is damaged or the computers'
     /// engine cannot take it (nothing changed then).

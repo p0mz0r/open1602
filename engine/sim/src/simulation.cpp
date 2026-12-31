@@ -404,7 +404,10 @@ annokit::core::Status Simulation::restore_state(const std::vector<std::uint8_t>&
     }
     if (computers) {
         if (auto s = load_part(computers->body, kComputersPart, computers->version, load_computers); !s) {
-            return s;
+            if (!ComputerPlayers::shared_state_version(computers->version)) {
+                return s;
+            }
+            m_ai.reset();  // an unreleased build's plans under upstream's number
         }
     } else {
         m_ai.reset();  // a later version's plans, or none: the computers look at the world anew

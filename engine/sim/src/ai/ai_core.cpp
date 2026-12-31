@@ -1659,6 +1659,10 @@ bool ComputerPlayers::trial_state_version(std::uint16_t version) noexcept {
     return version == ai::kLastTrialVersion;
 }
 
+bool ComputerPlayers::shared_state_version(std::uint16_t version) noexcept {
+    return version == ai::kStateWithCrossing;
+}
+
 std::uint16_t ComputerPlayers::state_version() const noexcept {
     // Without public buildings of a kind of their own past the 19th bit the state fits version 5, and
     // a game writes the bytes it wrote before.

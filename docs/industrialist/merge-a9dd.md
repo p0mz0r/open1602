@@ -21,9 +21,9 @@ and fleet defense still has mission 16. Upstream ends at rule 68 and mission 15.
 the lowest version that holds its plans. Versions 29 to 34 have no crossing flag. Upstream's 27 has it and loads.
 Trial 28 is skipped as before.
 
-This changes the [earlier advice](merge-3e69.md#saves-of-unreleased-industrialist-builds) for trial 27. It lacks
-both the crossing flag and the asks made to allies. Its Industrialist is unknown to upstream's 27 and its mission
-15 meant fleet defense. The reader now tries upstream's layout and rejects the tested trial as damaged.
-There is no conversion. Keep the old build for those games.
+Trial 27 lacks both the crossing flag and the asks made to allies, and always holds an Industrialist, which
+upstream's 27 does not know. The reader tries upstream's layout; when that fails the game still opens and the
+computers look at the world anew, as [before](merge-3e69.md#saves-of-unreleased-industrialist-builds). There is no
+conversion: to play such a game on with its computers' plans, keep the old build.
 
 A seed 17 game saved at minute 35 and ran in step with its copy for five more minutes.
