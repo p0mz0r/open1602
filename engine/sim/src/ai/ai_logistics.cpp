@@ -2402,11 +2402,14 @@ bool Engine::selling_trip(AiPlayer& p, const City& home) {
             spare[i] = unbooked(p, home, wares[i], offer, kTon);
             continue;
         }
-        // The offer leaves out the loads already, and beside them may go below the usual floor. This trip
-        // does not.
-        const auto stock = home.stock(wares[i]);
-        const auto free = stock - std::min(stock, resident_floor(p, home, wares[i]));
-        spare[i] = static_cast<std::uint32_t>(std::min<std::uint64_t>(offer, unbooked(p, home, wares[i], free, kTon)));
+        // The offer leaves out the loads already. Only beside loads of a good the people do not use yet may it
+        // go below the usual floor, and this trip does not.
+        std::uint64_t left = offer;
+        if (const auto held = demand(home, wares[i]) == 0 ? booked(p, home, wares[i]) : 0; held != 0) {
+            const std::uint64_t stock = home.stock(wares[i]);
+            left = std::min(left, stock - std::min(stock, held + resident_floor(p, home, wares[i])));
+        }
+        spare[i] = left >= kTon ? static_cast<std::uint32_t>(left) : 0;
     }
     if (std::ranges::all_of(spare, [](std::uint32_t n) { return n == 0; })) {
         return false;
