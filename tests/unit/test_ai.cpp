@@ -5133,6 +5133,44 @@ TEST_CASE("ai: the Industrialist's plots stay where they are, whatever is built 
     }
 }
 
+TEST_CASE("ai: the Industrialist's plots outlast the hourly new start of its computer, not the loss of the town") {
+    using namespace sim::ai;
+    PlannedTown t;
+    REQUIRE(t.plots().size() == 5);
+    t.p().plans[0].plots.push_back({2, 90, false, true});  // a block the town added later
+    const auto plan = t.p().plans[0].plots;
+    // What stands about the town by now would make for another plan.
+    place_working(t.g, 20809, 30, 30);
+    const auto kept = t.plots();
+    t.p().plans[0].slots[kSlotWoodcutter].fail_level = kNoSiteLevel;
+    for (int hour = 0; hour < 3; ++hour) {
+        t.engine->init_player(t.p());
+        REQUIRE(t.p().plans.size() == 1);
+        CHECK(t.p().plans[0].plots == plan);
+        CHECK(t.p().plans[0].slots[kSlotWoodcutter].fail_level == 0);  // the failed searches are forgotten
+        t.p().has_city = true;                                         // its next visit
+        CHECK(same_ground(t.plots(), kept));
+    }
+    // Another player's by now, and then its own again.
+    t.g.world.city(0, 0)->owner = kHuman;
+    t.engine->init_player(t.p());
+    CHECK(t.p().plans.empty());
+    t.g.world.city(0, 0)->owner = kComputer;
+    t.engine->init_player(t.p());
+    REQUIRE(t.p().plans.size() == 1);
+    CHECK(t.p().plans[0].plots.empty());
+    // Destroyed, and another town of the same number elsewhere on the island.
+    t.p().plans[0].plots = plan;
+    const sim::City again = *t.g.world.city(0, 0);
+    t.g.world.remove_city(0, 0);
+    t.engine->init_player(t.p());
+    CHECK(t.p().plans.empty());
+    t.g.world.add_city(again);
+    t.engine->init_player(t.p());
+    REQUIRE(t.p().plans.size() == 1);
+    CHECK(t.p().plans[0].plots.empty());
+}
+
 TEST_CASE("ai: the Industrialist keeps room for a cathedral beside its first church and builds nothing twice") {
     using namespace sim::ai;
     namespace hs = sim::house_service;

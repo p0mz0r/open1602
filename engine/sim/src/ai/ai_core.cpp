@@ -1253,6 +1253,7 @@ void Engine::init_player(AiPlayer& p) {
                 r.flags = k.flags & city_flag::kAbandon;
                 r.move_x = k.move_x;
                 r.move_y = k.move_y;
+                r.plots = k.plots;  // what stands on them by now would make for another plan
             }
         }
         r.land = free_land(c.island, c.index, &r.land_percent);
