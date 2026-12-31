@@ -6302,6 +6302,7 @@ TEST_CASE("ai: the Industrialist's young capital grows round its plots and build
         bool moved = false;         ///< the plot changed while the houses went up
         bool church_on_plot = false;
         std::size_t plots = 0;
+        int searches = 0;  ///< for the houses
     };
     const auto grow = [](std::uint8_t character, std::int32_t west, std::int32_t north, std::int32_t south,
                          int wanted) {
@@ -6362,6 +6363,7 @@ TEST_CASE("ai: the Industrialist's young capital grows round its plots and build
         std::int32_t sum = 0;
         for (int tries = 0; tries < 160 && town.homes < static_cast<std::size_t>(wanted); ++tries) {
             search(kHouses, kSlotHouses, 20605);
+            ++town.searches;
             if (g.world.houses().size() > town.homes) {
                 town.homes = g.world.houses().size();
                 const sim::House& h = g.world.houses().back();
@@ -6418,6 +6420,7 @@ TEST_CASE("ai: the Industrialist's young capital grows round its plots and build
     const Town open = grow(character::kIndustrialist, 0, 13, 110, 40);
     CHECK(open.plots == 5);
     CHECK(open.homes == 40);
+    CHECK(open.searches <= 45);  // 50 while a lot off the roads waited for the last search
     CHECK(open.on_plot == 0);
     CHECK(!open.moved);
     CHECK(open.church_on_plot);
@@ -6444,7 +6447,7 @@ TEST_CASE("ai: the Industrialist's young capital grows round its plots and build
 
 TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone while they find other ground") {
     using namespace sim::ai;
-    enum class What { Farm, Market, Forester };
+    enum class What { Farm, Market, Forester, ForesterBeside };
     // The best site of one search along a road right below the centre's plot, and one further off.
     const auto taken = [](std::uint8_t character, What what, bool other_road, bool last_try) {
         LongCity g;
@@ -6469,7 +6472,8 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
         for (int y = 55; y <= 61; ++y) {
             g.place(20411, 16, y);  // the market's carts reach both ends
         }
-        if (what == What::Forester) {
+        const bool beside = what == What::ForesterBeside;  // its hut off the plot, the trees on it
+        if (what == What::Forester || beside) {
             g.buildings.by_id(20701)->radius = 3;
             for (int y = 48; y <= 53; ++y) {
                 for (int x = 13; x <= 20; ++x) {
@@ -6499,15 +6503,25 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
         if (character == character::kIndustrialist) {
             p.plans[0].plots = {{13, 48, true, false}};
         }
-        p.segments = {{14, 54, 19, 54, 1, 0, 0, 5, false}};
+        const std::int32_t road = beside ? 57 : 54;
+        if (beside) {
+            for (int x = 10; x <= 19; ++x) {
+                g.place(20411, x, road);
+                if (x != 16) {
+                    g.place(kTree, x, road - 1);
+                }
+            }
+        }
+        const std::int32_t end = beside ? 17 : 19;  // clear of the road to the market
+        p.segments = {{end - 5, road, end, road, 1, 0, 0, 5, false}};
         if (other_road) {
             p.segments.push_back({1, 54, 6, 54, 1, 0, 0, 5, false});
         }
         p.stack = {task};
         p.search.slot = slot;
         p.search.building = what == What::Farm ? 20990 : what == What::Market ? 20809 : 20701;
-        p.search.x = p.search.ref_x = 19;
-        p.search.y = p.search.ref_y = 54;
+        p.search.x = p.search.ref_x = end;
+        p.search.y = p.search.ref_y = road;
         p.search.remaining = 5;
         for (int i = 0; i < 80 && !p.stack.empty() && p.stack.back() == task; ++i) {
             engine.tick(50);
@@ -6536,6 +6550,8 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
     CHECK(taken(kInd, What::Forester, true, true) == 0);
     CHECK(taken(kInd, What::Forester, false, true) == 1);
     CHECK(taken(kSettler, What::Forester, true, true) == 1);
+    // Trees may stand on the plot until something is built there: a hut beside it needs no last search.
+    CHECK(taken(kInd, What::ForesterBeside, false, false) == 1);
 }
 
 TEST_CASE("ai: a workshop's last search takes a poor site before the Industrialist's reserved centre") {

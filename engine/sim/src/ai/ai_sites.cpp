@@ -1619,11 +1619,14 @@ bool Engine::search_houses(AiPlayer& p) {
                 score = kBlockFirst * block->homes + std::clamp(score, 0, kBlockFirst - 1);
             } else if (towns_roads && acc.market && (score > s.best || frees)) {
                 // The fire crew and the doctor get to every house: one off the town's roads needs a short
-                // way of its own, and comes after those beside them.
+                // way of its own, and comes after those beside them. Without room for the plots such ways take
+                // too many lots: there new roads come first.
                 if (!join_path(p, c.x0, c.y0, c.w(), c.h(), way, false, true)) {
                     score = 0;
                 } else if (!way.empty()) {
-                    score = searches_again(p) ? 0 : std::max(1, score / (1 + static_cast<std::int32_t>(way.size())));
+                    score = searches_again(p) && service_areas(p).empty()
+                                ? 0
+                                : std::max(1, score / (1 + static_cast<std::int32_t>(way.size())));
                 }
             }
             tally_site(p, true, acc.market, score);
@@ -1917,8 +1920,10 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
                 }
                 any = true;
                 Acc acc;
-                const bool open_ground = last_search && !on_service_land(p, c.x0 - b->radius, c.y0 - b->radius,
-                                                                         c.x1 + b->radius, c.y1 + b->radius);
+                // A forester's trees may stand on a plot until something is built there.
+                const std::int32_t reach = woodcutter ? 0 : b->radius;
+                const bool open_ground =
+                    last_search && !on_service_land(p, c.x0 - reach, c.y0 - reach, c.x1 + reach, c.y1 + reach);
                 if (last_search && !sparse && !open_ground) {
                     continue;  // in the second round
                 }
@@ -1972,7 +1977,7 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
                 std::int32_t score = protect_fields(
                     zone, c, b->radius,
                     outside_zone(zone, margin, c, away_from_town(parity_penalty(acc.score, parity, 4), acc.extra)));
-                score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1, b->radius);
+                score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1, reach);
                 const bool enough = woodcutter
                                         ? (sparse && open_ground) || acc.count >= (sparse ? kSparseWoodTrees : 10)
                                         : acc.count >= (sparse_farm ? kSparseFarmFields : farm_rule(false).fields);
