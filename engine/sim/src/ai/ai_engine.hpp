@@ -67,6 +67,8 @@ namespace o1602::sim::ai {
 [[nodiscard]] ServiceArea plot_area(const ServicePlot& s) noexcept;
 /// The four lines of the roads around it, their corners included.
 [[nodiscard]] std::array<ServiceArea, 4> plot_lines(const ServicePlot& s) noexcept;
+/// Tiles of new road from which a city's searches look for sites anew.
+inline constexpr std::int32_t kOpeningRoad = 7;
 
 class View;
 
@@ -2756,6 +2758,13 @@ private:
     bool extend_district(AiPlayer& p, const assets::BuildingType& b, std::int32_t least);
     /// Whether a tile lies on a plot of the town, where no road goes.
     [[nodiscard]] bool on_plot(AiPlayer& p, std::int32_t x, std::int32_t y);
+    /// Lays the roads around a plot side by side, those beside `site` alone if given, each from where
+    /// it meets the city's roads, until enough tiles for new sites (kOpeningRoad) lie; how many it laid.
+    std::int32_t pave_plot(AiPlayer& p, const ServicePlot& plot, const ServiceArea* site = nullptr);
+    /// Joins the building at (x, y) to the city's roads, along the plot it stands on if any.
+    void join_plot(AiPlayer& p, std::int32_t x, std::int32_t y);
+    /// The new roads open the city's searches again when there are enough of them.
+    void roads_laid(AiPlayer& p, std::int32_t placed);
     [[nodiscard]] bool on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
     /// Whether no other building may stand on these tiles yet: they are reserved, and more roads may
     /// still open the search's slot another site. Its last search before it is given up may take them.

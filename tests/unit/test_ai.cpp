@@ -5241,6 +5241,66 @@ TEST_CASE("ai: the Industrialist adds a block or a centre for houses its plots d
     }
 }
 
+TEST_CASE("ai: the Industrialist lays the roads round its plots a side at a time and never across them") {
+    using namespace sim::ai;
+    PlannedTown t(character::kIndustrialist, [](LongCity& g) {
+        for (int x = 10; x <= 24; ++x) {
+            g.place(20411, x, 59);
+        }
+    });
+    const auto plots = t.plots();
+    REQUIRE(plots.size() == 5);
+    const auto count = [&](bool on_plots) {
+        int n = 0;
+        for (int y = 0; y < 110; ++y) {
+            for (int x = 0; x < 36; ++x) {
+                const bool inside = std::ranges::any_of(plots, [&](const auto& a) { return a.overlaps(x, y, x, y); });
+                const bool ring = !inside && std::ranges::any_of(plots, [&](const auto& a) {
+                    return a.overlaps(x - 1, y - 1, x + 1, y + 1);
+                });
+                n += t.road(x, y) && (on_plots ? inside : ring) ? 1 : 0;
+            }
+        }
+        return n;
+    };
+    const int start = count(false);
+    for (int i = 0; i < 6; ++i) {
+        t.house(24 + 2 * (i % 3), 62 + 2 * (i / 3));
+    }
+    // Planning costs nothing, and a building lays the sides it stands at alone.
+    CHECK(count(false) == start);
+    const auto station = t.build(kSlotBrunnen);
+    REQUIRE(station.has_value());
+    const int beside = count(false);
+    CHECK(beside > start);
+    CHECK(beside < start + 24);
+    bool touched = false;
+    for (int x = station->x0; x <= station->x1; ++x) {
+        touched |= t.road(x, station->y0 - 1) || t.road(x, station->y1 + 1);
+    }
+    for (int y = station->y0; y <= station->y1; ++y) {
+        touched |= t.road(station->x0 - 1, y) || t.road(station->x1 + 1, y);
+    }
+    CHECK(touched);
+    int before = beside;
+    for (int i = 0; i < 30; ++i) {
+        t.run(kLayout);
+        t.run(kRoads);
+        CHECK(count(true) == 0);
+        CHECK(count(false) <= before + 20);
+        before = count(false);
+    }
+    // In the end every side of the centre lies.
+    for (int x = plots[0].x0 - 1; x <= plots[0].x1 + 1; ++x) {
+        CHECK(t.road(x, plots[0].y0 - 1));
+        CHECK(t.road(x, plots[0].y1 + 1));
+    }
+    for (int y = plots[0].y0; y <= plots[0].y1; ++y) {
+        CHECK(t.road(plots[0].x0 - 1, y));
+        CHECK(t.road(plots[0].x1 + 1, y));
+    }
+}
+
 TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its public buildings") {
     using namespace sim::ai;
     namespace hs = sim::house_service;

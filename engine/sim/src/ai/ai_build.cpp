@@ -194,7 +194,12 @@ std::int32_t Engine::road_three(AiPlayer& p, std::int32_t x, std::int32_t y, std
     std::int32_t placed = road_line(p, x, y, back, static_cast<std::uint8_t>((dir + 2U) & 3U), true);
     placed += road_line(p, x, y, right, static_cast<std::uint8_t>((dir + 1U) & 3U), force);
     placed += road_line(p, x, y, left, static_cast<std::uint8_t>((dir + 3U) & 3U), force);
-    if (placed >= 7) {
+    roads_laid(p, placed);
+    return placed;
+}
+
+void Engine::roads_laid(AiPlayer& p, std::int32_t placed) {
+    if (placed >= kOpeningRoad) {
         if (CityPlan* r = current_plan(p)) {
             for (std::size_t i = 0; i < r->slots.size(); ++i) {
                 if (road_resets(i == kSlotKapelle ? settling_district(p, *r) : !classic(), i, r->slots[i].fail_level)) {
@@ -204,6 +209,54 @@ std::int32_t Engine::road_three(AiPlayer& p, std::int32_t x, std::int32_t y, std
             r->flags &= ~city_flag::kMarket;
         }
         push(p, kLayout, true);
+    }
+}
+
+std::int32_t Engine::pave_plot(AiPlayer& p, const ServicePlot& plot, const ServiceArea* site) {
+    const auto road = [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(p.island, x, y);
+        return t.valid() && t.city == p.city && (t.kind == kind::kRoad || t.kind == kind::kBridge);
+    };
+    const auto ground = [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(p.island, x, y);
+        return t.valid() && t.city == p.city &&
+               (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin);
+    };
+    std::int32_t placed = 0;
+    for (const ServiceArea& line : plot_lines(plot)) {
+        if (site != nullptr && !line.overlaps(site->x0 - 1, site->y0 - 1, site->x1 + 1, site->y1 + 1)) {
+            continue;
+        }
+        // Along the line both ways, from every tile that meets a road up to what stands in the way.
+        const std::int32_t dx = line.x1 > line.x0 ? 1 : 0;
+        const std::int32_t dy = 1 - dx;
+        const std::int32_t n = std::max(line.x1 - line.x0, line.y1 - line.y0) + 1;
+        std::vector<std::uint8_t> joined(static_cast<std::size_t>(n));
+        const auto walk = [&](std::int32_t from, std::int32_t to, std::int32_t step) {
+            bool on = false;
+            for (std::int32_t i = from; i != to; i += step) {
+                const std::int32_t x = line.x0 + dx * i;
+                const std::int32_t y = line.y0 + dy * i;
+                on = road(x, y) ||
+                     (ground(x, y) &&
+                      (on || std::ranges::any_of(kStep, [&](const auto& d) { return road(x + d[0], y + d[1]); })));
+                joined[static_cast<std::size_t>(i)] |= on ? 1 : 0;
+            }
+        };
+        walk(0, n, 1);
+        walk(n - 1, -1, -1);
+        std::vector<BuildItem> items;
+        for (std::int32_t i = 0; i < n; ++i) {
+            const std::int32_t x = line.x0 + dx * i;
+            const std::int32_t y = line.y0 + dy * i;
+            if (joined[static_cast<std::size_t>(i)] != 0 && !road(x, y)) {
+                items.push_back(BuildItem{id::kRoadDirt, x, y, 0, 0});
+            }
+        }
+        placed += static_cast<std::int32_t>(build(p, std::move(items), false));
+        if (site == nullptr && placed >= kOpeningRoad) {
+            break;
+        }
     }
     return placed;
 }
@@ -866,10 +919,29 @@ void Engine::task_public(AiPlayer& p, std::uint8_t task) {
         slot_built(p, def->slot);
         slot_ok(p, def->slot);
         slot_ok(p, kSlotMarket);
+        join_plot(p, s.best_x0, s.best_y0);
     } else if (!classic()) {
         log(p, "city %u/%u: building %u at %d,%d could not be built", p.island, p.city, def->id, s.best_x0, s.best_y0);
         slot_fail(p, def->slot);
     }
+}
+
+void Engine::join_plot(AiPlayer& p, std::int32_t x, std::int32_t y) {
+    if (!on_plot(p, x, y)) {
+        return;
+    }
+    const auto at = building_at(m_world, m_buildings, p.island, TilePos{x, y});
+    const auto& plots = current_plan(p)->plots;
+    const auto plot =
+        std::ranges::find_if(plots, [&](const ServicePlot& s) { return plot_area(s).overlaps(x, y, x, y); });
+    if (!at || plot == plots.end()) {
+        return;
+    }
+    const auto w = static_cast<std::int32_t>(at->width);
+    const auto h = static_cast<std::int32_t>(at->height);
+    (void)join_roads(p, at->origin.x, at->origin.y, w, h);
+    const ServiceArea site{at->origin.x, at->origin.y, at->origin.x + w - 1, at->origin.y + h - 1, 0};
+    roads_laid(p, pave_plot(p, *plot, &site));
 }
 
 bool Engine::road_resets(bool improved, std::size_t slot, std::uint16_t fail_level) noexcept {
@@ -1873,6 +1945,17 @@ void Engine::task_roads(AiPlayer& p) {
             houses.attempts == 0 && houses.fail_level == 0 && std::ranges::any_of(kFieldSlots, [&](std::uint8_t k) {
                 return r->slots[k].attempts != 0 || r->slots[k].fail_level != 0;
             });
+    }
+    // The roads around its plots come before any other: a side at a time, as the town asks for roads.
+    if (planned && !fields) {
+        std::int32_t placed = 0;
+        for (const ServicePlot& s : current_plan(p)->plots) {
+            placed += placed < kOpeningRoad ? pave_plot(p, s) : 0;
+        }
+        roads_laid(p, placed);
+        if (placed >= kOpeningRoad) {
+            return;
+        }
     }
     std::int32_t best = -1;
     std::size_t best_index = 0;
