@@ -6,6 +6,7 @@ A human playstyle reference for Open1602's improved computer players. The Indust
 
 | Start here | What it contains |
 |---|---|
+| [31 December handoff](handoff-31-dec.md) | Integration, player recording, test evidence, open decisions and [fresh agent prompt](fresh-agent-31-dec.md) |
 | [Decision guide](playbook.md) | The eleven interview rounds condensed into decisions, exceptions and examples |
 | [Behaviour checks](behaviour.md) | Decisions to test against the player's games, controls and implementation evidence |
 | [Grez and Zurich](grez.md) | Why housing stalled at 40 houses while the Industrialist kept expanding tobacco production |
