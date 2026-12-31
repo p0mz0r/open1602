@@ -5,8 +5,9 @@
 | Behaviour | Trigger | Action | Exceptions |
 |---|---|---|---|
 | Reserved plots (`service_areas`) | The growth capital has a market | Plans 8 × 6 tiles for church, bath house and theatre and up to four blocks of 5 × 6 for the small services, about the market built first, and keeps to that plan. Other roads stop before them. Houses, workshops, markets and other buildings take them only on the last search before their slot is given up, and a workshop then still takes any other site by a road and a market first, even one that scores nothing; farms also avoid them with their fields, until that same last search ([30 December](#farm-fields-and-block-openings-30-december)). Services prefer their plot unless a site elsewhere reaches more than a quarter more houses | Fewer than 336 tiles of town land about the market, or no open ground outside the work circles: no plot, and the usual search along the roads. Little more land: fewer blocks. A service that reaches the whole plot releases its place |
-| Open blocks (`shuts_in`) | Any Industrialist town with 48 houses and the citizens' stage | Roads seven tiles apart (6 × 6 between them). No house where it would shut in itself, a neighbour or a free lot, so a full block has eight houses and an opening | The opening stays open ground, or takes a doctor or fire station found by the normal search. A workshop takes it only on its last search. The road to the middle house runs through it |
-| Road to every house (`join_town`) | Any Industrialist town, from its first house on | No house without a road of the town's network at one of its sides. A lot off the roads waits until no lot beside a road is left and gets its own way first. The survey completes missing ways to standing houses and public buildings, one a look, then those by which the fire crew and the doctor get to houses in their circle | A way is at most seven tiles. A house shut in on every side stays as it is |
+| Blocks begun (`house_block`) | An Industrialist town of any size has a house on a lot of a 6 × 6 block whose road lies but for seven tiles at most | [Completes the block](#blocks-begun-come-first-31-december) before any other house site: the missing road, the way through the opening and the middle house | Water, a building, a plot or a farm's ground on the missing road, or too little gold: the usual search |
+| Open blocks (`shuts_in`) | Any Industrialist town with 48 houses and the citizens' stage | Roads seven tiles apart (6 × 6 between them). No house where it would shut in itself, a neighbour or a free lot, so a full block has eight houses and an opening | The opening stays open ground. Another building takes it only on the last search before its slot is given up. The road to the middle house runs through it |
+| Road to every house (`join_town`) | Any Industrialist town, from its first house on | No house without a road of the town's network at one of its sides. A lot off the roads, except in a [block begun](#blocks-begun-come-first-31-december), waits until no lot beside a road is left and gets its own way first. The survey completes missing ways to standing houses and public buildings, one a look, then those by which the fire crew and the doctor get to houses in their circle | A way is at most seven tiles. A house shut in on every side stays as it is |
 | Farm sites (`FieldFit`) | Every pasture, plantation and grain search | Adds the ground of the farm's reach that no other producer works, up to 11 grain or 26 plantation fields, and a processor whose reach covers the site | The minimum fields are unchanged, so marginal sites still count |
 | Replaced services (`drop_replaced_service`) | Every house a chapel or school serves has the church or college. A fire station qualifies only when fires are disabled. | Removes the building and reopens the house search. The planner orders no other while that holds. | One uncovered house keeps its service. New pioneers on the reclaimed site would need fire protection even if every current house had reached citizens. |
 | Industry for housing (`reclaim_industry`) | The mature capital has no house site left, is not heading for debt, and a consumer good's store is full although the capital makes less than it uses, with the other cities' surplus above its coming demand and proof of supply (below) | Pulls down that good's producer on house land | Never food. Raw materials and building materials have no consumer demand, so they stay too |
@@ -38,7 +39,7 @@ The player confirmed the layout and its timing, and it replaces the rules below 
 
 - A road counts only if it leads to a market or the Kontor.
 - Where the best road end leads onto land the city does not hold, the town goes on to its next best end. Before, such an end used up every try and laid nothing.
-- New roads come first. A lot that needs its own way is taken only on the last search, and the way is laid before the house. If that fails, no house is built and the town tries again.
+- New roads come first. A lot that needs its own way, outside a [block begun](#blocks-begun-come-first-31-december), is taken only on the last search, and the way is laid before the house. If that fails, no house is built and the town tries again.
 - In the tests' cramped towns this costs a few houses against the Settler, which builds without roads: 38 for 41 and 19 for 21.
 
 **Seen in two games of `101e8b73`** (seed 17 for 180 minutes, one giant island), from their logs and town listings:
@@ -76,6 +77,39 @@ Tests: "orders another fire station once enough houses lack one", "lays the shor
 - The way is at most seven tiles. Farther houses of older saves stay without one.
 - Shut-in houses of older saves stay shut in: nothing is pulled down.
 - Two markets with separate road networks both count, so a station at one need not reach houses at the other.
+
+## Blocks begun come first, 31 December
+
+The player asked why the town at minute 120 of a Gigantes game (island 7, 39 houses) did not close the road round a block and build its eighth house. **Unit tests only: no game has run with the change, so its effect on growth is unknown.**
+
+**The case.** Block 459,70 to 464,75: seven houses, the middle lot free, the lot below it open, and the road missing along that side. A trial on a copy laid six tiles for the side and two through the opening for 40 gold. The engine then took the house, once the town had the wood, and its pathfinder reached all eight houses from the fire station and the doctor.
+
+**Why the town left it.**
+
+- `search_houses` scored a lot that needs its own way 0 until the last search, and then divided the score by the length of the way. Any lot beside a road came first.
+- The rules for blocks started at 48 houses and the citizens' stage. Below that nothing kept the opening, and a house could go into it.
+- The town also lacked wood: 1 t in store, 3 t for a house. That limit stays.
+
+**The rule now** (`house_block`), from the first house of a block on:
+
+- A block counts if a house stands on one of its nine lots and at most seven tiles of the road around it are missing, which is one side. It is read from the tiles about a site each time and nothing is saved.
+- Its open lots come before every other site, the fullest block first. The first house there brings the missing road, and the middle house the way through the opening.
+- Houses stand on the lots, not across them, and none takes the last way to the middle.
+- Other buildings leave the middle lot, the missing road and the last opening alone until the last search before their slot is given up. A farm's fields count too.
+- No road is laid unless the town has the goods for the house, and its gold pays road and house and stays above what houses leave in hand (`stage_gold(1000)`).
+
+**Tests.** "completes its block of houses before it builds elsewhere" (the block above in a town of seven houses, a street with free lots nearby, the opening on each of the four sides), "fills a block it has begun to eight houses, each at a road", "keeps the opening of its block free". All three fail on `7ded4001`. "lays no road for a block it cannot complete and builds elsewhere" holds the controls: 1 t of wood, 200 gold, water, a building, a plot or a farm's ground on the missing road, and the other four characters.
+
+**A block can still stay unfinished** where
+
+- more than seven tiles of its road are missing, or one of them cannot be laid. This holds even if the middle could be reached from another side;
+- its houses do not stand on the 3 × 3 lots, or its roads lie further apart. Below 48 houses the town's style sets that distance;
+- a lot lies out of a market's reach, on a farm's ground or on a plot, or from the district stage on has no room for a chapel near it;
+- another building took the opening on its last search, or stood there before;
+- wood, tools, food or gold are short, or the town wants no more houses;
+- all its lots are taken and only a side of its road is missing: no house needs that road, so it is not laid.
+
+A town keeps its farms' ground only from its twelfth house on, as before, so a smaller one may lay a block's road there.
 
 ## When to reserve
 
@@ -182,7 +216,7 @@ Two defects against the rules above, both fixed, on base `505809b4`. Evidence: 6
 - **Seed 19.** The block 31,39 to 36,44 had eight houses. At 30,442 s an ore smelter went into its opening at 35,41 and shut in the middle house at 33,41. `shuts_in` was asked for houses only.
 - **Fix.** `search_workshop` asks it too, for workshops of 2 x 2 tiles. A site that shuts in a house or a free lot is left for the last search.
 
-A doctor or fire station in the opening is different and stays allowed: its own figure starts from the building and reaches the house beside it.
+A doctor or fire station in the opening was left allowed then, as its own figure starts from the building and reaches the house beside it. Since 31 December it waits for the last search too, because the middle house needs its road.
 
 ### Replays with both fixes
 
@@ -263,7 +297,7 @@ One game shows that the rule works, not how much it brings. **No paired comparis
 
 ### Gaps
 
-- A chapel, the monument or a castle can still fill an opening (seed 19: castle at 45,25, house at 45,27, 15,180 s). Only the workshop was changed.
+- A chapel, the monument or a castle could still fill an opening (seed 19: castle at 45,25, house at 45,27, 15,180 s). Only the workshop was changed. Since 31 December a [block begun](#blocks-begun-come-first-31-december) keeps its opening from the chapel and the monument too.
 - Seed 3's capital stays at 44 to 47 houses, so the block rule hardly ever applies there.
 - A field's reach is tested as a square, so a site whose round reach just misses the plot also waits for the last search.
 
