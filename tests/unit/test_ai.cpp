@@ -1232,6 +1232,7 @@ struct SupplyTest {
     static bool develop_district(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
         return engine.develop_district(p, c, r);
     }
+    static bool need_fire_station(Engine& engine, AiPlayer& p) { return engine.need_public(p, kSlotBrunnen, 1, true); }
     static bool need_chapel(Engine& engine, AiPlayer& p) { return engine.need_public(p, kSlotKapelle, 0, true); }
     static const City* growth_capital(const Engine& engine, const AiPlayer& p) { return engine.growth_capital(p); }
     static std::vector<ServiceArea> areas(Engine& engine, AiPlayer& p) { return engine.service_areas(p); }
@@ -4872,14 +4873,15 @@ struct PlannedTown {
     std::unique_ptr<sim::ai::Engine> engine;
 
     explicit PlannedTown(std::uint8_t character = sim::ai::character::kIndustrialist,
-                         const std::function<void(LongCity&)>& land = {}) {
+                         const std::function<void(LongCity&)>& land = {},
+                         const sim::Rules& rules = sim::Rules::open1602()) {
         g.world.player(kComputer)->money = 100000;
         if (land) {
             land(g);
         }
         place_working(g, 20809, 17, 60);
         g.world.city(0, 0)->inhabitants = {10};
-        s = std::make_unique<sim::Simulation>(g.world, g.buildings, g.figures);
+        s = std::make_unique<sim::Simulation>(g.world, g.buildings, g.figures, rules);
         state.initialised = true;
         auto& p = state.players.emplace_back(g.player());
         p.strategy.character = character;
@@ -5556,6 +5558,74 @@ TEST_CASE("ai: every house the Industrialist builds stands at a road of its town
     CHECK(without == 0);
     CHECK(others != 0);
     CHECK(homes * 4 >= control * 3);
+}
+
+TEST_CASE("ai: the Industrialist orders another fire station once enough houses lack one, on small land too") {
+    using namespace sim::ai;
+    struct Town {
+        std::uint8_t character = character::kIndustrialist;
+        int outside = 6;  ///< houses out of the first station's reach
+        sim::Outbreaks fires = sim::Outbreaks::Original;
+        std::uint16_t fail_level = 0;
+        std::int32_t gold = 100000;
+        bool classic = false;
+    };
+    // Whether a visit's refresh opens the slot, the citizens' order asks for a station, and how many stand then.
+    const auto ordered = [](const Town& town) {
+        sim::Rules rules = sim::Rules::open1602();
+        rules.fires = town.fires;
+        rules.bugs.classic_ai = town.classic;
+        const auto land = [](LongCity& g) {
+            g.buildings.by_id(20811)->build_cost.money = 150;
+            for (int x = 1; x <= 30; ++x) {
+                g.place(20411, x, 62);
+                g.place(20411, x, 92);
+            }
+            for (int y = 63; y < 92; ++y) {
+                g.place(20411, 30, y);
+            }
+        };
+        PlannedTown t(town.character, land, rules);
+        t.mature();
+        CityPlan& r = t.p().plans[0];
+        r.land = 1763;                     // below kGrowFrom, so that develop_district() stays out of it
+        r.plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        r.slots[kSlotHouses].count = kDistrictHouses - 11;
+        place_working(t.g, 20811, 12, 63);
+        for (int i = 0; i < 6; ++i) {
+            t.house(2 + 2 * i, 60);
+        }
+        for (int i = 0; i < town.outside; ++i) {
+            t.house(4 + 2 * i, 90);
+        }
+        t.g.world.player(kComputer)->money = town.gold;
+        r.flags |= city_flag::kBrunnen;  // as task_public() leaves it once it has built the first
+        r.slots[kSlotBrunnen].count = 1;
+        r.slots[kSlotBrunnen].fail_level = town.fail_level;
+        SupplyTest::refresh_city(*t.engine, t.p());
+        const bool open = (t.p().plans[0].flags & city_flag::kBrunnen) == 0;
+        t.p().stack.clear();
+        t.run(kLayout);
+        const bool asked = SupplyTest::need_fire_station(*t.engine, t.p());
+        if (asked) {
+            t.run(t.p().stack.back());
+            sim::update_services(t.g.world, t.g.buildings);
+            CHECK((t.p().plans[0].flags & city_flag::kBrunnen) != 0);
+            SupplyTest::refresh_city(*t.engine, t.p());
+            CHECK((t.p().plans[0].flags & city_flag::kBrunnen) != 0);  // no third one
+        }
+        return std::tuple{open, asked, t.standing(20811).size()};
+    };
+    CHECK((ordered({}) == std::tuple{true, true, 2U}));
+    CHECK((ordered({.outside = 5}) == std::tuple{false, false, 1U}));
+    CHECK((ordered({.fires = sim::Outbreaks::Rare}) == std::tuple{true, true, 2U}));
+    CHECK((ordered({.fires = sim::Outbreaks::Off}) == std::tuple{false, false, 1U}));
+    CHECK((ordered({.fail_level = kNoSiteLevel}) == std::tuple{false, false, 1U}));
+    CHECK((ordered({.gold = 0}) == std::tuple{true, false, 1U}));
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        CHECK((ordered({.character = other}) == std::tuple{false, false, 1U}));
+    }
+    CHECK((ordered({.classic = true}) == std::tuple{false, false, 1U}));
 }
 
 TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its public buildings") {

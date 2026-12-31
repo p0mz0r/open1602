@@ -1204,6 +1204,9 @@ private:
     void log_disasters(const AiPlayer& p, const City& c);
     /// Open1602 (p48): opens the doctor again while a house the plague can break out in lacks one.
     void doctor_gaps(AiPlayer& p, const City& c, CityPlan& r);
+    /// Opens the Industrialist's fire station again while as many houses as its site must newly cover
+    /// lack one. The order's stage and the costs still decide whether it is built (need_public).
+    void fire_gaps(AiPlayer& p, const City& c, CityPlan& r);
     std::uint32_t tool_stock(const AiPlayer& p, const City& c, const CityPlan& r) const;
     void buy_settings(AiPlayer& p, City& c, CityPlan& r, const MaterialBudget& materials);
     struct Want {

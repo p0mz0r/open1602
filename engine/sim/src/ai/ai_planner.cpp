@@ -206,6 +206,7 @@ void Engine::refresh_city(AiPlayer& p) {
         material_lock(p, *c);
         log_disasters(p, *c);
         doctor_gaps(p, *c, *r);
+        fire_gaps(p, *c, *r);
         mine_roads(p, *c);
     }
     // Several stage lists can ask for the same mine in one tick. After an unsuccessful
@@ -5277,6 +5278,23 @@ void Engine::doctor_gaps(AiPlayer& p, const City& c, CityPlan& r) {
     if (doctor_gap(lacking, def->min_houses)) {
         r.flags &= ~city_flag::kKlinik;
         log(p, "city %u/%u: %d houses have no doctor", c.island, c.index, lacking);
+    }
+}
+
+void Engine::fire_gaps(AiPlayer& p, const City& c, CityPlan& r) {
+    // No class needs a fire station, so service_gap() never counts it, and district_services() sees
+    // to it only on large land: elsewhere the town waited for the hourly new start for each more.
+    const ComputerSlot* def = computer_slot(slots(), kSlotBrunnen);
+    if (!industrialist(p) || def == nullptr || (r.flags & def->flag) == 0 || m_sim.rules().fires == Outbreaks::Off) {
+        return;
+    }
+    const auto lacking = static_cast<std::int32_t>(
+        std::ranges::count_if(m_world.houses(), [&](const House& h) {  // ai-view: eigen: its own city's houses
+            return h.island == c.island && h.city == c.index && (h.services & def->service) == 0;
+        }));
+    if (gap_reopens(doctor_gap(lacking, def->min_houses), r.slots[kSlotBrunnen].fail_level)) {
+        r.flags &= ~def->flag;
+        log(p, "city %u/%u: %d houses have no fire station", c.island, c.index, lacking);
     }
 }
 
