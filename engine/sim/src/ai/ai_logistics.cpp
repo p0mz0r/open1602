@@ -2073,10 +2073,20 @@ std::uint32_t Engine::partner_spare(AiPlayer& p, const City& c, std::uint8_t w, 
         const std::uint32_t per_ton = std::max<std::uint32_t>(1, m_world.goods().price(w) * 42U / 128U);
         spare = std::min<std::uint64_t>(spare, std::uint64_t{goodwill} / per_ton * kTon);
     }
-    return unbooked(p, c, w, spare, min_run);
+    return unbooked(p, c, w, spare, min_run, true);
 }
 
-std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare, std::uint32_t min_run) {
+bool Engine::keeps_booked(const AiPlayer& owner, const City& c, std::uint8_t w) const {
+    return industrialist(owner) && population(c) != 0 && demand(c, w) != 0;
+}
+
+std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare, std::uint32_t min_run,
+                               bool offered) {
+    const auto loads = booked(p, c, w, offered);
+    return spare >= loads + min_run ? static_cast<std::uint32_t>(spare - loads) : 0;
+}
+
+std::uint64_t Engine::booked(AiPlayer& p, const City& c, std::uint8_t w, bool offered) {
     // Every ship's route that loads there, the computer's own and other buyers': bought on its own
     // runs alone, every other purchase at a computer's Kontor still came back empty. Open1602 (C2):
     // a player sees only the Kontor's offer, not where others' ships are bound or what they carry,
@@ -2086,10 +2096,17 @@ std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::
     // amount, runs that had loaded and sailed on kept a Kontor's spare booked to the end of their
     // way, and a computer whose luxury ran out found no seller among Kontors that held it.
     const bool all = c.owner != p.player && view(p).omniscient_level();
+    // The owner's own loads are out of such an offer already.
+    const bool kept =
+        offered && (all ? std::ranges::any_of(m_state.players,
+                                              [&](const AiPlayer& owner) {
+                                                  return owner.player == c.owner && keeps_booked(owner, c, w);
+                                              })
+                        : c.owner == p.player && keeps_booked(p, c, w));
     const Target at = Target::city_of(c.island, c.index);
-    std::uint64_t booked = 0;
+    std::uint64_t loads = 0;
     for (const Ship& o : m_world.ships()) {
-        if (!o.route.active || o.sinking || (!all && o.owner != p.player)) {
+        if (!o.route.active || o.sinking || (!all && o.owner != p.player) || (kept && o.owner == c.owner)) {
             continue;
         }
         for (std::size_t i = 0; i < o.route.stops.size(); ++i) {
@@ -2103,10 +2120,10 @@ std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::
                     amount += e.amount;
                 }
             }
-            booked += still_loads(amount, o.load(w), o.route.one_way && i < o.route.current);
+            loads += still_loads(amount, o.load(w), o.route.one_way && i < o.route.current);
         }
     }
-    return spare >= booked + min_run ? static_cast<std::uint32_t>(spare - booked) : 0;
+    return loads;
 }
 
 std::uint32_t Engine::supply_load(AiPlayer& p) {
@@ -2340,6 +2357,29 @@ void Engine::start_freight(AiPlayer& p, const Ship& s, std::span<const RouteStop
     start.ship = s.id;
     start.op = RouteEdit::Op::Start;
     execute(start);
+    // A buyer may call before the towns look at their offers again (sell_settings).
+    for (const RouteStop& stop : stops) {
+        const City* town =
+            stop.target.kind == Target::Kind::City ? city(stop.target.island, stop.target.city) : nullptr;
+        for (const RouteEntry& e : stop.entries) {
+            if (town == nullptr || town->owner != p.player || e.ware == 0 || e.unload ||
+                !keeps_booked(p, *town, e.ware)) {
+                continue;
+            }
+            const City::Trade* t = town->trade_of(e.ware);
+            const auto keep = resident_keep(p, *town, e.ware);
+            if (t != nullptr && t->sell && t->keep != keep) {
+                TradeSetting offer;
+                offer.player = p.player;
+                offer.island = town->island;
+                offer.city = town->index;
+                offer.ware = e.ware;
+                offer.mode = TradeSetting::Mode::Sell;
+                offer.amount = keep;
+                execute(offer);
+            }
+        }
+    }
     ShipNote& n = note(p, s.id);
     n.patrol = false;
     n.supply = true;
@@ -2355,7 +2395,7 @@ bool Engine::selling_trip(AiPlayer& p, const City& home) {
     const std::array<std::uint8_t, 3> wares{m.tools, ware::kAlcohol, m.bricks};
     std::array<std::uint32_t, wares.size()> spare{};
     for (std::size_t i = 0; i < wares.size(); ++i) {
-        spare[i] = unbooked(p, home, wares[i], kontor_offer(home, wares[i]), kTon);
+        spare[i] = unbooked(p, home, wares[i], kontor_offer(home, wares[i]), kTon, true);
     }
     if (std::ranges::all_of(spare, [](std::uint32_t n) { return n == 0; })) {
         return false;

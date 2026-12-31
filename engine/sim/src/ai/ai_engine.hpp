@@ -1214,6 +1214,9 @@ private:
     /// Whether the computer builds a razed Kontor again at any stage, with goods it buys.
     [[nodiscard]] bool restores_kontor(const AiPlayer& p) const;
     void sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials);
+    /// What a Kontor that sells `w`, a good of its residents, keeps of it: their own reserve, and in
+    /// an Industrialist's town what own ships have still to load there (keeps_booked).
+    [[nodiscard]] std::uint32_t resident_keep(AiPlayer& p, const City& c, std::uint8_t w);
     void production_switches(AiPlayer& p, City& c);
     /// By World::productions: which producers of its cities, running or idle, `p` needs now, down each
     /// chain (production_switches): for what its people use, building material, weapons in war, and
@@ -1913,8 +1916,15 @@ private:
     /// Improved computers: what is left to buy of `w` at a partner's city `c` (0 for nothing).
     [[nodiscard]] std::uint32_t partner_spare(AiPlayer& p, const City& c, std::uint8_t w,
                                               std::uint32_t min_run = kMinSupplyRun);
+    /// `spare` less what ships have still to load of it. `offered`: it is part of the Kontor's offer,
+    /// which may leave out the owner's own bookings already (keeps_booked).
     [[nodiscard]] std::uint32_t unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare,
-                                         std::uint32_t min_run = kMinSupplyRun);
+                                         std::uint32_t min_run = kMinSupplyRun, bool offered = false);
+    /// What the ships whose routes `p` sees have still to load of `w` at `c`; `offered` as for unbooked.
+    [[nodiscard]] std::uint64_t booked(AiPlayer& p, const City& c, std::uint8_t w, bool offered = false);
+    /// Whether `c` is an Industrialist's town whose people use `w`: its Kontor does not offer what
+    /// own ships have booked there.
+    [[nodiscard]] bool keeps_booked(const AiPlayer& owner, const City& c, std::uint8_t w) const;
     /// Improved computers: what one supply run brings of a ware, by the computer's ships.
     [[nodiscard]] std::uint32_t supply_load(AiPlayer& p);
     /// Improved computers: how many supply runs bring ware `w` to `to` at a time from city `src`,

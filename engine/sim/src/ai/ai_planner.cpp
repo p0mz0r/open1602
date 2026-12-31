@@ -519,6 +519,27 @@ void Engine::set_buying(AiPlayer& p, const City& c, std::span<const Want> wanted
     }
 }
 
+std::uint32_t Engine::resident_keep(AiPlayer& p, const City& c, std::uint8_t w) {
+    const std::uint32_t floor = [&]() -> std::uint32_t {
+        if (w == ware::kJewellery) {
+            return 25 * kTon;
+        }
+        if (w == ware::kCloth) {
+            return 17 * kTon;
+        }
+        // Open1602: an improved rival keeps also what its houses will use once they rise (demand_ahead),
+        // the store ascent_ready waits for.
+        return std::max(15 * (rivals() ? planned_use(p, c, w) : demand(c, w)), std::uint32_t{17 * kTon});
+    }();
+    if (!keeps_booked(p, c, w)) {
+        return floor;
+    }
+    // Sold as well, what own ships still load here would come out of the people's reserve. The limit
+    // leaves room for what is added to a Kontor's keep in 32 bits (Fleet::move_goods).
+    const std::uint64_t most = std::numeric_limits<std::int32_t>::max();
+    return static_cast<std::uint32_t>(std::min(floor + booked(p, c, w), most));
+}
+
 void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials) {
     if (!player(p).unlocked(infra::kLevel2C)) {
         return;
@@ -548,11 +569,6 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
             counted += counts ? 1U : 0U;
         }
     };
-    // Open1602: an improved rival keeps also what its houses will use once they rise (demand_ahead),
-    // the store ascent_ready waits for.
-    const auto by_demand = [&](std::uint8_t w) {
-        return std::max(15 * (rivals() ? planned_use(p, c, w) : demand(c, w)), std::uint32_t{17 * kTon});
-    };
     const std::uint32_t civ = civ_level(p);
     struct Lux {
         std::uint8_t ware;
@@ -565,7 +581,7 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
                                        {ware::kClothes, kSlotTailor}}};
     for (const Lux& l : kLux) {
         if (p.present[l.slot]) {
-            const std::uint32_t keep = by_demand(l.ware);
+            const std::uint32_t keep = resident_keep(p, c, l.ware);
             offer(l.ware, keep, keep + 8 * kTon);
         }
     }
@@ -595,12 +611,15 @@ void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::Bui
     offer(ware::kOre, (civ + 1) * 10 * kTon, (civ + 1) * 10 * kTon + 8 * kTon);
     offer(ware::kIron, (civ + 1) * 15 * kTon, (civ + 1) * 15 * kTon + 8 * kTon);
     offer(ware::kGold, 25 * kTon, 30 * kTon);
-    offer(ware::kJewellery, 25 * kTon, 30 * kTon);
-    offer(ware::kCloth, 17 * kTon, 25 * kTon);
+    const auto jewellery = resident_keep(p, c, ware::kJewellery);
+    offer(ware::kJewellery, jewellery, jewellery + 5 * kTon);
+    const auto cloth = resident_keep(p, c, ware::kCloth);
+    offer(ware::kCloth, cloth, cloth + 8 * kTon);
     offer_material(m.bricks, materials.bricks);
     offer_material(m.wood, materials.wood);
     const std::uint8_t food = m_buildings.food_ware();
-    offer(food, by_demand(food), by_demand(food) + 8 * kTon, false);
+    const auto meals = resident_keep(p, c, food);
+    offer(food, meals, meals + 8 * kTon, false);
     for (const std::uint8_t w : m_world.goods().trade_wares()) {
         const City::Trade* t = c.trade_of(w);
         const auto it = std::find_if(offers.begin(), offers.end(), [&](const Offer& x) { return x.ware == w; });
