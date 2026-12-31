@@ -2741,9 +2741,9 @@ private:
     /// alone after a game is loaded.
     const TownZone& town_zone(AiPlayer& p);
     void choose_district(const AiPlayer& p, TownZone& z) const;
-    /// Open1602: whether the current town grows by the Industrialist's plan (service_areas, shuts_in,
-    /// roads seven tiles apart): from its first full district on. A young town stays close about its
-    /// market and first chapel; planned from the founding, it reached the settlers an hour later.
+    /// Open1602: whether the current town grows by the Industrialist's plan (shuts_in, roads seven
+    /// tiles apart, extend_district): from its first full district on. A young town stays close about
+    /// its market; only the plots of its public buildings are kept from the first market on.
     [[nodiscard]] bool plans_districts(const AiPlayer& p) const;
     /// Open1602 (docs/industrialist/playbook.md): the ground the Industrialist's capital keeps on the
     /// plots of its town plan (CityPlan::plots), which its first market brings (plan_district): the

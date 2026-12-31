@@ -1,11 +1,12 @@
 # Town plan, farms and redevelopment
 
-2026-12-28, on `43b41e2b`. Industrialist only. Everything is derived from the map and nothing is saved. Unit-tested; the games below are a mechanism check (up to six seeds, one phase) and show no gain.
+2026-12-28, on `43b41e2b`. Industrialist only. Unit-tested; the games below are a mechanism check (up to six seeds, one phase) and show no gain. **The plots and the roads to houses changed on 31 December ([below](#the-district-from-the-first-market-31-december)); every game on this page is older.** The table describes the current code. The plots are saved, the rest is derived from the map.
 
 | Behaviour | Trigger | Action | Exceptions |
 |---|---|---|---|
-| Reserved plots (`service_areas`) | The growth capital has a chapel or church, and its centre lacks a service. Corners join from 48 houses and the citizens' stage on | Keeps 8 × 6 tiles for church, bath house and theatre, 10 tiles from the middle of the market built first; later up to four corners of 5 × 6 for the small services. Roads stop before them. Houses, workshops, markets and other buildings take them only on the last search before their slot is given up, and a workshop then still takes any other site by a road and a market first, even one that scores nothing; farms also avoid them with their fields, until that same last search ([30 December](#farm-fields-and-block-openings-30-december)). Services prefer their plot unless a site elsewhere reaches more than a quarter more houses | Fewer than 336 tiles of town land about the market, or no open ground outside the work circles: no plot, and the usual search along the roads. A service the centre has releases its plot |
-| Open blocks (`shuts_in`) | Any Industrialist town with 48 houses and the citizens' stage | Roads seven tiles apart (6 × 6 between them). No house where it would shut in itself, a neighbour or a free lot, so a full block has eight houses and an opening | The opening stays open ground, or takes a doctor or fire station found by the normal search. A workshop takes it only on its last search. No road is laid into it |
+| Reserved plots (`service_areas`) | The growth capital has a market | Plans 8 × 6 tiles for church, bath house and theatre and up to four blocks of 5 × 6 for the small services, about the market built first, and keeps to that plan. Other roads stop before them. Houses, workshops, markets and other buildings take them only on the last search before their slot is given up, and a workshop then still takes any other site by a road and a market first, even one that scores nothing; farms also avoid them with their fields, until that same last search ([30 December](#farm-fields-and-block-openings-30-december)). Services prefer their plot unless a site elsewhere reaches more than a quarter more houses | Fewer than 336 tiles of town land about the market, or no open ground outside the work circles: no plot, and the usual search along the roads. Little more land: fewer blocks. A service that reaches the whole plot releases its place |
+| Open blocks (`shuts_in`) | Any Industrialist town with 48 houses and the citizens' stage | Roads seven tiles apart (6 × 6 between them). No house where it would shut in itself, a neighbour or a free lot, so a full block has eight houses and an opening | The opening stays open ground, or takes a doctor or fire station found by the normal search. A workshop takes it only on its last search. The road to the middle house runs through it |
+| Road to every house (`join_town`) | Any Industrialist town, from its first house on | No house without a road of the town's network at one of its sides. A lot off the roads waits until no lot beside a road is left and gets its own way first. The survey completes missing ways to standing houses and public buildings, one a look | A way is at most seven tiles. A house shut in on every side stays as it is |
 | Farm sites (`FieldFit`) | Every pasture, plantation and grain search | Adds the ground of the farm's reach that no other producer works, up to 11 grain or 26 plantation fields, and a processor whose reach covers the site | The minimum fields are unchanged, so marginal sites still count |
 | Replaced services (`drop_replaced_service`) | Every house a chapel or school serves has the church or college. A fire station qualifies only when fires are disabled. | Removes the building and reopens the house search. The planner orders no other while that holds. | One uncovered house keeps its service. New pioneers on the reclaimed site would need fire protection even if every current house had reached citizens. |
 | Industry for housing (`reclaim_industry`) | The mature capital has no house site left, is not heading for debt, and a consumer good's store is full although the capital makes less than it uses, with the other cities' surplus above its coming demand and proof of supply (below) | Pulls down that good's producer on house land | Never food. Raw materials and building materials have no consumer demand, so they stay too |
@@ -14,9 +15,40 @@
 
 `made_elsewhere` keeps the capital from building a producer, and `reclaim_industry` pulls one down. A full store and a surplus in other cities no longer suffice. By the city's goods ledger, own ships must have landed at least the inhabitants' whole demand over the last hour, less what ships took away, with a landing in each half hour. Stranded stock, one big load, a route that stopped, or less than an hour of records all fail (unit test). Local output does not count towards it, so a workshop that covers part of the demand usually stays: cautious on purpose.
 
+## The district from the first market, 31 December
+
+The player confirmed the layout and its timing, and it replaces the rules below that waited for the chapel and for 48 houses. **What follows is the intended layout and what unit tests show. No game has run with it**, so its effect on early growth, the chapel's date and residents is unknown. An earlier, simpler plan from the founding delayed the chapel ([next section](#when-to-reserve)); a paired bench has to show whether this one does.
+
+**Layout.** A centre of 8 × 6 and up to four blocks of 5 × 6, one across each of the four road crossings at its corners. Each can be turned. The planner compares the places about the first market by the roads and services already there, the ground its roads need and the number of blocks that fit.
+
+| Plot | Places, unturned |
+|---|---|
+| 8 × 6 | Church at 0,0, the room below it for a cathedral (with the church's own ground, 4 × 6 tiles), bath house at 4,0, theatre at 4,3 |
+| 5 × 6 | Chapel at 0,0, gallows at 2,0, fire station at 3,0, university at 0,1, doctor at 3,2, school at 0,4, tavern at 2,4 |
+
+- **Every building of a plot has a side at the plot's edge**, whatever is built first. Nothing is built for the plan's sake: each service is ordered as before, when the town needs it.
+- **The plan stays.** It is saved with the city (AIST version 34, [format](../formats/o1602-chunk.md)). Buildings that come and go do not move it. A town of an older save plans once, on the ground it finds. An older Open1602 skips the computers' state of a save that holds a plan.
+- **Roads.** The four lines around a plot stay free of buildings. They are laid a side at a time when the town asks for roads, and beside a service when it is built. Not all at once: the opening gold goes to houses.
+- **Spare ground.** A place whose service reaches the whole plot from elsewhere is free for houses. The cathedral's room is kept in the first centre only. The AI builds no cathedral.
+- **Sprawl.** When the search for a service finds no site that reaches enough houses without it, the town adds a block, or a centre for church, bath house and theatre, where it does. It prefers a crossing of a standing plot, so that they share roads. This starts with the first full district (48 houses, citizens) and does not wait for the first centre to be finished. A chapel adds nothing.
+- **Cramped land.** The plan takes fewer blocks or none, and houses use the plots on their last search, as before.
+
+**Roads to houses.** The player: "all houses should be connected by road so the fire brigade and doctor can reach them". The fire crew walks on roads alone and enters a building over its sides, never a corner. The doctor also crosses open ground. The second row of houses, one lot behind the road, had no road by design, so the crew never reached it. In the unit test's 40-house town, 17 houses of the Settler stand that way and none of the Industrialist's.
+
+- A road counts only if it leads to a market or the Kontor.
+- New roads come first. A lot that needs its own way is taken only on the last search, and the way is laid before the house. If that fails, no house is built and the town tries again.
+- In the tests' cramped towns this costs a few houses against the Settler, which builds without roads: 38 for 41 and 19 for 21.
+
+**Limits.**
+
+- The way is at most seven tiles. Farther houses of older saves stay without one.
+- Shut-in houses of older saves stay shut in: nothing is pulled down.
+- A road says nothing about distance: the crew and the doctor still answer only within their own radius.
+- Two markets with separate road networks both count, so a station at one need not reach houses at the other.
+
 ## When to reserve
 
-The interview reserves the service sites before the first houses. **The code departs from it and waits for the first chapel**, because a plot kept from the founding delayed the chapel. Six games of 60 minutes, 2026-12-28 (five computers, level 2, phase 0, one game each). Until its chapel the later variant is the town without a plot, so it is also the control:
+**History, replaced on 31 December.** The interview reserves the service sites before the first houses. The code departed from it and waited for the first chapel, because a plot kept from the founding delayed the chapel. Six games of 60 minutes, 2026-12-28 (five computers, level 2, phase 0, one game each). Until its chapel the later variant is the town without a plot, so it is also the control:
 
 | Seed | Variant | Chapel ordered | House distance to nearest market, first 24 | Residents, 60 min | Plot |
 |---|---|---|---|---|---|
@@ -212,5 +244,6 @@ One game shows that the rule works, not how much it brings. **No paired comparis
 - The [64-game comparison](behaviour.md#final-integrated-run-at-b1ec3c23) tests the whole candidate, not the town plan alone.
 - Two of the six 600-minute games of `010c09d3` reached 48 houses (60 and 55), so corners, seven-tile roads and open blocks hardly ran.
 - `reclaim_industry` never triggered in a replayed game. It is covered by its test alone.
-- Not built: a road into a block's opening, moving a church out of the way of a cathedral (the AI builds none), ornaments, a doctor put directly in a removed fire station's place, and rebuilding an established district in sections.
+- No game has run with the district planned at the first market or with a road to every house.
+- Not built: moving a church out of the way of a cathedral (the AI builds none), ornaments, a doctor put directly in a removed fire station's place, and rebuilding an established district in sections.
 - The processor bonus measures distance, not the walk along the roads.

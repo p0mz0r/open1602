@@ -346,3 +346,9 @@ kBatch | engine/sim/src/ai/ai_planner.cpp | derived from: 4, the smallest batch 
 kTradeMinutes | engine/sim/src/ai/ai_planner.cpp | derived from: the trade statistics fade by 1/180 every 5 s (Player::sales), 1/15 a minute
 15 | engine/sim/src/ai/ai_planner.cpp | derived from: kTradeMinutes, the trade statistics fade by 1/15 a minute (Player::sales)
 kSweepWalls | engine/sim/src/ai/ai_build.cpp | derived from: 5, the walls and gates one sweep of the original orders at most (sweep), named because the budget is asked for all of them
+kOpeningRoad | engine/sim/src/ai/ai_engine.hpp | derived from: 7, one side of the Industrialist's block of 6 x 6 tiles and the crossing (task_roads)
+4 | engine/sim/src/ai/ai_engine.hpp | derived from: the four sides of a rectangle (plot_lines)
+kBlockPlaces | engine/sim/src/ai/ai_sites.cpp | derived from: the player's packing of the seven small public buildings, whose sizes fill 5 x 6 tiles exactly
+kCentrePlaces | engine/sim/src/ai/ai_sites.cpp | derived from: the player's 8 x 6 centre: church, bath house and theatre at their sizes, and the room beside the church for a cathedral
+kApart | engine/sim/src/ai/ai_sites.cpp | derived from: a mark for roads not reached yet, apart from 0 (none) and 1 (reached) in town_roads
+kStateWithPlots | engine/sim/src/ai/ai_state.hpp | derived from: the save version after kStateWithRefreshRound

@@ -92,7 +92,7 @@ The same 20 seeds and phases were traced again. Public buildings placed on farm 
 
 The wait helps the small buildings. The large ones take most of the ground, and for them it changes nothing: 102 of the 113 placements on farm ground came on the last search, so the roads laid in between had opened no clear place. Farms were built with 298 town tiles in their reach instead of 344.
 
-Untested idea: keep plots for the large buildings before farms and houses take the ground. Today only the growth capital keeps a centre plot, from its first chapel on.
+Untested idea: keep plots for the large buildings before farms and houses take the ground. Today only the growth capital keeps plots, since 31 December from its first market on ([town plan](town-plan.md#the-district-from-the-first-market-31-december)).
 
 Per game in `measurements/bench/farm-ground.csv` and `farm-wait.csv`, scripts in `measurements/farm-ground/`.
 
