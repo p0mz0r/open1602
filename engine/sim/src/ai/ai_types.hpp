@@ -316,7 +316,7 @@ struct ServiceArea {
     std::int32_t y0 = 0;
     std::int32_t x1 = 0;
     std::int32_t y1 = 0;
-    assets::ServiceBits services = 0;  ///< the services that belong there
+    assets::ServiceBits services = 0;  ///< the service that belongs there, 0 for the ground none may take
     [[nodiscard]] bool overlaps(std::int32_t ax0, std::int32_t ay0, std::int32_t ax1, std::int32_t ay1) const noexcept {
         return ax0 <= x1 && ax1 >= x0 && ay0 <= y1 && ay1 >= y0;
     }

@@ -108,7 +108,10 @@ inline constexpr std::uint32_t kStateWithGrievances = kStateWithTimber + 1;
 /// Version 33: the towns an improved computer refreshed in the round under way (CityPlan::refreshed);
 /// written only while a round is under way.
 inline constexpr std::uint32_t kStateWithRefreshRound = kStateWithGrievances + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithRefreshRound;
+/// Version 34: the plots of an industrialist's town plan (CityPlan::plots); written only while a town
+/// has one. An older state has none, and its towns plan anew on the ground they find.
+inline constexpr std::uint32_t kStateWithPlots = kStateWithRefreshRound + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithPlots;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -315,6 +318,16 @@ struct GuardPost {
     std::uint16_t y = 0;
 };
 
+/// Open1602: a plot of the Industrialist's town plan (Engine::service_areas()). It stays where it was
+/// planned, whatever is built on it or pulled down.
+struct ServicePlot {
+    std::uint16_t x = 0;  ///< its first tile
+    std::uint16_t y = 0;
+    bool centre = false;  ///< for church, bath house and theatre; else a block for the small services
+    bool turned = false;  ///< the longer side of a centre runs along y, that of a block along x
+    friend bool operator==(const ServicePlot&, const ServicePlot&) = default;
+};
+
 /// What the computer knows and wants of one of its cities.
 struct CityPlan {
     std::uint16_t island = 0;   ///< index into World::islands()
@@ -336,7 +349,8 @@ struct CityPlan {
     /// its next building (relocate_farm), its tile; -1 none.
     std::int32_t move_x = -1;
     std::int32_t move_y = -1;
-    bool refreshed = false;  ///< Open1602: had its refresh in the round under way (refresh_turn)
+    bool refreshed = false;          ///< Open1602: had its refresh in the round under way (refresh_turn)
+    std::vector<ServicePlot> plots;  ///< Open1602: the Industrialist's town plan, in the order planned
 };
 
 /// A straight run of road of the current city (task 7).

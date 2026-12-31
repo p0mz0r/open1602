@@ -1085,7 +1085,7 @@ struct LongCity {
         "  Objekt: HAUS_PRODTYP\n    Kind: 7\n    Radius: 8\n  EndObj\n"
         "  @Nummer: 15\n  Id: 20990\n  Kind: 14\n  Gfx: 50\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 1\n    Ware: 53\n  EndObj\n"
-        "  @Nummer: 16\n  Id: 20803\n  Kind: 14\n  Gfx: 60\n  Size: 2, 2\n"
+        "  @Nummer: 16\n  Id: 20803\n  Kind: 14\n  Gfx: 60\n  Size: 2, 1\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 18\n    Radius: 8\n  EndObj\n"
         "  @Nummer: 17\n  Id: 20605\n  Kind: 14\n  Gfx: 70\n  Size: 2, 2\n"
         "  Objekt: HAUS_PRODTYP\n    Kind: 13\n    BGruppe: 0\n  EndObj\n"
@@ -1097,7 +1097,25 @@ struct LongCity {
         "  Objekt: HAUS_PRODTYP\n    Kind: 2\n    Ware: 23\n    Rohstoff: 53\n    Rohmenge: 1\n"
         "    Prodmenge: 1\n    Maxlager: 4\n    Interval: 20\n    Radius: 5\n  EndObj\n"
         "  @Nummer: 20\n  Id: 20805\n  Kind: 14\n  Gfx: 400\n  Size: 4, 3\n"
-        "  Objekt: HAUS_PRODTYP\n    Kind: 19\n    Radius: 21\n  EndObj\n");
+        "  Objekt: HAUS_PRODTYP\n    Kind: 19\n    Radius: 21\n  EndObj\n"
+        "  @Nummer: 21\n  Id: 20807\n  Kind: 14\n  Gfx: 1000\n  Size: 2, 3\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 17\n    Radius: 12\n  EndObj\n"
+        "  @Nummer: 22\n  Id: 20821\n  Kind: 14\n  Gfx: 1100\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 23\n    Radius: 12\n  EndObj\n"
+        "  @Nummer: 23\n  Id: 20817\n  Kind: 14\n  Gfx: 1200\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 22\n    Radius: 16\n  EndObj\n"
+        "  @Nummer: 24\n  Id: 20811\n  Kind: 14\n  Gfx: 1300\n  Size: 2, 2\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 26\n    Radius: 15\n  EndObj\n"
+        "  @Nummer: 25\n  Id: 20819\n  Kind: 14\n  Gfx: 1400\n  Size: 3, 3\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 24\n    Radius: 15\n  EndObj\n"
+        "  @Nummer: 26\n  Id: 20841\n  Kind: 14\n  Gfx: 1500\n  Size: 1, 1\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 25\n    Radius: 16\n  EndObj\n"
+        "  @Nummer: 27\n  Id: 20813\n  Kind: 14\n  Gfx: 1600\n  Size: 4, 3\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 20\n    Radius: 20\n  EndObj\n"
+        "  @Nummer: 28\n  Id: 20815\n  Kind: 14\n  Gfx: 1700\n  Size: 3, 3\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 21\n    Radius: 20\n  EndObj\n"
+        "  @Nummer: 29\n  Id: 20801\n  Kind: 14\n  Gfx: 1800\n  Size: 6, 4\n"
+        "  Objekt: HAUS_PRODTYP\n    Kind: 19\n    Radius: 24\n  EndObj\n");
     assets::FigureTable figures = make_figures();
     sim::World world{120, 150};
 
@@ -1217,6 +1235,23 @@ struct SupplyTest {
     static bool need_chapel(Engine& engine, AiPlayer& p) { return engine.need_public(p, kSlotKapelle, 0, true); }
     static const City* growth_capital(const Engine& engine, const AiPlayer& p) { return engine.growth_capital(p); }
     static std::vector<ServiceArea> areas(Engine& engine, AiPlayer& p) { return engine.service_areas(p); }
+    /// The plots of the current city's town plan: the centre first, then its blocks.
+    static std::vector<ServiceArea> plots(Engine& engine, AiPlayer& p) {
+        std::vector<ServiceArea> out;
+        if (!engine.service_areas(p).empty()) {
+            std::ranges::transform(engine.current_plan(p)->plots, std::back_inserter(out), plot_area);
+        }
+        return out;
+    }
+    static void only_block(Engine& engine, AiPlayer& p, std::uint16_t x, std::uint16_t y, bool turned) {
+        engine.current_plan(p)->plots = {{x, y, false, turned}};
+    }
+    static std::uint32_t building(const Engine& engine, std::uint8_t slot) {
+        return computer_slot(engine.slots(), slot)->building;
+    }
+    static std::uint8_t task(const Engine& engine, std::uint8_t slot) {
+        return computer_slot(engine.slots(), slot)->task;
+    }
     static bool shuts_in(const Engine& engine, const AiPlayer& p, std::int32_t x, std::int32_t y) {
         return engine.shuts_in(p, x, y);
     }
@@ -4502,6 +4537,7 @@ TEST_CASE("ai: a distant market with road frontage cannot move the town zone") {
 TEST_CASE("ai: a district swaps only a pioneer for an affordable chapel") {
     for (bool affordable : {false, true}) {
         LongCity g;
+        g.buildings.by_id(20803)->size_y = 2;  // of a house's size
         auto& city = *g.world.city(0, 0);
         city.inhabitants = {8, 1};
         g.buildings.by_id(20803)->build_cost.wood = 32;
@@ -4621,6 +4657,7 @@ TEST_CASE("ai: a small Industrialist town keeps houses and services off its farm
     const auto best_site = [](std::uint8_t who, bool chapel, bool alternative, bool last = true) {
         LongCity g;
         g.prepare_district(24);
+        g.buildings.by_id(20803)->size_y = 2;
         g.buildings.by_id(20809)->ware = 1;
         g.place(20701, 28, 85);
         sim::Production worker;
@@ -4644,6 +4681,7 @@ TEST_CASE("ai: a small Industrialist town keeps houses and services off its farm
         p.cities = p.surveyed = 1;
         auto& slot = p.plans.emplace_back().slots[chapel ? kSlotKapelle : kSlotHouses];
         slot.fail_level = slot.attempts = last ? 1 : 0;
+        p.plans.back().plots = {{2, 20, false, false}};  // its town plan lies elsewhere
         p.stack = {chapel ? kKapelle : kHouses};
         p.segments = {{31, 87, 32, 87, 1, 0, 0, 1, false}};
         if (alternative) {
@@ -4657,8 +4695,8 @@ TEST_CASE("ai: a small Industrialist town keeps houses and services off its farm
         p.search.y = p.search.ref_y = 87;
         Engine engine(s, state);
         CHECK(engine.land_use(p).zone.fields.size() == (who == character::kIndustrialist ? 1 : 0));
-        engine.tick(50);
-        if (alternative) {
+        for (int step = 0; step < 6 && p.stack.size() == 1 && p.search.segment < static_cast<int>(p.segments.size());
+             ++step) {
             engine.tick(50);
         }
         return p.search.best > 0 ? p.search.best_x0 : -1;
@@ -4823,6 +4861,322 @@ void mature(LongCity& g, sim::ai::AiPlayer& p) {
 
 }  // namespace
 
+namespace {
+
+/// The capital of a computer about its first market at (17, 60), on open land but for `land`'s doing.
+struct PlannedTown {
+    LongCity g;
+    sim::ai::State state;
+    std::unique_ptr<sim::Simulation> s;
+    std::unique_ptr<sim::ai::Engine> engine;
+
+    explicit PlannedTown(std::uint8_t character = sim::ai::character::kIndustrialist,
+                         const std::function<void(LongCity&)>& land = {}) {
+        g.world.player(kComputer)->money = 100000;
+        if (land) {
+            land(g);
+        }
+        place_working(g, 20809, 17, 60);
+        g.world.city(0, 0)->inhabitants = {10};
+        s = std::make_unique<sim::Simulation>(g.world, g.buildings, g.figures);
+        state.initialised = true;
+        auto& p = state.players.emplace_back(g.player());
+        p.strategy.character = character;
+        p.cities = p.surveyed = 1;
+        p.town_seed = 1;
+        p.plans.emplace_back();
+        engine = std::make_unique<sim::ai::Engine>(*s, state);
+    }
+    sim::ai::AiPlayer& p() { return state.players.front(); }
+    std::vector<sim::ai::ServiceArea> plots() { return sim::ai::SupplyTest::plots(*engine, p()); }
+    std::vector<sim::ai::ServiceArea> areas() { return sim::ai::SupplyTest::areas(*engine, p()); }
+    /// The places kept for a service, 0 for the cathedral's room and the roads around the plots.
+    std::vector<sim::ai::ServiceArea> places(assets::ServiceBits service) {
+        auto out = areas();
+        std::erase_if(out, [&](const sim::ai::ServiceArea& a) { return a.services != service; });
+        return out;
+    }
+    void mature() {
+        g.world.city(0, 0)->inhabitants = {100};
+        p().plans[0].stage = sim::ai::stage::kCitizens;
+        p().plans[0].slots[sim::ai::kSlotHouses].count = sim::ai::kDistrictHouses;
+    }
+    void house(std::int32_t x, std::int32_t y) {
+        sim::House h;
+        h.x = static_cast<std::uint16_t>(x);
+        h.y = static_cast<std::uint16_t>(y);
+        h.city = 0;
+        g.place(20605, x, y);
+        g.world.add_house(h);
+        sim::update_services(g.world, g.buildings);
+    }
+    void run(std::uint8_t task) {
+        p().stack = {task};
+        for (int i = 0; i < 200 && !p().stack.empty() && p().stack.back() == task; ++i) {
+            for (const std::uint8_t ware : {g.buildings.materials().tools, g.buildings.materials().wood}) {
+                g.world.city(0, 0)->goods[ware] = 20 * 32;
+            }
+            engine->tick(50);
+        }
+    }
+    /// The computer's task for the public building of a slot; the ground it was built on, if any.
+    std::optional<sim::ai::ServiceArea> build(std::uint8_t slot) {
+        const auto id = sim::ai::SupplyTest::building(*engine, slot);
+        const std::size_t before = standing(id).size();
+        p().segments.clear();
+        p().search = {};
+        p().search.slot = slot;
+        p().search.building = id;
+        run(sim::ai::SupplyTest::task(*engine, slot));
+        sim::update_services(g.world, g.buildings);
+        if (standing(id).size() == before) {
+            return std::nullopt;
+        }
+        const auto& f = p().search;
+        return sim::ai::ServiceArea{f.best_x0, f.best_y0, f.best_x1, f.best_y1, 0};
+    }
+    std::uint32_t id_at(std::int32_t x, std::int32_t y) {
+        const auto* b = g.buildings.by_sprite(
+            g.world.island(0).map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).sprite);
+        return b != nullptr ? b->id : 0;
+    }
+    bool road(std::int32_t x, std::int32_t y) { return id_at(x, y) / 100 == 204; }
+    std::vector<sim::TilePos> standing(std::uint32_t id) {
+        std::vector<sim::TilePos> out;
+        for (const sim::Production& pr : g.world.productions()) {
+            if (pr.used && id_at(pr.x, pr.y) == id) {
+                out.push_back({pr.x, pr.y});
+            }
+        }
+        return out;
+    }
+};
+
+/// Water about the town but for the island's columns `west` to `east` and rows `north` to `south`.
+std::function<void(LongCity&)> strip(std::int32_t west, std::int32_t east, std::int32_t north = 30,
+                                     std::int32_t south = 95) {
+    return [=](LongCity& g) {
+        for (std::int32_t y = 30; y < 95; ++y) {
+            for (std::int32_t x = 0; x < 36; ++x) {
+                if (x < west || x > east || y < north || y > south) {
+                    (void)g.world.island(0).map.place(*g.buildings.by_id(kSea), x, y, 0, 0);
+                }
+            }
+        }
+    };
+}
+
+int width(const sim::ai::ServiceArea& a) {
+    return a.x1 - a.x0 + 1;
+}
+int height(const sim::ai::ServiceArea& a) {
+    return a.y1 - a.y0 + 1;
+}
+bool within(const sim::ai::ServiceArea& a, const sim::ai::ServiceArea& plot) {
+    return a.x0 >= plot.x0 && a.x1 <= plot.x1 && a.y0 >= plot.y0 && a.y1 <= plot.y1;
+}
+bool same_ground(const std::vector<sim::ai::ServiceArea>& a, const std::vector<sim::ai::ServiceArea>& b) {
+    return std::ranges::equal(a, b, [](const auto& m, const auto& n) {
+        return m.x0 == n.x0 && m.y0 == n.y0 && m.x1 == n.x1 && m.y1 == n.y1;
+    });
+}
+
+}  // namespace
+
+TEST_CASE("ai: the Industrialist plans its first district at its first market, before any house or chapel") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    struct Land {
+        std::int32_t west, east, north, south;
+        bool turned;
+        std::size_t blocks;
+    };
+    // Strips that take the layout only with its centre one way round, and one too narrow for all of it.
+    for (const auto& [west, east, north, south, turned, blocks] :
+         {Land{0, 35, 45, 64, false, 4}, Land{8, 27, 30, 95, true, 4}, Land{8, 21, 30, 95, true, 2}}) {
+        PlannedTown t(character::kIndustrialist, strip(west, east, north, south));
+        const auto plots = t.plots();
+        REQUIRE(plots.size() == 1 + blocks);
+        CHECK(width(plots[0]) == (turned ? 6 : 8));
+        CHECK(height(plots[0]) == (turned ? 8 : 6));
+        for (std::size_t i = 1; i < plots.size(); ++i) {
+            CHECK(std::min(width(plots[i]), height(plots[i])) == 5);
+            CHECK(std::max(width(plots[i]), height(plots[i])) == 6);
+            // Across a crossing: one road between them and the centre both ways.
+            CHECK((plots[i].x0 == plots[0].x1 + 2 || plots[i].x1 == plots[0].x0 - 2));
+            CHECK((plots[i].y0 == plots[0].y1 + 2 || plots[i].y1 == plots[0].y0 - 2));
+            for (std::size_t j = 0; j < i; ++j) {
+                CHECK(!plots[i].overlaps(plots[j].x0, plots[j].y0, plots[j].x1, plots[j].y1));
+            }
+        }
+        for (const ServiceArea& a : plots) {
+            CHECK(!a.overlaps(16, 59, 19, 62));  // the market and the roads beside it
+        }
+        for (const auto bit :
+             {hs::kKapelle, hs::kWirtshaus, hs::kHochschule, hs::kSchule, hs::kKlinik, hs::kBrunnen, hs::kGalgen}) {
+            CHECK(t.places(bit).size() == blocks);
+        }
+        for (const auto bit : {hs::kKirche, hs::kBadehaus, hs::kTheater}) {
+            CHECK(t.places(bit).size() == 1);
+        }
+    }
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        PlannedTown t(other);
+        CHECK(t.areas().empty());
+        CHECK(t.p().plans[0].plots.empty());
+    }
+}
+
+TEST_CASE("ai: one block of the Industrialist holds all seven small buildings in any order, each beside its road") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    std::array<std::uint8_t, 7> order{kSlotGalgen, kSlotKapelle, kSlotBrunnen,   kSlotWirt,
+                                      kSlotSchule, kSlotKlinik,  kSlotHochschule};
+    for (const bool turned : {false, true}) {
+        // Each building goes first once and last twice.
+        for (std::size_t turn = 0; turn < 2 * order.size(); ++turn) {
+            if (turn == order.size()) {
+                std::ranges::reverse(order);
+            }
+            std::ranges::rotate(order, order.begin() + 1);
+            PlannedTown t;
+            for (int i = 0; i < 20; ++i) {
+                t.house(2 + 2 * (i % 10), i < 10 ? 72 : 75);
+            }
+            // The town asks for nothing its houses cannot reach yet: all in reach of the block.
+            SupplyTest::only_block(*t.engine, t.p(), 8, 65, turned);
+            const ServiceArea block = t.plots().front();
+            for (const std::uint8_t slot : order) {
+                auto site = t.build(slot);
+                if (!site && slot == kSlotSchule && !t.standing(20819).empty()) {
+                    // The college teaches the children too. The school's place is there all the same.
+                    site = t.places(hs::kSchule).front();
+                    CHECK((width(*site) == 2 && height(*site) == 2));
+                }
+                REQUIRE(site.has_value());
+                CHECK(within(*site, block));
+                CHECK((site->x0 == block.x0 || site->y0 == block.y0 || site->x1 == block.x1 || site->y1 == block.y1));
+            }
+            CHECK(t.p().plans[0].plots.size() == 1);
+        }
+    }
+}
+
+TEST_CASE("ai: the Industrialist's plots stay where they are, whatever is built on them, also through a save") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    PlannedTown t;
+    const auto plots = t.plots();
+    REQUIRE(plots.size() == 5);
+    const auto colleges = t.places(hs::kHochschule);
+    const auto taverns = t.places(hs::kWirtshaus);
+    // A house on one block's tavern place, a gallows on another's, roads past the centre and houses all about.
+    t.house(taverns[0].x0, taverns[0].y0);
+    t.g.place(20841, taverns[1].x0, taverns[1].y0);
+    CHECK(t.places(hs::kWirtshaus).size() == taverns.size() - 2);
+    CHECK(same_ground(t.places(hs::kHochschule), colleges));
+    int homes = 1;
+    for (int y = 26; y < 108 && homes < 60; y += 2) {
+        for (int x = 0; x < 36 && homes < 60; x += 2) {
+            const bool free = t.id_at(x, y) == kGround && t.id_at(x + 1, y + 1) == kGround &&
+                              t.id_at(x + 1, y) == kGround && t.id_at(x, y + 1) == kGround;
+            const auto areas = t.areas();
+            if (free && !std::ranges::any_of(areas, [&](const auto& a) { return a.overlaps(x, y, x + 1, y + 1); })) {
+                t.house(x, y);
+                ++homes;
+            }
+        }
+    }
+    t.mature();
+    CHECK(same_ground(t.plots(), plots));
+    CHECK(same_ground(t.places(hs::kHochschule), colleges));
+    // The gallows goes, and its place is the tavern's again.
+    REQUIRE(t.g.world.island(0)
+                .map.place(*t.g.buildings.by_id(kGround), taverns[1].x0, taverns[1].y0, 0, 0, kComputer, 0)
+                .ok());
+    CHECK(t.places(hs::kWirtshaus).size() == taverns.size() - 1);
+
+    const auto areas = t.areas();
+    const auto saved_as = [&](std::uint32_t version) {
+        annokit::core::ByteWriter out;
+        Saver saver(out, version);
+        saver(t.state);
+        return out.take();
+    };
+    const auto loaded = [&](const std::vector<std::uint8_t>& bytes, std::uint32_t version) {
+        annokit::core::ByteReader in(bytes);
+        sim::StateIn reader(in);
+        State state;
+        Loader loader(reader, version);
+        loader(state);
+        REQUIRE(reader.ok());
+        return state;
+    };
+    State now = loaded(saved_as(kStateVersion), kStateVersion);
+    Engine after(*t.s, now);
+    CHECK(now.players[0].plans[0].plots == t.p().plans[0].plots);
+    CHECK(same_ground(SupplyTest::areas(after, now.players[0]), areas));
+    // A save of before has no plots: the town plans on the ground it finds, and every computer the same.
+    const auto old_bytes = saved_as(kStateWithRefreshRound);
+    State old = loaded(old_bytes, kStateWithRefreshRound);
+    CHECK(old.players[0].plans[0].plots.empty());
+    Engine older(*t.s, old);
+    State twin = loaded(old_bytes, kStateWithRefreshRound);
+    Engine other(*t.s, twin);
+    const auto found = SupplyTest::plots(older, old.players[0]);
+    CHECK(same_ground(found, SupplyTest::plots(other, twin.players[0])));
+    for (const ServiceArea& a : found) {
+        for (const sim::House& h : t.g.world.houses()) {
+            CHECK(!a.overlaps(h.x, h.y, h.x + 1, h.y + 1));
+        }
+    }
+}
+
+TEST_CASE("ai: the Industrialist keeps room for a cathedral beside its first church and builds nothing twice") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    for (const bool turned : {false, true}) {
+        PlannedTown t(character::kIndustrialist, turned ? strip(8, 27) : strip(0, 35, 45, 64));
+        REQUIRE(t.plots().size() == 5);
+        const ServiceArea centre = t.plots().front();
+        CHECK((width(centre) == 6) == turned);
+        int homes = 0;
+        const auto areas = t.areas();
+        for (int y = 40; y < 80 && homes < 20; y += 2) {
+            for (int x = 8; x < 27 && homes < 20; x += 2) {
+                if (t.id_at(x, y) == kGround && t.id_at(x + 1, y + 1) == kGround && t.id_at(x + 1, y) == kGround &&
+                    t.id_at(x, y + 1) == kGround &&
+                    !std::ranges::any_of(areas, [&](const auto& a) { return a.overlaps(x, y, x + 1, y + 1); })) {
+                    t.house(x, y);
+                    ++homes;
+                }
+            }
+        }
+        const auto church = t.build(kSlotKirche);
+        const auto bath = t.build(kSlotBadehaus);
+        const auto theatre = t.build(kSlotTheater);
+        REQUIRE((church && bath && theatre));
+        CHECK(within(*church, centre));
+        CHECK(within(*bath, centre));
+        CHECK(within(*theatre, centre));
+        t.mature();
+        CHECK(t.places(hs::kKirche).empty());
+        CHECK(t.places(hs::kBadehaus).empty());
+        // The church's half stays clear of houses, and a cathedral fits once the church is gone.
+        const auto room = t.places(0);
+        const auto beside = std::ranges::find_if(room, [&](const ServiceArea& a) { return within(a, centre); });
+        REQUIRE(beside != room.end());
+        const ServiceArea half{std::min(church->x0, beside->x0), std::min(church->y0, beside->y0),
+                               std::max(church->x1, beside->x1), std::max(church->y1, beside->y1), 0};
+        CHECK(std::min(width(half), height(half)) == 4);
+        CHECK(std::max(width(half), height(half)) == 6);
+        // All houses have the services: no other centre or block.
+        CHECK(t.build(kSlotKirche) == std::nullopt);
+        CHECK(t.build(kSlotTheater) == std::nullopt);
+        CHECK(t.p().plans[0].plots.size() == 5);
+    }
+}
+
 TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its public buildings") {
     using namespace sim::ai;
     namespace hs = sim::house_service;
@@ -4845,7 +5199,7 @@ TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its pu
                   std::tuple{20701U, assets::prod::kTheater, 23}}) {
                 g.buildings.by_id(id)->prod_kind = prod;
                 g.buildings.by_id(id)->ware = g.buildings.by_id(id)->raw_ware = 0;
-                g.buildings.by_id(id)->radius = 8;
+                g.buildings.by_id(id)->radius = 40;
                 place_working(g, id, static_cast<std::uint16_t>(x), 60);
             }
         }
@@ -4856,23 +5210,12 @@ TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its pu
         Engine engine(s, state);
         auto p = g.player();
         p.strategy.character = character;
-        // A young town grows close about its market, without plots, until its chapel or church stands.
-        g.world.city(0, 0)->inhabitants = {10};
-        p.plans.emplace_back();
-        CHECK(SupplyTest::areas(engine, p).empty());
-        p.plans.clear();
         mature(g, p);
         const auto areas = SupplyTest::areas(engine, p);
-        for (std::size_t i = 0; i < areas.size(); ++i) {
-            const ServiceArea& a = areas[i];
-            for (std::size_t j = 0; j < i; ++j) {
-                CHECK(!a.overlaps(areas[j].x0, areas[j].y0, areas[j].x1, areas[j].y1));
-            }
-            CHECK(!a.overlaps(17, 60, 18, 61));  // the market
-        }
         // The same map gives the same plots to a computer that starts afresh, as after loading.
         State again;
         Engine fresh(s, again);
+        p.plans[0].plots.clear();
         const auto second = SupplyTest::areas(fresh, p);
         REQUIRE(second.size() == areas.size());
         for (std::size_t i = 0; i < areas.size(); ++i) {
@@ -4882,27 +5225,25 @@ TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its pu
         return areas;
     };
     const auto areas = plots(character::kIndustrialist, false, false, sim::Outbreaks::Original);
-    REQUIRE(areas.size() == 6);
-    // Two halves of 8 x 6 tiles, either way round, for the church and for the bath house and theatre.
-    CHECK(areas[0].services == hs::kKirche);
-    CHECK(areas[1].services == (hs::kBadehaus | hs::kTheater));
-    const int w = areas[1].x1 - areas[0].x0 + 1;
-    const int h = areas[1].y1 - areas[0].y0 + 1;
-    CHECK(std::max(w, h) == 8);
-    CHECK(std::min(w, h) == 6);
-    for (std::size_t i = 2; i < areas.size(); ++i) {
-        CHECK((areas[i].x1 - areas[i].x0 + 1) * (areas[i].y1 - areas[i].y0 + 1) == 30);
-        CHECK((areas[i].services & hs::kWirtshaus) != 0);
+    const auto kept = [](const std::vector<ServiceArea>& from, assets::ServiceBits service) {
+        return std::ranges::count(from, service, &ServiceArea::services);
+    };
+    for (const auto bit : {hs::kKapelle, hs::kWirtshaus, hs::kHochschule, hs::kKlinik, hs::kBrunnen}) {
+        CHECK(kept(areas, bit) == 4);
     }
-    // Without fires one small service fewer, still a corner for each of the four others.
-    CHECK(plots(character::kIndustrialist, false, false, sim::Outbreaks::Off).size() == 6);
-    // No room: no plot. A served centre: only the corners of what is missing (no chapel beside a church).
+    CHECK(kept(areas, hs::kKirche) == 1);
+    // Without fires no place for a station; the other services keep theirs.
+    const auto calm = plots(character::kIndustrialist, false, false, sim::Outbreaks::Off);
+    CHECK(kept(calm, hs::kBrunnen) == 0);
+    CHECK(kept(calm, hs::kWirtshaus) == 4);
+    // No room: no plot.
     CHECK(plots(character::kIndustrialist, true, false, sim::Outbreaks::Original).empty());
+    // A served town keeps no place for what its plots have.
     const auto left = plots(character::kIndustrialist, false, true, sim::Outbreaks::Off);
-    CHECK(left.size() == 3);
-    for (const ServiceArea& a : left) {
-        CHECK((a.services & (hs::kKirche | hs::kBadehaus | hs::kTheater)) == 0);
+    for (const auto bit : {hs::kKirche, hs::kBadehaus, hs::kTheater}) {
+        CHECK(kept(left, bit) == 0);
     }
+    CHECK(kept(left, hs::kWirtshaus) != 0);
     for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
         CHECK(plots(other, false, false, sim::Outbreaks::Original).empty());
     }
@@ -4941,8 +5282,8 @@ TEST_CASE("ai: the Industrialist's roads, houses and chapel respect the reserved
         auto twin = g.player();
         twin.strategy.character = character::kIndustrialist;
         mature(g, twin);
-        const auto areas = SupplyTest::areas(planner, twin);
-        REQUIRE(areas.size() == 6);
+        const auto areas = SupplyTest::plots(planner, twin);
+        REQUIRE(areas.size() == 5);
         const auto reserved = [&](std::int32_t x, std::int32_t y) {
             return std::ranges::any_of(areas, [&](const ServiceArea& a) { return a.overlaps(x, y, x, y); });
         };
@@ -4965,7 +5306,7 @@ TEST_CASE("ai: the Industrialist's roads, houses and chapel respect the reserved
             }
             return n;
         };
-        // The chapel first: a plot it need not share a road with, unless a site elsewhere reaches more.
+        // The chapel first.
         p.segments = {{10, 59, 20, 59, 1, 0, 0, 10, true}};
         p.search.slot = kSlotKapelle;
         p.search.building = 20803;
@@ -4979,10 +5320,11 @@ TEST_CASE("ai: the Industrialist's roads, houses and chapel respect the reserved
         });
         REQUIRE(chapel != prods.end());
         if (character == character::kIndustrialist) {
-            CHECK(std::ranges::any_of(areas, [&](const ServiceArea& a) {
-                return (a.services & sim::house_service::kKapelle) != 0 && a.x0 <= chapel->x && chapel->x < a.x1 &&
-                       a.y0 <= chapel->y && chapel->y < a.y1;
-            }));
+            // At a place of its own, or by the road off every plot where it reaches more houses there.
+            const auto kept = SupplyTest::areas(planner, twin);
+            CHECK((!reserved(chapel->x, chapel->y) || std::ranges::any_of(kept, [&](const ServiceArea& a) {
+                return a.services == sim::house_service::kKapelle && a.x0 == chapel->x && a.y0 == chapel->y;
+            })));
         }
         // Then roads: the Industrialist's stop before the plots its centre has now.
         const auto now = SupplyTest::areas(engine, p);
@@ -4997,9 +5339,7 @@ TEST_CASE("ai: the Industrialist's roads, houses and chapel respect the reserved
     }
 }
 
-TEST_CASE(
-    "ai: the Industrialist's young capital grows round its reserved centre from the first chapel on and builds its "
-    "church there") {
+TEST_CASE("ai: the Industrialist's young capital grows round its plots and builds its church there") {
     using namespace sim::ai;
     struct Town {
         std::size_t homes = 0;
@@ -5040,7 +5380,7 @@ TEST_CASE(
         p.town_seed = 1;
         p.plans.emplace_back();
         Engine engine(s, state);
-        const auto first = SupplyTest::areas(engine, p);
+        const auto first = SupplyTest::plots(engine, p);
         Town town;
         town.plots = first.size();
         const auto run = [&] {
@@ -5075,7 +5415,7 @@ TEST_CASE(
                     sum += std::abs(h.x - 17) + std::abs(h.y - 60);
                 }
             }
-            const auto now = SupplyTest::areas(engine, p);
+            const auto now = SupplyTest::plots(engine, p);
             town.moved |= now.size() != first.size() ||
                           !std::ranges::equal(now, first, [](const ServiceArea& a, const ServiceArea& b) {
                               return a.x0 == b.x0 && a.y0 == b.y0 && a.x1 == b.x1 && a.y1 == b.y1;
@@ -5088,7 +5428,7 @@ TEST_CASE(
                 for (std::int32_t x = a.x0; x <= a.x1; ++x) {
                     const auto* b = g.buildings.by_sprite(
                         map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y)).sprite);
-                    town.on_plot += b != nullptr && b->id != kGround ? 1U : 0U;
+                    town.on_plot += b != nullptr && b->id != kGround && b->id != 20803 ? 1U : 0U;
                 }
             }
         }
@@ -5100,12 +5440,12 @@ TEST_CASE(
                        now[1].x0 == first[1].x0 && now[1].y0 == first[1].y0;
             };
             place_working(g, 20809, 30, 30);
-            town.moved |= !same(SupplyTest::areas(engine, p));
+            town.moved |= !same(SupplyTest::plots(engine, p));
             const auto stage = p.plans[0].stage;
             g.world.city(0, 0)->inhabitants = {100};
             p.plans[0].stage = stage::kCitizens;
             p.plans[0].slots[kSlotHouses].count = kDistrictHouses;
-            const auto grown = SupplyTest::areas(engine, p);
+            const auto grown = SupplyTest::plots(engine, p);
             CHECK(grown.size() > 2);
             town.moved |= !same(grown);
             p.plans[0].stage = stage;
@@ -5120,18 +5460,20 @@ TEST_CASE(
         }
         return town;
     };
-    // Open land: 40 houses go up and the centre stays the ground first reserved, until the church.
+    // Open land: 40 houses go up and the plots stay the ground first reserved.
     const Town open = grow(character::kIndustrialist, 0, 13, 110, 40);
-    CHECK(open.plots == 2);
+    CHECK(open.plots == 5);
     CHECK(open.homes == 40);
     CHECK(open.on_plot == 0);
     CHECK(!open.moved);
     CHECK(open.church_on_plot);
-    // Its first houses stand about as close to the market as those of a town that reserves nothing.
+    // Its first houses stand further from the market than those of a town that reserves nothing, but
+    // in its carts' reach.
     const Town control = grow(character::kSettler, 0, 13, 110, 40);
     CHECK(control.plots == 0);
     CHECK(control.homes == 40);
-    CHECK(open.distance <= control.distance + 15);
+    CHECK(open.distance > control.distance);
+    CHECK(open.distance < 160);
     // Cramped land that still takes the plot: the houses use it once roads open no other site.
     const Town cramped = grow(character::kIndustrialist, 10, 53, 68, 60);
     const Town cramped_control = grow(character::kSettler, 10, 53, 68, 60);
@@ -5191,12 +5533,7 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
             p.plans[0].slots[slot].attempts = 1;
         }
         if (character == character::kIndustrialist) {
-            const auto areas = SupplyTest::areas(engine, p);
-            REQUIRE(areas.size() == 2);
-            CHECK(areas[0].x0 == 13);
-            CHECK(areas[1].x1 == 20);
-            CHECK(areas[0].y0 == 48);
-            CHECK(areas[0].y1 == 53);
+            p.plans[0].plots = {{13, 48, true, false}};
         }
         p.segments = {{14, 54, 19, 54, 1, 0, 0, 5, false}};
         if (other_road) {
@@ -5259,12 +5596,7 @@ TEST_CASE("ai: a workshop's last search takes a poor site before the Industriali
             p.plans[0].slots[kSlotTobaccoGoods].attempts = 1;
         }
         if (character == character::kIndustrialist) {
-            const auto areas = SupplyTest::areas(engine, p);
-            REQUIRE(areas.size() == 2);
-            CHECK(areas[0].x0 == 13);
-            CHECK(areas[1].x1 == 20);
-            CHECK(areas[0].y0 == 48);
-            CHECK(areas[0].y1 == 53);
+            p.plans[0].plots = {{13, 48, true, false}};
         }
         // Only the side above the first road is free: the market's own side would score.
         for (int x = 13; x <= 20; ++x) {
@@ -5318,11 +5650,7 @@ TEST_CASE("ai: the Industrialist's monument stays off the ground kept for the ch
         p.plans.emplace_back();
         Engine engine(s, state);
         if (character == character::kIndustrialist) {
-            const auto areas = SupplyTest::areas(engine, p);
-            REQUIRE(areas.size() == 2);
-            CHECK(areas[0].x0 == 13);
-            CHECK(areas[1].x1 == 20);
-            CHECK(areas[0].y1 == 53);
+            p.plans[0].plots = {{13, 48, true, false}};
         }
         for (int x = 13; x <= 20; ++x) {
             g.place(20411, x, 55);
@@ -5455,12 +5783,7 @@ TEST_CASE("ai: a farm's fields reach into the Industrialist's reserved centre on
             p.plans[0].slots[kSlotTobacco].attempts = 1;
         }
         if (character == character::kIndustrialist) {
-            const auto areas = SupplyTest::areas(engine, p);
-            REQUIRE(areas.size() == 2);
-            CHECK(areas[0].x0 == 13);
-            CHECK(areas[1].x1 == 20);
-            CHECK(areas[0].y0 == 48);
-            CHECK(areas[0].y1 == 53);
+            p.plans[0].plots = {{13, 48, true, false}};
         }
         p.segments = {{14, 57, 19, 57, 1, 0, 0, 5, false}};
         if (other_road) {

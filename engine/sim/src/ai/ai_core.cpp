@@ -621,6 +621,9 @@ bool Engine::set_character(PlayerId player, std::uint8_t character) {
             }
             if (character != character::kIndustrialist) {
                 p.strategy.grievances.clear();
+                for (CityPlan& r : p.plans) {
+                    r.plots.clear();
+                }
             }
             return true;
         }
@@ -691,6 +694,12 @@ bool Engine::accepts(const State& state) const {
         }
         for (const CityPlan& r : p.plans) {
             if (r.move_x < -1 || r.move_x > kMaxSpan || r.move_y < -1 || r.move_y > kMaxSpan) {
+                return false;
+            }
+            if (std::ranges::any_of(r.plots, [&](const ServicePlot& s) {
+                    const ServiceArea a = plot_area(s);
+                    return islands == 0 || !island_of(r.island).map.contains(a.x1, a.y1);
+                })) {
                 return false;
             }
         }
@@ -1653,6 +1662,11 @@ std::uint16_t ComputerPlayers::state_version() const noexcept {
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
     // The newest first: an industrialist's game needs its version whatever else it holds (raids).
+    for (const ai::AiPlayer& p : m_state->players) {
+        if (std::ranges::any_of(p.plans, [](const ai::CityPlan& r) { return !r.plots.empty(); })) {
+            return static_cast<std::uint16_t>(ai::kStateWithPlots);
+        }
+    }
     for (const ai::AiPlayer& p : m_state->players) {
         if (std::ranges::any_of(p.plans, &ai::CityPlan::refreshed)) {
             return static_cast<std::uint16_t>(ai::kStateWithRefreshRound);

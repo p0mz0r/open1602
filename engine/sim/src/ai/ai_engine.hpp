@@ -63,6 +63,11 @@
 
 namespace o1602::sim::ai {
 
+/// The tiles of a plot of the Industrialist's town plan.
+[[nodiscard]] ServiceArea plot_area(const ServicePlot& s) noexcept;
+/// The four lines of the roads around it, their corners included.
+[[nodiscard]] std::array<ServiceArea, 4> plot_lines(const ServicePlot& s) noexcept;
+
 class View;
 
 class Engine {
@@ -2431,8 +2436,8 @@ private:
     std::uint16_t slot_fail(AiPlayer& p, std::uint8_t slot);
     [[nodiscard]] std::int32_t slot_present(const AiPlayer& p, std::uint8_t slot) const;
     std::size_t demolish_tile(AiPlayer& p, std::int32_t x, std::int32_t y);  ///< buildings removed
-    std::optional<BuildItem> chapel_site(const AiPlayer& p, const assets::BuildingType& chapel, std::int32_t hx,
-                                         std::int32_t hy) const;
+    std::optional<BuildItem> chapel_site(AiPlayer& p, const assets::BuildingType& chapel, std::int32_t hx,
+                                         std::int32_t hy);
     /// Last resort for a doctor or chapel: replace one house if the service reaches enough others.
     bool service_swap(AiPlayer& p, const PublicTask& def);
 
@@ -2730,15 +2735,23 @@ private:
     /// roads seven tiles apart): from its first full district on. A young town stays close about its
     /// market and first chapel; planned from the founding, it reached the settlers an hour later.
     [[nodiscard]] bool plans_districts(const AiPlayer& p) const;
-    /// Open1602 (docs/industrialist/playbook.md): the plots the Industrialist's capital keeps for the
-    /// services its town centre still lacks: a core of 8 x 6 tiles for the church (its place takes a
-    /// cathedral), the bath house and the theatre, and corners of 5 x 6 for the small ones. Only a
-    /// preference of the searches: where the land allows no plot there is none, and a house takes
-    /// reserved ground once no other is left. Found from the map alone, so nothing of it is saved.
-    /// From its first chapel to its first full district it keeps the core alone (`mature` false): roads
-    /// and houses go round it, while the spacing of roads and the open blocks wait for plans_districts().
+    /// Open1602 (docs/industrialist/playbook.md): the ground the Industrialist's capital keeps on the
+    /// plots of its town plan (CityPlan::plots), which its first market brings (plan_district): the
+    /// places of the services still to come, the room beside the first church for a cathedral, and the
+    /// lines of the roads around each plot. A place another building stands on, or whose service the
+    /// plot has already, is free for houses. Only a preference of the searches: where the land allows
+    /// no plot there is none, and a house takes reserved ground once no other is left. Kept while the
+    /// island's tiles and the plots stay the same, and found again from them after a game is loaded.
     const std::vector<ServiceArea>& service_areas(AiPlayer& p);
-    [[nodiscard]] std::vector<ServiceArea> plan_services(const AiPlayer& p, TilePos centre, bool mature) const;
+    /// The land about a tile that plots are fitted to.
+    struct PlotGround;
+    [[nodiscard]] PlotGround plot_ground(const AiPlayer& p, TilePos middle) const;
+    /// The first plots of a town about `market`: a centre of 8 x 6 tiles for church, bath house and
+    /// theatre, and across each of its four road crossings a block of 5 x 6 with a place for every
+    /// small service, each either way round, as far as they fit. None on cramped land.
+    void plan_district(const AiPlayer& p, CityPlan& r, TilePos market) const;
+    /// Whether a tile lies on a plot of the town, where no road goes.
+    [[nodiscard]] bool on_plot(AiPlayer& p, std::int32_t x, std::int32_t y);
     [[nodiscard]] bool on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
     /// Whether no other building may stand on these tiles yet: they are reserved, and more roads may
     /// still open the search's slot another site. Its last search before it is given up may take them.
@@ -2791,7 +2804,7 @@ private:
         bool land_seeded = false;
         LandUse land;
         std::uint64_t areas_revision = 0;
-        bool areas_mature = false;
+        std::size_t areas_plots = 0;  ///< how many plots the city had then
         std::vector<ServiceArea> areas;
         /// for_city_tiles(): per block its revision when looked through and whether it holds a tile
         /// of the city.

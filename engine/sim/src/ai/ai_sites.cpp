@@ -58,16 +58,16 @@ constexpr std::int32_t kZoneWorkshopDepth = 4;
 constexpr std::int32_t kTownMarketSpacing = 12;
 /// Open1602: unclaimed tiles about a market site from which it counts as claiming land.
 constexpr std::int32_t kMarketClaim = 150;
-/// Open1602, service_areas(): the plots of the player's town plan (docs/industrialist/playbook.md):
-/// the halves of the centre of 8 x 6 tiles, and a corner's site.
+/// Open1602, plan_district(): the plots of the player's town plan (docs/industrialist/playbook.md):
+/// the halves of the centre of 8 x 6 tiles, and a block's site.
 constexpr std::int32_t kCoreDepth = 4;
 constexpr std::int32_t kCoreWidth = 6;
 constexpr std::int32_t kCornerDepth = 5;
 constexpr std::int32_t kCorners = 4;
-/// Open1602, plan_services(): tiles from the market's middle to the centre plot's. The lots between
+/// Open1602, plan_district(): tiles from the market's middle to the centre plot's. The lots between
 /// are the founding town's first houses; right beside the market the plot pushed them a third further out.
 constexpr std::int32_t kCoreDistance = 10;
-/// Open1602, plan_services(): the tiles a house takes in the closest town, its share of the roads included.
+/// Open1602, plan_district(): the tiles a house takes in the closest town, its share of the roads included.
 constexpr std::int32_t kCloseRoom = 6;
 /// Open1602, FieldFit: the fields of a full farm in the player's towns, one tile of a grain farm's
 /// belt and two of a plantation's left for the road.
@@ -744,10 +744,223 @@ bool Engine::plans_districts(const AiPlayer& p) const {
            });
 }
 
+namespace {
+
+/// A building's place on a plot that is not turned; on a turned one x and y change places.
+struct PlotPlace {
+    std::int32_t x = 0;
+    std::int32_t y = 0;
+    std::int32_t w = 0;
+    std::int32_t h = 0;
+    assets::ServiceBits service = 0;
+};
+
+/// The player's own packing: all seven small buildings on 30 tiles, each at the plot's edge, whatever
+/// the order they are built in.
+constexpr std::array<PlotPlace, 7> kBlockPlaces{{{0, 0, 2, 1, house_service::kKapelle},
+                                                 {2, 0, 1, 1, house_service::kGalgen},
+                                                 {3, 0, 2, 2, house_service::kBrunnen},
+                                                 {0, 1, 3, 3, house_service::kHochschule},
+                                                 {3, 2, 2, 2, house_service::kKlinik},
+                                                 {0, 4, 2, 2, house_service::kSchule},
+                                                 {2, 4, 3, 2, house_service::kWirtshaus}}};
+/// The church and the room beside it make up the half that a cathedral takes once the church is gone.
+constexpr std::array<PlotPlace, 4> kCentrePlaces{{{0, 0, 4, 3, house_service::kKirche},
+                                                  {0, 3, 4, 3, 0},
+                                                  {4, 0, 4, 3, house_service::kBadehaus},
+                                                  {4, 3, 3, 3, house_service::kTheater}}};
+
+std::span<const PlotPlace> places_of(const ServicePlot& s) {
+    return s.centre ? std::span<const PlotPlace>(kCentrePlaces) : std::span<const PlotPlace>(kBlockPlaces);
+}
+
+ServiceArea place_area(const ServicePlot& s, const PlotPlace& a) {
+    const std::int32_t x = s.x + (s.turned ? a.y : a.x);
+    const std::int32_t y = s.y + (s.turned ? a.x : a.y);
+    return {x, y, x + (s.turned ? a.h : a.w) - 1, y + (s.turned ? a.w : a.h) - 1, a.service};
+}
+
+/// The services a plot is for.
+assets::ServiceBits plot_services(bool centre) {
+    assets::ServiceBits bits = 0;
+    for (const PlotPlace& a : places_of({0, 0, centre, false})) {
+        bits |= a.service;
+    }
+    return bits;
+}
+
+}  // namespace
+
+ServiceArea plot_area(const ServicePlot& s) noexcept {
+    const std::int32_t w = s.centre ? 2 * kCoreDepth : kCornerDepth;
+    return {s.x, s.y, s.x + (s.turned ? kCoreWidth : w) - 1, s.y + (s.turned ? w : kCoreWidth) - 1, 0};
+}
+
+std::array<ServiceArea, 4> plot_lines(const ServicePlot& s) noexcept {
+    const ServiceArea a = plot_area(s);
+    return {{{a.x0 - 1, a.y0 - 1, a.x1 + 1, a.y0 - 1, 0},
+             {a.x0 - 1, a.y1 + 1, a.x1 + 1, a.y1 + 1, 0},
+             {a.x0 - 1, a.y0 - 1, a.x0 - 1, a.y1 + 1, 0},
+             {a.x1 + 1, a.y0 - 1, a.x1 + 1, a.y1 + 1, 0}}};
+}
+
+/// Running totals of what lies on the land about a tile, so that a search compares thousands of
+/// places at a few steps each.
+struct Engine::PlotGround {
+    enum Fact : std::uint8_t {
+        kShutCentre,  ///< no ground for a centre
+        kShutBlock,   ///< nor for a block
+        kHeldCentre,  ///< a church, bath house or theatre stands there
+        kHeldBlock,   ///< a small public building does
+        kNoRoad,      ///< no road can lie there
+        kRoad,
+        kUnclaimed,  ///< of no city yet
+        kTown,       ///< the city's land, built on or not
+        kFacts,
+    };
+    using Counts = std::array<std::int32_t, kFacts>;
+    std::int32_t x0 = 0;
+    std::int32_t y0 = 0;
+    std::int32_t side = 0;
+    std::vector<Counts> totals;  ///< side + 1 a row: of the tiles before it in both directions
+
+    [[nodiscard]] const Counts& at(std::int32_t x, std::int32_t y) const {
+        return totals[static_cast<std::size_t>(y - y0) * static_cast<std::size_t>(side + 1) +
+                      static_cast<std::size_t>(x - x0)];
+    }
+    [[nodiscard]] std::int32_t count(Fact f, const ServiceArea& a) const {
+        return at(a.x1 + 1, a.y1 + 1)[f] - at(a.x0, a.y1 + 1)[f] - at(a.x1 + 1, a.y0)[f] + at(a.x0, a.y0)[f];
+    }
+    /// How well a plot suits the ground, nothing where it does not fit: up for a service it already
+    /// holds and a road already beside it, down for ground where its roads cannot lie.
+    [[nodiscard]] std::optional<std::int32_t> rate(const std::vector<ServicePlot>& plots, const ServicePlot& s) const {
+        const ServiceArea a = plot_area(s);
+        const ServiceArea ring{a.x0 - 1, a.y0 - 1, a.x1 + 1, a.y1 + 1, 0};
+        if (ring.x0 < x0 || ring.y0 < y0 || ring.x1 >= x0 + side || ring.y1 >= y0 + side ||
+            count(s.centre ? kShutCentre : kShutBlock, a) != 0 || std::ranges::any_of(plots, [&](const ServicePlot& o) {
+                return plot_area(o).overlaps(ring.x0, ring.y0, ring.x1, ring.y1);
+            })) {
+            return std::nullopt;
+        }
+        return 4 * (count(s.centre ? kHeldCentre : kHeldBlock, a) - count(kNoRoad, ring) + count(kNoRoad, a)) +
+               count(kRoad, ring);
+    }
+};
+
+Engine::PlotGround Engine::plot_ground(const AiPlayer& p, TilePos middle) const {
+    constexpr std::int32_t span = 2 * kZoneMinRadius + kCoreDepth + kCorners;
+    PlotGround g;
+    g.x0 = middle.x - span;
+    g.y0 = middle.y - span;
+    g.side = 2 * span + 1;
+    const auto row = static_cast<std::size_t>(g.side) + 1;
+    g.totals.resize(row * row);
+    const std::vector<Catchment> work = work_circles(p);
+    for (std::int32_t y = 0; y < g.side; ++y) {
+        for (std::int32_t x = 0; x < g.side; ++x) {
+            const std::int32_t tx = g.x0 + x;
+            const std::int32_t ty = g.y0 + y;
+            const Tile t = tile(p.island, tx, ty);
+            const bool own = t.valid() && t.city == p.city;
+            const bool ours = own || (t.valid() && t.city == MapCell::kNoCity);
+            const bool road = t.kind == kind::kRoad || t.kind == kind::kSquare || t.kind == kind::kBridge;
+            const bool ground = t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin;
+            const bool open =
+                ours && ground && std::ranges::none_of(work, [&](const Catchment& a) { return in_circle(a, tx, ty); });
+            const assets::ServiceBits stands =
+                own && t.prod >= prod::kPublicFirst && t.prod <= prod::kPublicLast ? service_of(*t.type) : 0;
+            const bool centre = (stands & plot_services(true)) != 0;
+            const bool block = (stands & plot_services(false)) != 0;
+            const PlotGround::Counts here{!open && !centre,
+                                          !open && !block,
+                                          centre,
+                                          block,
+                                          !ours || (!ground && !road),
+                                          own && road,
+                                          ours && !own,
+                                          own && (ground || road || t.kind == kind::kBuilding)};
+            const std::size_t i = static_cast<std::size_t>(y) * row + static_cast<std::size_t>(x);
+            for (std::size_t f = 0; f < here.size(); ++f) {
+                g.totals[i + row + 1][f] = here[f] + g.totals[i + row][f] + g.totals[i + 1][f] - g.totals[i][f];
+            }
+        }
+    }
+    return g;
+}
+
+void Engine::plan_district(const AiPlayer& p, CityPlan& r, TilePos market) const {
+    const PlotGround ground = plot_ground(p, market);
+    const std::int32_t last = ground.side - 1;
+    // Cramped land keeps nothing: a first district of houses comes before the centre, and each block
+    // has to leave them their room too.
+    const std::int32_t spare =
+        ground.count(PlotGround::kTown, {ground.x0, ground.y0, ground.x0 + last, ground.y0 + last, 0}) -
+        static_cast<std::int32_t>(kDistrictHouses) * kCloseRoom - 2 * kCoreDepth * kCoreWidth;
+    if (spare < 0) {
+        return;
+    }
+    const auto blocks =
+        static_cast<std::size_t>(std::min<std::int32_t>(kCorners, spare / ((kCornerDepth + 1) * (kCoreWidth + 1))));
+    std::int32_t best = std::numeric_limits<std::int32_t>::min();
+    for (std::int32_t y = std::max(ground.y0, 1); y <= ground.y0 + last; ++y) {
+        for (std::int32_t x = std::max(ground.x0, 1); x <= ground.x0 + last; ++x) {
+            for (const bool turned : {false, true}) {
+                std::vector<ServicePlot> plan{
+                    {static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y), true, turned}};
+                const ServiceArea a = plot_area(plan.front());
+                const std::int32_t away = std::abs(a.x0 + a.x1 - 2 * market.x) + std::abs(a.y0 + a.y1 - 2 * market.y);
+                const auto rate = away > 4 * kZoneMinRadius ? std::nullopt : ground.rate({}, plan.front());
+                if (!rate || ground.count(PlotGround::kUnclaimed, a) != 0) {
+                    continue;
+                }
+                // Across each crossing the better way round, the best blocks first.
+                std::vector<std::pair<std::int32_t, ServicePlot>> corners;
+                for (const auto& [east, south] :
+                     {std::pair{false, false}, {true, false}, {false, true}, {true, true}}) {
+                    std::optional<std::pair<std::int32_t, ServicePlot>> corner;
+                    for (const bool lies : {false, true}) {
+                        const std::int32_t cx = east ? a.x1 + 2 : a.x0 - 1 - (lies ? kCoreWidth : kCornerDepth);
+                        const std::int32_t cy = south ? a.y1 + 2 : a.y0 - 1 - (lies ? kCornerDepth : kCoreWidth);
+                        if (cx < 0 || cy < 0) {
+                            continue;
+                        }
+                        const ServicePlot block{static_cast<std::uint16_t>(cx), static_cast<std::uint16_t>(cy), false,
+                                                lies};
+                        // A block is worth a centre as much further off; half that on land the city has yet to claim.
+                        if (const auto fits = ground.rate({}, block)) {
+                            const std::int32_t worth =
+                                *fits +
+                                (ground.count(PlotGround::kUnclaimed, plot_area(block)) == 0 ? 2 : 1) * kCoreDistance;
+                            if (worth > 0 && (!corner || worth > corner->first)) {
+                                corner = std::pair{worth, block};
+                            }
+                        }
+                    }
+                    if (corner) {
+                        corners.push_back(*corner);
+                    }
+                }
+                std::ranges::stable_sort(corners, std::greater<>{}, &std::pair<std::int32_t, ServicePlot>::first);
+                corners.resize(std::min(corners.size(), blocks));
+                std::int32_t score = *rate - std::abs(away - 2 * kCoreDistance);
+                for (const auto& [worth, block] : corners) {
+                    score += worth;
+                    plan.push_back(block);
+                }
+                if (score > best) {
+                    best = score;
+                    r.plots = std::move(plan);
+                }
+            }
+        }
+    }
+}
+
 const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
     static const std::vector<ServiceArea> none;
     const City* c = industrialist(p) ? current_city(p) : nullptr;
-    if (c == nullptr || !c->warehouse_x || !c->warehouse_y) {
+    CityPlan* r = c != nullptr ? current_plan(p) : nullptr;
+    if (r == nullptr || !c->warehouse_x || !c->warehouse_y) {
         return none;
     }
     // Its other towns serve the capital.
@@ -756,184 +969,73 @@ const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
     }
     CityScans& known = city_scans(p.island, p.city);
     const std::uint64_t revision = island_revision(p.island);
-    const bool mature = plans_districts(p);
-    if (known.areas_revision == revision && known.areas_mature == mature) {
+    if (known.areas_revision == revision && known.areas_plots == r->plots.size()) {
         return known.areas;
     }
+    if (r->plots.empty()) {
+        // About the market built first, in the order of the production records; in a town of an older
+        // save without room there, about the district that grows now.
+        const auto markets = own_circles(p, [](const assets::BuildingType& b) { return b.prod_kind == prod::kMarket; });
+        if (!markets.empty()) {
+            plan_district(p, *r, markets.front().centre);
+        }
+        if (r->plots.empty() && plans_districts(p)) {
+            if (const TownZone& zone = town_zone(p); zone.valid) {
+                plan_district(p, *r, {zone.cx, zone.cy});
+            }
+        }
+        for (const ServicePlot& s : r->plots) {
+            log(p, "city %u/%u: plans a %s at %d,%d%s", c->island, c->index, s.centre ? "centre" : "block", int{s.x},
+                int{s.y}, s.turned ? ", turned" : "");
+        }
+    }
     known.areas_revision = revision;
-    known.areas_mature = mature;
-    const std::vector<ServiceArea> before = std::exchange(known.areas, {});
-    // About the market built first, in the order of the production records, until its services stand:
-    // the one nearest the Kontor changed with every market built closer to it, and the plot with it.
-    // Kept from the first chapel on. Kept from the founding, the plot took the first houses' ground
-    // and the chapel came later (docs/industrialist/town-plan.md).
-    const auto markets = own_circles(p, [](const assets::BuildingType& b) { return b.prod_kind == prod::kMarket; });
-    const auto chapels = own_circles(p, [](const assets::BuildingType& b) {
-        return (service_of(b) & (house_service::kKapelle | house_service::kKirche)) != 0;
-    });
-    if (!markets.empty() && (mature || !chapels.empty())) {
-        known.areas = plan_services(p, markets.front().centre, mature);
-    }
-    const auto has_core = [&] {
-        return std::ranges::any_of(known.areas,
-                                   [](const ServiceArea& a) { return (a.services & house_service::kKirche) != 0; });
-    };
-    if (const TownZone& zone = town_zone(p); mature && zone.valid && !has_core()) {
-        known.areas = plan_services(p, {zone.cx, zone.cy}, mature);
-    }
-    const auto same = [](const ServiceArea& a, const ServiceArea& b) { return a.x0 == b.x0 && a.y0 == b.y0; };
-    if (!std::ranges::equal(before, known.areas, same)) {
-        for (const ServiceArea& a : known.areas) {
-            log(p, "city %u/%u: keeps %d,%d to %d,%d for services %llx", c->island, c->index, a.x0, a.y0, a.x1, a.y1,
-                static_cast<unsigned long long>(a.services));
+    known.areas_plots = r->plots.size();
+    known.areas.clear();
+    std::vector<std::uint32_t> ids;
+    const auto standing = own_circles(p, [](const assets::BuildingType& b) { return service_of(b) != 0; }, &ids);
+    const auto first = std::ranges::find(r->plots, true, &ServicePlot::centre);
+    for (auto s = r->plots.begin(); s != r->plots.end(); ++s) {
+        const ServiceArea whole = plot_area(*s);
+        House there;  // with the services every corner of the plot has
+        for (std::size_t i = 0; i < standing.size(); ++i) {
+            const Catchment& a = standing[i];
+            const auto covers = [&](std::int32_t x, std::int32_t y) {
+                return reaches(a.centre.x, a.centre.y, 1U + a.parity_x, 1U + a.parity_y,
+                               static_cast<std::uint8_t>(a.radius), x, y, 1, 1);
+            };
+            if (const auto* b = by_id(ids[i]); b != nullptr && covers(whole.x0, whole.y0) &&
+                                               covers(whole.x1, whole.y0) && covers(whole.x0, whole.y1) &&
+                                               covers(whole.x1, whole.y1)) {
+                there.services |= service_of(*b);
+            }
         }
-        if (known.areas.empty()) {
-            log(p, "city %u/%u: keeps no ground for services", c->island, c->index);
+        for (const PlotPlace& place : places_of(*s)) {
+            const ServiceArea a = place_area(*s, place);
+            // One cathedral a player: its room is kept in the first centre alone.
+            bool kept = place.service == 0
+                            ? s == first
+                            : (there.services & place.service) == 0 && !spares_service(there, place.service);
+            for (std::int32_t y = a.y0; kept && y <= a.y1; ++y) {
+                for (std::int32_t x = a.x0; kept && x <= a.x1; ++x) {
+                    const Tile t = tile(p.island, x, y);
+                    kept = t.valid() && (t.city == p.city || t.city == MapCell::kNoCity) &&
+                           (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin);
+                }
+            }
+            if (kept) {
+                known.areas.push_back(a);
+            }
         }
+        std::ranges::copy(plot_lines(*s), std::back_inserter(known.areas));
     }
     return known.areas;
 }
 
-std::vector<ServiceArea> Engine::plan_services(const AiPlayer& p, TilePos centre, bool mature) const {
-    std::vector<ServiceArea> areas;
-    namespace hs = house_service;
-    assets::ServiceBits have = 0;
-    std::vector<std::uint32_t> ids;
-    const auto standing = own_circles(p, [](const assets::BuildingType& b) { return service_of(b) != 0; }, &ids);
-    for (std::size_t i = 0; i < standing.size(); ++i) {
-        const Catchment& a = standing[i];
-        if (const auto* b = by_id(ids[i]);
-            b != nullptr && reaches(a.centre.x, a.centre.y, 1U + a.parity_x, 1U + a.parity_y,
-                                    static_cast<std::uint8_t>(a.radius), centre.x, centre.y, 1, 1)) {
-            have |= service_of(*b);
-        }
-    }
-    const auto core = static_cast<assets::ServiceBits>(hs::kKirche | hs::kBadehaus | hs::kTheater);
-    // A service the town centre has, or another that stands in for it, needs no plot any more:
-    // what is left of the plot is house land again.
-    std::vector<assets::ServiceBits> small{hs::kWirtshaus, hs::kHochschule, hs::kKlinik};
-    if ((have & hs::kKirche) == 0) {
-        small.push_back(hs::kKapelle);
-    }
-    if (m_sim.rules().fires != Outbreaks::Off) {
-        small.push_back(hs::kBrunnen);
-    }
-    // A young town keeps the centre alone: corners too spread its first houses over more markets.
-    const auto corners =
-        mature ? std::min<std::int32_t>(kCorners,
-                                        static_cast<std::int32_t>(std::ranges::count_if(
-                                            small, [&](const assets::ServiceBits bit) { return (have & bit) == 0; })))
-               : 0;
-    if ((have & core) == core && corners == 0) {
-        return areas;
-    }
-    // Only open ground of the city outside every work circle, or what already stands there of the
-    // plot's own services.
-    const std::vector<Catchment> work = work_circles(p);
-    const std::int32_t span = 2 * kZoneMinRadius + kCoreDepth + kCorners;
-    const std::int32_t side = 2 * span + 1;
-    std::vector<assets::ServiceBits> stands(static_cast<std::size_t>(side) * static_cast<std::size_t>(side));
-    std::vector<std::uint8_t> open(stands.size());
-    const auto at = [&](std::int32_t x, std::int32_t y) {
-        return static_cast<std::size_t>(y - centre.y + span) * static_cast<std::size_t>(side) +
-               static_cast<std::size_t>(x - centre.x + span);
-    };
-    std::int32_t town = 0;  // land for the town, built on or not, so that its growth does not change it
-    for (std::int32_t y = centre.y - span; y <= centre.y + span; ++y) {
-        for (std::int32_t x = centre.x - span; x <= centre.x + span; ++x) {
-            const Tile t = tile(p.island, x, y);
-            if (!t.valid() || t.city != p.city) {
-                continue;
-            }
-            town += t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRoad ||
-                            t.kind == kind::kSquare || t.kind == kind::kBuilding
-                        ? 1
-                        : 0;
-            if (t.prod >= prod::kPublicFirst && t.prod <= prod::kPublicLast) {
-                stands[at(x, y)] = service_of(*t.type);
-            } else if (t.kind == kind::kGround || t.kind == kind::kForest) {
-                open[at(x, y)] =
-                    std::ranges::none_of(work, [&](const Catchment& a) { return in_circle(a, x, y); }) ? 1 : 0;
-            }
-        }
-    }
-    // Cramped land keeps nothing: a first district of houses comes before the centre.
-    if (town < static_cast<std::int32_t>(kDistrictHouses) * kCloseRoom + 2 * kCoreDepth * kCoreWidth) {
-        return areas;
-    }
-    // The nearest plot of w x h to (ax, ay), given in half tiles; one that already holds some of its
-    // services before an empty one, and with `corner` one off both axes of that rectangle.
-    const auto place = [&](std::int32_t w, std::int32_t h, assets::ServiceBits services, const ServiceArea& from,
-                           bool corner) -> std::optional<std::pair<std::int32_t, ServiceArea>> {
-        std::optional<std::pair<std::int32_t, ServiceArea>> best;
-        for (std::int32_t y = centre.y - span; y + h - 1 <= centre.y + span; ++y) {
-            for (std::int32_t x = centre.x - span; x + w - 1 <= centre.x + span; ++x) {
-                const ServiceArea a{x, y, x + w - 1, y + h - 1, services};
-                // A road's width between two plots.
-                if (std::ranges::any_of(areas, [&](const ServiceArea& o) {
-                        return o.overlaps(a.x0 - 1, a.y0 - 1, a.x1 + 1, a.y1 + 1);
-                    })) {
-                    continue;
-                }
-                const bool beside = (a.x0 <= from.x1 && a.x1 >= from.x0) || (a.y0 <= from.y1 && a.y1 >= from.y0);
-                const std::int32_t away = std::abs(a.x0 + a.x1 - from.x0 - from.x1) +
-                                          std::abs(a.y0 + a.y1 - from.y0 - from.y1) + (corner && beside ? span : 0);
-                const std::int32_t off = corner ? away : std::abs(away - 2 * kCoreDistance);
-                if (away > 4 * kZoneMinRadius + (corner ? span : 0)) {
-                    continue;
-                }
-                std::int32_t held = 0;
-                bool fits = true;
-                for (std::int32_t ty = a.y0; fits && ty <= a.y1; ++ty) {
-                    for (std::int32_t tx = a.x0; fits && tx <= a.x1; ++tx) {
-                        const bool own = (stands[at(tx, ty)] & services) != 0;
-                        held += own ? 1 : 0;
-                        fits = own || open[at(tx, ty)] != 0;
-                    }
-                }
-                const std::int32_t score = 4 * held - off;
-                if (fits && (!best || score > best->first)) {
-                    best = std::pair{score, a};
-                }
-            }
-        }
-        return best;
-    };
-    const auto either_way = [&](std::int32_t w, std::int32_t h, assets::ServiceBits services, const ServiceArea& from,
-                                bool corner) {
-        const auto flat = place(w, h, services, from, corner);
-        const auto turned = place(h, w, services, from, corner);
-        return !flat || (turned && turned->first > flat->first) ? turned : flat;
-    };
-    ServiceArea middle{centre.x, centre.y, centre.x, centre.y, 0};
-    if ((have & core) != core) {
-        if (const auto found = either_way(2 * kCoreDepth, kCoreWidth, core, middle, false)) {
-            middle = found->second;
-            // One half for the church, whose place a cathedral fills, the other for the rest.
-            ServiceArea church = middle;
-            ServiceArea rest = middle;
-            church.services = hs::kKirche;
-            rest.services = hs::kBadehaus | hs::kTheater;
-            if (middle.x1 - middle.x0 > middle.y1 - middle.y0) {
-                church.x1 = church.x0 + kCoreDepth - 1;
-                rest.x0 = church.x1 + 1;
-            } else {
-                church.y1 = church.y0 + kCoreDepth - 1;
-                rest.y0 = church.y1 + 1;
-            }
-            areas = {church, rest};
-        }
-    }
-    const auto services = static_cast<assets::ServiceBits>(hs::kWirtshaus | hs::kSchule | hs::kHochschule |
-                                                           hs::kKlinik | hs::kBrunnen | hs::kKapelle);
-    for (std::int32_t i = 0; i < corners; ++i) {
-        const auto found = either_way(kCornerDepth, kCoreWidth, services, middle, true);
-        if (!found) {
-            break;
-        }
-        areas.push_back(found->second);
-    }
-    return areas;
+bool Engine::on_plot(AiPlayer& p, std::int32_t x, std::int32_t y) {
+    const CityPlan* r = service_areas(p).empty() ? nullptr : current_plan(p);
+    return r != nullptr &&
+           std::ranges::any_of(r->plots, [&](const ServicePlot& s) { return plot_area(s).overlaps(x, y, x, y); });
 }
 
 bool Engine::on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
@@ -2049,10 +2151,11 @@ assets::ServiceBits Engine::house_services(std::uint16_t island, std::int32_t x,
 
 // Chapels serve by radius and need no road access. Check a free plot near
 // a proposed or existing pioneer home without taking the house's own tiles.
-std::optional<BuildItem> Engine::chapel_site(const AiPlayer& p, const assets::BuildingType& chapel, std::int32_t hx,
-                                             std::int32_t hy) const {
+std::optional<BuildItem> Engine::chapel_site(AiPlayer& p, const assets::BuildingType& chapel, std::int32_t hx,
+                                             std::int32_t hy) {
     const auto w = static_cast<int>(chapel.size_x);
     const auto h = static_cast<int>(chapel.size_y);
+    std::optional<BuildItem> kept;  // on ground kept for another service, where no other is left
     for (int d = 1; d <= chapel.radius + std::max(w, h); ++d) {
         for (int y = hy - d; y <= hy + d; ++y) {
             const auto stride = std::abs(y - hy) == d ? 1 : 2 * d;
@@ -2064,12 +2167,20 @@ std::optional<BuildItem> Engine::chapel_site(const AiPlayer& p, const assets::Bu
                 const auto t = tile(p.island, x, y);
                 if (t.city == p.city && (t.kind == kind::kGround || t.kind == kind::kForest) &&
                     can_place(p, chapel, x, y, w, h)) {
-                    return BuildItem{chapel.id, x, y, 0, 0};
+                    const BuildItem site{chapel.id, x, y, 0, 0};
+                    if (!std::ranges::any_of(service_areas(p), [&](const ServiceArea& a) {
+                            return a.services != house_service::kKapelle && a.overlaps(x, y, x + w - 1, y + h - 1);
+                        })) {
+                        return site;
+                    }
+                    if (!kept) {
+                        kept = site;
+                    }
                 }
             }
         }
     }
-    return std::nullopt;
+    return kept;
 }
 
 bool Engine::search_public(AiPlayer& p) {
@@ -2151,34 +2262,25 @@ bool Engine::search_public(AiPlayer& p) {
             s.best_y1 = c.y1;
             s.rotation = c.w() == static_cast<std::int32_t>(b->size_x) ? 0 : 1;
         }
+        return count;
     };
-    // The Industrialist's reserved plots last: they need no road beside them.
-    const auto finish = [&] {
+    // The Industrialist's reserved places last: they need no road beside them. A building of another
+    // size than the game's fits none and goes by the roads.
+    const auto on_plots = [&] {
+        std::int32_t most = 0;
         for (const ServiceArea& a : service_areas(p)) {
-            if ((a.services & bit) == 0) {
-                continue;
-            }
+            const Site c{a.x0, a.y0, a.x1, a.y1};
             const auto w = static_cast<std::int32_t>(b->size_x);
             const auto h = static_cast<std::int32_t>(b->size_y);
-            // Packed from the plot's corner, the longer side along the plot's longer side first, or across
-            // the plot where it fills that: a bath house and a theatre share half the centre.
-            const std::int32_t across = std::min(a.x1 - a.x0, a.y1 - a.y0) + 1;
-            const bool along = ((a.x1 - a.x0 > a.y1 - a.y0) == (w > h)) != (std::max(w, h) == across);
-            const auto fits = [&](std::int32_t sw, std::int32_t sh) {
-                for (std::int32_t y = a.y0; y + sh - 1 <= a.y1; ++y) {
-                    for (std::int32_t x = a.x0; x + sw - 1 <= a.x1; ++x) {
-                        if (can_place(p, *b, x, y, sw, sh)) {
-                            consider(Site{x, y, x + sw - 1, y + sh - 1}, true);
-                            return true;
-                        }
-                    }
-                }
-                return false;
-            };
-            if (!(along ? fits(w, h) : fits(h, w)) && w != h) {
-                (void)(along ? fits(h, w) : fits(w, h));
+            if ((a.services & bit) != 0 && ((c.w() == w && c.h() == h) || (c.w() == h && c.h() == w)) &&
+                can_place(p, *b, c.x0, c.y0, c.w(), c.h())) {
+                most = std::max(most, consider(c, true));
             }
         }
+        return most;
+    };
+    const auto finish = [&] {
+        (void)on_plots();
         // The runs offer only places with a whole side along one straight run. Before the Industrialist
         // gives its church up, it takes one at a bend, a junction or a road's end too.
         if (s.slot == kSlotKirche && s.extra < least && industrialist(p) && !searches_again(p)) {
@@ -3849,7 +3951,8 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             if (prev[n] == -1 || done[n] != 0 || !t.valid() || t.city != p.city) {
                 continue;
             }
-            const bool land = t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin;
+            const bool land = (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin) &&
+                              !on_plot(p, left + nx, top + ny);
             if (!land && !(piers && pier_fits(left + nx, top + ny))) {
                 continue;
             }

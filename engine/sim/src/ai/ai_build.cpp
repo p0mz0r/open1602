@@ -1859,8 +1859,7 @@ void Engine::task_roads(AiPlayer& p) {
         std::int32_t n = free_run(p.island, p.city, x, y, dir);
         if (planned && n != 0) {
             std::int32_t i = 0;
-            while (i < std::min(n, block) && !on_service_land(p, x + kStep[dir][0] * i, y + kStep[dir][1] * i,
-                                                              x + kStep[dir][0] * i, y + kStep[dir][1] * i)) {
+            while (i < std::min(n, block) && !on_plot(p, x + kStep[dir][0] * i, y + kStep[dir][1] * i)) {
                 ++i;
             }
             n = i >= std::min(n, block) ? n : i < 2 ? 0 : i;  // as free_run: none below two

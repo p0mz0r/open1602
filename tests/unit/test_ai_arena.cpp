@@ -1316,7 +1316,7 @@ TEST_CASE("ai arena: an industrialist goes through a save in a version of its ow
     sim::Simulation back(world, a.buildings, a.figures);
     CHECK(!back.state_damaged());
     run(back, 60'000);
-    CHECK(back.computers().state_version() == sim::ai::kStateWithIndustrialist);
+    CHECK(back.computers().state_version() == sim::ai::kStateWithPlots);  // its first market brought its plan
     CHECK(std::ranges::any_of(back.computers().view(),
                               [](const auto& v) { return v.player == kSecond && v.character == 5; }));
     // An industrialist in an older version, or a character above it in any, is damage.
@@ -1348,6 +1348,7 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
     CHECK(sim::ai::kStateWithTimber == 31);
     CHECK(sim::ai::kStateWithGrievances == 32);
     CHECK(sim::ai::kStateWithRefreshRound == 33);
+    CHECK(sim::ai::kStateWithPlots == 34);
     CHECK(sim::ai::kMissionTakeover == 15);
     CHECK(sim::ai::kMissionDefend == 16);
     Arena a;
@@ -1387,6 +1388,8 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
         REQUIRE(reader.ok());
         CHECK(loaded.players[0].strategy.asks_made == state.players[0].strategy.asks_made);
         CHECK(loaded.players[1].strategy.grievances == state.players[1].strategy.grievances);
+        CHECK((state.players[1].plans.empty() ||
+               loaded.players[1].plans.back().plots == state.players[1].plans.back().plots));
     };
     // The ally the second, the enemy the first.
     state.players[0].strategy.asks_made.emplace_back(kSecond * sim::ai::kHelpKey + kFirst, 60'000);
@@ -1408,6 +1411,24 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
     state.players[1].plans.back().refreshed = true;
     keeps(sim::ai::kStateWithRefreshRound);
     state.players[1].plans.back().refreshed = false;
+    {
+        // The industrialist's town plan: written while there is one, refused off the island, and
+        // forgotten with the character.
+        auto& plots = state.players[1].plans.back().plots;
+        plots = {{4, 5, true, true}, {11, 14, false, false}};
+        keeps(sim::ai::kStateWithPlots);
+        const std::vector<std::uint8_t> now = written(sim::ai::kStateWithPlots);
+        annokit::core::ByteReader in(now);
+        sim::ComputerPlayers changed(s);
+        REQUIRE(changed.load(in, sim::ai::kStateWithPlots).ok());
+        REQUIRE(changed.set_character(state.players[1].player, sim::ai::character::kSettler));
+        CHECK(changed.state_version() < sim::ai::kStateWithPlots);
+        plots[1].x = 60'000;
+        const std::vector<std::uint8_t> bad = written(sim::ai::kStateWithPlots);
+        annokit::core::ByteReader bad_in(bad);
+        CHECK(!changed.load(bad_in, sim::ai::kStateWithPlots).ok());
+        plots.clear();
+    }
     {
         // Written for version 31, the state loads without them.
         const std::vector<std::uint8_t> bytes = written(sim::ai::kStateWithTimber);
