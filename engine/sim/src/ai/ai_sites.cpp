@@ -2351,10 +2351,10 @@ bool Engine::search_public(AiPlayer& p) {
                 }
             }
         }
-        // They count only where this one's figure does get to them; that search only for a site they could
-        // make the best.
+        // They count only where this one's figure does get to them; that search only for a site which could
+        // then serve as many as the best one yet.
         const auto more = static_cast<std::int32_t>(doubtful.size());
-        if (more != 0 && count + more >= least && 40 * (count + more) + 4 * reached + 24 > s.best) {
+        if (more != 0 && count + more >= std::max(least, s.extra)) {
             find_responses(p, catchment_of(*b, c.w() == static_cast<std::int32_t>(b->size_x) ? 0 : 1, {c.x0, c.y0}),
                            ServiceArea{c.x0, c.y0, c.x1, c.y1, 0}, bit);
             count += static_cast<std::int32_t>(
