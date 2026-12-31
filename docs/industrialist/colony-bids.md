@@ -2,6 +2,8 @@
 
 30 and 31 December 2026, `p0mz0r/econ-colonies` from `85bdfdee`. The Industrialist only. Unit tested, replayed on the user's save and played in four paired games. On the save it halves what the town in question buys of the goods its colony makes. In fresh games the effect is small, and a gain in gold is not shown there.
 
+The [partial delivery and ship eligibility fixes](#a-small-load-and-damaged-ships) came after the replay and paired games. Those measurements have not been repeated.
+
 ## Cause
 
 In the user's Gigantes game, player 9's town Offenpach bought 126 t of tobacco goods at 75 and 112 t of alcohol at 60 between minutes 405 and 445. Its colony Zaustaden held about 199 t of each good, 53 seconds away, and sold 110 t and 70 t of them at 50 and 40. The town and the colony followed different limits:
@@ -15,8 +17,10 @@ Between the two limits the bid stood open and no ship sailed, so the free trader
 
 A bid for alcohol, tobacco goods, spices, cocoa or clothes is left out while own freight covers the town (`Engine::own_freight_covers`). The check sits in `want`, which every buying rule of `buy_settings` goes through: the goods the residents lack, the goods for 170 settlers and for the higher classes, and the goods that hold a rise. Both of these must hold:
 
-- **In time.** A run on its way brings at least 10 t before the stock runs out. Or a ship can be sent, both ports are safe for it, and the stock lasts until it is back. A ship busy elsewhere counts only while the stock is above the level where own runs stop.
-- **Enough.** The town's stock, the runs on their way and what the colony has to spare, after its reserve and other runs' bookings, reach the stock the bid asks for. A town that uses more than its colony makes needs both the runs and the trader.
+- **Enough goods.** Count current stock and timely deliveries of at least 10 t each. If they fall short of the bid target, a colony must have enough to cover the balance after its own reserve and other ships' bookings.
+- **Enough time.** If another trip is needed, both ports must be safe and the town's stock plus timely deliveries must last until the ship returns. A ship bringing part of the order can fetch the rest after unloading. Its estimate includes both the time to unload and the next round trip. A ship busy elsewhere counts only while current stock meets the usual delivery target.
+
+Ships under repair never count. When the player has a yard, the check requires at least 75% hull health for a new trip. A ship already en route can still finish its delivery at 25% hull health or above. Without a yard, damage alone does not disqualify a ship.
 
 The bid stays open or opens again when:
 
@@ -40,14 +44,33 @@ A run is followed as `Fleet::route_city_stop` moves goods: each stop unloads fir
 
 ## Tests
 
-Six tests in `tests/unit/test_ai.cpp` named `ai: an Industrialist's town ...`. Five failed on `85bdfdee`, the sixth (what a run can still bring) on the first version of this change. The checks that a bid must stay open (low stock, colony at its reserve, no ship, unsafe port, other characters, another player's goods) passed on `85bdfdee` and still do.
+Six tests in `tests/unit/test_ai.cpp` named `ai: an Industrialist's town ...` came with the first versions, three more with the [correction](#a-small-load-and-damaged-ships). Of the six, five failed on `85bdfdee`, the sixth (what a run can still bring) on the first version of this change. The checks that a bid must stay open (low stock, colony at its reserve, no ship, unsafe port, other characters, another player's goods) passed on `85bdfdee` and still do.
 
-The last test plays Offenpach's case for 40 minutes: 7 t of tobacco goods and 8 t of alcohol used a minute, 199 t of each in the colony, two ships, and a free trader that fills every open bid each fourth minute. The distances are the test map's, not Offenpach's.
+The test `... lives on its colony's goods without the free trader` plays Offenpach's case for 40 minutes: 7 t of tobacco goods and 8 t of alcohol used a minute, 199 t of each in the colony, two ships, and a free trader that fills every open bid each fourth minute. The distances are the test map's, not Offenpach's.
 
 | | Bought | Least in store |
 |---|---|---|
 | `85bdfdee` | 578 t | 36 t |
 | Now | 0 t | 34 t |
+
+## A small load and damaged ships
+
+The review of `3004904c` combined with `75fbe100` found two errors on 31 December 2026. The following results come from synthetic unit tests.
+
+- **A partial delivery closed the bid.** A timely 10 t load let the planner count distant stock without checking travel time, port safety or the five-minute supply requirement for house upgrades.
+- **Damaged ships counted.** The bid check relied on ships that `pick_logistics_ship` would skip while the yard was servicing the fleet.
+
+The town starts with 50 t of each of two goods and uses 7 and 8 t per minute. A ship at one eighth of its usual test speed delivers 10 t of each from a nearby city after 154 seconds. A distant colony holds another 199 t of each. Free traders call at 120 and 600 seconds.
+
+| | Bid at 120 s | Without a good |
+|---|---|---|
+| `75fbe100`, no check | open | 0 s |
+| `3004904c` merged with it | closed, 35 t in store | 161 s, from 440 s on |
+| After the fix | open | 0 s |
+| No trader before 600 s | No visit | 161 s in all three |
+| Only 14 t in the distant colony | open in all three | 0 s in all three |
+
+Frequency in games is unknown. The check is conservative when a yard lacks repair materials. Dispatch may still send a damaged ship then, so the town can keep a bid open even when that ship could deliver.
 
 ## Replay of the user's save
 
@@ -94,11 +117,11 @@ All purchases together went from 251,450 to 248,120 gold. A build that only adds
 **What the drop on seeds 17 and 18 shows:**
 
 - **Not a store that ran dry behind a closed bid.** On both seeds no held spell was followed by an empty store within 15 minutes.
-- **Seed 18:** bids were held for 4 minutes in all, the last at minute 223. Supply fell behind the control's only after minute 250. By then the control had founded a town that made 58 t of spices, and the other game had not. No town made tobacco goods in either game, and 102 t against 64 t came from traders after minute 200.
+- **Seed 18:** bids were held for 4 minutes in all, the last at minute 223. Supply fell behind the control's only after minute 250. By then both games had founded a town on the same island. The control's grew spices and made 57 t, the other's made 45 t of wool and no spices. Why they chose differently was not logged. No town made tobacco goods in either game, and 102 t against 64 t came from traders after minute 200.
 - **Seed 17:** bids were held for 11 minutes in all. The colony made about 11 t of alcohol in ten minutes and the town used 31. In the second version a hold of 4 minutes was followed by 16 minutes with an open bid and no trader, and then by an empty store. That is why a bid now waits only for goods that fill it.
-- **So** both towns lived on more than their colonies made, and small changes in when a trader called or a town was founded decided the outcome. A missed trader visit during a hold may have played a part and cannot be ruled out from one pair per seed.
+- **So** both towns lived on more than their colonies made, and small changes in when a trader called or what a new town grew decided the outcome. A missed trader visit during a hold may have played a part and cannot be ruled out from one pair per seed.
 
-On seed 19 a small colony ran out of alcohol three times within 15 minutes of a held bid. At least the first time its own computer had shipped its 21 t to the capital, and its people used 0.1 to 0.3 t a minute.
+On seed 19 three lows of alcohol were flagged within 15 minutes of a held bid in one small colony. They were two drains, and only one emptied the store, for one to two minutes. Both times an own ship took 21 and 27 t to the capital while other players bought about as much. The bid was open during both lows, and before them the stock was above what it asks for. An earlier version of this record counted three stockouts.
 
 ## Open
 
