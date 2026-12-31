@@ -2929,6 +2929,41 @@ TEST_CASE("ai: the Industrialist makes surplus tools above the reserve and prote
     CHECK(!g.world.productions().back().enabled);
 }
 
+TEST_CASE("ai: the Industrialist offers its surplus from the start, above the reserve") {
+    using namespace sim::ai;
+    LongCity g;
+    g.buildings.by_id(22103)->max_wares = 4;
+    auto* player = g.world.player(kComputer);
+    player->set_unlocked(assets::infra::kLevel2C, false);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    State state;
+    Engine engine(s, state);
+    auto p = g.player();
+    p.strategy.character = character::kIndustrialist;
+    auto& c = *g.world.city(0, 0);
+    c.capacity = 100 * kTon;
+    const std::uint8_t wood = g.buildings.materials().wood;
+    const auto kept = [&] {
+        SupplyTest::sell_tools(engine, p, c, 0);
+        const auto* trade = c.trade_of(wood);
+        return trade && trade->sell ? trade->keep : 0U;
+    };
+    // Little gold or much, only what lies above the reserve is for sale.
+    for (const std::int32_t gold : {500, 5000}) {
+        player->money = gold;
+        c.goods[wood] = 60 * kTon;
+        const auto reserve = kept();
+        CHECK(reserve >= 15 * kTon);
+        c.goods[wood] = reserve;
+        CHECK(kept() == 0);
+    }
+    c.goods[wood] = 60 * kTon;
+    p.strategy.character = character::kSettler;
+    CHECK(kept() == 0);
+    player->set_unlocked(assets::infra::kLevel2C, true);
+    CHECK(kept() != 0);
+}
+
 namespace {
 
 /// LongCity as Zurich of the Gigantes game (docs/industrialist/grez.md): 54 plantations and 27

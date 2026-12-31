@@ -519,7 +519,8 @@ void Engine::set_buying(AiPlayer& p, const City& c, std::span<const Want> wanted
 }
 
 void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials) {
-    if (!player(p).unlocked(infra::kLevel2C)) {
+    // A player offers what is spare from the first day; without it a town short of gold and tools never recovered.
+    if (!player(p).unlocked(infra::kLevel2C) && !industrialist(p)) {
         return;
     }
     if (kontor_level(c) == 0 || !c.warehouse_x || !c.warehouse_y) {
