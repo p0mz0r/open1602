@@ -2029,18 +2029,66 @@ Engine::FootMap Engine::foot_map(const AiPlayer& p, std::span<const TilePos> fro
         return static_cast<std::size_t>(y - foot.origin.y) * static_cast<std::size_t>(foot.width) +
                static_cast<std::size_t>(x - foot.origin.x);
     };
-    const auto open = [&](std::int32_t x, std::int32_t y) {
-        if (x < foot.origin.x || y < foot.origin.y || x >= foot.origin.x + foot.width || y >= foot.origin.y + height) {
-            return false;
+    const auto way = [](const Tile& t) {
+        return t.kind == kind::kRoad || t.kind == kind::kBridge || t.kind == kind::kSquare || t.kind == kind::kGate;
+    };
+    // Whether a road of the city lies beside the market or Kontor `m`.
+    const auto on_road = [&](const Tile& m) {
+        const auto side = static_cast<std::int32_t>(std::max(m.type->size_x, m.type->size_y));
+        for (std::int32_t y = m.oy; y < m.oy + side; ++y) {
+            for (std::int32_t x = m.ox; x < m.ox + side; ++x) {
+                const Tile part = tile(p.island, x, y);
+                if (part.type != m.type || part.ox != m.ox || part.oy != m.oy) {
+                    continue;
+                }
+                for (const auto& d : kStep) {
+                    const Tile beside = tile(p.island, x + d[0], y + d[1]);
+                    if (beside.valid() && beside.city == p.city && way(beside)) {
+                        return true;
+                    }
+                }
+            }
         }
+        return false;
+    };
+    enum class Place : std::uint8_t { Unseen, Closed, Open, Road, Market };
+    std::vector<Place> places(foot.tiles.size(), Place::Unseen);
+    const auto look = [&](std::int32_t x, std::int32_t y) {
         const Tile t = tile(p.island, x, y);
-        if (t.valid() && t.city != p.city && t.city != MapCell::kNoCity) {
-            return over_others && (t.kind < kind::kRock || t.kind == kind::kRiver || t.kind == kind::kBridge);
+        if (!t.valid()) {
+            return Place::Closed;
         }
-        return t.valid() &&
-               (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin || t.kind == kind::kRoad ||
-                t.kind == kind::kBridge || t.kind == kind::kSquare || t.kind == kind::kGate || t.kind == kind::kRiver ||
-                (t.city == p.city && market_or_kontor(t)));
+        if (t.city != p.city && t.city != MapCell::kNoCity) {
+            return over_others && (t.kind < kind::kRock || t.kind == kind::kRiver || t.kind == kind::kBridge)
+                       ? Place::Open
+                       : Place::Closed;
+        }
+        if (way(t)) {
+            return Place::Road;
+        }
+        if (t.city == p.city && market_or_kontor(t)) {
+            // One without a road yet may get its first on any side.
+            return on_road(t) ? Place::Market : Place::Open;
+        }
+        return t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin || t.kind == kind::kRiver
+                   ? Place::Open
+                   : Place::Closed;
+    };
+    const auto place = [&](std::int32_t x, std::int32_t y) {
+        if (x < foot.origin.x || y < foot.origin.y || x >= foot.origin.x + foot.width || y >= foot.origin.y + height) {
+            return Place::Closed;
+        }
+        Place& known = places[index(x, y)];
+        if (known == Place::Unseen) {
+            known = look(x, y);
+        }
+        return known;
+    };
+    // A market or Kontor on the city's roads is entered and left over them only: one that fills the
+    // gap between two mountains is no way through.
+    const auto passes = [](Place a, Place b) {
+        return a != Place::Closed && b != Place::Closed && !(a == Place::Market && b == Place::Open) &&
+               !(a == Place::Open && b == Place::Market);
     };
     // In half tiles: two for a step along the grid, three for one across it (tile_distance). One
     // bucket for each cost, nearest first.
@@ -2055,14 +2103,21 @@ Engine::FootMap Engine::foot_map(const AiPlayer& p, std::span<const TilePos> fro
             if (foot.tiles[index(at.x, at.y)] != static_cast<std::int32_t>(cost)) {
                 continue;
             }
+            // A start counts whatever stands there.
+            const Place here = cost == 0 && place(at.x, at.y) == Place::Closed ? Place::Open : place(at.x, at.y);
+            // Not between two corners of rock: a road takes one of the two tiles beside.
+            const auto round = [&](Place corner, Place there) { return passes(here, corner) && passes(corner, there); };
             for (std::int32_t dy = -1; dy <= 1; ++dy) {
                 for (std::int32_t dx = -1; dx <= 1; ++dx) {
                     const std::int32_t next = static_cast<std::int32_t>(cost) + 1 + std::abs(dx) + std::abs(dy);
                     const TilePos to{at.x + dx, at.y + dy};
-                    // Not between two corners of rock: a road takes one of the two tiles beside.
-                    if ((dx == 0 && dy == 0) || next > 2 * kFootLimit || !open(to.x, to.y) ||
-                        next >= foot.tiles[index(to.x, to.y)] ||
-                        (dx != 0 && dy != 0 && !open(to.x, at.y) && !open(at.x, to.y))) {
+                    const Place there = place(to.x, to.y);
+                    if ((dx == 0 && dy == 0) || next > 2 * kFootLimit || there == Place::Closed ||
+                        next >= foot.tiles[index(to.x, to.y)]) {
+                        continue;
+                    }
+                    if (dx != 0 && dy != 0 ? !round(place(to.x, at.y), there) && !round(place(at.x, to.y), there)
+                                           : !passes(here, there)) {
                         continue;
                     }
                     foot.tiles[index(to.x, to.y)] = next;

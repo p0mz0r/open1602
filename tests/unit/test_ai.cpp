@@ -6535,6 +6535,58 @@ TEST_CASE("ai: open land for a farm lies near on foot, not behind a mountain ran
     CHECK(x < 18);
 }
 
+TEST_CASE("ai: a market that fills the only pass is a way through it only over its roads") {
+    // A town whose Kontor stood in the pass, its road on the near side, counted the land behind as
+    // reachable; no road got there, and the town never crossed the mountains.
+    for (const bool both_sides : {false, true}) {
+        Basin g(true);
+        auto& market = *g.buildings.by_id(20809);
+        REQUIRE(market.size_x == 2);
+        for (const std::int32_t x : {0, 2}) {
+            g.place(20809, x, 42);
+        }
+        for (std::int32_t x = 0; x < 4; ++x) {
+            g.place(20411, x, 44);
+            if (both_sides) {
+                g.place(20411, x, 41);
+            }
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        auto p = g.town();
+        std::int32_t x = -1;
+        std::int32_t y = -1;
+        CHECK(engine.field_land(p, assets::ware::kTree, x, y) == both_sides);
+        engine.leave_basin(p);
+        CHECK((p.plans.front().slots[sim::ai::kSlotMarket].count == 1) == both_sides);
+    }
+}
+
+TEST_CASE("ai: a market without a road yet is left on every side") {
+    std::int32_t x = -1;
+    std::int32_t y = -1;
+    {
+        // A fresh town: its market stands, its first road does not.
+        Basin g(true);
+        for (std::int32_t rx = 22; rx <= 31; ++rx) {
+            g.place(kGround, rx, 54);
+        }
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        CHECK(engine.field_land(g.town(), assets::ware::kTree, x, y));
+    }
+    // A new market behind the mountains, before its first road.
+    Basin g;
+    g.place(20809, 18, 20);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    REQUIRE(engine.field_land(g.town(), assets::ware::kTree, x, y));
+    CHECK(y < 40);
+}
+
 TEST_CASE("ai: a town walled in by mountains crosses them with two markets and starts roads there") {
     Basin g;
     sim::Simulation s(g.world, g.buildings, g.figures);

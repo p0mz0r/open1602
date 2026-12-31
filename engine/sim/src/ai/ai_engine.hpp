@@ -258,6 +258,7 @@ public:
                                               std::span<const ServiceGrant> grants = {}) const;
     /// Open1602: how far the places about some tiles are on foot, over what a road can cross: open
     /// ground, roads and rivers of one city or of nobody. A mountain range is no way.
+    /// A market or Kontor of the city with a road beside it is entered and left over its roads only.
     struct FootMap {
         /// The distance of a place no way leads to.
         static constexpr std::int32_t no_way() noexcept { return std::numeric_limits<std::int32_t>::max(); }
