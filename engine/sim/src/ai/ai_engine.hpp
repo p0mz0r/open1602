@@ -1598,8 +1598,25 @@ private:
     /// market or the Kontor along roads, side by side. All of them while none reaches either.
     const std::vector<std::uint8_t>& town_roads(const AiPlayer& p);
     /// Lays the missing road to every house and public building of the Industrialist's town that a short
-    /// way still reaches: the fire crew walks on roads alone, and into a building over its sides.
+    /// way still reaches: the fire crew walks on roads alone, and into a building over its sides. Then the
+    /// roads by which the crew and the doctor get to the houses in their circle (response_road).
     void join_town(AiPlayer& p);
+    /// The fire stations or doctors of an Industrialist's town, by their circle and ground, and the houses in
+    /// a circle that no figure of theirs gets to without leaving it.
+    struct Responses {
+        std::uint64_t revision = 0;
+        std::vector<std::pair<Catchment, ServiceArea>> stations;
+        std::vector<TilePos> cut_off;
+    };
+    /// Of the city of `p`, taken again when a tile of its island changed; empty for any other service or computer.
+    const Responses& responses(const AiPlayer& p, assets::ServiceBits bit);
+    /// Searches the ways of the figure of a fire station or doctor on `station`, standing or planned, to
+    /// every house of the city; response_reaches() then tells for the house at x, y.
+    void find_responses(const AiPlayer& p, const Catchment& area, const ServiceArea& station, assets::ServiceBits bit);
+    [[nodiscard]] bool response_reaches(std::int32_t x, std::int32_t y) const;
+    /// The fewest road tiles, at most kOpeningRoad, that bring a station's figure to one more house in its
+    /// circle. They lie in the circle, off the plots; none where the houses are reached or shut off.
+    std::vector<BuildItem> response_road(AiPlayer& p, assets::ServiceBits bit);
     /// Open1602: lays join_path's road for a building of the city; whether a road touches it then.
     bool join_roads(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h);
     /// Open1602: join_roads for the shipyard just built at x, y (not with the original's computers).
@@ -2834,9 +2851,10 @@ private:
         LandUse land;
         std::uint64_t areas_revision = 0;
         std::uint64_t roads_revision = 0;
-        std::vector<std::uint8_t> roads;    ///< town_roads()
-        std::uint64_t joined_revision = 0;  ///< join_town() found nothing to join then
-        std::size_t areas_plots = 0;        ///< how many plots the city had then
+        std::vector<std::uint8_t> roads;     ///< town_roads()
+        std::uint64_t joined_revision = 0;   ///< join_town() found nothing to join then
+        std::array<Responses, 2> responses;  ///< responses(): the fire stations', the doctors'
+        std::size_t areas_plots = 0;         ///< how many plots the city had then
         std::vector<ServiceArea> areas;
         /// for_city_tiles(): per block its revision when looked through and whether it holds a tile
         /// of the city.

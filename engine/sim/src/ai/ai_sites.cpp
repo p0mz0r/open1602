@@ -4157,6 +4157,144 @@ const std::vector<std::uint8_t>& Engine::town_roads(const AiPlayer& p) {
     return known.roads;
 }
 
+void Engine::find_responses(const AiPlayer& p, const Catchment& area, const ServiceArea& station,
+                            assets::ServiceBits bit) {
+    // Logistics::find_disaster, with every house of the city for its target. A figure enters a target but
+    // never crosses it, so one search tells for all of them.
+    m_reach_finder.begin(island_of(p.island).map, m_buildings, area,
+                         bit == house_service::kBrunnen ? WalkClass::Roads : WalkClass::Land, 0);
+    m_reach_finder.open_footprint({station.x0, station.y0}, static_cast<std::uint32_t>(station.x1 - station.x0 + 1),
+                                  static_cast<std::uint32_t>(station.y1 - station.y0 + 1));
+    for (const House& h : m_world.houses()) {  // ai-view: eigen: its own city's houses
+        if (h.island == p.island && h.city == p.city) {
+            for (std::int32_t i = 0; i < 4; ++i) {
+                m_reach_finder.set({h.x + i % 2, h.y + i / 2}, PathFinder::Cell::Goal, 32);
+            }
+        }
+    }
+    (void)m_reach_finder.search(area.centre, [](TilePos) { return PathFinder::Answer::Reject; });
+}
+
+bool Engine::response_reaches(std::int32_t x, std::int32_t y) const {
+    for (std::int32_t i = 0; i < 4; ++i) {
+        if (m_reach_finder.reached({x + i % 2, y + i / 2})) {
+            return true;
+        }
+    }
+    return false;
+}
+
+const Engine::Responses& Engine::responses(const AiPlayer& p, assets::ServiceBits bit) {
+    static const Responses none;
+    if (!industrialist(p) || (bit != house_service::kBrunnen && bit != house_service::kKlinik)) {
+        return none;
+    }
+    Responses& known = city_scans(p.island, p.city).responses[bit == house_service::kBrunnen ? 0 : 1];
+    const std::uint64_t revision = island_revision(p.island);
+    if (known.revision == revision) {
+        return known;
+    }
+    known = {};
+    known.revision = revision;
+    for (const House& h : m_world.houses()) {  // ai-view: eigen: its own city's houses
+        if (h.island == p.island && h.city == p.city && (h.services & bit) != 0) {
+            known.cut_off.push_back({h.x, h.y});
+        }
+    }
+    for (const Catchment& a : own_circles(p, [&](const assets::BuildingType& b) { return service_of(b) == bit; })) {
+        if (const auto at = building_at(m_world, m_buildings, p.island, a.centre)) {
+            const ServiceArea station{at->origin.x, at->origin.y,
+                                      at->origin.x + static_cast<std::int32_t>(at->width) - 1,
+                                      at->origin.y + static_cast<std::int32_t>(at->height) - 1, 0};
+            find_responses(p, a, station, bit);
+            std::erase_if(known.cut_off, [&](const TilePos& h) { return response_reaches(h.x, h.y); });
+            known.stations.emplace_back(a, station);
+        }
+    }
+    return known;
+}
+
+std::vector<BuildItem> Engine::response_road(AiPlayer& p, assets::ServiceBits bit) {
+    std::vector<BuildItem> best;
+    const Responses& known = responses(p, bit);
+    if (known.cut_off.empty()) {
+        return best;
+    }
+    for (const auto& [area, station] : known.stations) {
+        find_responses(p, area, station, bit);
+        const PathFinder& f = m_reach_finder;
+        const auto width = static_cast<std::int32_t>(f.window_width());
+        const auto height = static_cast<std::int32_t>(f.window_height());
+        const TilePos corner = f.window_min();
+        const auto index = [&](TilePos t) {
+            return static_cast<std::size_t>((t.y - corner.y) * width + t.x - corner.x);
+        };
+        const auto cut_off = [&](TilePos t) {
+            return f.cell(t) == PathFinder::Cell::Goal && std::ranges::any_of(known.cut_off, [&](const TilePos& h) {
+                       return t.x >= h.x && t.x <= h.x + 1 && t.y >= h.y && t.y <= h.y + 1;
+                   });
+        };
+        // From where its figure gets to, over the fewest new tiles: what it walks on already costs none.
+        constexpr std::int32_t kUnseen = -2;
+        constexpr std::int32_t kStart = -1;
+        std::vector<std::int32_t> from(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), kUnseen);
+        std::vector<TilePos> level;
+        for (std::int32_t y = corner.y; y < corner.y + height; ++y) {
+            for (std::int32_t x = corner.x; x < corner.x + width; ++x) {
+                if (f.reached({x, y}) && f.cell({x, y}) == PathFinder::Cell::Walkable) {
+                    from[index({x, y})] = kStart;
+                    level.push_back({x, y});
+                }
+            }
+        }
+        std::optional<TilePos> end;
+        for (std::int32_t tiles = 0; !end && !level.empty(); ++tiles) {
+            std::vector<TilePos> paved;
+            for (std::size_t k = 0; !end && k < level.size(); ++k) {
+                const TilePos at = level[k];
+                for (const TilePos step : kEntrySteps) {
+                    const TilePos to{at.x + step.x, at.y + step.y};
+                    if (cut_off(to)) {
+                        end = at;
+                        break;
+                    }
+                    if (!f.inside(to) || from[index(to)] != kUnseen || f.cell(to) == PathFinder::Cell::Goal) {
+                        continue;
+                    }
+                    const bool walks = f.cell(to) == PathFinder::Cell::Walkable;
+                    const Tile t = tile(p.island, to.x, to.y);
+                    if (!walks && (tiles == kOpeningRoad || !t.valid() || t.city != p.city ||
+                                   (t.kind != kind::kGround && t.kind != kind::kForest && t.kind != kind::kRuin) ||
+                                   on_plot(p, to.x, to.y))) {
+                        continue;
+                    }
+                    from[index(to)] = static_cast<std::int32_t>(index(at));
+                    (walks ? level : paved).push_back(to);
+                }
+            }
+            if (!end) {
+                level = std::move(paved);
+            }
+        }
+        if (!end) {
+            continue;
+        }
+        std::vector<BuildItem> road;
+        for (auto k = static_cast<std::int32_t>(index(*end)); from[static_cast<std::size_t>(k)] != kStart;
+             k = from[static_cast<std::size_t>(k)]) {
+            const TilePos t{corner.x + k % width, corner.y + k / width};
+            if (f.cell(t) != PathFinder::Cell::Walkable) {
+                road.push_back(BuildItem{id::kRoadDirt, t.x, t.y, 0, 0});
+            }
+        }
+        std::ranges::reverse(road);
+        if (best.empty() || road.size() < best.size()) {
+            best = std::move(road);
+        }
+    }
+    return best;
+}
+
 void Engine::join_town(AiPlayer& p) {
     CityScans& known = city_scans(p.island, p.city);
     if (!industrialist(p) || known.joined_revision == island_revision(p.island)) {
@@ -4183,6 +4321,22 @@ void Engine::join_town(AiPlayer& p) {
                 a.x0, a.y0);
             return;  // the next look takes the next one
         }
+    }
+    // A road at its side does not bring the crew to a house: the way there must not leave the station's circle.
+    const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+    for (const assets::ServiceBits bit : {house_service::kBrunnen, house_service::kKlinik}) {
+        road = response_road(p, bit);
+        if (road.empty() || dirt == nullptr) {
+            continue;
+        }
+        const std::size_t want = road.size();
+        if (player(p).money < static_cast<std::int64_t>(dirt->build_cost.money) * static_cast<std::int64_t>(want)) {
+            return;  // half a way helps nobody
+        }
+        const std::size_t placed = build(p, std::move(road), false);
+        log(p, "city %u/%u: %zu of %zu tiles of road for the %s", p.island, p.city, placed, want,
+            bit == house_service::kBrunnen ? "fire crew" : "doctor");
+        return;
     }
     known.joined_revision = island_revision(p.island);
 }

@@ -1232,7 +1232,9 @@ struct SupplyTest {
     static bool develop_district(Engine& engine, AiPlayer& p, const City& c, const CityPlan& r) {
         return engine.develop_district(p, c, r);
     }
-    static bool need_fire_station(Engine& engine, AiPlayer& p) { return engine.need_public(p, kSlotBrunnen, 1, true); }
+    static bool need_station(Engine& engine, AiPlayer& p, std::uint8_t slot) {
+        return engine.need_public(p, slot, 1, true);
+    }
     static bool need_chapel(Engine& engine, AiPlayer& p) { return engine.need_public(p, kSlotKapelle, 0, true); }
     static const City* growth_capital(const Engine& engine, const AiPlayer& p) { return engine.growth_capital(p); }
     static std::vector<ServiceArea> areas(Engine& engine, AiPlayer& p) { return engine.service_areas(p); }
@@ -5606,7 +5608,7 @@ TEST_CASE("ai: the Industrialist orders another fire station once enough houses 
         const bool open = (t.p().plans[0].flags & city_flag::kBrunnen) == 0;
         t.p().stack.clear();
         t.run(kLayout);
-        const bool asked = SupplyTest::need_fire_station(*t.engine, t.p());
+        const bool asked = SupplyTest::need_station(*t.engine, t.p(), kSlotBrunnen);
         if (asked) {
             t.run(t.p().stack.back());
             sim::update_services(t.g.world, t.g.buildings);
@@ -5626,6 +5628,81 @@ TEST_CASE("ai: the Industrialist orders another fire station once enough houses 
         CHECK((ordered({.character = other}) == std::tuple{false, false, 1U}));
     }
     CHECK((ordered({.classic = true}) == std::tuple{false, false, 1U}));
+}
+
+TEST_CASE("ai: the Industrialist lays the short road by which its fire crew and doctor get to a house in their reach") {
+    using namespace sim::ai;
+    enum class Gap { Trees, Open, Laid, Sea, Plot };
+    struct Town {
+        std::uint8_t character = character::kIndustrialist;
+        Gap gap = Gap::Trees;
+        std::int32_t gold = 100000;
+    };
+    // As the houses at 440,66 of the game: a house at the rim of the stations' circles, its road just outside them
+    // and one tile between it and the street inside. The new road tiles, and whether the crew and the doctor come.
+    const auto laid = [](const Town& town) {
+        PlannedTown t(town.character);
+        t.p().plans[0].plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        for (int x = 1; x <= 29; ++x) {
+            t.g.place(20411, x, 62);
+        }
+        for (int y = 63; y <= 66; ++y) {
+            t.g.place(20411, 29, y);
+        }
+        place_working(t.g, 20811, 12, 60);
+        place_working(t.g, 20817, 11, 63);
+        t.house(27, 64);
+        t.house(5, 63);  // beside the street
+        const std::uint32_t around = town.gap == Gap::Open ? kGround : town.gap == Gap::Sea ? kSea : kTree;
+        for (const auto& [x, y] : {std::pair{25, 63},
+                                   {26, 63},
+                                   {27, 63},
+                                   {28, 63},
+                                   {25, 64},
+                                   {26, 64},
+                                   {25, 65},
+                                   {26, 65},
+                                   {25, 66},
+                                   {26, 66},
+                                   {27, 66},
+                                   {28, 66}}) {
+            t.g.place(around, x, y);
+        }
+        if (town.gap == Gap::Laid) {
+            t.g.place(20411, 27, 63);
+        } else if (town.gap == Gap::Plot) {
+            t.p().plans[0].plots.push_back({26, 63, false, false});
+        }
+        const auto roads = [&] {
+            int n = 0;
+            for (int y = 0; y < 110; ++y) {
+                for (int x = 0; x < 36; ++x) {
+                    n += t.road(x, y) ? 1 : 0;
+                }
+            }
+            return n;
+        };
+        const int before = roads();
+        CHECK(has_edge(network(t, 17, 62), 27, 64));  // on the town's roads all the same
+        CHECK(responds(t, {12, 60}, 27, 64, sim::WalkClass::Roads) == (town.gap == Gap::Laid));
+        CHECK(responds(t, {11, 63}, 27, 64, sim::WalkClass::Land) == (town.gap == Gap::Laid || town.gap == Gap::Open));
+        t.g.world.player(kComputer)->money = town.gold;
+        for (int look = 0; look < 4; ++look) {
+            SupplyTest::join_town(*t.engine, t.p());
+        }
+        CHECK(responds(t, {12, 60}, 5, 63, sim::WalkClass::Roads));
+        return std::tuple{roads() - before, responds(t, {12, 60}, 27, 64, sim::WalkClass::Roads),
+                          responds(t, {11, 63}, 27, 64, sim::WalkClass::Land)};
+    };
+    CHECK((laid({}) == std::tuple{1, true, true}));  // one tile for both, and none after it
+    CHECK((laid({.gap = Gap::Open}) == std::tuple{1, true, true}));
+    CHECK((laid({.gap = Gap::Laid}) == std::tuple{0, true, true}));
+    CHECK((laid({.gap = Gap::Sea}) == std::tuple{0, false, false}));
+    CHECK((laid({.gap = Gap::Plot}) == std::tuple{0, false, false}));
+    CHECK((laid({.gold = 0}) == std::tuple{0, false, false}));
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        CHECK((laid({.character = other}) == std::tuple{0, false, false}));
+    }
 }
 
 TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its public buildings") {
