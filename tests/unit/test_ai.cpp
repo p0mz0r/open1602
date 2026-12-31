@@ -1246,6 +1246,7 @@ struct SupplyTest {
     static void only_block(Engine& engine, AiPlayer& p, std::uint16_t x, std::uint16_t y, bool turned) {
         engine.current_plan(p)->plots = {{x, y, false, turned}};
     }
+    static void join_town(Engine& engine, AiPlayer& p) { engine.join_town(p); }
     static std::uint32_t building(const Engine& engine, std::uint8_t slot) {
         return computer_slot(engine.slots(), slot)->building;
     }
@@ -5301,6 +5302,182 @@ TEST_CASE("ai: the Industrialist lays the roads round its plots a side at a time
     }
 }
 
+namespace {
+
+/// Whether a figure of the building at `from` finds its way into the house at (x, y), as
+/// Logistics::find_disaster looks for it: the fire crew on roads alone, the doctor over open ground too.
+bool responds(PlannedTown& t, sim::TilePos from, std::int32_t x, std::int32_t y, sim::WalkClass walk) {
+    const auto at = sim::building_at(t.g.world, t.g.buildings, 0, from);
+    REQUIRE(at.has_value());
+    sim::PathFinder finder;
+    finder.begin(t.g.world.island(0).map, t.g.buildings, sim::catchment_of(*at->type, at->rotation, at->origin), walk,
+                 0);
+    finder.open_footprint(at->origin, at->width, at->height);
+    for (std::int32_t i = 0; i < 4; ++i) {
+        finder.set({x + i % 2, y + i / 2}, sim::PathFinder::Cell::Goal, 32);
+    }
+    return finder.search(at->origin, [](sim::TilePos) { return sim::PathFinder::Answer::Accept; }).has_value();
+}
+
+/// The roads one can walk to from the road tile (x, y), side by side.
+std::set<std::pair<std::int32_t, std::int32_t>> network(PlannedTown& t, std::int32_t x, std::int32_t y) {
+    std::set<std::pair<std::int32_t, std::int32_t>> seen;
+    std::vector<std::pair<std::int32_t, std::int32_t>> open{{x, y}};
+    while (!open.empty()) {
+        const auto [ox, oy] = open.back();
+        open.pop_back();
+        if (ox < 0 || oy < 0 || ox > 35 || oy > 109 || !t.road(ox, oy) || !seen.insert({ox, oy}).second) {
+            continue;
+        }
+        for (const auto& [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            open.emplace_back(ox + dx, oy + dy);
+        }
+    }
+    return seen;
+}
+
+bool has_edge(const std::set<std::pair<std::int32_t, std::int32_t>>& roads, std::int32_t x, std::int32_t y) {
+    for (std::int32_t i = 0; i < 2; ++i) {
+        if (roads.contains({x + i, y - 1}) || roads.contains({x + i, y + 2}) || roads.contains({x - 1, y + i}) ||
+            roads.contains({x + 2, y + i})) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+TEST_CASE("ai: the Industrialist completes the road through a block's opening to the house in its middle") {
+    using namespace sim::ai;
+    enum class Gap { OneShort, Whole, Built, Isolated };
+    // A block of 3 x 3 lots inside its roads at (24, 66) to (31, 73), one side lot open, a fire station and a
+    // doctor across the road. True: the crew and the doctor get to the middle house.
+    const auto joined = [](std::uint8_t character, Gap gap, bool turned) {
+        PlannedTown t(character);
+        t.p().plans[0].plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        for (int i = 0; i < 8; ++i) {
+            for (const auto& [x, y] :
+                 {std::pair{24 + i, 66}, std::pair{24 + i, 73}, std::pair{24, 66 + i}, std::pair{31, 66 + i}}) {
+                if (!t.road(x, y)) {
+                    t.g.place(20411, x, y);
+                }
+            }
+        }
+        for (int x = 19; x < 24; ++x) {
+            t.g.place(20411, x, 66);
+        }
+        for (int y = 60; y < 66; ++y) {
+            t.g.place(20411, 19, y);  // to the market
+        }
+        const auto across = [&](int along, int deep) {
+            return turned ? std::pair{25 + along, 67 + deep} : std::pair{25 + deep, 67 + along};
+        };
+        for (int i = 0; i < 9; ++i) {
+            // The opening is the lot beyond the middle one.
+            const auto [x, y] = across(2 * (i % 3), 2 * (i / 3));
+            if (i != 7) {
+                t.house(x, y);
+            }
+        }
+        const auto near = across(2, 4);
+        const auto far = across(2, 5);
+        if (gap == Gap::OneShort) {
+            t.g.place(20411, far.first, far.second);
+        } else if (gap == Gap::Isolated) {
+            t.g.place(20411, near.first, near.second);  // beside the house, but not joined to the road
+        } else if (gap == Gap::Built) {
+            const auto lot = across(2, 4);
+            t.house(lot.first, lot.second);
+        }
+        place_working(t.g, 20811, 22, 67);
+        place_working(t.g, 20817, 22, 70);
+        const auto homes = t.g.world.houses().size();
+        CHECK(!responds(t, {22, 67}, 27, 69, sim::WalkClass::Roads));
+        for (int look = 0; look < 3; ++look) {
+            SupplyTest::join_town(*t.engine, t.p());
+        }
+        CHECK(t.g.world.houses().size() == homes);
+        for (const sim::House& h : t.g.world.houses()) {
+            if (h.x != 27 || h.y != 69) {
+                CHECK(has_edge(network(t, 24, 66), h.x, h.y));
+                CHECK(responds(t, {22, 67}, h.x, h.y, sim::WalkClass::Roads));
+            }
+        }
+        const bool edge = has_edge(network(t, 24, 66), 27, 69);
+        CHECK(responds(t, {22, 67}, 27, 69, sim::WalkClass::Roads) == edge);
+        CHECK(responds(t, {22, 70}, 27, 69, sim::WalkClass::Land) == (gap != Gap::Built));
+        return edge;
+    };
+    for (const bool turned : {false, true}) {
+        CHECK(joined(character::kIndustrialist, Gap::OneShort, turned));
+        CHECK(joined(character::kIndustrialist, Gap::Whole, turned));
+        CHECK(joined(character::kIndustrialist, Gap::Isolated, turned));
+        // Shut in on every side: it stays as it is, and no house is pulled down for it.
+        CHECK(!joined(character::kIndustrialist, Gap::Built, turned));
+        CHECK(!joined(character::kSettler, Gap::OneShort, turned));
+    }
+}
+
+TEST_CASE("ai: every house the Industrialist builds stands at a road of its town's network") {
+    using namespace sim::ai;
+    // The town's houses without a road side, and how many it built.
+    const auto grown = [](std::uint8_t character, bool settled, bool cramped) {
+        PlannedTown t(character, [&](LongCity& g) {
+            g.buildings.by_id(20809)->ware = 1;
+            g.buildings.by_id(20809)->radius = 16;
+            if (cramped) {
+                strip(10, 26, 50, 72)(g);
+            }
+            for (int x = 12; x <= 24; ++x) {
+                g.place(20411, x, 59);
+            }
+        });
+        if (settled) {
+            t.mature();
+        }
+        std::size_t homes = 0;
+        for (int tries = 0; tries < 200 && homes < 40; ++tries) {
+            t.run(kLayout);
+            if (t.p().segments.empty()) {
+                continue;
+            }
+            const Segment& g = t.p().segments.front();
+            t.p().search = {};
+            t.p().search.slot = kSlotHouses;
+            t.p().search.building = 20605;
+            t.p().search.x = t.p().search.ref_x = g.x1;
+            t.p().search.y = t.p().search.ref_y = g.y1;
+            t.p().search.remaining = g.length;
+            t.p().stack = {kHouses};
+            for (int i = 0; i < 400 && !t.p().stack.empty(); ++i) {
+                for (const std::uint8_t ware : {t.g.buildings.materials().tools, t.g.buildings.materials().wood}) {
+                    t.g.world.city(0, 0)->goods[ware] = 20 * 32;
+                }
+                t.engine->tick(50);
+            }
+            homes = t.g.world.houses().size();
+        }
+        const auto roads = network(t, 17, 59);
+        std::size_t without = 0;
+        for (const sim::House& h : t.g.world.houses()) {
+            without += has_edge(roads, h.x, h.y) ? 0U : 1U;
+        }
+        return std::pair{without, homes};
+    };
+    for (const bool settled : {false, true}) {
+        const auto [without, homes] = grown(character::kIndustrialist, settled, false);
+        CHECK(without == 0);
+        CHECK(homes == 40);
+    }
+    // Cramped land: no house without a road, and nearly as many as a town that does not mind.
+    const auto [without, homes] = grown(character::kIndustrialist, false, true);
+    const auto [others, control] = grown(character::kSettler, false, true);
+    CHECK(without == 0);
+    CHECK(others != 0);
+    CHECK(homes * 4 >= control * 3);
+}
+
 TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its public buildings") {
     using namespace sim::ai;
     namespace hs = sim::house_service;
@@ -5604,11 +5781,11 @@ TEST_CASE("ai: the Industrialist's young capital grows round its plots and build
     CHECK(cramped.plots == 2);
     CHECK(cramped.on_plot != 0);
     CHECK(cramped.homes + 4 >= cramped_control.homes);
-    // No room for it at all: no plot, the same town as the control's.
+    // No room for it at all: no plot, and the control's town but for the ground the ways to its houses take.
     const Town narrow = grow(character::kIndustrialist, 14, 57, 63, 60);
     const Town narrow_control = grow(character::kSettler, 14, 57, 63, 60);
     CHECK(narrow.plots == 0);
-    CHECK(narrow.homes == narrow_control.homes);
+    CHECK(narrow.homes + 2 >= narrow_control.homes);
     CHECK(narrow.distance == narrow_control.distance);
 }
 
@@ -5840,6 +6017,9 @@ TEST_CASE("ai: the Industrialist leaves one side of a block of houses open") {
             p.search.remaining = 5;
             p.plans[0].slots[kSlotHouses] = {};
             p.plans[0].slots[kSlotHouses].count = kDistrictHouses;
+            // The last search before the slot is given up: no roads can be laid here first.
+            p.plans[0].slots[kSlotHouses].attempts = 1;
+            p.plans[0].slots[kSlotHouses].fail_level = kNoSiteLevel - 1;
             for (int i = 0; i < 40 && !p.stack.empty() && p.stack.back() == kHouses; ++i) {
                 engine.tick(50);
             }

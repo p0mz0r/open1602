@@ -1587,8 +1587,16 @@ private:
     /// its roads to a tile beside the building, up to kJoinPath tiles, goes to `road`. False when
     /// no such way exists; true with `road` empty when a road touches the building already. With
     /// `piers`, the way may also run along the beach as pier, as a player lays it to a fisher's hut.
+    /// With `town`, only town_roads() count: a road apart from them is ground the way may lead over,
+    /// and it is no longer than kOpeningRoad tiles.
     bool join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h,
-                   std::vector<BuildItem>& road, bool piers = false);
+                   std::vector<BuildItem>& road, bool piers = false, bool town = false);
+    /// The current city's road tiles, row by row over the island's map: 1 where one gets there from a
+    /// market or the Kontor along roads, side by side. All of them while none reaches either.
+    const std::vector<std::uint8_t>& town_roads(const AiPlayer& p);
+    /// Lays the missing road to every house and public building of the Industrialist's town that a short
+    /// way still reaches: the fire crew walks on roads alone, and into a building over its sides.
+    void join_town(AiPlayer& p);
     /// Open1602: lays join_path's road for a building of the city; whether a road touches it then.
     bool join_roads(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h);
     /// Open1602: join_roads for the shipyard just built at x, y (not with the original's computers).
@@ -2761,8 +2769,9 @@ private:
     /// Lays the roads around a plot side by side, those beside `site` alone if given, each from where
     /// it meets the city's roads, until enough tiles for new sites (kOpeningRoad) lie; how many it laid.
     std::int32_t pave_plot(AiPlayer& p, const ServicePlot& plot, const ServiceArea* site = nullptr);
-    /// Joins the building at (x, y) to the city's roads, along the plot it stands on if any.
-    void join_plot(AiPlayer& p, std::int32_t x, std::int32_t y);
+    /// Joins the Industrialist's public building at (x, y) to its town's roads, along the plot it
+    /// stands on if any.
+    void join_service(AiPlayer& p, std::int32_t x, std::int32_t y);
     /// The new roads open the city's searches again when there are enough of them.
     void roads_laid(AiPlayer& p, std::int32_t placed);
     [[nodiscard]] bool on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
@@ -2817,7 +2826,10 @@ private:
         bool land_seeded = false;
         LandUse land;
         std::uint64_t areas_revision = 0;
-        std::size_t areas_plots = 0;  ///< how many plots the city had then
+        std::uint64_t roads_revision = 0;
+        std::vector<std::uint8_t> roads;    ///< town_roads()
+        std::uint64_t joined_revision = 0;  ///< join_town() found nothing to join then
+        std::size_t areas_plots = 0;        ///< how many plots the city had then
         std::vector<ServiceArea> areas;
         /// for_city_tiles(): per block its revision when looked through and whether it holds a tile
         /// of the city.

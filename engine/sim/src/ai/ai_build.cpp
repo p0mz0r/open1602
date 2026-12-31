@@ -808,6 +808,20 @@ void Engine::task_houses(AiPlayer& p) {
         const std::uint32_t variants = std::max<std::uint32_t>(b->rand_count, 1);
         const std::uint32_t pick = rng().below(variants);
         const assets::BuildingType* v = m_buildings.by_record(b->record + pick * b->rand_add);
+        // The Industrialist's way to a house off its roads first: without it, or on ground taken since the
+        // search, no house.
+        if (industrialist(p)) {
+            const std::int32_t w = s.best_x1 - s.best_x0 + 1;
+            const std::int32_t h = s.best_y1 - s.best_y0 + 1;
+            std::vector<BuildItem> way;
+            if (!can_place(p, *b, s.best_x0, s.best_y0, w, h) ||
+                !join_path(p, s.best_x0, s.best_y0, w, h, way, false, true)) {
+                return;
+            }
+            if (const std::size_t want = way.size(); want != 0 && build(p, std::move(way), false) != want) {
+                return;
+            }
+        }
         if (build(p, {BuildItem{(v != nullptr ? v : b)->id, s.best_x0, s.best_y0, 0, 0}}, true) == 0) {
             return;
         }
@@ -919,27 +933,35 @@ void Engine::task_public(AiPlayer& p, std::uint8_t task) {
         slot_built(p, def->slot);
         slot_ok(p, def->slot);
         slot_ok(p, kSlotMarket);
-        join_plot(p, s.best_x0, s.best_y0);
+        join_service(p, s.best_x0, s.best_y0);
     } else if (!classic()) {
         log(p, "city %u/%u: building %u at %d,%d could not be built", p.island, p.city, def->id, s.best_x0, s.best_y0);
         slot_fail(p, def->slot);
     }
 }
 
-void Engine::join_plot(AiPlayer& p, std::int32_t x, std::int32_t y) {
-    if (!on_plot(p, x, y)) {
+void Engine::join_service(AiPlayer& p, std::int32_t x, std::int32_t y) {
+    if (!industrialist(p)) {
         return;
     }
     const auto at = building_at(m_world, m_buildings, p.island, TilePos{x, y});
     const auto& plots = current_plan(p)->plots;
     const auto plot =
         std::ranges::find_if(plots, [&](const ServicePlot& s) { return plot_area(s).overlaps(x, y, x, y); });
-    if (!at || plot == plots.end()) {
+    if (!at) {
         return;
     }
     const auto w = static_cast<std::int32_t>(at->width);
     const auto h = static_cast<std::int32_t>(at->height);
-    (void)join_roads(p, at->origin.x, at->origin.y, w, h);
+    std::vector<BuildItem> way;
+    if (join_path(p, at->origin.x, at->origin.y, w, h, way, false, true)) {
+        build(p, std::move(way), false);
+    } else {
+        (void)join_roads(p, at->origin.x, at->origin.y, w, h);  // further than a short way
+    }
+    if (plot == plots.end()) {
+        return;
+    }
     const ServiceArea site{at->origin.x, at->origin.y, at->origin.x + w - 1, at->origin.y + h - 1, 0};
     roads_laid(p, pave_plot(p, *plot, &site));
 }
@@ -2072,6 +2094,7 @@ void Engine::task_survey(AiPlayer& p) {
     if (rivals() && !p.pirates) {
         rebuild_lost(p, *c, *r, houses_before, markets_before);
     }
+    join_town(p);
     // Cleanup: exhausted mines; sheep and small weavers where cotton grows.
     for (const auto& [x, y] : finds.starved_mines) {
         log(p, "city %u/%u: the vein of the mine at %d,%d ran out%s", r->island, r->city, x, y,

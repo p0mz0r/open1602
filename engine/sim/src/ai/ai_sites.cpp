@@ -1313,6 +1313,8 @@ bool Engine::search_houses(AiPlayer& p) {
         zone = nullptr;
     }
     const bool open_blocks = plans_districts(p);
+    const bool towns_roads = industrialist(p);
+    std::vector<BuildItem> way;
     for (std::int32_t visited = 1;; ++visited) {
         if (s.segment >= static_cast<std::int32_t>(p.segments.size())) {
             return true;
@@ -1451,6 +1453,15 @@ bool Engine::search_houses(AiPlayer& p) {
                 score = protect_fields(zone, c, 0, score);
             }
             score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1);
+            if (towns_roads && acc.market && score > s.best) {
+                // The fire crew and the doctor get to every house: one off the town's roads needs a short
+                // way of its own, and comes after those beside them.
+                if (!join_path(p, c.x0, c.y0, c.w(), c.h(), way, false, true)) {
+                    score = 0;
+                } else if (!way.empty()) {
+                    score = searches_again(p) ? 0 : std::max(1, score / (1 + static_cast<std::int32_t>(way.size())));
+                }
+            }
             tally_site(p, true, acc.market, score);
             if (acc.market && score > s.best) {
                 s.best = score;
@@ -3927,24 +3938,28 @@ bool Engine::mine_path(AiPlayer& p, std::uint8_t w, std::vector<BuildItem>& road
 }
 
 bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h,
-                       std::vector<BuildItem>& road, bool piers) {
+                       std::vector<BuildItem>& road, bool piers, bool town) {
     constexpr std::int32_t kJoinPath = 24;
+    const std::int32_t most = town ? kOpeningRoad : kJoinPath;
     road.clear();
     const IslandMap& map = m_world.islands()[p.island].map;
     // Only the land a way can use: it ends beside the building, so it and any other way that meets it
-    // start within twice kJoinPath tiles of there. On a giant island the whole map takes far longer.
-    constexpr std::int32_t kAround = 2 * kJoinPath + 1;
-    const std::int32_t left = std::max(x - kAround, 0);
-    const std::int32_t top = std::max(y - kAround, 0);
-    const std::int32_t width = std::min(x + w + kAround, static_cast<std::int32_t>(map.width())) - left;
-    const std::int32_t height = std::min(y + h + kAround, static_cast<std::int32_t>(map.height())) - top;
+    // start within twice its length of there. On a giant island the whole map takes far longer.
+    const std::int32_t around = 2 * most + 1;
+    const std::int32_t left = std::max(x - around, 0);
+    const std::int32_t top = std::max(y - around, 0);
+    const std::int32_t width = std::min(x + w + around, static_cast<std::int32_t>(map.width())) - left;
+    const std::int32_t height = std::min(y + h + around, static_cast<std::int32_t>(map.height())) - top;
     if (width <= 0 || height <= 0 || w <= 0 || h <= 0) {
         return false;
     }
+    const std::vector<std::uint8_t>* roads = town ? &town_roads(p) : nullptr;
     const auto own_road = [&](std::int32_t tx, std::int32_t ty) {
         const Tile t = tile(p.island, tx, ty);
         return t.valid() && t.city == p.city &&
-               (t.kind == kind::kRoad || t.kind == kind::kBridge || (piers && t.kind == kind::kPier));
+               (roads != nullptr
+                    ? (*roads)[static_cast<std::size_t>(ty) * map.width() + static_cast<std::size_t>(tx)] != 0
+                    : t.kind == kind::kRoad || t.kind == kind::kBridge || (piers && t.kind == kind::kPier));
     };
     // A pier goes where the build rules place one; it faces the side the sea lies on.
     const assets::BuildingType* pier = piers ? by_id(id::kPier) : nullptr;
@@ -4016,6 +4031,9 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             for (auto k = at.at; prev[static_cast<std::size_t>(k)] != -1; k = prev[static_cast<std::size_t>(k)]) {
                 const std::int32_t kx = left + k % width;
                 const std::int32_t ky = top + k / width;
+                if (const auto over = tile(p.island, kx, ky).kind; over == kind::kRoad || over == kind::kBridge) {
+                    continue;  // a road apart from the town's
+                }
                 road.push_back(on_pier[static_cast<std::size_t>(k)] != 0
                                    ? BuildItem{id::kPier, kx, ky, sea_side(kx, ky), 0}
                                    : BuildItem{id::kRoadDirt, kx, ky, 0, 0});
@@ -4023,7 +4041,7 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             std::reverse(road.begin(), road.end());
             return true;
         }
-        if (at.tiles >= kJoinPath) {
+        if (at.tiles >= most) {
             continue;
         }
         for (std::uint8_t dir = 0; dir < kStep.size(); ++dir) {
@@ -4037,7 +4055,8 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
             if (prev[n] == -1 || done[n] != 0 || !t.valid() || t.city != p.city) {
                 continue;
             }
-            const bool land = (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin) &&
+            const bool land = (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin ||
+                               (town && (t.kind == kind::kRoad || t.kind == kind::kBridge))) &&
                               !on_plot(p, left + nx, top + ny);
             if (!land && !(piers && pier_fits(left + nx, top + ny))) {
                 continue;
@@ -4055,6 +4074,86 @@ bool Engine::join_path(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t
         }
     }
     return false;
+}
+
+const std::vector<std::uint8_t>& Engine::town_roads(const AiPlayer& p) {
+    CityScans& known = city_scans(p.island, p.city);
+    const std::uint64_t revision = island_revision(p.island);
+    if (known.roads_revision == revision) {
+        return known.roads;
+    }
+    known.roads_revision = revision;
+    const IslandMap& map = island_of(p.island).map;
+    const auto width = static_cast<std::int32_t>(map.width());
+    constexpr std::uint8_t kApart = 2;
+    known.roads.assign(std::size_t{map.width()} * map.height(), 0);
+    std::vector<TilePos> open;
+    const auto visit = [&](std::int32_t x, std::int32_t y) {
+        if (!map.contains(x, y)) {
+            return;
+        }
+        std::uint8_t& road = known.roads[static_cast<std::size_t>(y * width + x)];
+        if (road == kApart) {
+            road = 1;
+            open.push_back({x, y});
+        }
+    };
+    std::vector<TilePos> doors;  // of the markets and the Kontor
+    for_city_tiles(known, [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(p.island, x, y);
+        if (walk_tile(map, m_buildings, x, y, WalkClass::Roads) != nullptr) {
+            known.roads[static_cast<std::size_t>(y * width + x)] = kApart;
+        } else if (t.prod == prod::kMarket || t.prod == prod::kKontor) {
+            doors.push_back({x, y});
+        }
+    });
+    for (const TilePos& d : doors) {
+        for (const TilePos step : kEntrySteps) {
+            visit(d.x + step.x, d.y + step.y);
+        }
+    }
+    const bool any = !open.empty();
+    while (!open.empty()) {
+        const TilePos at = open.back();
+        open.pop_back();
+        for (const TilePos step : kEntrySteps) {
+            visit(at.x + step.x, at.y + step.y);
+        }
+    }
+    for (std::uint8_t& road : known.roads) {
+        road = road == 1 || (road == kApart && !any) ? 1 : 0;
+    }
+    return known.roads;
+}
+
+void Engine::join_town(AiPlayer& p) {
+    CityScans& known = city_scans(p.island, p.city);
+    if (!industrialist(p) || known.joined_revision == island_revision(p.island)) {
+        return;
+    }
+    std::vector<ServiceArea> buildings;
+    for (const House& h : m_world.houses()) {  // ai-view: eigen: its own town's houses
+        if (h.island == p.island && h.city == p.city) {
+            buildings.push_back({h.x, h.y, h.x + 1, h.y + 1, 0});
+        }
+    }
+    for (const Catchment& a : own_circles(p, [](const assets::BuildingType& b) { return service_of(b) != 0; })) {
+        if (const auto at = building_at(m_world, m_buildings, p.island, a.centre)) {
+            buildings.push_back({at->origin.x, at->origin.y, at->origin.x + static_cast<std::int32_t>(at->width) - 1,
+                                 at->origin.y + static_cast<std::int32_t>(at->height) - 1, 0});
+        }
+    }
+    std::vector<BuildItem> road;
+    for (const ServiceArea& a : buildings) {
+        if (join_path(p, a.x0, a.y0, a.x1 - a.x0 + 1, a.y1 - a.y0 + 1, road, false, true) && !road.empty()) {
+            const std::size_t want = road.size();
+            const std::size_t placed = build(p, std::move(road), false);
+            log(p, "city %u/%u: %zu of %zu tiles of road to the building at %d,%d", p.island, p.city, placed, want,
+                a.x0, a.y0);
+            return;  // the next look takes the next one
+        }
+    }
+    known.joined_revision = island_revision(p.island);
 }
 
 bool Engine::join_roads(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h) {
