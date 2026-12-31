@@ -5562,6 +5562,246 @@ TEST_CASE("ai: every house the Industrialist builds stands at a road of its town
     CHECK(homes * 4 >= control * 3);
 }
 
+namespace {
+
+/// A town below 48 houses with a block of 3 x 3 lots inside its roads at (24, 66) to (31, 73): the road along
+/// one side is missing, the lot in the middle of that side is open, and the middle lot is free. The street by
+/// the market has room for any number of other houses.
+struct BlockTown {
+    PlannedTown t;
+    int open;  ///< the side without its road: 0 east, 1 south, 2 west, 3 north
+
+    /// The tile `along` the open side and `deep` tiles in from the road across from it, both 0 to 7.
+    [[nodiscard]] std::pair<int, int> at(int along, int deep) const {
+        switch (open) {
+            case 0:
+                return {24 + deep, 66 + along};
+            case 1:
+                return {24 + along, 66 + deep};
+            case 2:
+                return {31 - deep, 73 - along};
+            default:
+                return {31 - along, 73 - deep};
+        }
+    }
+    /// The lot in this column and row of the block, counted the same way.
+    [[nodiscard]] std::pair<int, int> lot(int column, int row) const {
+        const auto a = at(1 + 2 * column, 1 + 2 * row);
+        const auto b = at(2 + 2 * column, 2 + 2 * row);
+        return {std::min(a.first, b.first), std::min(a.second, b.second)};
+    }
+
+    BlockTown(std::uint8_t character, int side, int homes, bool closed = false)
+        : t(character,
+            [](LongCity& g) {
+                g.buildings.by_id(20809)->ware = 1;
+                g.buildings.by_id(20809)->radius = 16;
+                for (int x = 4; x <= 19; ++x) {
+                    g.place(20411, x, 59);
+                }
+            }),
+          open(side) {
+        t.p().plans[0].plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        const auto pave = [&](int x, int y) {
+            if (!t.road(x, y)) {
+                t.g.place(20411, x, y);
+            }
+        };
+        for (int i = 0; i < 8; ++i) {
+            for (const auto& [x, y] : {at(i, 0), at(0, i), at(7, i)}) {
+                pave(x, y);
+            }
+            if (closed) {
+                pave(at(i, 7).first, at(i, 7).second);
+            }
+        }
+        for (int y = 60; y <= 66; ++y) {
+            pave(19, y);
+        }
+        for (int x = 19; x <= 24; ++x) {
+            pave(x, 66);  // from the market
+        }
+        const std::array<std::pair<int, int>, 7> lots{{{0, 0}, {1, 0}, {2, 0}, {0, 1}, {2, 1}, {0, 2}, {2, 2}}};
+        for (int i = 0; i < homes; ++i) {
+            const auto [x, y] = lot(lots[static_cast<std::size_t>(i)].first, lots[static_cast<std::size_t>(i)].second);
+            t.house(x, y);
+        }
+        place_working(t.g, 20811, 22, 67);
+        place_working(t.g, 20817, 22, 70);
+        t.p().plans[0].slots[sim::ai::kSlotHouses].count = static_cast<std::uint16_t>(homes);
+    }
+    /// One search for a house over all roads, with `wood` in store.
+    void settle(std::uint32_t wood = 20 * 32) {
+        t.run(sim::ai::kLayout);
+        REQUIRE(!t.p().segments.empty());
+        const auto& g = t.p().segments.front();
+        t.p().search = {};
+        t.p().search.slot = sim::ai::kSlotHouses;
+        t.p().search.building = 20605;
+        t.p().search.x = t.p().search.ref_x = g.x1;
+        t.p().search.y = t.p().search.ref_y = g.y1;
+        t.p().search.remaining = g.length;
+        t.p().stack = {sim::ai::kHouses};
+        for (int i = 0; i < 400 && !t.p().stack.empty() && t.p().stack.back() == sim::ai::kHouses; ++i) {
+            t.g.world.city(0, 0)->goods[t.g.buildings.materials().tools] = 20 * 32;
+            t.g.world.city(0, 0)->goods[t.g.buildings.materials().wood] = wood;
+            t.engine->tick(50);
+        }
+    }
+    bool home(std::pair<int, int> a) {
+        return t.g.world.house(0, static_cast<std::uint16_t>(a.first), static_cast<std::uint16_t>(a.second)) != nullptr;
+    }
+    int roads() {
+        int n = 0;
+        for (int y = 0; y < 110; ++y) {
+            for (int x = 0; x < 36; ++x) {
+                n += t.road(x, y) ? 1 : 0;
+            }
+        }
+        return n;
+    }
+    bool closed() {
+        bool all = true;
+        for (int i = 0; i < 8; ++i) {
+            all = all && t.road(at(i, 7).first, at(i, 7).second);
+        }
+        return all;
+    }
+};
+
+}  // namespace
+
+TEST_CASE("ai: a small Industrialist town completes its block of houses before it builds elsewhere") {
+    using namespace sim::ai;
+    // Block 458,69 of the Gigantes game with 39 houses: seven stand, the middle one and a road are missing.
+    for (int side = 0; side < 4; ++side) {
+        BlockTown b(character::kIndustrialist, side, 7);
+        const int before = b.roads();
+        b.settle();
+        CHECK(b.t.g.world.houses().size() == 8);
+        CHECK(b.home(b.lot(1, 1)));
+        CHECK(b.closed());
+        CHECK(b.roads() - before == 8);  // six for the side, two through the opening
+        for (const sim::House& h : b.t.g.world.houses()) {
+            CHECK(has_edge(network(b.t, 24, 66), h.x, h.y));
+            CHECK(responds(b.t, {22, 67}, h.x, h.y, sim::WalkClass::Roads));
+            CHECK(responds(b.t, {22, 70}, h.x, h.y, sim::WalkClass::Land));
+        }
+        // It is full then: the next house stands elsewhere.
+        b.settle();
+        CHECK(b.t.g.world.houses().size() == 9);
+        CHECK(!b.home(b.lot(1, 2)));
+    }
+}
+
+TEST_CASE("ai: the Industrialist fills a block it has begun to eight houses, each at a road") {
+    using namespace sim::ai;
+    for (int side = 0; side < 4; ++side) {
+        BlockTown b(character::kIndustrialist, side, 1);
+        for (int i = 0; i < 7; ++i) {
+            b.settle();
+        }
+        REQUIRE(b.t.g.world.houses().size() == 8);
+        for (const sim::House& h : b.t.g.world.houses()) {
+            CHECK((h.x >= 25 && h.x <= 29 && h.y >= 67 && h.y <= 71));
+            CHECK(has_edge(network(b.t, 24, 66), h.x, h.y));
+            CHECK(responds(b.t, {22, 67}, h.x, h.y, sim::WalkClass::Roads));
+        }
+        CHECK(b.home(b.lot(1, 1)));
+        CHECK(b.closed());
+    }
+}
+
+TEST_CASE("ai: the Industrialist lays no road for a block it cannot complete and builds elsewhere") {
+    using namespace sim::ai;
+    // The houses, and the new road tiles, after one search.
+    const auto after = [](BlockTown& b, std::uint32_t wood = 20 * 32) {
+        const int before = b.roads();
+        b.settle(wood);
+        CHECK(!b.home(b.lot(1, 1)));
+        return std::pair{b.t.g.world.houses().size(), b.roads() - before};
+    };
+    {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        CHECK((after(b, 32) == std::pair{std::size_t{7}, 0}));  // a ton of wood is no house
+    }
+    {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        b.t.g.world.player(kComputer)->money = 200;
+        CHECK((after(b) == std::pair{std::size_t{8}, 0}));
+        for (int more = 0; more < 12; ++more) {
+            b.settle();
+        }
+        // Nor does a house take the ground the block still needs.
+        for (const sim::House& h : b.t.g.world.houses()) {
+            CHECK((h.y + 1 < 73 || h.y > 73 || h.x > 30 || h.x + 1 < 25));
+        }
+        CHECK(!b.home(b.lot(1, 2)));
+    }
+    for (const std::uint32_t id : {kSea, 20990U}) {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        b.t.g.place(id, 27, 73);
+        CHECK((after(b) == std::pair{std::size_t{8}, 0}));
+    }
+    {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        b.t.p().plans[0].plots.push_back({26, 73, false, false});
+        CHECK((after(b) == std::pair{std::size_t{8}, 0}));
+    }
+    {
+        BlockTown b(character::kIndustrialist, 1, 7);
+        for (int i = 0; i < 12; ++i) {
+            b.t.house(2 + 2 * i, 90);  // a town keeps its farms' ground from its first dozen houses on
+        }
+        place_working(b.t.g, 20701, 27, 77);  // works the ground of the missing road
+        CHECK((after(b) == std::pair{std::size_t{20}, 0}));
+    }
+    for (const auto other : {character::kSettler, character::kTrader, character::kAggressor, character::kConqueror}) {
+        BlockTown b(other, 1, 7);
+        const int before = b.roads();
+        b.settle();
+        CHECK(b.t.g.world.houses().size() == 8);
+        CHECK(b.roads() == before);
+    }
+}
+
+TEST_CASE("ai: a small Industrialist town keeps the opening of its block free") {
+    using namespace sim::ai;
+    // Whether a building of a search along the open side alone went into the opening.
+    const auto taken = [](std::uint8_t character, std::uint8_t slot, std::uint32_t id, std::uint8_t task,
+                          bool last = false) {
+        BlockTown b(character, 1, 7, true);
+        if (last) {
+            b.t.p().plans[0].slots[slot].fail_level = kNoSiteLevel - 1;
+            b.t.p().plans[0].slots[slot].attempts = 1;
+        }
+        place_working(b.t.g, 20809, 32, 67);  // a workshop wants one nearer
+        auto& p = b.t.p();
+        p.segments = {{25, 73, 30, 73, 1, 0, 0, 5, false}};
+        // What stands across the road leaves the opening as the only place.
+        for (int x = 23; x <= 32; ++x) {
+            for (int y = 74; y <= 77; ++y) {
+                b.t.g.place(kSea, x, y);
+            }
+        }
+        p.search = {};
+        p.search.slot = slot;
+        p.search.building = id;
+        p.search.service = 0;
+        p.search.x = p.search.ref_x = 30;
+        p.search.y = p.search.ref_y = 73;
+        p.search.remaining = 5;
+        b.t.run(task);
+        const auto lot = b.lot(1, 2);
+        return p.search.best > 0 && p.search.best_x0 == lot.first && p.search.best_y0 == lot.second;
+    };
+    CHECK(!taken(character::kIndustrialist, kSlotTobaccoGoods, 20701, kTobaccoGoods));
+    CHECK(taken(character::kSettler, kSlotTobaccoGoods, 20701, kTobaccoGoods));
+    CHECK(taken(character::kIndustrialist, kSlotTobaccoGoods, 20701, kTobaccoGoods, true));  // before it gives up
+    CHECK(!taken(character::kIndustrialist, kSlotBrunnen, 20811, kBrunnen));
+    CHECK(!taken(character::kIndustrialist, kSlotHouses, 20605, kHouses));
+}
+
 TEST_CASE("ai: the Industrialist orders another fire station once enough houses lack one, on small land too") {
     using namespace sim::ai;
     struct Town {

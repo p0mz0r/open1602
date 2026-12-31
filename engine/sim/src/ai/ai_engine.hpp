@@ -2800,7 +2800,7 @@ private:
     [[nodiscard]] bool on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
     /// Whether no other building may stand on these tiles yet: they are reserved, and more roads may
     /// still open the search's slot another site. Its last search before it is given up may take them,
-    /// if it has found no other site.
+    /// if it has found no other site. So too the opening of a block of houses (spoils_block).
     [[nodiscard]] bool keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1,
                                           std::int32_t y1);
     /// Whether the search's slot gets another search, with more roads, should this one find nothing.
@@ -2813,6 +2813,43 @@ private:
     /// free lot beside it off from every tile people walk on: the middle of a block of 3 x 3 lots
     /// keeps one side open.
     [[nodiscard]] bool shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const;
+    /// A block of 3 x 3 lots the Industrialist's town has begun: at least one house stands on a lot, and the
+    /// road around it lies but for one side at most (kOpeningRoad), which can still be laid.
+    struct HouseBlock {
+        std::int32_t x = 0;  ///< its first lot's tile
+        std::int32_t y = 0;
+        std::int32_t homes = 0;
+        std::vector<BuildItem> ring;    ///< the missing road around it
+        std::vector<ServiceArea> ways;  ///< the ways through a side lot to a middle lot without a road, two tiles each
+        std::vector<ServiceArea> lots;  ///< open for houses
+        std::int32_t spur = 0;          ///< tiles of road missing on the shortest of the ways
+        [[nodiscard]] ServiceArea middle() const { return {x + 2, y + 2, x + 3, y + 3, 0}; }
+        /// Whether a building here leaves the middle lot no way.
+        [[nodiscard]] bool shuts(const ServiceArea& a) const {
+            return !ways.empty() &&
+                   std::ranges::all_of(ways, [&](const ServiceArea& w) { return w.overlaps(a.x0, a.y0, a.x1, a.y1); });
+        }
+        [[nodiscard]] bool takes(const ServiceArea& a) const {
+            return std::ranges::any_of(lots, [&](const ServiceArea& l) { return l.x0 == a.x0 && l.y0 == a.y0; });
+        }
+        /// Whether a house here stands on one of the nine lots, not across them or the road around them.
+        [[nodiscard]] bool fits(const ServiceArea& a) const {
+            return a.x0 >= x && a.y0 >= y && a.x1 <= x + kOpeningRoad - 2 && a.y1 <= y + kOpeningRoad - 2 &&
+                   (a.x0 - x) % 2 == 0 && (a.y0 - y) % 2 == 0;
+        }
+        /// The road tiles a house on this lot brings: the missing side, and the way to the middle.
+        [[nodiscard]] std::size_t road(const ServiceArea& a) const {
+            return ring.size() + (a.x0 == x + 2 && a.y0 == y + 2 ? static_cast<std::size_t>(spur) : 0U);
+        }
+    };
+    /// The fullest block still to complete on whose lots or missing road these tiles lie. Read from the
+    /// tiles about them alone. None for other computers.
+    [[nodiscard]] std::optional<HouseBlock> house_block(AiPlayer& p, const ServiceArea& at);
+    /// Whether the gold pays `tiles` of road and the house after them, and what houses leave in hand (need_houses).
+    [[nodiscard]] bool pays_block(const AiPlayer& p, const assets::BuildingType& house, std::size_t tiles) const;
+    /// Whether a building other than a house would take the middle lot of such a block, its missing road or its
+    /// last opening.
+    [[nodiscard]] bool spoils_block(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
     /// Whether house `h` does without service `bit`: another building in reach stands in for it (a
     /// church for a chapel, a college for a school), or fires are disabled.
     [[nodiscard]] bool spares_service(const House& h, assets::ServiceBits bit) const;

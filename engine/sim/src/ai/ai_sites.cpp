@@ -58,6 +58,9 @@ constexpr std::int32_t kZoneWorkshopDepth = 4;
 constexpr std::int32_t kTownMarketSpacing = 12;
 /// Open1602: unclaimed tiles about a market site from which it counts as claiming land.
 constexpr std::int32_t kMarketClaim = 150;
+/// Open1602, search_houses(): what a lot of a block begun is worth for every house in it, more than any
+/// other site's score with all its tiers.
+constexpr std::int32_t kBlockFirst = 16 * kZoneTier;
 /// Open1602, plan_district(): the plots of the player's town plan (docs/industrialist/playbook.md):
 /// the halves of the centre of 8 x 6 tiles, and a block's site.
 constexpr std::int32_t kCoreDepth = 4;
@@ -1127,6 +1130,9 @@ bool Engine::on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std:
 
 bool Engine::keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
     const Search& s = p.search;
+    if (s.slot != kSlotHouses && searches_again(p) && spoils_block(p, x0, y0, x1, y1)) {
+        return true;
+    }
     return on_service_land(p, x0, y0, x1, y1) &&
            (searches_again(p) || (s.best > 0 && !on_service_land(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1)));
 }
@@ -1146,7 +1152,9 @@ bool Engine::searches_again(AiPlayer& p) {
 
 std::int32_t Engine::spare_service_land(AiPlayer& p, std::int32_t score, std::int32_t x0, std::int32_t y0,
                                         std::int32_t x1, std::int32_t y1, std::int32_t reach) {
-    if (score <= 0 || !on_service_land(p, x0 - reach, y0 - reach, x1 + reach, y1 + reach)) {
+    if (score <= 0 ||
+        (!on_service_land(p, x0 - reach, y0 - reach, x1 + reach, y1 + reach) &&
+         (p.search.slot == kSlotHouses || !spoils_block(p, x0 - reach, y0 - reach, x1 + reach, y1 + reach)))) {
         return score;
     }
     // A farm that moves has this one search and is pulled down without a site: its fields may reach in.
@@ -1196,6 +1204,144 @@ bool Engine::shuts_in(const AiPlayer& p, std::int32_t x, std::int32_t y) const {
         }
     }
     return false;
+}
+
+std::optional<Engine::HouseBlock> Engine::house_block(AiPlayer& p, const ServiceArea& at) {
+    const assets::BuildingType* house = by_id(id::kHouse);
+    const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+    if (!industrialist(p) || house == nullptr || dirt == nullptr) {
+        return std::nullopt;
+    }
+    constexpr std::int32_t side = kOpeningRoad - 1;  // of the block, its road left out
+    constexpr std::int32_t row = side / 2;           // lots in a row
+    const IslandMap& map = island_of(p.island).map;
+    const auto road = [&](std::int32_t x, std::int32_t y) {
+        return tile(p.island, x, y).city == p.city && walk_tile(map, m_buildings, x, y, WalkClass::Roads) != nullptr;
+    };
+    const std::vector<std::uint8_t>& net = town_roads(p);
+    const auto joined = [&](std::int32_t x, std::int32_t y) {
+        return map.contains(x, y) && net[static_cast<std::size_t>(y) * map.width() + static_cast<std::size_t>(x)] != 0;
+    };
+    const auto ground = [&](std::int32_t x, std::int32_t y) {
+        const Tile t = tile(p.island, x, y);
+        return t.valid() && t.city == p.city &&
+               (t.kind == kind::kGround || t.kind == kind::kForest || t.kind == kind::kRuin);
+    };
+    // Ground for the block: off the plots and the farms' ground.
+    const auto clear = [&](std::int32_t x, std::int32_t y) {
+        return ground(x, y) && !on_plot(p, x, y) &&
+               std::ranges::none_of(town_zone(p).fields, [&](const Catchment& a) { return in_circle(a, x, y); });
+    };
+    std::optional<HouseBlock> best;
+    for (std::int32_t y = at.y0 - side; y <= at.y1 + 1; ++y) {
+        for (std::int32_t x = at.x0 - side; x <= at.x1 + 1; ++x) {
+            // The road around it, a tile of every side in turn, until too much is missing.
+            const auto around = [&](std::int32_t i) {
+                return std::array<TilePos, 4>{TilePos{x + side, y - 1 + i}, TilePos{x + side - i, y + side},
+                                              TilePos{x - 1, y + side - i}, TilePos{x - 1 + i, y - 1}};
+            };
+            std::int32_t gaps = 0;
+            for (std::int32_t i = 0; gaps <= kOpeningRoad && i <= side; ++i) {
+                for (const TilePos& r : around(i)) {
+                    gaps += joined(r.x, r.y) ? 0 : 1;
+                }
+            }
+            if (gaps > kOpeningRoad) {
+                continue;
+            }
+            const auto lot = [&](std::int32_t i) {
+                const std::int32_t lx = x + 2 * (i % row);
+                const std::int32_t ly = y + 2 * (i / row);
+                return ServiceArea{lx, ly, lx + 1, ly + 1, 0};
+            };
+            const auto home = [&](const ServiceArea& a) {
+                const Tile t = tile(p.island, a.x0, a.y0);
+                return t.valid() && t.origin && t.prod == prod::kHouse && t.city == p.city;
+            };
+            constexpr std::int32_t lots = row * row;
+            HouseBlock b{x, y, 0, {}, {}, {}, 0};
+            for (std::int32_t i = 0; i < lots; ++i) {
+                b.homes += home(lot(i)) ? 1 : 0;
+            }
+            if (b.homes == 0 || (best && b.homes <= best->homes)) {
+                continue;
+            }
+            bool fits = true;
+            std::int32_t beside = 0;  // missing tiles with a road along their outer side
+            for (std::int32_t i = 0; fits && i <= side; ++i) {
+                const auto ring = around(i);
+                for (std::size_t d = 0; fits && d < ring.size(); ++d) {
+                    const TilePos r = ring[d];
+                    if (joined(r.x, r.y) || road(r.x, r.y)) {
+                        continue;  // a road apart from the town's is joined by the others
+                    }
+                    beside += joined(r.x + kStep[d][0], r.y + kStep[d][1]) ? 1 : 0;
+                    b.ring.push_back(BuildItem{dirt->id, r.x, r.y, 0, 0});
+                    fits = clear(r.x, r.y) && can_place(p, *dirt, r.x, r.y, 1, 1);
+                }
+            }
+            // A road right behind the missing one: the blocks there are of another size.
+            if (!fits || 2 * beside > static_cast<std::int32_t>(b.ring.size())) {
+                continue;
+            }
+            for (std::int32_t i = 0; i < lots; ++i) {
+                const ServiceArea a = lot(i);
+                if (!home(a) && clear(a.x0, a.y0) && clear(a.x1, a.y0) && clear(a.x0, a.y1) && clear(a.x1, a.y1) &&
+                    !on_service_land(p, a.x0, a.y0, a.x1, a.y1) && can_place(p, *house, a.x0, a.y0, 2, 2)) {
+                    b.lots.push_back(a);
+                }
+            }
+            // The ways to the middle lot, a house's or a free one, over the two columns of each side lot.
+            const ServiceArea m = b.middle();
+            if (home(m) || b.takes(m)) {
+                b.spur = kOpeningRoad;
+                for (const auto& d : kStep) {
+                    for (std::int32_t i = 0; i < 2; ++i) {
+                        const std::int32_t nx = d[0] == 0 ? m.x0 + i : d[0] > 0 ? m.x1 + 1 : m.x0 - 1;
+                        const std::int32_t ny = d[1] == 0 ? m.y0 + i : d[1] > 0 ? m.y1 + 1 : m.y0 - 1;
+                        const std::int32_t fx = nx + d[0];
+                        const std::int32_t fy = ny + d[1];
+                        const bool near = road(nx, ny);
+                        const bool far = road(fx, fy);
+                        if ((near || clear(nx, ny)) && (far || clear(fx, fy))) {
+                            b.spur = std::min(b.spur, (near ? 0 : 1) + (far ? 0 : 1));
+                            b.ways.push_back(
+                                {std::min(nx, fx), std::min(ny, fy), std::max(nx, fx), std::max(ny, fy), 0});
+                        }
+                    }
+                }
+                if (b.ways.empty()) {
+                    std::erase_if(b.lots, [&](const ServiceArea& a) { return a.x0 == m.x0 && a.y0 == m.y0; });
+                } else if (b.spur == 0 && home(m)) {
+                    b.ways.clear();  // it has its road
+                }
+            }
+            if (!b.lots.empty() || !b.ways.empty()) {
+                best = std::move(b);
+            }
+        }
+    }
+    return best;
+}
+
+bool Engine::pays_block(const AiPlayer& p, const assets::BuildingType& house, std::size_t tiles) const {
+    const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+    // The search holds the house's price back meanwhile (reserve).
+    const std::int64_t left =
+        player(p).money + p.reserved.money -
+        (dirt != nullptr ? std::int64_t{dirt->build_cost.money} : 0) * static_cast<std::int64_t>(tiles);
+    return left > stage_gold(1000) && left >= std::int64_t{house.build_cost.money};
+}
+
+bool Engine::spoils_block(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
+    const ServiceArea at{x0, y0, x1, y1, 0};
+    const auto block = house_block(p, at);
+    if (!block || block->ways.empty()) {
+        return false;
+    }
+    const ServiceArea m = block->middle();
+    return block->shuts(at) || m.overlaps(x0, y0, x1, y1) ||
+           std::ranges::any_of(block->ring, [&](const BuildItem& r) { return at.overlaps(r.x, r.y, r.x, r.y); });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1334,6 +1480,12 @@ bool Engine::search_houses(AiPlayer& p) {
             if (!can_place(p, *b, c.x0, c.y0, c.w(), c.h()) || (open_blocks && shuts_in(p, c.x0, c.y0))) {
                 continue;
             }
+            // In a block begun, houses go on its lots alone and leave the middle one its way.
+            const ServiceArea here{c.x0, c.y0, c.x1, c.y1, 0};
+            const auto block = house_block(p, here);
+            if (block && (block->shuts(here) || !block->fits(here))) {
+                continue;
+            }
             any = true;
             bool adjacent_house = false;
             Acc acc;
@@ -1462,7 +1614,10 @@ bool Engine::search_houses(AiPlayer& p) {
             }
             score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1);
             const bool frees = score > 0 && frees_plot(p, c.x0, c.y0, c.x1, c.y1);
-            if (towns_roads && acc.market && (score > s.best || frees)) {
+            if (block && acc.market && block->takes(here) && pays_block(p, *b, block->road(here))) {
+                // The block comes before every other site, the fullest first, its missing road with it.
+                score = kBlockFirst * block->homes + std::clamp(score, 0, kBlockFirst - 1);
+            } else if (towns_roads && acc.market && (score > s.best || frees)) {
                 // The fire crew and the doctor get to every house: one off the town's roads needs a short
                 // way of its own, and comes after those beside them.
                 if (!join_path(p, c.x0, c.y0, c.w(), c.h(), way, false, true)) {
@@ -2284,9 +2439,12 @@ std::optional<BuildItem> Engine::chapel_site(AiPlayer& p, const assets::Building
                 if (t.city == p.city && (t.kind == kind::kGround || t.kind == kind::kForest) &&
                     can_place(p, chapel, x, y, w, h)) {
                     const BuildItem site{chapel.id, x, y, 0, 0};
-                    if (!std::ranges::any_of(service_areas(p), [&](const ServiceArea& a) {
-                            return a.services != house_service::kKapelle && a.overlaps(x, y, x + w - 1, y + h - 1);
-                        })) {
+                    if (!std::ranges::any_of(service_areas(p),
+                                             [&](const ServiceArea& a) {
+                                                 return a.services != house_service::kKapelle &&
+                                                        a.overlaps(x, y, x + w - 1, y + h - 1);
+                                             }) &&
+                        !spoils_block(p, x, y, x + w - 1, y + h - 1)) {
                         return site;
                     }
                     if (!kept) {
@@ -2331,6 +2489,10 @@ bool Engine::search_public(AiPlayer& p) {
     const std::int32_t least = def != nullptr ? def->min_houses : 0;
     const std::vector<TilePos>& cut_off = responses(p, bit).cut_off;
     const auto consider = [&](const Site& c, bool reserved) {
+        const bool opening = !reserved && spoils_block(p, c.x0, c.y0, c.x1, c.y1);
+        if (opening && searches_again(p)) {
+            return 0;
+        }
         std::int32_t count = 0;
         std::int32_t reached = 0;
         std::int32_t pioneers = 0;
@@ -2372,6 +2534,8 @@ bool Engine::search_public(AiPlayer& p) {
         }
         if (reserved) {
             score += 8 * count;  // worth a quarter more houses than a site elsewhere
+        } else if (opening && count != 0) {
+            score = 1;  // the opening of a block
         } else if (count != 0 && std::ranges::any_of(service_areas(p), [&](const ServiceArea& a) {
                        return (a.services & bit) == 0 && a.overlaps(c.x0, c.y0, c.x1, c.y1);
                    })) {
@@ -2602,7 +2766,9 @@ bool Engine::search_denkmal(AiPlayer& p) {
             if (!can_place(p, *b, c.x0, c.y0, static_cast<std::int32_t>(b->size_x),
                            static_cast<std::int32_t>(b->size_y)) ||
                 on_service_land(p, c.x0, c.y0, c.x0 + static_cast<std::int32_t>(b->size_x) - 1,
-                                c.y0 + static_cast<std::int32_t>(b->size_y) - 1)) {
+                                c.y0 + static_cast<std::int32_t>(b->size_y) - 1) ||
+                spoils_block(p, c.x0, c.y0, c.x0 + static_cast<std::int32_t>(b->size_x) - 1,
+                             c.y0 + static_cast<std::int32_t>(b->size_y) - 1)) {
                 continue;
             }
             any = true;
@@ -3474,7 +3640,8 @@ bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t targ
                         continue;
                     }
                     // A plot's ground only without any other, and only before the slot is given up.
-                    const bool plot = on_service_land(p, x0, y0, x0 + w - 1, y0 + h - 1);
+                    const bool plot = on_service_land(p, x0, y0, x0 + w - 1, y0 + h - 1) ||
+                                      spoils_block(p, x0, y0, x0 + w - 1, y0 + h - 1);
                     if (plot && (searches_again(p) || (best_end >= 0 && (!best_on_plot || d >= best)))) {
                         continue;
                     }

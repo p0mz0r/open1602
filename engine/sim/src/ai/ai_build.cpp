@@ -813,9 +813,25 @@ void Engine::task_houses(AiPlayer& p) {
         if (industrialist(p)) {
             const std::int32_t w = s.best_x1 - s.best_x0 + 1;
             const std::int32_t h = s.best_y1 - s.best_y0 + 1;
+            // No road for a house the town cannot pay for.
+            if (city == nullptr || !affordable(p, *city, *b) || !can_place(p, *b, s.best_x0, s.best_y0, w, h)) {
+                return;
+            }
+            // The missing side of the road around its block, with what the way to the middle takes besides.
+            const ServiceArea lot{s.best_x0, s.best_y0, s.best_x1, s.best_y1, 0};
+            if (auto block = house_block(p, lot);
+                block && block->takes(lot) && pays_block(p, *b, block->road(lot)) && !block->ring.empty()) {
+                const std::size_t want = block->ring.size();
+                if (build(p, std::move(block->ring), false) != want) {
+                    return;
+                }
+            }
             std::vector<BuildItem> way;
-            if (!can_place(p, *b, s.best_x0, s.best_y0, w, h) ||
-                !join_path(p, s.best_x0, s.best_y0, w, h, way, false, true)) {
+            const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+            if (!join_path(p, s.best_x0, s.best_y0, w, h, way, false, true) ||
+                (dirt != nullptr &&
+                 player(p).money < std::int64_t{b->build_cost.money} +
+                                       std::int64_t{dirt->build_cost.money} * static_cast<std::int64_t>(way.size()))) {
                 return;
             }
             if (const std::size_t want = way.size(); want != 0 && build(p, std::move(way), false) != want) {
