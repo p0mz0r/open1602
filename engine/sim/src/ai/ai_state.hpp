@@ -504,6 +504,10 @@ inline constexpr std::uint8_t kMissionTakeover = 15;  ///< a Kontor on the ruin 
 inline constexpr std::uint8_t kMissionDefend = 16;
 /// An attack sails with more soldiers aboard than this, else it is called off.
 inline constexpr std::uint32_t kFewSoldiers = 3;
+/// The soldiers a colony keeps while its garrison goes to a war on an enemy team.
+inline constexpr std::size_t kColonyGuard = kFewSoldiers + 1;
+/// From this many soldiers on a party storms towers with the bare number they take.
+inline constexpr std::size_t kStormParty = 8;
 
 struct ShipNote {
     std::uint32_t id = 0;       ///< Ship::id

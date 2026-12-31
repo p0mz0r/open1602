@@ -136,7 +136,14 @@ bool Engine::troops_aboard_idle(bool improved, std::uint32_t soldiers) noexcept 
     return improved && soldiers != 0;
 }
 
+bool Engine::patrols_under_flag(AiPlayer& p, const Ship& s) {
+    return note(p, s.id).patrol && flag_keeps(rivals(), s.held, s.held && pirate_near(s));
+}
+
 void Engine::send_to_city(AiPlayer& p, Ship& s, const City& c) {
+    if (patrols_under_flag(p, s)) {
+        return;
+    }
     ShipOrder order;
     order.player = p.player;
     order.ship = s.id;
@@ -165,6 +172,9 @@ void Engine::send_to_city(AiPlayer& p, Ship& s, const City& c) {
 }
 
 void Engine::stop_ship(AiPlayer& p, Ship& s) {
+    if (patrols_under_flag(p, s)) {
+        return;
+    }
     ShipOrder stop;
     stop.player = p.player;
     stop.ship = s.id;
@@ -311,6 +321,35 @@ void Engine::drop_colony_load(AiPlayer& p, const char* why) {
     s.last_ms = now_ms();
 }
 
+bool Engine::beaten(const AiPlayer& p) {
+    // Without a city it loads and earns nothing any more: it is beaten without a ship that carries
+    // the goods of a Kontor, or the gold for one. Its last ships kept the war of two teams going for
+    // hours: a computer is defeated only without a ship too.
+    const assets::BuildingType* kontor = by_id(id::kKontor1);
+    if (!rivals() || player(p).team == 0 || p.max_stage == 0 || kontor == nullptr || view(p).own_city_count() != 0) {
+        return false;
+    }
+    BuildBill bill;
+    bill.add(kontor->build_cost);
+    const auto& m = m_buildings.materials();
+    const bool goods = std::ranges::any_of(own_ships(p), [&](const Ship* s) {
+        return s->load(m.wood) >= bill.wood && s->load(m.tools) >= bill.tools && s->load(m.bricks) >= bill.bricks;
+    });
+    return !goods || player(p).money < static_cast<std::int64_t>(kontor->build_cost.money);
+}
+
+void Engine::give_up(AiPlayer& p) {
+    for (const Ship* s : own_ships(p)) {
+        ShipCommand end;
+        end.player = p.player;
+        end.ship = s->id;
+        end.op = ShipCommand::Op::Scuttle;
+        if (execute(end).accepted) {
+            log(p, "gives up: scuttles ship %u, no city left and nothing to found one with", end.ship);
+        }
+    }
+}
+
 void Engine::logistics(AiPlayer& p) {
     // A scenario can keep the computer's ships out of supply and patrols.
     if (p.pirates || player(p).scenario.has(scenario_flag::kNoFleet)) {
@@ -321,6 +360,10 @@ void Engine::logistics(AiPlayer& p) {
         return;
     }
     forget_ships(p);
+    if (beaten(p)) {
+        give_up(p);
+        return;
+    }
     continue_colony_load(p);
     colony_load_timeout(p);
     // Patrol stops passed since the last look.
@@ -606,8 +649,12 @@ void Engine::scout(AiPlayer& p) {
     log(p, "scouting island %u with ship %u", target, ship->id);
 }
 
-bool Engine::repair_may_start(bool improved, bool stalled, bool in_yard) noexcept {
-    return !improved || !stalled || in_yard;
+bool Engine::repair_may_start(bool improved, bool stalled, bool supplied) noexcept {
+    return !improved || !stalled || supplied;
+}
+
+bool Engine::yard_calls(bool improved, std::uint32_t health, bool idle, bool patrol) noexcept {
+    return health <= kHealthy && (health < kYardRecall || idle || (improved && patrol));
 }
 
 bool Engine::yard_builds(bool improved, bool order, bool repairing, bool calling) noexcept {
@@ -663,11 +710,18 @@ bool Engine::yard_service(AiPlayer& p) {
     }
     // After such a stall a repair starts only once the yard itself holds the material: with the
     // Kontor's stock alone a called ship started and was released again ten seconds later, when
-    // that stock went elsewhere (f43, eight empty calls).
-    const auto in_yard = [&] {
-        return (t.type->raw_ware == 0 || yard->wood != 0) && (t.type->raw2_ware == 0 || yard->cloth != 0);
+    // that stock went elsewhere (f43, eight empty calls). Or the Kontor holds a cart's load of what the
+    // yard lacks: a yard without a ship fetches nothing, so it never held any again, and the ships
+    // lay damaged beside it to the end.
+    const auto supplied = [&] {
+        const City* c = city(yard->island, t.city);
+        const auto has = [&](std::uint32_t in_yard, std::uint8_t w) {
+            constexpr std::uint32_t kLoad = 4 * kTon;  // in here: MSVC calls it unused outside (C4189)
+            return w == 0 || in_yard != 0 || (c != nullptr && c->stock(w) >= kLoad);
+        };
+        return has(yard->wood, t.type->raw_ware) && has(yard->cloth, t.type->raw2_ware);
     };
-    if (!repairs || !repair_may_start(rivals(), yard->idle_cycles >= kYardStalled, in_yard())) {
+    if (!repairs || !repair_may_start(rivals(), yard->idle_cycles >= kYardStalled, supplied())) {
         return false;
     }
     for (Ship* s : own_ships(p)) {
@@ -701,13 +755,13 @@ bool Engine::yard_service(AiPlayer& p) {
     Ship* weakest = nullptr;
     for (Ship* s : own_ships(p)) {
         const std::uint32_t h = health128(*s);
-        if (h > kHealthy || s->repairing || s->id == p.settle.ship) {
+        // Not one that would refuse the order (execute): its patrol was forgotten, and it sailed on for good.
+        if (s->repairing || s->id == p.settle.ship || flag_keeps(rivals(), s->held, s->held && pirate_near(*s)) ||
+            !yard_calls(rivals(), h, ship_idle(p, *s), note(p, s->id).patrol)) {
             continue;
         }
-        if (h < kYardRecall || ship_idle(p, *s)) {
-            if (weakest == nullptr || h < health128(*weakest)) {
-                weakest = s;
-            }
+        if (weakest == nullptr || h < health128(*weakest)) {
+            weakest = s;
         }
     }
     // Open1602 (P1): an improved computer pauses the ship its yard builds while it calls a damaged
@@ -2891,7 +2945,7 @@ void Engine::update_fleet_target(AiPlayer& p) {
     }
     const std::int32_t war = war_ships_wanted(p);
     if (war != 0) {
-        t = std::max(t, std::min(ships + war, t + war_ships_most()));
+        t = std::max(t, std::min(ships + war, t + war_ships_most(p)));
     }
     const std::uint32_t limit = m_sim.rules().max_ships_per_player;
     const std::int32_t before = p.fleet_target;
@@ -2910,8 +2964,20 @@ void Engine::update_fleet_target(AiPlayer& p) {
     }
 }
 
-std::int32_t Engine::war_ships_most() const {
-    return kWarShips[std::min<std::size_t>(difficulty(), kWarShips.size() - 1)];
+std::int32_t Engine::war_ships_most(const AiPlayer& p) const {
+    const std::int32_t most = kWarShips[std::min<std::size_t>(difficulty(), kWarShips.size() - 1)];
+    if (most == 0 || !team_enemies(m_world, p.player, p.strategy.war_target) ||
+        (war_party_lacking(p) != 0 && !party_paid(p))) {
+        return most;
+    }
+    // Against an enemy team as many as its gold above the war reserve buys: the towers of a grown
+    // city take several times the soldiers that the few ships of a passing war carry. No more ships
+    // for soldiers it could not pay.
+    const WarGold g = war_gold_input(p);
+    const std::int64_t price = warship_price(p);
+    return price <= 0 ? most
+                      : static_cast<std::int32_t>(
+                            std::clamp<std::int64_t>((g.money - g.reserve) / price, most, std::int64_t{INT16_MAX}));
 }
 
 std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
@@ -2920,18 +2986,25 @@ std::int32_t Engine::war_ships_wanted(AiPlayer& p) {
         return 0;
     }
     const std::size_t near = muster(p, *home).size();
-    const std::size_t go = std::min<std::size_t>(near - attack_keeps(near), landing_most()) + war_party_lacking(p);
+    // Against an enemy team all that go: its cities' towers take more than landing_most().
+    const std::size_t most = team_enemies(m_world, p.player, p.strategy.war_target) ? SIZE_MAX : landing_most();
+    const std::size_t go = std::min(near - attack_keeps(p, near), most) + war_party_lacking(p);
     std::size_t holds = 0;
+    bool armed = false;
     for (const Ship* s : own_ships(p)) {
         const auto note = std::ranges::find(p.ships, s->id, &ShipNote::id);
         if (s->id != p.settle.ship && (note == p.ships.end() || !note->supply)) {
             holds += usable_holds(*s, *m_sim.m_figures) * units_per_hold(*s, *m_sim.m_figures);
+            armed = armed || s->cannons != 0;
         }
+    }
+    if (!armed && presses_team_enemy(p)) {
+        holds = 0;  // unarmed ships sail only behind an armed one (landing_ships)
     }
     if (go <= holds) {
         return 0;
     }
-    return std::min(static_cast<std::int32_t>((go - holds + kWarShipHolds - 1) / kWarShipHolds), war_ships_most());
+    return std::min(static_cast<std::int32_t>((go - holds + kWarShipHolds - 1) / kWarShipHolds), war_ships_most(p));
 }
 
 std::pair<std::int32_t, std::int32_t> Engine::city_point(const City& c) const {

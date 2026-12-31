@@ -68,12 +68,15 @@ void Engine::note_war_party(AiPlayer& p, const City& t, const Convoy& cv) {
     if (!rivals() || t.owner != st.war_target || cv.needs == SIZE_MAX || cv.needs <= cv.has) {
         return;
     }
+    if (team_enemies(m_world, p.player, t.owner)) {
+        fetch_garrisons(p);
+    }
     std::size_t holds = 0;
     for (const Ship* s : landing_ships(p)) {
         holds += free_berths(*s) + soldiers_aboard(*s);
     }
     // And the ships it may order for the war (war_ships_wanted).
-    holds += kWarShipHolds * static_cast<std::size_t>(war_ships_most());
+    holds += kWarShipHolds * static_cast<std::size_t>(war_ships_most(p));
     const std::uint32_t key = city_param(t);
     const std::size_t lacking = cv.needs - cv.has;
     if (cv.needs > holds || (st.war_party != 0 && st.war_party_city != key && lacking >= st.war_party)) {
@@ -118,7 +121,9 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
     const City* home = attack_port(p);
     // Open1602: an improved computer's landing ends with landing_most() of its soldiers on the island
     // (plan_landing), so it starts none there: the original's 10 here sent ships that turned home.
-    if (home == nullptr || soldiers_on_island(p.player, t.island) >= (rivals() ? landing_most() : 10U)) {
+    // Against an enemy team no such end (attack_most).
+    const bool ends = !rivals() || !team_enemies(m_world, p.player, t.owner);
+    if (home == nullptr || (ends && soldiers_on_island(p.player, t.island) >= (rivals() ? landing_most() : 10U))) {
         return false;
     }
     // An enemy team is beaten only without a city, so its smallest outposts are targets too.
@@ -221,7 +226,7 @@ bool Engine::attack_ok(AiPlayer& p, const City& t, std::size_t& convoy) {
                 if (cv.needs == SIZE_MAX && cv.has == 0) {
                     return false;  // no ship free
                 }
-                if (cv.needs <= landing_most()) {
+                if (cv.needs <= landing_most() || team_enemies(m_world, p.player, t.owner)) {
                     note_war_party(p, t, cv);
                 }
                 if (logged == m_guards_logged.end()) {
@@ -448,7 +453,7 @@ void Engine::start_attack(AiPlayer& p, const City& t, std::size_t convoy, Ship* 
         } else {
             // Open1602 (issue 1210): from their posts too, but for those that stay (attack_keeps).
             const std::vector<Soldier*> all = muster(p, *home);
-            const std::size_t go = std::min<std::size_t>(all.size() - attack_keeps(all.size()), holds);
+            const std::size_t go = std::min<std::size_t>(all.size() - attack_keeps(p, all.size()), holds);
             for (std::size_t k = 0; k < go; ++k) {
                 gather.soldiers.push_back(all[k]->id);
             }
@@ -543,15 +548,38 @@ void Engine::target_scan(AiPlayer& p) {
         // after the war, while the peace is not signed yet, it leaves it alone.
         ok = attack_ok(p, t, convoy);
     }
-    if (ok) {
-        start_attack(p, t, convoy);
-    } else if (industrialist(p) && p.strategy.war_target == t.owner && !at_peace &&
-               std::ranges::none_of(p.ships, [](const ShipNote& n) { return n.mission >= 5 && n.mission <= 9; }) &&
-               !freight_waits(p)) {
-        // docs/industrialist/playbook.md, siege: a Kontor its ships reach, clear of towers, falls to
-        // them while no party can land.
-        raid_outpost(p, t);
+    if (!ok) {
+        if (industrialist(p) && !team_enemies(m_world, p.player, t.owner) && p.strategy.war_target == t.owner &&
+            !at_peace &&
+            std::ranges::none_of(p.ships, [](const ShipNote& n) { return n.mission >= 5 && n.mission <= 9; }) &&
+            !freight_waits(p)) {
+            // docs/industrialist/playbook.md, siege: a Kontor its ships reach, clear of towers, falls to
+            // them while no party can land.
+            raid_outpost(p, t);
+        }
+        return;
     }
+    const City* target = &t;
+    if (rivals() && team_enemies(m_world, p.player, t.owner)) {
+        // Of an enemy team's cities the biggest it can take: one attack runs at a time, and those on
+        // the outposts, each in turn, left its cities be until the game ended.
+        std::vector<std::pair<std::uint32_t, const City*>> bigger;
+        for (const City& c : cities) {  // ai-view: gesehen: knows_island
+            if (const std::uint32_t n = building_count(c);
+                c.owner == t.owner && knows_island(p, c.island) && n > building_count(t)) {
+                bigger.emplace_back(n, &c);
+            }
+        }
+        std::ranges::stable_sort(bigger, std::ranges::greater{}, &std::pair<std::uint32_t, const City*>::first);
+        for (const auto& [n, c] : bigger) {
+            if (std::size_t ships = 1; attack_ok(p, *c, ships)) {
+                target = c;
+                convoy = ships;
+                break;
+            }
+        }
+    }
+    start_attack(p, *target, convoy);
 }
 
 bool Engine::pirate_raid_pays(const AiPlayer& a, std::uint16_t island, PlayerId pirates) const {

@@ -357,3 +357,8 @@ kFootLimit | engine/sim/src/ai/ai_tables.hpp | derived from: field_land's score 
 3 | engine/sim/src/ai/ai_sites.cpp | derived from: the four directions of kStep (& 3, + 3 a turn the other way), and the half tiles of a diagonal step in foot_map as tile_distance counts it
 kStateWithCrossing | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 26 (kStateWithAsksMade + 1), for CityPlan::crossing
 kStateWithCrossingAndPlots | engine/sim/src/ai/ai_state.hpp | derived from: version after kStateWithPlots, with crossing as well
+kColonyGuard | engine/sim/src/ai/ai_state.hpp | derived from: more than kFewSoldiers, the party no attack sails with
+kStormParty | engine/sim/src/ai/ai_state.hpp | derived from: 21 measured storms: parties of 3 to 6 lost, those of 8 and more won
+8 | engine/sim/src/ai/ai_state.hpp | derived from: the value of kStormParty, measured
+2 | engine/sim/src/ai/ai_ground_war.cpp | derived from: the two half tiles of a tile, from a castle's exit cell to its tile
+kLoad | engine/sim/src/ai/ai_logistics.cpp | derived from: measured on 52 team games: with 4 t of each lacking material at the store repairs run again, and the ships spend 26 % less time damaged

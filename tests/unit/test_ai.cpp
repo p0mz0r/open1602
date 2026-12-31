@@ -13822,7 +13822,8 @@ TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach
             "  Objekt: HAUS_BAUKOST\n    Money: 5\n  EndObj\n"
             "  @Nummer: 14\n  Id: 21101\n  Kind: 15\n  Gfx: 61\n  Size: 1, 1\n"
             "  @Nummer: 15\n  Id: 21075\n  Kind: 14\n  Gfx: 62\n  Size: 1, 1\n"
-            "  Objekt: HAUS_PRODTYP\n    Kind: 6\n    Ware: 57\n    Maxlager: 8\n  EndObj\n",
+            "  Objekt: HAUS_PRODTYP\n    Kind: 6\n    Ware: 57\n    Maxlager: 8\n  EndObj\n"
+            "  @Nummer: 16\n  Id: 20421\n  Kind: 13\n  Gfx: 63\n  Size: 1, 1\n",
             "    Ware: 1\n    Rohstoff: 1\n    Rohmenge: 1\n    Maxlager: 30\n    Figurnr: 82\n    Figuranz: 1\n");
         g.buildings.by_id(kKontor)->radius = 14;  // the hut in its circle
         g.figures = make_figures(
@@ -13859,6 +13860,9 @@ TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach
         fisher.x = 45;
         fisher.y = 26;
         g.world.set_production(fisher);
+        // A road that leads on to a square only.
+        REQUIRE(map.place(*g.buildings.by_id(20421), 30, 20, 0, 0, kComputer, city->index).ok());
+        REQUIRE(map.place(*g.buildings.by_id(assets::id::kRoadDirt), 31, 20, 0, 0, kComputer, city->index).ok());
         engine.mine_roads(p, *city);
         CHECK((kind_at(46, 24) == sim::kind::kPier) == !original);  // the rocks end at the beach
         // Road where road goes: piers only from the tile north of the rocks to the one south.
@@ -13876,6 +13880,7 @@ TEST_CASE("ai: an improved computer lays a fisher's missing road along the beach
         // The road between pier and hut stays: the sweep sees it joined (it pulled it down and
         // laid it again every few seconds).
         CHECK((kind_at(45, 25) == sim::kind::kRoad) == !original);
+        CHECK((kind_at(31, 20) == sim::kind::kRoad) == !original);
     }
 }
 
@@ -14334,36 +14339,68 @@ TEST_CASE("ai: a ship finds the water to fetch soldiers from however far away it
 TEST_CASE("ai: an improved computer keeps units in a castle whose way out is cut off from the Kontor") {
     // Released units step out next to the castle and walk to the Kontor. A castle behind the wood
     // with no road through it lets them out where they could not leave: they stay inside.
-    Game g;
-    g.buildings = make_buildings("  @Nummer: 13\n  Id: 20701\n  Kind: 14\n  Gfx: 35\n  Size: 2, 2\n");
-    sim::Simulation s(g.world, g.buildings, g.figures);
-    found_city(g, s);
-    const sim::City* city = computer_city(g);
-    REQUIRE(city != nullptr);
-    REQUIRE(city->warehouse_x.has_value());
-    REQUIRE(city->warehouse_y.has_value());
-    sim::IslandMap& map = g.world.island(city->island).map;
-    const auto kx = static_cast<std::uint16_t>(*city->warehouse_x);
-    const auto ky = static_cast<std::uint16_t>(*city->warehouse_y);
-    // One by the Kontor, one west of the wood (columns 32..43), both in the city's land.
-    const std::array<std::pair<std::uint16_t, std::uint16_t>, 2> castles{
-        {{kx, static_cast<std::uint16_t>(ky + 5)}, {20, ky}}};
-    sim::ai::State state;
-    sim::ai::Engine engine(s, state);
-    sim::ai::AiPlayer p;
-    p.player = kComputer;
-    for (std::size_t i = 0; i < castles.size(); ++i) {
-        const auto [x, y] = castles[i];
-        for (std::uint32_t ty = y; ty < y + 2U; ++ty) {
-            for (std::uint32_t tx = x; tx < x + 2U; ++tx) {
-                map.set_city(tx, ty, city->index, kComputer);
+    for (const bool thin : {false, true}) {
+        Game g;
+        g.buildings = make_buildings("  @Nummer: 13\n  Id: 20701\n  Kind: 14\n  Gfx: 35\n  Size: 2, 2\n");
+        sim::Simulation s(g.world, g.buildings, g.figures);
+        found_city(g, s);
+        const sim::City* city = computer_city(g);
+        REQUIRE(city != nullptr);
+        REQUIRE(city->warehouse_x.has_value());
+        REQUIRE(city->warehouse_y.has_value());
+        sim::IslandMap& map = g.world.island(city->island).map;
+        const auto kx = static_cast<std::uint16_t>(*city->warehouse_x);
+        const auto ky = static_cast<std::uint16_t>(*city->warehouse_y);
+        // One by the Kontor, one west of the wood (columns 32..43), both in the city's land.
+        const std::array<std::pair<std::uint16_t, std::uint16_t>, 2> castles{
+            {{kx, static_cast<std::uint16_t>(ky + 5)}, {20, ky}}};
+        // A wood of one row of trees too.
+        const assets::BuildingType* ground = g.buildings.by_sprite(map.top(31, ky).sprite);
+        REQUIRE(ground != nullptr);
+        for (std::uint32_t ty = 0; thin && ty < map.height(); ++ty) {
+            for (std::uint32_t tx = 33; tx < 44; ++tx) {
+                const assets::BuildingType* tree = g.buildings.by_sprite(map.top(tx, ty).sprite);
+                if (tree != nullptr && tree->kind == sim::kind::kForest) {
+                    REQUIRE(map.place(*ground, static_cast<std::int32_t>(tx), static_cast<std::int32_t>(ty), 0, 0,
+                                      sim::kNoPlayer, map.top(tx, ty).city)
+                                .ok());
+                }
             }
         }
-        REQUIRE(map.place(*g.buildings.by_id(20701), x, y, 0, 0, kComputer, city->index).ok());
-        sim::ai::CastleEntry e;
-        e.x = x;
-        e.y = y;
-        CHECK(engine.way_out(p, city->island, e) == (i == 0));
+        sim::ai::State state;
+        sim::ai::Engine engine(s, state);
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        for (std::size_t i = 0; i < castles.size(); ++i) {
+            const auto [x, y] = castles[i];
+            for (std::uint32_t ty = y; ty < y + 2U; ++ty) {
+                for (std::uint32_t tx = x; tx < x + 2U; ++tx) {
+                    map.set_city(tx, ty, city->index, kComputer);
+                }
+            }
+            REQUIRE(map.place(*g.buildings.by_id(20701), x, y, 0, 0, kComputer, city->index).ok());
+            sim::ai::CastleEntry e;
+            e.x = x;
+            e.y = y;
+            CHECK(engine.way_out(p, city->island, e) == (i == 0));
+            // A road through the city's wood lets them out.
+            for (std::uint32_t tx = 22; tx < 44; ++tx) {
+                map.set_city(tx, ky, city->index, kComputer);
+            }
+            engine.open_way(p, city->island, e);
+            CHECK(engine.way_out(p, city->island, e));
+            // Never as a lone piece of road, which the sweep would tear down.
+            const auto road = [&](std::uint32_t tx, std::uint32_t ty) {
+                const assets::BuildingType* b = g.buildings.by_sprite(map.top(tx, ty).sprite);
+                return b != nullptr && b->kind == sim::kind::kRoad;
+            };
+            for (std::uint32_t ty = 1; ty + 1 < map.height(); ++ty) {
+                for (std::uint32_t tx = 1; tx + 1 < map.width(); ++tx) {
+                    CHECK((!road(tx, ty) || road(tx - 1, ty) || road(tx + 1, ty) || road(tx, ty - 1) ||
+                           road(tx, ty + 1)));
+                }
+            }
+        }
     }
 }
 
@@ -14419,7 +14456,7 @@ TEST_CASE("ai: an improved computer tells its warships from its trade ships by t
     }
 }
 
-TEST_CASE("ai: an enemy team is pressed as soon as it is near and weaker, whatever the mood (Open1602)") {
+TEST_CASE("ai: an enemy team is pressed by whoever is no weaker, whatever the mood (Open1602)") {
     namespace stance = sim::ai::stance;
     sim::ai::StanceInput in;
     in.team_enemy = true;
@@ -14432,7 +14469,9 @@ TEST_CASE("ai: an enemy team is pressed as soon as it is near and weaker, whatev
         CHECK(sim::ai::stance_step(in).stance == stance::kPressure);
         in.theirs = 20;
         CHECK(sim::ai::stance_step(in).stance == stance::kPressure);
-        in.theirs = 40;
+        in.theirs = 50;
+        CHECK(sim::ai::stance_step(in).stance == stance::kPressure);
+        in.theirs = 51;
         CHECK(sim::ai::stance_step(in).stance == stance::kHostile);
     }
     in.theirs = 0;
