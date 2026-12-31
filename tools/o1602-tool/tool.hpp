@@ -31,7 +31,6 @@ inline constexpr std::string_view kFlags[] = {
     "--per-player",
     "--reveal-resources",
     "--ai-no-raw-colonies",
-    "--more-kontors",
     "--buildings",
     "--json",
     "--nature",
@@ -87,6 +86,7 @@ inline constexpr std::string_view kNumbers[] = {
     "--time",
     "--victory-all",
     "--victory-computers",
+    "--victory-eliminate",
     "--victory-islands",
     "--wav",
     "--zoom",
@@ -135,7 +135,7 @@ struct Args {
             const std::string_view arg = argv[i];
             if (!arg.starts_with("--")) {
                 positional.push_back(arg);
-            } else if (is_flag(arg)) {
+            } else if (is_flag(arg) || (arg == "--more-kontors" && std::string_view(argv[1]) == "bench")) {
                 options[arg] = std::string_view();
             } else if (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) {
                 options[arg] = argv[++i];

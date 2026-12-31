@@ -17,6 +17,8 @@ using namespace o1602;
 TEST_CASE("app settings: names are written as UTF-8 and read back") {
     app::AppSettings s;
     s.relay = "relay.example.org/00ff";
+    s.online = "https://play.example.org";
+    s.online_token = "abc123";
     s.player_name = "J\xfcrgen";  // Windows-1252, as typed in the menu
     s.remembered_hosts = {"example.org:2601"};
     const std::string text = app::write_settings(s);
@@ -25,6 +27,8 @@ TEST_CASE("app settings: names are written as UTF-8 and read back") {
     const app::AppSettings back = app::parse_settings(text, app::AppSettings{});
     CHECK(back.player_name == "J\xfcrgen");
     CHECK(back.relay == s.relay);
+    CHECK(back.online == s.online);
+    CHECK(back.online_token == s.online_token);
     CHECK(back.remembered_hosts.size() == 1);
     CHECK(back.remembered_hosts[0] == "example.org:2601");
 }
@@ -217,4 +221,57 @@ TEST_CASE("app settings: the language folder is kept when the game writes the fi
     const app::AppSettings s = app::parse_settings("language_folder = /games/Anno 1602 PL\n", {});
     CHECK(s.language_folder == "/games/Anno 1602 PL");
     CHECK(app::parse_settings(app::write_settings(s), {}).language_folder == s.language_folder);
+}
+
+TEST_CASE("app settings: imported savegames take free slots and replace nothing") {
+    namespace fs = std::filesystem;
+    const fs::path root = test::temp_path("o1602-test-import");
+    fs::remove_all(root);
+    const fs::path saves = root / "saves";
+    const fs::path from = root / "incoming";
+    fs::create_directories(saves);
+    fs::create_directories(from);
+    const auto save = [](const fs::path& file, std::uint32_t size) {
+        const auto bytes = sim::write_game(sim::World{size, size}, assets::BuildingTable{});
+        REQUIRE(bytes.ok());
+        REQUIRE(annokit::core::write_file_atomic(file, *bytes).ok());
+    };
+    app::SaveSlots slots;
+    save(app::slot_file(saves, 0), 10);
+    save(app::slot_file(saves, 1), 11);
+    save(app::slot_file(saves, 3), 13);  // a file no list names: it is not overwritten either
+    slots.set(0, "lastgame", 1);
+    slots.set(1, "Mine", 1);
+
+    save(app::slot_file(from, 0), 20);
+    save(app::slot_file(from, 1), 21);
+    save(app::slot_file(from, 2), 11);  // the same as "Mine"
+    save(from / "From a friend.o1602", 22);
+    std::ofstream(from / "broken.o1602") << "x";
+    std::ofstream(from / "slots.cfg") << "0 1 lastgame\n1 3 M\xc3\xbchle\n2 1 Copy\n";
+    const app::ImportedSaves result = app::import_saves(slots, saves, from);
+    CHECK(result.added == 3);
+    CHECK(result.known == 1);
+    CHECK(result.refused == 1);
+    CHECK(slots.names[0] == "lastgame");
+    CHECK(slots.names[1] == "Mine");
+    CHECK(slots.names[2] == "From a friend");
+    CHECK(slots.names[3].empty());
+    CHECK(slots.names[4] == "lastgame 2");
+    CHECK(slots.names[5] == "M\xfchle");
+    CHECK(slots.humans[5] == 3);
+    CHECK(app::free_slot(slots, saves) == 6);  // not 3, whose file no list names
+    app::read_slot_meta(slots, saves);
+    REQUIRE(slots.meta[0].has_value());
+    CHECK(slots.meta[0]->width == 10);
+    REQUIRE(slots.meta[5].has_value());
+    CHECK(slots.meta[5]->width == 21);
+
+    // On a new installation the last game stays the last game.
+    fs::remove_all(saves);
+    app::SaveSlots fresh;
+    save(app::slot_file(from, 0), 20);
+    CHECK(app::import_saves(fresh, saves, from).added == 2);
+    CHECK(fresh.names[0] == "lastgame");
+    fs::remove_all(root);
 }

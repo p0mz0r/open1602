@@ -220,6 +220,9 @@ void io(A& a, CityPlan& r) {
     if (a.version() >= kStateWithPlots) {
         a(r.plots);
     }
+    if (a.version() == kStateWithCrossing || a.version() >= kStateWithCrossingAndPlots) {
+        a(r.crossing);
+    }
 }
 
 template <class A>

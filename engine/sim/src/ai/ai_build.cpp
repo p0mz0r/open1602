@@ -782,7 +782,7 @@ void Engine::task_workshop(AiPlayer& p) {
         if (task != kStonemason) {
             push(p, kRoads, true);
         }
-    } else if (task != kStonemason && task != kHunter) {
+    } else if (task != kStonemason && task != kHunter && !leave_basin(p)) {
         expand_frontier(p, s, *b, 0);
     }
 }
@@ -882,7 +882,7 @@ void Engine::task_houses(AiPlayer& p) {
     log_no_site(p, s.building);
     if (slot_fail(p, kSlotHouses) == 0) {
         push(p, kRoads, true);
-    } else {
+    } else if (!leave_basin(p)) {
         expand_frontier(p, s, *b, 0);
     }
 }
@@ -2159,6 +2159,7 @@ void Engine::task_survey(AiPlayer& p) {
         ++p.surveyed;
     }
     r->flags |= city_flag::kSurveyed;
+    go_on_crossing(p);
 }
 
 void Engine::rebuild_lost(AiPlayer& p, const City& c, CityPlan& r, std::uint16_t houses_before,

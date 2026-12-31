@@ -79,7 +79,7 @@ public:
     /// for those of unreleased trial builds (trial_state_version).
     [[nodiscard]] std::uint16_t state_version() const noexcept;
     [[nodiscard]] static std::uint16_t max_state_version() noexcept;
-    /// Versions 27 and 28 of unreleased builds with the industrialist: a game skips such a state as
+    /// Version 28 of unreleased builds with the industrialist: a game skips such a state as
     /// one of a later version, and its computers look at the world anew.
     [[nodiscard]] static bool trial_state_version(std::uint16_t version) noexcept;
     void save(annokit::core::ByteWriter& out) const;

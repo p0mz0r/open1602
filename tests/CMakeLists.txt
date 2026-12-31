@@ -70,6 +70,8 @@ add_executable(o1602_tests
     unit/test_tile_status.cpp
     unit/test_app_settings.cpp
     unit/test_updater.cpp
+    unit/test_json.cpp
+    unit/test_online_service.cpp
     unit/test_command_line.cpp
     unit/test_game_folder.cpp
     unit/test_display_settings.cpp
@@ -80,6 +82,7 @@ add_executable(o1602_tests
     unit/test_catchment_view.cpp
     unit/test_messages.cpp
     unit/test_map_gestures.cpp
+    unit/test_touch_gestures.cpp
     unit/test_key_help.cpp
     unit/test_gamepad.cpp
     unit/test_keys_menu.cpp
@@ -131,6 +134,7 @@ add_executable(o1602_tests
     unit/test_victory.cpp
     unit/test_multiplayer_menu.cpp
     unit/test_blueprint_window.cpp
+    unit/test_touch_bar.cpp
     unit/test_templates.cpp
     unit/test_editor_chrome.cpp
     unit/test_editor_panel.cpp

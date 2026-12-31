@@ -312,6 +312,7 @@ const std::vector<PadBinding>& default_pad_bindings() {
         {PadButton::DpadLeft, PadDoes::Key, KeyAction::ShipList},
         {PadButton::DpadRight, PadDoes::Key, KeyAction::CityList},
         {PadButton::Start, PadDoes::Key, KeyAction::GameMenu},
+        {PadButton::Start, PadDoes::Key, KeyAction::PadMouse, KeyContext::General, true},
         {PadButton::Back, PadDoes::Key, KeyAction::Pause},
         {PadButton::Back, PadDoes::Key, KeyAction::Help, KeyContext::General, true},
         {PadButton::LeftStick, PadDoes::Key, KeyAction::JumpToMessage},
@@ -322,7 +323,7 @@ const std::vector<PadBinding>& default_pad_bindings() {
 
 std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x, std::int32_t y,
                                                                   PadDirection direction,
-                                                                  const std::vector<ui::Rect>& targets) {
+                                                                  const std::vector<ui::Rect>& targets, bool sideways) {
     const bool vertical = direction == PadDirection::Up || direction == PadDirection::Down;
     const bool forward = direction == PadDirection::Down || direction == PadDirection::Right;
     const ui::Rect from = ui::pointer_target_at(x, y, targets).value_or(ui::Rect{x, y, 1, 1});
@@ -341,6 +342,26 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         return Span{a, a + (vertical ? r.w : r.h)};
     };
     const auto middle = [](const ui::Rect& r) { return ui::Rect{r.x + r.w / 2, r.y + r.h / 2, 1, 1}; };
+    // In a column that stands beside the button, as a list right of a menu, or past such a column in one of
+    // its rows, as the list's arrow: left and right go there. A button of the same row is no such column: a
+    // grid's last row may be shorter.
+    const auto level = [](const Span& a, const Span& b) {
+        const std::int64_t mid = (a.from + a.to) / 2;
+        const std::int64_t own = (b.from + b.to) / 2;
+        return (mid >= b.from && mid < b.to) || (own >= a.from && own < a.to);
+    };
+    const auto in_column_beside = [&](const ui::Rect& r) {
+        return (r.x >= from.x + from.w || r.x + r.w <= from.x) && std::ranges::any_of(targets, [&](const ui::Rect& t) {
+                   return t.x == r.x && t.w == r.w && (t.y != from.y || t.h != from.h) && level(along(t), along(from));
+               });
+    };
+    const auto beside_the_menu = [&](const ui::Rect& r) {
+        return std::ranges::any_of(targets, [&](const ui::Rect& t) {
+            const bool there = t == r || (t.x >= from.x + from.w && r.x >= t.x + t.w) ||
+                               (t.x + t.w <= from.x && r.x + r.w <= t.x);  // the column, or past it
+            return there && level(along(t), along(r)) && in_column_beside(t);
+        });
+    };
     std::optional<std::pair<std::int32_t, std::int32_t>> best;
     std::tuple<bool, std::int64_t, std::int64_t> best_rank;
     for (const ui::Rect& r : targets) {
@@ -356,15 +377,18 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         }
         const Span beside = across(from);
         const Span side = across(r);
-        const std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
+        std::int64_t aside = std::max<std::int64_t>({0, side.from - beside.to, beside.from - side.to});
+        if (vertical && aside > 0) {
+            if (sideways && beside_the_menu(r)) {
+                continue;
+            }
+            aside += (here.to - here.from) / 2;  // the button right below rather than a row beside it
+        }
         const std::int64_t ahead = std::max<std::int64_t>(0, gap);
         const auto cx = r.x + r.w / 2;
         const auto cy = r.y + r.h / 2;
         // Down a list its rows count, also from a tab far beside them; left and right the row does.
-        const std::int64_t mid = (side.from + side.to) / 2;
-        const std::int64_t own = (beside.from + beside.to) / 2;
-        const bool level = (mid >= beside.from && mid < beside.to) || (own >= side.from && own < side.to);
-        const std::tuple rank{!vertical && !level, vertical ? 4 * ahead + aside : ahead + 2 * aside,
+        const std::tuple rank{!vertical && !level(side, beside), vertical ? 4 * ahead + aside : ahead + 2 * aside,
                               std::int64_t{std::abs(vertical ? cx - x : cy - y)}};
         if (!best || rank < best_rank) {
             best = std::pair{cx, cy};
@@ -372,6 +396,18 @@ std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x
         }
     }
     return best;
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> pad_nearest(std::int32_t x, std::int32_t y,
+                                                                 const std::vector<ui::Rect>& targets) {
+    const auto away = [&](const ui::Rect& r) {
+        const std::int64_t dx = std::max({r.x - x, 0, x - (r.x + r.w)});
+        const std::int64_t dy = std::max({r.y - y, 0, y - (r.y + r.h)});
+        return dx * dx + dy * dy;
+    };
+    const auto best = std::ranges::min_element(targets, {}, away);
+    return best != targets.end() ? std::optional(std::pair{best->x + best->w / 2, best->y + best->h / 2})
+                                 : std::nullopt;
 }
 
 PadTrail::Change PadTrail::enter(std::uint32_t window, Point pointer) {
@@ -556,7 +592,7 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
         case PadDoes::Key:
             held = PadDoes::Key;
             if (place != PadPlace::Window) {
-                if (b->action == KeyAction::ModeBuild || b->action == KeyAction::QuickBuild) {
+                if (!m_mouse && (b->action == KeyAction::ModeBuild || b->action == KeyAction::QuickBuild)) {
                     if (!m_build_held) {
                         m_build_held = b;  // its release or frame() tells which
                         m_build_held_ms = 0;
@@ -576,6 +612,10 @@ std::vector<PadOutput> GamepadMapper::button(PadButton button, bool down, KeyCon
             PadOutput o{PadOutput::Kind::Navigate};
             o.direction = dpad_direction(button);
             out.push_back(o);
+            m_tile_button = button;  // frame() steps on while it is held
+            m_tile_direction = o.direction;
+            m_tile_wait_ms = kStickRepeatFirstMs;
+            m_tile_due = false;
             held = PadDoes::Navigate;
             break;
         }
@@ -634,6 +674,12 @@ std::optional<PadDirection> GamepadMapper::stick_step(double x, double y, std::u
     return direction;
 }
 
+bool GamepadMapper::clicking() const noexcept {
+    return std::any_of(m_held.begin(), m_held.end(), [](const std::optional<PadDoes>& h) {
+        return h == PadDoes::LeftClick || h == PadDoes::RightClick;
+    });
+}
+
 PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_height, PadPlace place) noexcept {
     PadMotion m;
     m.zoom = std::exchange(m_zoom_rest, 0.0);
@@ -651,6 +697,7 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
                 m_build_held->action == KeyAction::QuickBuild || m_build_held_ms >= kQuickBuildHoldMs;
         }
     }
+    std::optional<PadDirection> again;  // the D-pad held in a window
     if (std::exchange(m_tile_due, false)) {
         m.tile_step = m_tile_direction;
     } else if (m_tile_button) {
@@ -658,13 +705,11 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
             m_tile_wait_ms -= delta_ms;
         } else {
             m_tile_wait_ms = kStickRepeatMs;
-            m.tile_step = m_tile_direction;
+            (m_held[static_cast<std::size_t>(*m_tile_button)] == PadDoes::Navigate ? again : m.tile_step) =
+                m_tile_direction;
         }
     }
-    const bool clicking = std::any_of(m_held.begin(), m_held.end(), [](const std::optional<PadDoes>& h) {
-        return h == PadDoes::LeftClick || h == PadDoes::RightClick;
-    });
-    const bool stepping = (place == PadPlace::Popup || place == PadPlace::Window) && !clicking;
+    const bool stepping = !m_mouse && (place == PadPlace::Popup || place == PadPlace::Window) && !clicking();
     if (m_quick_build || !stepping) {
         m_stick_used = true;
         m_stick_direction.reset();
@@ -682,10 +727,16 @@ PadMotion GamepadMapper::frame(std::uint32_t delta_ms, std::int32_t screen_heigh
     }
     if (stepping) {
         m.step = stick_step(x, y, delta_ms);
+        if (!m.step) {
+            m.step = again;
+        }
         m_rest_x = 0.0;
         m_rest_y = 0.0;
         std::tie(m.scroll_x, m.scroll_y) = pad_dead_zone(m_stick[2], m_stick[3]);
         return m;
+    }
+    if (m_mouse) {
+        m.step = again;
     }
     // The tilt squared: slow and exact near the middle, fast at the edge.
     const double tilt = std::hypot(x, y);

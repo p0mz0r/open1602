@@ -41,8 +41,11 @@ namespace o1602::net {
 /// which a build of 41 would play otherwise.
 /// 43: a joining computer counts on a script's failures and draws the same numbers at its top level.
 /// 44: release 0.9.8: Hello::build.
-/// 45: improved computers can draw the industrialist, which a build of 44 would skip.
-inline constexpr std::uint16_t kProtocolVersion = 45;
+/// 45: release 0.9.9: islands of an organic shape, crops of an island that differ from its climate,
+/// soldiers' ways round, and improved computers taking razed cities over, sharing giant islands and
+/// trading there by ship, which a build of 44 would play otherwise.
+/// 46: improved computers can draw the industrialist, which a build of 45 would skip.
+inline constexpr std::uint16_t kProtocolVersion = 46;
 
 /// What the simulation of this program was built from (a hash of its sources, cmake/SimulationBuild.cmake):
 /// the same on every system, another one as soon as anything that decides how a game goes was

@@ -38,7 +38,8 @@ struct StanceInput {
     std::uint32_t theirs = 0;  ///< the rival's threat
     std::uint32_t press = 0;   ///< percent of the rival's threat its own strength must reach
     std::uint8_t previous = 0;
-    bool latch = false;  ///< Open1602: improved computers keep pressing a rival they do not like
+    bool team_enemy = false;  ///< of another fixed team (team_enemies): fought whatever the mood
+    bool latch = false;       ///< Open1602: improved computers keep pressing a rival they do not like
 };
 
 struct StanceStep {
@@ -393,6 +394,14 @@ enum class RingFilter : std::uint8_t {
     Own,       ///< tiles of the current city
     OwnOrSea,  ///< and open sea
     Any,       ///< everything
+};
+
+/// How a city reaches a deposit of its island (Open1602, Engine::deposit_access): a mine needs a
+/// slope at the deposit's mountain in the city's land.
+enum class DepositAccess : std::uint8_t {
+    Own,     ///< a slope at the mountain is the city's
+    Free,    ///< none is, but one lies on free land: a market can bring it in
+    Closed,  ///< every slope there belongs to another city
 };
 
 /// A Need of the stage handlers: what to build and when.

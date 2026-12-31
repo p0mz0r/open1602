@@ -185,6 +185,10 @@ public:
     /// Open1602 (feedback 18, K6): a mine of the city (not a quarry) that no road touches gets join_roads'
     /// road, one a call, as a player lays the missing piece (not with the original's computers).
     void mine_roads(AiPlayer& p, const City& c);
+    /// Whether the city may mine the deposit: a slope of its mountain lies on the city's land, on free
+    /// land (the nearest to the Kontor in free_x, free_y) or neither. Kept while no tile there changes.
+    [[nodiscard]] DepositAccess deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d,
+                                               std::int32_t& free_x, std::int32_t& free_y);
     /// The city's straight pieces of road, which the site searches walk (ai_sites.cpp).
     void build_segments(AiPlayer& p);
     /// Searches the site of the quarry or mine on top of the stack and builds it with its road.
@@ -284,8 +288,38 @@ public:
                                               std::span<const Inflow> extra = {},
                                               std::span<const Sheet::Producer* const> planned = {},
                                               std::span<const ServiceGrant> grants = {}) const;
+    /// Open1602: how far the places about some tiles are on foot, over what a road can cross: open
+    /// ground, roads and rivers of one city or of nobody. A mountain range is no way.
+    struct FootMap {
+        /// The distance of a place no way leads to.
+        static constexpr std::int32_t no_way() noexcept { return std::numeric_limits<std::int32_t>::max(); }
+        TilePos origin{};
+        std::int32_t width = 0;
+        std::vector<std::int32_t> tiles;
+        [[nodiscard]] std::int32_t at(std::int32_t x, std::int32_t y) const noexcept {
+            const std::int32_t i = x - origin.x;
+            const std::int32_t j = y - origin.y;
+            if (i < 0 || j < 0 || i >= width || j >= static_cast<std::int32_t>(tiles.size()) / width) {
+                return no_way();
+            }
+            return tiles[static_cast<std::size_t>(j) * static_cast<std::size_t>(width) + static_cast<std::size_t>(i)];
+        }
+    };
+    /// The FootMap about `from`, up to kFootLimit tiles away, measured as tile_distance() does. With
+    /// `over_others` other cities' land is open too, buildings and walls included: only mountains
+    /// and water stop it.
+    [[nodiscard]] FootMap foot_map(const AiPlayer& p, std::span<const TilePos> from, bool over_others = false) const;
+    /// The middles of the current city's markets and Kontors.
+    [[nodiscard]] std::vector<TilePos> market_middles(const AiPlayer& p) const;
+    /// cross_range() for a town whose houses or workshops found no site, with no open land left on
+    /// this side of the mountains.
+    bool leave_basin(AiPlayer& p);
+    /// Whether the current city has the goods and gold for one market of a crossing and its roads.
+    [[nodiscard]] bool crossing_affordable(const AiPlayer& p) const;
+    /// The next market of a crossing that waited for its goods or gold (CityPlan::crossing).
+    void go_on_crossing(AiPlayer& p);
     /// Open1602: the place of the island with the most unclaimed land fields of `field` could take
-    /// about it, near the city's markets (kFieldLandTiles at least); false without one. A crop's
+    /// about it, near the city's markets on foot (kFieldLandTiles at least); false without one. A crop's
     /// field counts only where it bears (tile_fertile_at), so dry ground claims no market (K3).
     [[nodiscard]] bool field_land(const AiPlayer& p, std::uint8_t field, std::int32_t& x, std::int32_t& y) const;
     /// Whether a quarry `quarry` placed at (x0, y0) with `rotation` has a tile in one of `circles`.
@@ -1626,6 +1660,9 @@ private:
     bool join_roads(AiPlayer& p, std::int32_t x, std::int32_t y, std::int32_t w, std::int32_t h);
     /// Open1602: join_roads for the shipyard just built at x, y (not with the original's computers).
     void join_yard(AiPlayer& p, std::int32_t x, std::int32_t y);
+    [[nodiscard]] DepositAccess find_deposit_access(const AiPlayer& p, const assets::IslandHeader::Deposit& d,
+                                                    std::int32_t kx, std::int32_t ky, std::int32_t& free_x,
+                                                    std::int32_t& free_y);
     [[nodiscard]] std::int32_t market_distance(const AiPlayer& p, std::int32_t x, std::int32_t y);
     bool search_public(AiPlayer& p);
     bool search_military(AiPlayer& p);
@@ -1652,7 +1689,15 @@ private:
                                         std::uint8_t dir) const;
     /// Open1602: an improved computer claims open land for a farm's slot with a market (field_land).
     /// Open1602: a market at the edge of the city's land towards (x, y), with a road to it.
-    bool claim_by_path(AiPlayer& p, std::int32_t x, std::int32_t y, bool local = false);
+    /// With `foot` (the ways from there) the way counts instead of the straight line.
+    bool claim_by_path(AiPlayer& p, std::int32_t x, std::int32_t y, const FootMap* foot = nullptr, bool local = false);
+    /// Open1602: takes the city past a mountain range no road leads round. A market needs one full
+    /// edge on the city's land and no road, so one goes up on the far side where a market's circle
+    /// already took land there, with the first roads of a new part of the town; without such land,
+    /// a market at the foot of the range whose circle reaches over it. Only where the land behind
+    /// is worth it (kGrowLand; with `field`, land that field bears on). While the city cannot pay for
+    /// the next market, CityPlan::crossing is set.
+    bool cross_range(AiPlayer& p, std::uint8_t field = 0);
     void expand_frontier(AiPlayer& p, const Search& built, const assets::BuildingType& b, std::uint8_t field);
     /// Open1602: a walk over the city's open ground from its roads (walk_ground), for claim_by_path
     /// and farm_by_path.
@@ -1984,6 +2029,8 @@ private:
     /// Improved computers: each city's trade cart fetches a ware the city lacks from a partner's
     /// city on its island.
     void cart_supply(AiPlayer& p);
+    /// Whether a trade cart can drive from the Kontor of `home` to the city `to` on the same island.
+    [[nodiscard]] bool cart_gets_through(const AiPlayer& p, const City& home, const City& to);
     /// cart_supply's wait for an enemy near the roads, logged when it starts and ends (only the log).
     void cart_wait_logged(const AiPlayer& p, const City& home, bool waits);
     /// Improved computers: a supply ship at sea, or one taking soldiers home, that no longer outguns
@@ -2285,7 +2332,7 @@ private:
     /// Open1602 (feedback 18, D1): whether `a` storms the nest of `pirates` on `island`: it has a
     /// city there, the pirates harmed it lately, and its soldiers there suffice (raid_strong).
     [[nodiscard]] bool pirate_raid_pays(const AiPlayer& a, std::uint16_t island, PlayerId pirates) const;
-    /// What a landing on `c` goes for: its markets, or its Kontor when it has none (origins).
+    /// What a landing on `c` goes for: its markets, or its Kontor's tiles when it has none.
     [[nodiscard]] std::vector<std::pair<std::int32_t, std::int32_t>> attack_targets(const City& c) const;
     /// Open1602: the tiles of `island` from which `p`'s soldiers get to the tiles `from` as way_in
     /// takes them (open land, trees, `owner`'s buildings and walls), one flag per tile.
@@ -2354,7 +2401,9 @@ private:
     [[nodiscard]] std::optional<Target> surprise_beach(const AiPlayer& p, const City& t) const;
     /// Whether the rules keep the computers from starting a war on `b`, another computer
     /// (Rules::computer_wars off).
-    [[nodiscard]] bool spares(PlayerId b) const;
+    [[nodiscard]] bool spares(const AiPlayer& p, PlayerId b) const;
+    /// Whether it presses a player of another fixed team (Player::team).
+    [[nodiscard]] bool presses_team_enemy(const AiPlayer& p) const;
     [[nodiscard]] bool surprise_target(const AiPlayer& p, PlayerId b) const;
     /// The peace after a war before the next: kWarRestMs, the aggressor's by level (kAggressorRestMinutes).
     [[nodiscard]] std::uint64_t war_rest_ms(const AiPlayer& p) const;
@@ -2577,6 +2626,25 @@ private:
         std::int64_t lost = 0;
     };
     mutable std::map<std::pair<std::uint16_t, std::uint8_t>, std::vector<FreeLandBlock>> m_free_land;
+    /// deposit_access by island, city and the mountain's origin: the newest block revision around the
+    /// mountain (0: not looked at yet) and the city's Kontor it was found with.
+    struct DepositFound {
+        std::uint64_t revision = 0;
+        std::int32_t kx = 0;
+        std::int32_t ky = 0;
+        DepositAccess access{};
+        std::int32_t x = 0;
+        std::int32_t y = 0;
+    };
+    std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint32_t, std::uint32_t>, DepositFound> m_deposits;
+    /// cart_gets_through() by island and the two cities: the island's revision (0: not looked at yet)
+    /// and the players' closed gates it was found with.
+    struct CartWay {
+        std::uint64_t revision = 0;
+        std::uint64_t gates = 0;
+        bool open = false;
+    };
+    std::map<std::tuple<std::uint16_t, std::uint8_t, std::uint8_t>, CartWay> m_cart_ways;
     /// cart_reach() by island and city, and its finder.
     mutable std::map<std::pair<std::uint16_t, std::uint8_t>, CartReach> m_cart_reach;
     mutable PathFinder m_reach_finder;

@@ -25,7 +25,7 @@ if(NOT _o1602_multi_config AND NOT CMAKE_BUILD_TYPE AND NOT DEFINED ENV{CMAKE_BU
 endif()
 
 project(Open1602
-    VERSION 0.9.8
+    VERSION 0.9.9
     DESCRIPTION "Open-source engine reimplementation for Anno 1602"
     HOMEPAGE_URL "https://github.com/x4rd4s/open1602"
     LANGUAGES CXX)
@@ -70,6 +70,13 @@ option(O1602_BUILD_TESTS  "Build unit tests"                         ON)
 option(O1602_BUILD_TOOLS  "Build command line tools (o1602-tool)"    ON)
 option(O1602_BUILD_GAME   "Build the game executable (needs SDL3)"   OFF)
 option(O1602_WARNINGS_AS_ERRORS "Treat compiler warnings as errors"  OFF)
+# Fingers on a touchscreen as controls of their own (ADR 0010 "Touchscreen"): Android's. Elsewhere a
+# touchscreen is SDL's mouse unless this is on, for trying them out on a computer.
+set(_o1602_touch OFF)
+if(ANDROID)
+    set(_o1602_touch ON)
+endif()
+option(O1602_TOUCH "Touch controls: gestures, buttons on the map, a larger panel" ${_o1602_touch})
 option(O1602_BUILD_FUZZERS "Build the fuzzers of tests/fuzz (Clang)" OFF)
 option(O1602_PRECOMPILE_HEADERS "Precompile the standard headers most sources include" OFF)
 if(O1602_BUILD_FUZZERS)
@@ -113,7 +120,7 @@ include(FetchContent)
 set(ANNOKIT_BUILD_PLATFORM ${O1602_BUILD_GAME})
 FetchContent_Declare(annokit
     GIT_REPOSITORY https://github.com/x4rd4s/annokit.git
-    GIT_TAG 05c0aba4ed1a3fde609b2b85bf2874d204f09434)
+    GIT_TAG 786f96a47308ed6d210f1e2e80544fc76d975be7)
 FetchContent_MakeAvailable(annokit)
 add_subdirectory(engine)
 

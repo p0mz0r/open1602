@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstdlib>
 
+#include "nearest_path.hpp"
+
 #include "o1602/sim/command_io.hpp"
 #include "o1602/sim/game_data.hpp"
 #include "o1602/sim/growth.hpp"
@@ -64,6 +66,66 @@ std::optional<std::uint8_t> bridge_rotation(const sim::IslandMap& map, const ass
         return cell.rotation;
     }
     return std::nullopt;
+}
+
+/// Every tile of the player's own land in the rectangle from `from` to `to` (any corners, clipped to
+/// the island) with what stands on it.
+template <typename Visit>
+void each_own_tile(const sim::IslandMap& map, const assets::BuildingTable& buildings, sim::PlayerId player,
+                   sim::TilePos from, sim::TilePos to, Visit&& visit) {
+    const std::int32_t x1 = std::min(std::max(from.x, to.x), static_cast<std::int32_t>(map.width()) - 1);
+    const std::int32_t y1 = std::min(std::max(from.y, to.y), static_cast<std::int32_t>(map.height()) - 1);
+    for (std::int32_t y = std::max(std::min(from.y, to.y), 0); y <= y1; ++y) {
+        for (std::int32_t x = std::max(std::min(from.x, to.x), 0); x <= x1; ++x) {
+            const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+            if (cell.empty() || cell.owner != player) {
+                continue;
+            }
+            if (const assets::BuildingType* on = buildings.by_sprite(cell.sprite)) {
+                visit(x, y, cell, *on);
+            }
+        }
+    }
+}
+
+/// By tile of the island (row by row): the water that reaches its edge, the sea and its surf. A lake
+/// does not, even with a river between it and the sea.
+std::vector<bool> sea_tiles(const sim::IslandMap& map, const assets::BuildingTable& buildings) {
+    const auto w = static_cast<std::int32_t>(map.width());
+    const auto h = static_cast<std::int32_t>(map.height());
+    std::vector<bool> sea(std::size_t{map.width()} * map.height());
+    std::vector<sim::TilePos> open;
+    const auto reach = [&](std::int32_t x, std::int32_t y) {
+        if (!map.contains(x, y)) {
+            return;
+        }
+        const std::size_t at = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+        const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+        const assets::BuildingType* on = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+        const bool water =
+            cell.empty() || (on != nullptr && on->kind >= sim::kind::kSea && on->kind <= sim::kind::kRiverMouth);
+        if (water && !sea[at]) {
+            sea[at] = true;
+            open.push_back({x, y});
+        }
+    };
+    for (std::int32_t x = 0; x < w; ++x) {
+        reach(x, 0);
+        reach(x, h - 1);
+    }
+    for (std::int32_t y = 0; y < h; ++y) {
+        reach(0, y);
+        reach(w - 1, y);
+    }
+    while (!open.empty()) {
+        const sim::TilePos t = open.back();
+        open.pop_back();
+        reach(t.x - 1, t.y);
+        reach(t.x + 1, t.y);
+        reach(t.x, t.y - 1);
+        reach(t.x, t.y + 1);
+    }
+    return sea;
 }
 
 /// A well mixed number for a tile (splitmix64 finaliser): the same tile and seed always give the
@@ -139,9 +201,65 @@ std::uint32_t variant_at(const assets::BuildingTable& buildings, const assets::B
 
 }  // namespace
 
+std::vector<sim::BuildItem> coast_walls(const sim::IslandMap& map, const assets::BuildingTable& buildings,
+                                        sim::PlayerId player, const assets::BuildingType& wall, sim::TilePos from,
+                                        sim::TilePos to) {
+    std::vector<sim::BuildItem> items;
+    const std::vector<bool> sea = sea_tiles(map, buildings);
+    // The sea beside the tile, over a corner too; past the island's edge there is only sea.
+    const auto by_sea = [&](std::int32_t x, std::int32_t y) {
+        for (std::int32_t ny = y - 1; ny <= y + 1; ++ny) {
+            for (std::int32_t nx = x - 1; nx <= x + 1; ++nx) {
+                if (!map.contains(nx, ny) ||
+                    sea[static_cast<std::size_t>(ny) * map.width() + static_cast<std::size_t>(nx)]) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    // A rectangle that keeps off the coast, whoever owns it and walled or not, is meant for a lake.
+    bool lakes = true;
+    for (std::int32_t y = std::min(from.y, to.y); y <= std::max(from.y, to.y) && lakes; ++y) {
+        for (std::int32_t x = std::min(from.x, to.x); x <= std::max(from.x, to.x) && lakes; ++x) {
+            lakes = !by_sea(x, y);
+        }
+    }
+    each_own_tile(map, buildings, player, from, to,
+                  [&](std::int32_t x, std::int32_t y, const sim::MapCell&, const assets::BuildingType& on) {
+                      const bool beach = (on.kind >= sim::kind::kBeach && on.kind <= sim::kind::kBeachVariant) ||
+                                         on.kind == sim::kind::kBeachRuin;
+                      if (beach && items.size() < sim::kMaxCommandItems && (lakes || by_sea(x, y))) {
+                          items.push_back(sim::BuildItem{wall.id, x, y, 0, 0});
+                      }
+                  });
+    return items;
+}
+
 std::uint32_t building_look(const assets::BuildingTable& buildings, const assets::BuildingType& b, std::uint32_t seed,
                             std::uint16_t island, std::int32_t x, std::int32_t y) noexcept {
     return variant_at(buildings, b, seed, island, x, y);
+}
+
+bool road_takes_pier(const sim::IslandMap& map, const assets::BuildingTable& buildings, std::int32_t x,
+                     std::int32_t y) {
+    if (!map.contains(x, y)) {
+        return false;
+    }
+    const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
+    const assets::BuildingType* on = cell.empty() ? nullptr : buildings.by_sprite(cell.sprite);
+    return on != nullptr && on->kind != sim::kind::kPier && sim::drag_on_shore(sim::DragLine::Road, on->kind);
+}
+
+std::optional<sim::BuildItem> road_bridge(const sim::IslandMap& map, const assets::BuildingTable& buildings,
+                                          const assets::BuildingType& road, std::int32_t x, std::int32_t y) {
+    const assets::BuildingType* bridge = bridge_for(buildings, road, nullptr);
+    if (road.kind != sim::kind::kRoad || bridge == nullptr) {
+        return std::nullopt;
+    }
+    const std::uint8_t across = sim::river_along(map, buildings, x, y, true) ? 1 : 0;
+    const auto turned = bridge_rotation(map, buildings, *bridge, sim::DragStep{x, y, across});
+    return turned ? std::optional(sim::BuildItem{bridge->id, x, y, *turned, 0}) : std::nullopt;
 }
 
 BuildTool::BuildTool(const assets::BuildingTable& buildings) : m_buildings(&buildings) {
@@ -241,12 +359,14 @@ bool BuildTool::select_kontor(std::uint32_t ship) noexcept {
 void BuildTool::press(const Spot& spot) {
     m_drag_start = spot;
     m_anchored = false;
+    m_held.reset();
     m_stroke.assign(1, sim::TilePos{spot.x, spot.y});
     m_stroke_end = m_stroke.front();
 }
 
 void BuildTool::release() noexcept {
     m_drag_start.reset();
+    m_held.reset();
     m_stroke.clear();
     ++m_variant_seed;
 }
@@ -283,6 +403,116 @@ bool BuildTool::anchor(const Spot& spot) noexcept {
     return true;
 }
 
+bool BuildTool::hold(const Spot& spot) noexcept {
+    if (!m_drag_start || !(places() || m_mode == Mode::Demolish || (m_mode == Mode::Move && m_move))) {
+        return false;
+    }
+    m_held = spot;
+    m_anchored = false;
+    m_carry = false;
+    return true;
+}
+
+void BuildTool::grab_held() noexcept {
+    const assets::BuildingType* b = selected();
+    m_carry = held() && m_mode == Mode::Build && b != nullptr && multi_kind(*b) && m_stroke.size() <= 1 &&
+              m_drag_start->island == m_held->island && m_drag_start->x == m_held->x && m_drag_start->y == m_held->y;
+}
+
+void BuildTool::move_held(const Spot& spot) {
+    if (!held()) {
+        return;
+    }
+    if (m_carry) {
+        m_drag_start = spot;
+        m_stroke.assign(1, sim::TilePos{spot.x, spot.y});
+        m_stroke_end = m_stroke.front();
+    } else {
+        drag_to(spot);
+    }
+    m_held = spot;
+}
+
+bool BuildTool::held_at(std::uint16_t island, std::int32_t x, std::int32_t y, std::int32_t margin) const noexcept {
+    const auto end = held();
+    if (!end || end->island != island) {
+        return false;
+    }
+    std::int32_t left = end->x;
+    std::int32_t top = end->y;
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    if (m_mode == Mode::Copy && m_layout) {
+        left -= (m_layout->width - 1) / 2;  // it hangs at the mouse by its middle
+        top -= (m_layout->height - 1) / 2;
+        w = static_cast<std::uint32_t>(std::max(1, m_layout->width));
+        h = static_cast<std::uint32_t>(std::max(1, m_layout->height));
+    } else if (m_mode == Mode::Move && m_move && m_move->type != nullptr) {
+        sim::rotated_size(*m_move->type, m_rotation, w, h);
+        left -= (static_cast<std::int32_t>(w) - 1) / 2;
+        top -= (static_cast<std::int32_t>(h) - 1) / 2;
+    } else if (const assets::BuildingType* b = selected(); m_mode == Mode::Build && b != nullptr) {
+        sim::rotated_size(*b, m_rotation, w, h);
+    }
+    return x >= left - margin && y >= top - margin && x < left + static_cast<std::int32_t>(w) + margin &&
+           y < top + static_cast<std::int32_t>(h) + margin;
+}
+
+bool BuildTool::held_line(std::uint16_t island) const noexcept {
+    const assets::BuildingType* b = selected();
+    return held() && m_mode == Mode::Build && b != nullptr && line_kind(*b) && m_drag_start->island == island;
+}
+
+bool BuildTool::nearest_line() const noexcept {
+    const assets::BuildingType* b = selected();
+    return m_nearest && m_drag_start && m_mode == Mode::Build && b != nullptr && line_kind(*b).has_value();
+}
+
+std::vector<BuildTool::Spot> BuildTool::next_spots(const Spot& placed, const std::optional<Spot>& before) const {
+    const assets::BuildingType* b = selected();
+    if (m_mode != Mode::Build || b == nullptr || line_kind(*b) || area_kind(*b) || b->kind == sim::kind::kHq) {
+        return {};
+    }
+    if (multi_drag() && (m_stroke.size() > 1 || m_drag_start->x != placed.x || m_drag_start->y != placed.y)) {
+        return {};  // a whole row or block was dragged out
+    }
+    std::uint32_t w = 1;
+    std::uint32_t h = 1;
+    sim::rotated_size(*b, m_rotation, w, h);
+    const auto dx = static_cast<std::int32_t>(w);
+    const auto dy = static_cast<std::int32_t>(h);
+    std::vector<Spot> spots{{placed.island, placed.x + dx, placed.y},
+                            {placed.island, placed.x, placed.y + dy},
+                            {placed.island, placed.x - dx, placed.y},
+                            {placed.island, placed.x, placed.y - dy}};
+    if (before && before->island == placed.island) {
+        const auto ahead = std::ranges::find_if(spots, [&](const Spot& s) {
+            return s.x - placed.x == placed.x - before->x && s.y - placed.y == placed.y - before->y;
+        });
+        if (ahead != spots.end()) {
+            std::rotate(spots.begin(), ahead, ahead + 1);
+        }
+    }
+    return spots;
+}
+
+bool BuildTool::carries() const noexcept {
+    const assets::BuildingType* b = selected();
+    switch (m_mode) {
+        case Mode::Copy:
+            return m_layout.has_value();
+        case Mode::Move:
+            return m_move.has_value();
+        case Mode::Build:
+            return b != nullptr && !line_kind(*b) && !multi_kind(*b) && !area_kind(*b);
+        case Mode::Off:
+        case Mode::Demolish:
+        case Mode::Pipette:
+            break;
+    }
+    return false;
+}
+
 bool BuildTool::multi_drag() const noexcept {
     const assets::BuildingType* b = selected();
     return m_mode == Mode::Build && m_drag_start && b != nullptr && multi_kind(*b);
@@ -299,30 +529,24 @@ std::vector<sim::BuildItem> BuildTool::paving(const sim::World& world, sim::Play
     std::vector<sim::BuildItem> items;
     const sim::IslandMap& map = world.islands()[from.island].map;
     const assets::BuildingType* bridge = bridge_for(*m_buildings, road, world.player(player));
-    const std::int32_t x1 = std::min(std::max(from.x, to.x), static_cast<std::int32_t>(map.width()) - 1);
-    const std::int32_t y1 = std::min(std::max(from.y, to.y), static_cast<std::int32_t>(map.height()) - 1);
-    for (std::int32_t y = std::max(std::min(from.y, to.y), 0); y <= y1; ++y) {
-        for (std::int32_t x = std::max(std::min(from.x, to.x), 0); x <= x1; ++x) {
-            const sim::MapCell& cell = map.top(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
-            const assets::BuildingType* on =
-                cell.empty() || cell.owner != player ? nullptr : m_buildings->by_sprite(cell.sprite);
-            if (on == nullptr || items.size() >= sim::kMaxCommandItems) {
-                continue;
-            }
-            if (on->kind == sim::kind::kRoad) {
-                // A crossing or curve counts as its straight piece.
-                if (const assets::BuildingType* piece = orderable(*on);
-                    piece != nullptr && piece->id == sim::id::kRoadDirt) {
-                    items.push_back(sim::BuildItem{road.id, x, y, cell.rotation, 0});
-                }
-            } else if (on->kind == sim::kind::kBridge && bridge != nullptr) {
-                if (const auto turned =
-                        bridge_rotation(map, *m_buildings, *bridge, sim::DragStep{x, y, cell.rotation})) {
-                    items.push_back(sim::BuildItem{bridge->id, x, y, *turned, 0});
-                }
-            }
-        }
-    }
+    each_own_tile(map, *m_buildings, player, {from.x, from.y}, {to.x, to.y},
+                  [&](std::int32_t x, std::int32_t y, const sim::MapCell& cell, const assets::BuildingType& on) {
+                      if (items.size() >= sim::kMaxCommandItems) {
+                          return;
+                      }
+                      if (on.kind == sim::kind::kRoad) {
+                          // A crossing or curve counts as its straight piece.
+                          if (const assets::BuildingType* piece = orderable(on);
+                              piece != nullptr && piece->id == sim::id::kRoadDirt) {
+                              items.push_back(sim::BuildItem{road.id, x, y, cell.rotation, 0});
+                          }
+                      } else if (on.kind == sim::kind::kBridge && bridge != nullptr) {
+                          if (const auto turned =
+                                  bridge_rotation(map, *m_buildings, *bridge, sim::DragStep{x, y, cell.rotation})) {
+                              items.push_back(sim::BuildItem{bridge->id, x, y, *turned, 0});
+                          }
+                      }
+                  });
     return items;
 }
 
@@ -376,23 +600,36 @@ std::optional<sim::BuildOrder> BuildTool::build_order(const sim::World& world, s
         if (order.items.empty()) {
             return std::nullopt;
         }
+    } else if (m_pave_area && b->kind == sim::kind::kWall && (start.x != spot.x || start.y != spot.y)) {
+        order.items = coast_walls(world.islands()[spot.island].map, *m_buildings, player, *b, {start.x, start.y},
+                                  {spot.x, spot.y});
+        if (order.items.empty()) {
+            return std::nullopt;
+        }
     } else if (const auto line = line_kind(*b); m_drag_start && line) {
         // The original's path search from the drag start to the cursor.
-        const std::vector<sim::DragStep> path =
-            sim::drag_path(world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation);
+        const std::vector<sim::DragStep> path = (m_nearest ? nearest_drag_path : sim::drag_path)(
+            world, *m_buildings, spot.island, *line, {start.x, start.y}, {spot.x, spot.y}, m_rotation);
         // Open1602: a dragged road gets bridges over rivers. A click has no direction to lay one in.
         const assets::BuildingType* bridge = *line == sim::DragLine::Road && path.size() > 1
                                                  ? bridge_for(*m_buildings, *b, world.player(player))
                                                  : nullptr;
+        const sim::IslandMap& island_map = world.islands()[spot.island].map;
+        // And piers over the shore, turned to the sea; where none lies beside one, like the one before.
+        const assets::BuildingType* pier = path.size() > 1 ? m_buildings->by_id(sim::id::kPier) : nullptr;
+        std::uint8_t sea = m_rotation;
         for (const sim::DragStep& step : path) {
             if (order.items.size() >= kMaxItems) {
                 break;
             }
-            const auto turned = bridge != nullptr
-                                    ? bridge_rotation(world.islands()[spot.island].map, *m_buildings, *bridge, step)
-                                    : std::nullopt;
+            const auto turned =
+                bridge != nullptr ? bridge_rotation(island_map, *m_buildings, *bridge, step) : std::nullopt;
             if (turned) {
                 order.items.push_back(sim::BuildItem{bridge->id, step.x, step.y, *turned, 0});
+            } else if (pier != nullptr && *line == sim::DragLine::Road &&
+                       road_takes_pier(island_map, *m_buildings, step.x, step.y)) {
+                sea = sim::pier_rotation(island_map, *m_buildings, step.x, step.y).value_or(sea);
+                order.items.push_back(sim::BuildItem{pier->id, step.x, step.y, sea, 0});
             } else {
                 order.items.push_back(sim::BuildItem{b->id, step.x, step.y, step.rotation, 0});
             }

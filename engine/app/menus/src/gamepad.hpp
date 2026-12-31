@@ -173,6 +173,11 @@ public:
     /// window of the keys waits for it.
     void capture(bool on) noexcept { m_capture = on; }
 
+    /// The controller as a mouse (DisplaySettings::pad_mouse): the left stick moves the pointer in windows
+    /// too, and the quick build menu opens as by its key instead of taking the stick. The D-pad still
+    /// steps between the buttons of a window.
+    void set_mouse(bool on) noexcept { m_mouse = on; }
+
     /// A button went down or up at `now_ms` while the game is in `context`. A button's release
     /// lets go of what its press held (a mouse button, Shift), whatever the context is by then. In
     /// a window and in a pop-up (`place`) the D-pad moves between the buttons; in a window RB and LB
@@ -192,6 +197,8 @@ public:
     /// the next frame.
     [[nodiscard]] PadMotion frame(std::uint32_t delta_ms, std::int32_t screen_height,
                                   PadPlace place = PadPlace::Map) noexcept;
+    /// Whether a button holds a mouse button now.
+    [[nodiscard]] bool clicking() const noexcept;
     /// The controller is gone: everything it held is let go.
     [[nodiscard]] std::vector<PadOutput> release_all();
     /// LB let go within this time, with no other button meanwhile, is a tap: its own action.
@@ -215,6 +222,7 @@ private:
     std::uint8_t m_clicks = 0;
     std::int32_t m_shift_held = 0;  ///< buttons holding Shift
     bool m_capture = false;
+    bool m_mouse = false;             ///< set_mouse
     bool m_shift_tap = false;         ///< Shift pressed, nothing else since: its release may be a tap
     std::uint64_t m_shift_since = 0;  ///< when Shift was pressed
     /// The step of the left stick in a window in this frame, if it is due.
@@ -229,7 +237,7 @@ private:
     bool m_stick_used = true;
     std::optional<PadDirection> m_stick_direction;
     std::uint32_t m_stick_wait_ms = 0;
-    std::optional<PadButton> m_tile_button;  ///< the D-pad's button that steps over the map
+    std::optional<PadButton> m_tile_button;  ///< the D-pad's button that steps, over the map or in a window
     std::uint32_t m_tile_wait_ms = 0;        ///< until its next step
     bool m_tile_due = false;                 ///< its first step, also when it is let go before the frame
     PadDirection m_tile_direction = PadDirection::Up;
@@ -242,9 +250,15 @@ private:
 /// Where the D-pad sends the pointer at (x, y): the middle of the next target in `direction` from the
 /// one under the pointer. Up and down the next row counts, then the target there least to the side;
 /// left and right the same row first, then anything that way. Nothing when there is none.
+/// `sideways`: left and right step here too, so up and down do not go over into a column beside.
 [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_navigate(std::int32_t x, std::int32_t y,
                                                                                 PadDirection direction,
-                                                                                const std::vector<ui::Rect>& targets);
+                                                                                const std::vector<ui::Rect>& targets,
+                                                                                bool sideways = true);
+
+/// The middle of the target nearest to (x, y), for a pointer whose own is gone. Nothing without targets.
+[[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pad_nearest(std::int32_t x, std::int32_t y,
+                                                                               const std::vector<ui::Rect>& targets);
 
 /// Where the pointer stood in the menus and windows the controller went through, each named by a
 /// number (Hud::window_id): back in one, the pointer goes back to its button there.

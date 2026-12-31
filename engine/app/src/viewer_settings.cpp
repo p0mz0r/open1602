@@ -21,13 +21,45 @@
 
 namespace o1602::app {
 
+namespace {
+
+void write_settings_file(const std::filesystem::path& path, const std::string& text) {
+    std::error_code ec;
+    std::filesystem::create_directories(path.parent_path(), ec);
+    const auto* data = reinterpret_cast<const std::uint8_t*>(text.data());
+    if (auto status = annokit::core::write_file_atomic(path, std::span<const std::uint8_t>(data, text.size()));
+        !status) {
+        std::fprintf(stderr, "settings: %s\n", status.error().message.c_str());
+        return;
+    }
+    // It may hold the sign-in to the online service: nobody else on this computer needs to read it.
+    std::filesystem::permissions(path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, ec);
+}
+
+}  // namespace
+
 void MapViewer::toggle_fullscreen() {
     DisplaySettings display = m_app_settings.display;
     display.fullscreen = !m_window->fullscreen();
     apply_display(display);
+    refresh_display();
+}
+
+void MapViewer::refresh_display() {
     if (m_hud && m_hud->display_open()) {
-        m_hud->open_display(display_model());  // the window shows the change
+        m_hud->refresh_display(display_model());
     }
+}
+
+void MapViewer::toggle_pad_mouse() {
+    m_app_settings.display.pad_mouse = !m_app_settings.display.pad_mouse;
+    save_settings();
+    refresh_display();
+    if (m_hud) {
+        m_hud->close_quick_build();  // the stick aims in it with the one, and moves the pointer with the other
+    }
+    notify(ui::tr(m_app_settings.display.pad_mouse ? "notice.pad_mouse_on" : "notice.pad_mouse_off"),
+           "controller as a mouse switched");
 }
 
 DisplayModel MapViewer::display_model() const {
@@ -192,25 +224,13 @@ void MapViewer::remember_player_id(std::uint64_t id) {
         text.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
     }
     text = set_setting_line(text, "player_id", player_id_text(id));
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    const auto* data = reinterpret_cast<const std::uint8_t*>(text.data());
-    if (auto status = annokit::core::write_file_atomic(path, std::span<const std::uint8_t>(data, text.size()));
-        !status) {
-        std::fprintf(stderr, "settings: %s\n", status.error().message.c_str());
-    }
+    write_settings_file(path, text);
 }
 
 void MapViewer::save_settings() {
     const std::string text = write_settings(m_app_settings);
     const std::filesystem::path path = data_folder() / "settings.cfg";
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    const auto* data = reinterpret_cast<const std::uint8_t*>(text.data());
-    if (auto status = annokit::core::write_file_atomic(path, std::span<const std::uint8_t>(data, text.size()));
-        !status) {
-        std::fprintf(stderr, "settings: %s\n", status.error().message.c_str());
-    }
+    write_settings_file(path, text);
 }
 
 render::Ambient::Config MapViewer::ambient_config() const {

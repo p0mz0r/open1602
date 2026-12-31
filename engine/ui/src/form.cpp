@@ -14,11 +14,14 @@ namespace {
 
 constexpr std::int32_t kBorder = 2;  ///< frame width, design units
 constexpr std::int32_t kPadding = kTextPadding;
-constexpr std::int32_t kBox = 18;       ///< the box of a check box
-constexpr double kFallbackText = 18;    ///< text height without a font
-constexpr std::int32_t kEntryGap = 12;  ///< between an entry's label and its value
-constexpr std::int32_t kKnob = 14;      ///< a slider's knob, wide
-constexpr std::int32_t kTrack = 6;      ///< a slider's track, high
+constexpr std::int32_t kStepW = 32;  // the arrows at the ends of a button that goes through values
+bool g_steppers = false;
+constexpr std::int32_t kIconMargin = 5;  // between a button's frame and its picture
+constexpr std::int32_t kBox = 18;        ///< the box of a check box
+constexpr double kFallbackText = 18;     ///< text height without a font
+constexpr std::int32_t kEntryGap = 12;   ///< between an entry's label and its value
+constexpr std::int32_t kKnob = 14;       ///< a slider's knob, wide
+constexpr std::int32_t kTrack = 6;       ///< a slider's track, high
 
 Form::Widget make(Form::Widget::Kind kind, Form::Id id, Rect r, std::string text = {}) {
     Form::Widget w;
@@ -241,14 +244,33 @@ void Form::button(Id id, Rect r, std::string text, bool enabled, bool selected) 
     m_widgets.push_back(std::move(w));
 }
 
+void set_steppers(bool on) noexcept {
+    g_steppers = on;
+}
+
+bool steppers() noexcept {
+    return g_steppers;
+}
+
+bool Form::stepped(const Widget& w) noexcept {
+    return g_steppers && w.arrows && w.enabled && w.rect.w >= 4 * kStepW;
+}
+
+void Form::icon_button(Id id, Rect r, std::optional<std::int32_t> sprite, std::string text, bool enabled,
+                       bool selected) {
+    button(id, r, std::move(text), enabled, selected);
+    m_widgets.back().sprite = sprite;
+}
+
 void Form::tab(Id id, Rect r, std::string text, bool selected, bool enabled) {
     button(id, r, std::move(text), enabled, selected);
     m_widgets.back().tab = true;
 }
 
-void Form::cycle_button(Id id, Rect r, std::string text, bool enabled) {
+void Form::cycle_button(Id id, Rect r, std::string text, bool enabled, bool arrows) {
     button(id, r, std::move(text), enabled);
     m_widgets.back().cycles = true;
+    m_widgets.back().arrows = arrows;
 }
 
 void Form::field(Id id, Rect r, const std::string& text, bool secret) {
@@ -294,8 +316,9 @@ void Form::row(Id id, Rect r, bool selected) {
     m_widgets.push_back(std::move(w));
 }
 
-void Form::slider(Id id, Rect r, double position, bool enabled) {
+void Form::slider(Id id, Rect r, double position, bool enabled, double step) {
     Widget w = make(Widget::Kind::Slider, id, r);
+    w.step = step;
     w.position = std::isfinite(position) ? std::clamp(position, 0.0, 1.0) : 0.0;
     w.enabled = enabled;
     m_widgets.push_back(std::move(w));
@@ -334,7 +357,15 @@ double Form::slider_position(const Widget& slider, std::int32_t x) const noexcep
     if (room <= 0.0) {
         return 0.0;
     }
-    return std::clamp((x / m_scale - slider.rect.x - kKnob / 2.0) / room, 0.0, 1.0);
+    const double at = std::clamp((x / m_scale - slider.rect.x - kKnob / 2.0) / room, 0.0, 1.0);
+    // On the pixel of a whole step it is that step, not what the pixel rounds to.
+    const double step = slider.step > 0.0 ? std::clamp(std::round(at / slider.step) * slider.step, 0.0, 1.0) : at;
+    return knob_middle(slider, step).first == x ? step : at;
+}
+
+std::pair<std::int32_t, std::int32_t> Form::knob_middle(const Widget& slider, double position) const noexcept {
+    const Rect k = on_screen(knob(slider, std::clamp(position, 0.0, 1.0)));
+    return {k.x + k.w / 2, k.y + k.h / 2};
 }
 
 Rect Form::on_screen(const Rect& r) const noexcept {
@@ -359,12 +390,28 @@ std::optional<Form::Id> Form::hit(std::int32_t x, std::int32_t y, MouseButton bu
 
 void Form::add_targets(std::int32_t x, std::int32_t y) const {
     for (const Widget& w : m_widgets) {
-        if (w.id >= 0 && w.enabled) {
-            Rect part = w.rect;
-            if (w.kind == Widget::Kind::Slider) {
-                part = knob(w, w.position);  // pressed there it does not jump
+        if (w.id >= 0 && (!w.enabled || w.kind == Widget::Kind::Slider)) {
+            const Rect all{static_cast<std::int32_t>(w.rect.x * m_scale), static_cast<std::int32_t>(w.rect.y * m_scale),
+                           static_cast<std::int32_t>(w.rect.w * m_scale),
+                           static_cast<std::int32_t>(w.rect.h * m_scale)};
+            add_pointer_block(x, y, all);
+            if (w.enabled) {
+                add_pointer_drag(x, y, all);
             }
-            const Rect r = on_screen(part);
+        }
+        if (w.id >= 0 && w.enabled) {
+            if (w.kind == Widget::Kind::Slider) {
+                // The knob: pressed there it does not jump.
+                // To the next whole step either way, also from a value between two that the mouse left;
+                // within kOnStep of a step the knob is on it.
+                constexpr double kOnStep = 0.3;
+                const double at = w.step > 0.0 ? w.position / w.step : 0.0;
+                add_pointer_step(x, y, on_screen(knob(w, w.position)),
+                                 knob_middle(w, (std::ceil(at - kOnStep) - 1.0) * w.step),
+                                 knob_middle(w, (std::floor(at + kOnStep) + 1.0) * w.step));
+                continue;
+            }
+            const Rect r = on_screen(w.rect);
             if (w.kind == Widget::Kind::Field && m_focus == w.id) {
                 set_typing_area(x, y, r);
             }
@@ -407,6 +454,10 @@ std::optional<Form::Id> Form::mouse(std::int32_t x, std::int32_t y, bool down, M
     m_released = pressed.has_value();
     if (pressed && under && *pressed == *under) {
         m_clicked_with = button;
+        const auto w = std::ranges::find(m_widgets, *under, &Widget::id);
+        if (w != m_widgets.end() && stepped(*w) && x / m_scale < w->rect.x + w->rect.w / 2.0) {
+            m_clicked_with = MouseButton::Right;  // on its left arrow
+        }
         return under;
     }
     return std::nullopt;
@@ -560,7 +611,27 @@ std::vector<DrawItem> Form::draw(const std::array<const Font*, kFontSlots>& font
                 framed(w.rect, w.on || pressed ? m_style.selected : hover ? m_style.hover : m_style.ground);
                 // On a parchment a button that cannot be pressed is only faded; elsewhere rastered.
                 const bool faded = !w.enabled && m_style.translucent;
-                text(w.rect, w.text, Align::Centre, faded ? m_style.dim : w.on ? m_style.heading : m_style.text);
+                if (w.sprite) {
+                    const Rect in{w.rect.x + kIconMargin, w.rect.y + kIconMargin, w.rect.w - 2 * kIconMargin,
+                                  w.rect.h - 2 * kIconMargin};
+                    DrawItem picture;
+                    picture.x = px(in.x);
+                    picture.y = px(in.y);
+                    picture.w = px(in.x + in.w) - picture.x;
+                    picture.h = px(in.y + in.h) - picture.y;
+                    picture.gfx = *w.sprite;
+                    out.push_back(std::move(picture));
+                } else {
+                    const std::int32_t ink = faded ? m_style.dim : w.on ? m_style.heading : m_style.text;
+                    Rect in = w.rect;
+                    if (stepped(w)) {
+                        text(Rect{in.x, in.y, kStepW, in.h}, "<", Align::Centre, m_style.heading);
+                        text(Rect{in.x + in.w - kStepW, in.y, kStepW, in.h}, ">", Align::Centre, m_style.heading);
+                        in.x += kStepW - kPadding;
+                        in.w -= 2 * (kStepW - kPadding);
+                    }
+                    text(in, w.text, Align::Centre, ink);
+                }
                 if (!w.enabled && !faded) {
                     raster(w.rect);
                 }
@@ -612,6 +683,7 @@ std::vector<DrawItem> Form::draw(const std::array<const Font*, kFontSlots>& font
                     shown += '_';
                 }
                 text(w.rect, std::move(shown), Align::Left, m_style.text, true);
+                out.back().typed = true;
                 if (caret_shown && c < w.text.size()) {
                     // Inside the text the underscore lies under the letter after the caret.
                     const auto x = static_cast<std::int32_t>(std::lround(width(start, c)));

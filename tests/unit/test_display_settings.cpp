@@ -10,8 +10,10 @@
 #include "autosave.hpp"
 #include "display_menu.hpp"
 #include "display_settings.hpp"
+#include "frame_pacer.hpp"
 
 #include "o1602/ui/localization.hpp"
+#include "o1602/ui/pointer_targets.hpp"
 
 using namespace o1602;
 
@@ -35,6 +37,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     s.display.unpaid_blueprints = true;
     s.display.click_roads = false;
     s.display.original_mouse = true;
+    s.display.pad_mouse = true;
     s.display.quick_build = false;
     s.display.classic_graphics = true;
     s.display.day_night = true;
@@ -68,6 +71,7 @@ TEST_CASE("display settings: written to settings.cfg and read back") {
     CHECK(!none.display.click_roads.has_value());                // automatic: on with a controller
     CHECK(!app::click_roads_on(none.display, false));            // a drag, as in the original
     CHECK(app::click_roads_on(none.display, true));
+    CHECK(!none.display.pad_mouse);
     CHECK(!none.display.original_mouse);    // Open1602: the right button gives the orders
     CHECK(none.display.quick_build);        // Open1602: the right button held opens the quick build menu
     CHECK(!none.display.classic_graphics);  // Open1602's look
@@ -100,6 +104,10 @@ TEST_CASE("display settings: damaged lines keep what was there") {
     CHECK(d.window_height == 240);
     CHECK(app::read_display_line(d, "ui_scale", "30"));  // below half: automatic
     CHECK(d.ui_scale == 0);
+    if (app::touch_controls()) {
+        CHECK(app::read_display_line(d, "ui_scale", "-1"));
+        CHECK(d.ui_scale == app::kFingerScale);
+    }
     CHECK(app::read_display_line(d, "ui_scale", "900"));
     CHECK(d.ui_scale == 400);
 }
@@ -138,11 +146,21 @@ TEST_CASE("display settings: the interface's scale") {
     CHECK(app::ui_scale_for(150, 1280, 800, 1.0F) == 800.0 / 768.0);
     CHECK(app::ui_scale_for(75, 1920, 1080, 1.0F) == 0.75);
     CHECK(app::next_ui_scale(0) == 75);
-    CHECK(app::next_ui_scale(300) == 0);
+    // The size for fingers is offered only with their controls (O1602_TOUCH).
+    const std::int32_t last = app::touch_controls() ? app::kFingerScale : 300;
+    CHECK(app::next_ui_scale(last) == 0);
+    CHECK(app::next_ui_scale(250) == 300);
+    CHECK(app::next_ui_scale(300) == (app::touch_controls() ? app::kFingerScale : 0));
+    // For fingers: larger than the whole panel fits, by the display's density, never narrower than the original's map.
+    CHECK(app::ui_scale_for(app::kFingerScale, 2400, 1080, 2.625F) == 1080 / app::kFingerPanelH);
+    CHECK(app::ui_scale_for(app::kFingerScale, 2400, 1080, 1.5F) == 1.5);
+    CHECK(app::ui_scale_for(app::kFingerScale, 1600, 1200, 2.0F) == 1.5625);
+    CHECK(app::ui_scale_for(app::kFingerScale, 2560, 1440, 1.0F) == 1440.0 / 768.0);
     CHECK(app::next_ui_scale(33) == 0);
     CHECK(app::previous_ui_scale(75) == 0);
-    CHECK(app::previous_ui_scale(0) == 300);
-    CHECK(app::previous_ui_scale(33) == 300);
+    CHECK(app::previous_ui_scale(0) == last);
+    CHECK(app::previous_ui_scale(last) == (app::touch_controls() ? 300 : 250));
+    CHECK(app::previous_ui_scale(33) == last);
     for (const std::int32_t s : app::kUiScales) {
         CHECK(app::previous_ui_scale(app::next_ui_scale(s)) == s);
     }
@@ -231,6 +249,10 @@ TEST_CASE("display menu: each row chooses its next value") {
     CHECK(app::DisplayMenu::choose_next(model, Item::UnitOrders));
     CHECK(model.settings.original_mouse);
     CHECK(app::DisplayMenu::value_text(model, Item::UnitOrders) == "left click (classic)");
+    CHECK(app::DisplayMenu::value_text(model, Item::PadMouse) == "its own controls");
+    CHECK(app::DisplayMenu::choose_next(model, Item::PadMouse));
+    CHECK(model.settings.pad_mouse);
+    CHECK(app::DisplayMenu::value_text(model, Item::PadMouse) == "as a mouse");
     CHECK(app::DisplayMenu::value_text(model, Item::QuickBuild) == "on");
     CHECK(app::DisplayMenu::choose_next(model, Item::QuickBuild));
     CHECK(!model.settings.quick_build);
@@ -261,7 +283,7 @@ TEST_CASE("display menu: a click on a row changes it, the button closes the wind
     CHECK(model.settings.window_width == 1280);
     CHECK(model.settings.window_height == 720);
     CHECK(app::DisplayMenu::choose_previous(model, Item::UiScale));
-    CHECK(model.settings.ui_scale == 300);
+    CHECK(model.settings.ui_scale == (app::touch_controls() ? app::kFingerScale : 300));
     const std::int32_t cx = app::DisplayMenu::kWidth - 24 - 90;
     const std::int32_t cy = app::DisplayMenu::kHeight - 34;
     CHECK(menu.mouse(cx, cy, true, model) == app::DisplayMenu::Result::None);
@@ -403,6 +425,40 @@ TEST_CASE("display menu: the tab Sound switches music and effects and sets their
     CHECK(Menu::value_text(model, Item::MusicVolume) == "95 %");
     CHECK(!Menu::choose_previous(model, Item::EffectVolume));  // already the quietest
     CHECK(model.settings == app::DisplaySettings{});
+}
+
+TEST_CASE("display menu: the controller moves a volume in even steps") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    using Item = Menu::Item;
+    for (const double scale : {0.78, 1.0, 1.25, 1.4, 1.875, 2.8}) {
+        Menu menu;
+        menu.set_scale(scale);
+        app::DisplayModel model;
+        model.audio.music_volume = -720;  // 82 %
+        menu.set_page(Menu::Page::Sound);
+        const auto y =
+            static_cast<std::int32_t>((Menu::kRowY + Menu::row_of(Item::MusicVolume) * Menu::kRowH + 12) * scale);
+        for (const bool more : {false, true}) {
+            for (std::int32_t step = more ? 1 : 16; more ? step <= 20 : step >= 0; step += more ? 1 : -1) {
+                (void)menu.draw(model, {});
+                ui::begin_pointer_targets(0, 0);
+                (void)menu.mouse(0, 0, false, model);
+                const auto knob = std::ranges::find_if(ui::pointer_targets(), [&](const ui::Rect& r) {
+                    return r.y <= y && y < r.y + r.h && r.x >= static_cast<std::int32_t>(Menu::kValueX * scale) - 1;
+                });
+                REQUIRE(knob != ui::pointer_targets().end());
+                const std::pair from{knob->x + knob->w / 2, knob->y + knob->h / 2};
+                const auto to = ui::pointer_step_at(from.first, from.second, more);
+                REQUIRE(to);
+                (void)menu.mouse(from.first, from.second, true, model);
+                (void)menu.mouse(to->first, to->second, true, model);
+                (void)menu.mouse(to->first, to->second, false, model);
+                CHECK(Menu::value_text(model, Item::MusicVolume) == std::to_string(step * 5) + " %");
+            }
+        }
+    }
+    ui::begin_pointer_targets(0, 0);
 }
 
 TEST_CASE("display settings: the autosave intervals offered") {
@@ -588,4 +644,104 @@ TEST_CASE("display menu: the rows of the installation and the language") {
     model.installation_changeable = false;  // in a game
     CHECK(click(Item::GameFolder) == Menu::Result::None);
     CHECK(click(Item::Language) == Menu::Result::None);
+}
+
+TEST_CASE("display menu: the introduction for fingers stands in the window's place") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    Menu menu;
+    menu.set_scale(1.0);
+    app::DisplayModel model;
+    const auto click = [&](std::int32_t x) {
+        (void)menu.mouse(x, Menu::kHeight - 34, true, model);
+        return menu.mouse(x, Menu::kHeight - 34, false, model);
+    };
+    constexpr std::int32_t kGuideX = 24 + 222 + 100;
+    constexpr std::int32_t kCloseX = Menu::kWidth - 24 - 90;
+    CHECK(click(kGuideX) == Menu::Result::None);
+    CHECK(!menu.guide_shown());  // no button for the mouse
+    ui::set_steppers(true);
+    CHECK(click(kGuideX) == Menu::Result::None);
+    CHECK(menu.guide_shown());
+    CHECK(click(kCloseX) == Menu::Result::None);  // back to the settings
+    CHECK(!menu.guide_shown());
+    menu.show_guide(true);
+    CHECK(click(kCloseX) == Menu::Result::Close);
+    CHECK(!menu.guide_shown());
+    ui::set_steppers(false);
+    // Shown once: only then the file says so.
+    app::DisplaySettings s;
+    CHECK(app::read_display_line(s, "touch_guide", "on"));
+    CHECK(s.touch_guide);
+}
+
+TEST_CASE("display menu: every tab opens its page, with the mouse and with fingers, also in a game") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    constexpr auto kPages = static_cast<std::int32_t>(Menu::kPages);
+    constexpr std::int32_t kTabW = (Menu::kWidth - 2 * 24 + 8) / kPages;  // with the gap
+    for (const bool fingers : {false, true}) {
+        for (const bool in_game : {false, true}) {
+            ui::set_steppers(fingers);
+            Menu menu;
+            menu.set_scale(1.0);
+            app::DisplayModel model;
+            model.in_game = in_game;
+            for (const std::int32_t p : {1, 0, 2, 3, 4, 1, 0}) {
+                const std::int32_t x = 24 + p * kTabW + kTabW / 2;
+                (void)menu.mouse(x, 58 + 18, true, model);
+                CHECK(menu.mouse(x, 58 + 18, false, model) == Menu::Result::None);
+                CHECK(static_cast<std::int32_t>(menu.page()) == p);
+                CHECK(!menu.guide_shown());
+            }
+        }
+    }
+    ui::set_steppers(false);
+}
+
+TEST_CASE("display menu: a phone's rows for the battery and the savegames") {
+    ui::set_language(ui::kFallbackLanguage);
+    using Menu = app::DisplayMenu;
+    using Item = Menu::Item;
+    Menu menu;
+    menu.set_scale(1.0);
+    app::DisplayModel model;
+    const auto click = [&](Item item) {
+        const std::int32_t y = Menu::kRowY + Menu::row_of(item) * Menu::kRowH + 12;
+        (void)menu.mouse(Menu::kValueX + 20, y, true, model);
+        return menu.mouse(Menu::kValueX + 20, y, false, model);
+    };
+    model.handheld = false;
+    model.folder_fixed = true;
+    CHECK(click(Item::BatterySaver) == Menu::Result::None);
+    model.handheld = true;
+    CHECK(model.settings.battery_saver == app::BatterySaver::Low);
+    CHECK(click(Item::BatterySaver) == Menu::Result::Changed);
+    CHECK(model.settings.battery_saver == app::BatterySaver::On);
+    CHECK(Menu::choose_previous(model, Item::BatterySaver));
+    CHECK(model.settings.battery_saver == app::BatterySaver::Low);
+    CHECK(Menu::choose_previous(model, Item::BatterySaver));
+    CHECK(model.settings.battery_saver == app::BatterySaver::Off);
+    menu.set_page(Menu::Page::Game);
+    CHECK(click(Item::GameFolder) == Menu::Result::Savegames);
+
+    app::DisplaySettings s;
+    CHECK(app::read_display_line(s, "battery_saver", "on"));
+    CHECK(s.battery_saver == app::BatterySaver::On);
+    CHECK(app::read_display_line(s, "battery_saver", "off"));
+    CHECK(s.battery_saver == app::BatterySaver::Off);
+    CHECK(app::read_display_line(s, "battery_saver", "low"));
+    CHECK(s.battery_saver == app::BatterySaver::Low);
+    CHECK(!app::read_display_line(s, "battery_saver", "maybe"));
+}
+
+TEST_CASE("frame pacer: a fixed beat that a slow frame starts anew") {
+    constexpr std::uint64_t kMs = 1'000'000;
+    app::FramePacer pacer;
+    CHECK(pacer.wait_ns(1000 * kMs, 0) == 0);
+    CHECK(pacer.wait_ns(1000 * kMs, 50) == 0);  // the beat begins
+    CHECK(pacer.wait_ns(1005 * kMs, 50) == 15 * kMs);
+    CHECK(pacer.wait_ns(1022 * kMs, 50) == 18 * kMs);  // woken late: the next comes sooner
+    CHECK(pacer.wait_ns(1100 * kMs, 50) == 0);
+    CHECK(pacer.wait_ns(1110 * kMs, 50) == 10 * kMs);
 }

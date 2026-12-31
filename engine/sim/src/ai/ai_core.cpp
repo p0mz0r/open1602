@@ -1254,6 +1254,7 @@ void Engine::init_player(AiPlayer& p) {
                 r.move_x = k.move_x;
                 r.move_y = k.move_y;
                 r.plots = k.plots;  // what stands on them by now would make for another plan
+                r.crossing = k.crossing;
             }
         }
         r.land = free_land(c.island, c.index, &r.land_percent);
@@ -1655,13 +1656,17 @@ std::uint16_t ComputerPlayers::max_state_version() noexcept {
 }
 
 bool ComputerPlayers::trial_state_version(std::uint16_t version) noexcept {
-    return version >= ai::kFirstTrialVersion && version <= ai::kLastTrialVersion;
+    return version == ai::kLastTrialVersion;
 }
 
 std::uint16_t ComputerPlayers::state_version() const noexcept {
     // Without public buildings of a kind of their own past the 19th bit the state fits version 5, and
     // a game writes the bytes it wrote before.
     constexpr std::uint64_t kNarrow = 0xFFFFFFFFU;
+    if (std::ranges::any_of(m_state->players,
+                            [](const auto& p) { return std::ranges::any_of(p.plans, &ai::CityPlan::crossing); })) {
+        return static_cast<std::uint16_t>(ai::kStateWithCrossingAndPlots);
+    }
     // The newest first: an industrialist's game needs its version whatever else it holds (raids).
     for (const ai::AiPlayer& p : m_state->players) {
         if (std::ranges::any_of(p.plans, [](const ai::CityPlan& r) { return !r.plots.empty(); })) {

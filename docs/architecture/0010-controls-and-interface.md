@@ -89,6 +89,7 @@ information fit in and the controls follow today's real-time strategy games (202
 | Shift+R | rotate building the other way (History Edition) |
 | hold Shift | keep building after placing |
 | Shift + drag with the paved road | pave every dirt road of the own cities in the rectangle, wooden bridges become stone ones once unlocked; everything else stays as it is (Open1602). Also as the second of two clicks |
+| Shift + drag with a wall or palisade | build it on every beach tile by the sea of the own cities in the rectangle; lake shores only if the rectangle keeps off the coast. Everything else stays as it is (Open1602). Also as the second of two clicks |
 | C | pipette: the building under the mouse as the building order (a grown house as the first house); also outside the build menu, which it opens (Open1602), unless units are selected |
 | Delete | demolish tool |
 | Ctrl+C | copy tool (Open1602): drag over a piece of the own city, or click a building, and it hangs at the mouse to be built again elsewhere; R turns it |
@@ -307,12 +308,14 @@ their own (`app::GamepadMapper` in `gamepad.hpp`, SDL's side in `gamepad_input.h
 | B | cancel, back (as Escape, but with nothing to undo it opens no menu: Start does); from the settings in the side panel to the player status |
 | Y / LB+Y | the quick build menu (see below) / the build menu |
 | RB / LB tapped alone or LB+RB | rotate view right / left; while building: rotate building / the other way |
-| RB / LB tapped in a window with tabs | the next / previous tab |
-| LT / RT in the window "Warenbilanz" / while exchanging goods | the previous / next island / less or more per press |
+| RB / LB tapped in a window with tabs / on the score sheets | the next / previous tab / player's sheet |
+| LT / RT in the window "Warenbilanz" | the previous / next island |
+| RB / LB, LT / RT in a page of the side panel | see "Pages of the side panel" below |
 | LT / RT | zoom out / in evenly while held; let go at once, by the step of a zoom key |
 | D-pad up / down / left / right | goods balance / military mode / ship list / city list; while building the pointer to the next tile up right / down left / up left / down right, again and again while held |
 | LB+D-pad; the D-pad alone in a menu or a window that takes the input | the pointer to the next button that way |
 | Start | the window "Einstellungen" with save, load and quit, and back |
+| LB+Start | the controller as a mouse, and back (see below) |
 | Back / LB+Back | pause / the key overview (F1) |
 | Left stick press / right stick press | jump to the last message / centre on the selection |
 
@@ -325,13 +328,27 @@ go within a quarter of a second it opens the build menu, held longer the quick b
 
 In windows, menus and the pop-up of a category the left stick, once back in its middle, steps from
 button to button as the D-pad does (`PadMotion::step`), again and again while tilted. With A held it
-moves the pointer freely, so that a slider's knob can be dragged; its step target is the knob. A
-window without buttons leaves the stick the pointer.
+moves the pointer freely, so that a slider's knob can be dragged; its step target is the knob, which
+left and right move to its next value (`ui::pointer_step_at`). A window without buttons leaves the
+stick the pointer.
+
+**Pages of the side panel.** Some of its pages take the controller as a window does
+(`SelectionPanel::pad_page`, `Hud::pad_in_panel`): the stick and the D-pad step between their goods,
+treaties and buttons, B goes a page back, and a mouse or a finger ends it. What the shoulder buttons
+and triggers do there is no stop on the way (`SelectionPanel::pad_target`):
+
+| Page | Stops | LB / RB | LT / RT |
+|---|---|---|---|
+| exchange and trade of a ship at a Kontor | goods and holds | group of goods | amount per press |
+| goods to buy or sell of the own Kontor | the places of the list, the price's arrows, "stop" | price, by a twentieth of its range | limit, by 5 t (in a large stock a twentieth of it) |
+| stock, and every choice of a good (Kontor, trade route) | the goods | page of goods | - |
+| diplomacy | names, treaties, tribute | previous / next partner | tribute |
 
 While the controller steps, the button it is on has a yellow frame and the pointer is hidden; a move
 of the mouse brings the pointer back. A window opens on its button at the top left (the tab shown,
 where that is a tab), a question on "Nein", the pop-up of a category on the building picked there last; back in a window
-left before, the pointer goes back to its button there (`app::PadTrail`, `Hud::window_id`).
+left before, the pointer goes back to its button there (`app::PadTrail`, `Hud::window_id`). With a
+controller connected, the first menu opens on its first button at once, unless a mouse was clicked before.
 
 On the map the controller shows what A would select: yellow corners around a unit, a building's tiles
 tinted. A stick is less exact than a mouse, so a unit close by counts too where there is nothing else to
@@ -349,7 +366,8 @@ of goods, B goes back to the map with the pointer where it was. It is the page t
 window of its own; a move of the mouse makes it that page again.
 
 The D-pad's next button is the next clickable widget of a `ui::Form` or `ui::Panel` in that direction:
-up and down the nearest row, then the button least to the side; left and right the same row first.
+up and down the nearest row, then the button least to the side, but not over into a list that stands
+beside; left and right the same row first.
 The windows tell where theirs are when they see the mouse
 (`ui::pointer_targets`), so every window has it without code of its own. On the Steam Deck SDL opens
 Steam's keyboard while a name or a chat line is typed.
@@ -359,6 +377,17 @@ controller in hand prints them (`app::PadStyle`, from SDL's gamepad type): Xbox 
 PlayStation (Cross, R1, L2, Options), Nintendo (L, ZR, Plus) and the Steam Deck (L1, R2, View,
 Menu; Steam sets `SteamDeck=1`). Names, not pictures: the original's fonts have no symbols for
 them, and pictures of our own would need artwork for every style.
+
+**The controller as a mouse** (issue #898). „Einstellungen“, tab „Steuerung“, row „Controller“
+(`display.pad_mouse` in settings.cfg, off by default), LB+Start or Ctrl+F11 switch between the controls
+above and plain mouse use, at any time. As a mouse the left stick moves the pointer everywhere, in
+windows too, and A and X are the left and the right button with their exact meaning for a mouse: no
+yellow frames, no corners around what A would pick, no larger reach, no pages of the side panel of its
+own, no extra orders of A and X. The quick build menu opens as by its key; the pointer aims, A picks.
+The right stick, the triggers and all other buttons stay, and the D-pad still steps between a window's
+buttons. Whoever wants a trigger as a mouse button gives it to the click in the window „Tastenbelegung“.
+Android has no pointer that SDL could move, so the game draws the cursor itself there while the
+controller moves it (`MapViewer::draw_cursor`), with either controls.
 
 **Buttons of the player's own.** The window "Tastenbelegung" has a button "Controller" that shows
 the buttons in place of the keys, page by page, the two clicks first. A click on an action's buttons
@@ -445,3 +474,86 @@ Later Anno games open their buildings from a menu at the mouse; Open1602 has one
 
 It changes only what is in hand, never the game: no command, nothing in a savegame or a
 multiplayer game.
+
+## Touchscreen (2026-12-26)
+
+Fingers play the game on Android ([android/README.md](../../android/README.md) has the table) by
+becoming the mouse, as controllers do: `app::TouchGestures` (`touch_gestures.hpp`, no platform, with
+tests) says what they mean, `app::TouchInput` (`touch_input.hpp`) pushes SDL's mouse events. They are
+built in with the CMake option `O1602_TOUCH`: always for Android, else only when it is switched on.
+Without it a touchscreen is SDL's mouse, and nothing of this section shows.
+
+- A drag on the map moves it, since that is what fingers do most; the selection rectangle takes a
+  short hold first. With a building tool in hand, and in the editor, the drag draws instead, and two
+  fingers move the map.
+- Held still and let go is the right button. It counts only when let go, because until then it can still
+  become the selection rectangle.
+- A tap is as inexact as a controller's pointer and has no second button at hand, so it follows the
+  controller's rules (`MapInput::set_pad_points`): units are picked with some tolerance, and with units
+  selected a tap where nothing can be selected orders them there.
+- On a window or the panel one finger scrolls (two do as well), except on what is dragged itself: a
+  slider (`ui::pointer_drag_at`), the minimap, and everything in the editor. A press therefore shows
+  only after 180 ms or when the finger is lifted; otherwise every scroll would begin with a click.
+- The map and what scrolls glide on after a flick, with the finger's speed of its last 80 ms, and stop
+  at the next touch. The camera moves on without going through the mouse, which stays where it was.
+- "Interface size: for fingers" (`kFingerScale`, the default on a phone) makes the panel's buttons as
+  large as the display's density asks, so far that all of the panel below the minimap still fits. The
+  panel is then higher than the screen: it starts below the minimap and is dragged to it. Windows over
+  the map take the same scale as far as they fit it. A button on the map puts the panel away; building,
+  the settings and a selected building bring it back.
+- In a tutorial the whole panel is on the screen instead, as its arrows point at all parts of it.
+- The phone's keyboard covers most of the screen. The text being typed is marked where it is drawn
+  (`ui::DrawItem::typed`), and the keyboard opens once its place is known (`ui::typed_text`,
+  `SDL_SetTextInputArea`), so that Android moves the picture up to it.
+- Buttons that go through values show an arrow at each end while fingers are used
+  (`ui::set_steppers`), as the previous value otherwise takes a right click.
+- The map goes on under a camera cutout; the panel, the figures at the top and the buttons on the map
+  keep off it (`Hud::set_insets`). SDL's safe area on Android also leaves out the edges of the back
+  gesture; `GameActivity` reports only the cutout, since that would cost a strip on both sides.
+- A finger hides what it places and is easily put wrong, and building costs money at once. So with a
+  finger the tools that build, demolish or move only leave their preview on the map
+  (`BuildTool::hold()`); the tick on the map gives the order. A finger takes the preview along from
+  anywhere near it, by as many tiles as the finger goes; one building dragged out for the first time is
+  shown a little above the finger. A mouse or a controller builds at once, as before.
+- Roads are built with a drag or two taps and that button.
+- After the tick on a single building the next one waits beside it (`BuildTool::next_spots`), on in the
+  row's direction, where it can be built and is on the screen: a row is one tap per house. The player did
+  not put that one there, so the cross then ends building at once instead of only dropping it. Kontors,
+  roads, fields and rows dragged out in one go have no next one.
+- A finger that drags a building, a road or the selection rectangle scrolls the map within 40
+  density-independent pixels of its edge, faster towards the edge (`finger_pull`). It must have been away
+  from the edges first, as something may well be put down there. This does not depend on the setting for
+  the mouse at the screen's edge, which a finger never rests at.
+- A road or wall that a finger drags where it cannot go (past the city's border, onto a building, into the
+  sea) ends on the nearest tile it reaches (`app::nearest_drag_path`, outside `engine/sim`, whose files decide who can play together); with the mouse it shows
+  nothing there, as in the original.
+- Holding and two fingers are hard to find by trying, so the first game with fingers on a phone opens a
+  short introduction (`DisplayMenu::show_guide`, remembered as `display.touch_guide`). The button "Touch"
+  in the settings shows it again.
+- What a mouse has keys for stands on the map as buttons (`app::TouchBar`, `touch_bar.hpp`), as large as
+  a fingertip whatever the interface's scale: always pause, speed and menu, and those of the
+  situation. They are pictures (`data/icons/touch`), since words would cover the map and differ in
+  length by language; a button shows its name while a finger is on it. They show while a finger was used last. "Queue" is a Shift that stays down until it is
+  tapped again or nothing is selected.
+- The original's buttons are smaller than a fingertip. A press beside one counts for the nearest within
+  12 density-independent pixels (`ui::snap_to_pointer_target`), but never one on a button that cannot
+  be pressed, on a slider's track or on the minimap.
+- A held finger shows a ring and gives the phone's long-press buzz, so that the player knows when to let
+  go or to draw the rectangle.
+- In the list of savegames a finger's first tap on a savegame selects it and the next one renames it; with
+  the mouse the first click does both, as in the original. The phone's keyboard would otherwise cover "Load".
+- A phone's settings have two rows of their own. "Save battery" draws 30 frames a second
+  (`app::FramePacer`), by default while the battery is at 20 % or less and not charging. "Savegames" takes
+  the place of the installation's folder, which is fixed there: Android's own dialogs write all savegames
+  into a ZIP file or read one (`SaveTransfer.java`), since Android deletes them with the app. An import is
+  only unpacked in Java; `app::import_saves` checks the savegames and gives them free slots, so that
+  nothing is overwritten and a savegame that is there already does not come twice.
+
+## Screens that are not 4:3 (2026-12-26)
+
+The original's menus are pictures of 1024 x 768. They stay whole and undistorted; the bars beside (or
+above) them show the same picture mirrored outwards at its edges and blurred
+(`SdlUiRenderer::draw_backdrop`), as bright as the picture where they touch it and darker outwards. Behind a
+window of Open1602 the last picture stays, dark all over. The start dialog with a game's settings has no picture and grows with the screen
+instead (`GameSettingsMenu::set_extra_width`, up to 480 design units); its values get the room, as they
+were often cut short before. In 4:3 everything is as before.

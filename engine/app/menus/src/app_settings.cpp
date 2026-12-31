@@ -205,6 +205,10 @@ AppSettings parse_settings(std::string_view text, const AppSettings& defaults) {
             }
         } else if (key == "relay") {
             s.relay = std::string(value);
+        } else if (key == "online") {
+            s.online = std::string(value);
+        } else if (key == "online_token") {
+            s.online_token = std::string(value);
         } else if (key == "disabled_mod") {
             if (!value.empty() &&
                 std::find(s.disabled_mods.begin(), s.disabled_mods.end(), value) == s.disabled_mods.end()) {
@@ -301,6 +305,14 @@ std::string write_settings(const AppSettings& s) {
     if (!s.relay.empty()) {
         out += "# The relay server for games over the internet\n";
         out += "relay = " + s.relay + "\n";
+    }
+    if (!s.online.empty()) {
+        out += "# The online service with accounts and the lobby\n";
+        out += "online = " + s.online + "\n";
+    }
+    if (!s.online_token.empty()) {
+        out += "# The sign-in there: whoever has it plays under your name. Do not pass it on.\n";
+        out += "online_token = " + s.online_token + "\n";
     }
     if (!s.disabled_mods.empty()) {
         out += "# Packages of the mods folder turned off in the menu \"Mods\"\n";
@@ -418,6 +430,94 @@ void find_last_game(SaveSlots& slots, const std::filesystem::path& folder) {
     } else if (slots.names[kLastGameSlot] != kLastGameName) {
         slots.set(kLastGameSlot, std::string(kLastGameName), 0);  // humans unknown until it is saved again
     }
+}
+
+namespace {
+bool slot_taken(const SaveSlots& slots, const std::filesystem::path& folder, std::size_t slot) {
+    std::error_code ec;
+    return (slot < slots.size() && !slots.names[slot].empty()) || std::filesystem::exists(slot_file(folder, slot), ec);
+}
+}  // namespace
+
+std::size_t free_slot(const SaveSlots& slots, const std::filesystem::path& folder) {
+    std::size_t slot = kLastGameSlot + 1;
+    while (slot < SaveSlots::kMaxCount && slot_taken(slots, folder, slot)) {
+        ++slot;
+    }
+    return slot;
+}
+
+ImportedSaves import_saves(SaveSlots& slots, const std::filesystem::path& folder, const std::filesystem::path& from) {
+    namespace fs = std::filesystem;
+    ImportedSaves out;
+    std::error_code ec;
+    fs::create_directories(folder, ec);
+    SaveSlots named;
+    if (const auto list = annokit::core::read_file(from / "slots.cfg")) {
+        named = parse_slots(std::string_view(reinterpret_cast<const char*>(list->data()), list->size()));
+    }
+    std::vector<fs::path> files;
+    for (fs::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec)) {
+        if (it->path().extension() == sim::kSaveExtension && it->is_regular_file(ec)) {
+            files.push_back(it->path());
+        }
+    }
+    std::ranges::sort(files);
+    const auto same = [&](const annokit::core::Bytes& bytes) {
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            const fs::path file = slot_file(folder, i);
+            if (slots.names[i].empty() || fs::file_size(file, ec) != bytes.size() || ec) {
+                continue;
+            }
+            if (const auto other = annokit::core::read_file(file); other && std::ranges::equal(*other, bytes)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const fs::path& file : files) {
+        const auto bytes = annokit::core::read_file(file);
+        if (!bytes || !sim::save_info(*bytes)) {
+            ++out.refused;
+            continue;
+        }
+        if (same(*bytes)) {
+            ++out.known;
+            continue;
+        }
+        const bool last = file.filename() == slot_file({}, kLastGameSlot);
+        std::string name;
+        std::uint8_t humans = 1;
+        for (std::size_t i = 0; i < named.size(); ++i) {
+            if (!named.names[i].empty() && file.filename() == slot_file({}, i)) {
+                name = named.names[i];
+                humans = named.humans[i];
+            }
+        }
+        std::size_t slot = kLastGameSlot;
+        if (!last || slot_taken(slots, folder, slot)) {
+            slot = free_slot(slots, folder);
+        }
+        if (slot == kLastGameSlot) {
+            name = kLastGameName;
+        } else if (last) {
+            name = std::string(kLastGameName) + " 2";
+        } else if (name.empty()) {
+            name = from_file(annokit::core::path_to_utf8(file.stem()));
+        }
+        if (slot >= SaveSlots::kMaxCount || name.empty()) {
+            ++out.refused;
+            continue;
+        }
+        fs::rename(file, slot_file(folder, slot), ec);
+        if (ec) {
+            ++out.refused;
+            continue;
+        }
+        slots.set(slot, std::move(name), humans);
+        ++out.added;
+    }
+    return out;
 }
 
 void read_slot_meta(SaveSlots& slots, const std::filesystem::path& folder, std::optional<std::size_t> only) {

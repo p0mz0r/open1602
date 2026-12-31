@@ -29,6 +29,23 @@ void cover_pointer_targets(const Rect& rect) noexcept;
 [[nodiscard]] std::optional<Rect> pointer_target_at(std::int32_t x, std::int32_t y,
                                                     const std::vector<Rect>& targets) noexcept;
 
+/// As add_pointer_target(), for a part that is no target but keeps a finger's press to itself: a
+/// button that cannot be pressed now, a slider's track.
+void add_pointer_block(std::int32_t x, std::int32_t y, const Rect& rect);
+/// A part that is dragged (a slider): a finger moving on it does not scroll the window.
+void add_pointer_drag(std::int32_t x, std::int32_t y, const Rect& rect);
+[[nodiscard]] bool pointer_drag_at(std::int32_t x, std::int32_t y) noexcept;
+/// Where a finger's press at (x, y) counts: there, if it is on a target or a block or none is near;
+/// else the closest place of the nearest target at most `reach` pixels away.
+[[nodiscard]] std::pair<std::int32_t, std::int32_t> snap_to_pointer_target(std::int32_t x, std::int32_t y,
+                                                                           std::int32_t reach) noexcept;
+
+/// Where on the screen a text being typed was drawn last, for the keyboard of a phone, which must not
+/// cover it; nothing since forget_typed_text().
+void note_typed_text(const Rect& rect) noexcept;
+void forget_typed_text() noexcept;
+[[nodiscard]] std::optional<Rect> typed_text() noexcept;
+
 /// A tab of a window, from left to right: a target the controller's shoulder buttons click too.
 struct PointerTab {
     Rect rect;
@@ -42,6 +59,14 @@ void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool sele
 /// The middle of the target a window opens with for the controller: the one at its top left, of its
 /// tabs the one shown.
 [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> first_pointer_target() noexcept;
+
+/// The target `rect` is the knob of a slider that sees the mouse at (x, y): the controller's left and
+/// right drag it to `less` and `more` (its middle one step on; where it is at either end).
+void add_pointer_step(std::int32_t x, std::int32_t y, const Rect& rect, std::pair<std::int32_t, std::int32_t> less,
+                      std::pair<std::int32_t, std::int32_t> more);
+/// Where on the screen the knob at (x, y) goes a step on; nothing if none is there.
+[[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> pointer_step_at(std::int32_t x, std::int32_t y,
+                                                                                   bool more) noexcept;
 
 /// The text field typed in is `rect` of a window that sees the mouse at (x, y), as add_pointer_target().
 void set_typing_area(std::int32_t x, std::int32_t y, const Rect& rect) noexcept;

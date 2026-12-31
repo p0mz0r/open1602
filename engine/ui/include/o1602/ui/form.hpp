@@ -61,6 +61,11 @@ inline constexpr std::int32_t kTextPadding = 8;
 /// the line from `y`, `height` high (the digits' ink, Font::ink_drop()).
 [[nodiscard]] std::int32_t text_bottom(const Font* font, std::int32_t y, std::int32_t height);
 
+/// For fingers, which have no right button: buttons that go through values (Form::cycle_button) show
+/// an arrow at each end, and a click on their left half chooses the previous value as the right button.
+void set_steppers(bool on) noexcept;
+[[nodiscard]] bool steppers() noexcept;
+
 /// The mouse button of a press or release.
 enum class MouseButton : std::uint8_t { Left, Right };
 
@@ -113,12 +118,18 @@ public:
     void paragraph(Rect r, std::string text, Tone tone = Tone::Normal, std::int32_t line = 22,
                    std::string fallback = {});
     void button(Id id, Rect r, std::string text, bool enabled = true, bool selected = false);
+    /// A button with a picture (a sprite number, ui::package_icon_sprite()) instead of its text, fitted
+    /// into it; without one it shows the text.
+    void icon_button(Id id, Rect r, std::optional<std::int32_t> sprite, std::string text, bool enabled = true,
+                     bool selected = false);
     /// A tab of the window, `selected` while its page is shown: a button that a controller's shoulder
     /// buttons reach from anywhere in the window. Laid out from left to right.
     void tab(Id id, Rect r, std::string text, bool selected, bool enabled = true);
     /// A button that goes through values: the left button chooses the next, the right one the
     /// previous (clicked_with() tells which). Other widgets answer the left button only.
-    void cycle_button(Id id, Rect r, std::string text, bool enabled = true);
+    /// `arrows`: set_steppers() gives it arrows; not where the right button does something else, or the
+    /// window draws its own.
+    void cycle_button(Id id, Rect r, std::string text, bool enabled = true, bool arrows = true);
     /// A text field: the owner keeps the text; the focused one shows the caret. `secret` shows
     /// stars.
     void field(Id id, Rect r, const std::string& text, bool secret = false);
@@ -128,7 +139,8 @@ public:
     /// A slider with its knob at `position` (0: left end, 1: right end). Pressed on it, the knob
     /// follows the mouse while the button is held; letting go, wherever, clicks it, and
     /// slid_to() tells where the knob was let go.
-    void slider(Id id, Rect r, double position, bool enabled = true);
+    /// The controller moves it to the next multiple of `step`.
+    void slider(Id id, Rect r, double position, bool enabled = true, double step = 0.05);
     /// A bar that fills from the left as something goes on: `done` of it (0..1), in the frame's
     /// gold inside a field's ground.
     void progress(Rect r, double done);
@@ -226,11 +238,14 @@ public:
         std::int32_t gfx = 0;            ///< icon: its sprite
         std::int32_t ink = -1;           ///< speech: the name's (a palette colour or ui::rgb_ink)
         std::int32_t line = 0;           ///< paragraph: line height
+        double step = 0.0;               ///< slider: how far the controller moves the knob at once
         double position = 0.0;           ///< slider: where the knob is; progress: how far (0..1)
         bool enabled = true;
-        bool on = false;      ///< selected, checked, secret
-        bool cycles = false;  ///< button: the right button chooses the previous value
-        bool tab = false;     ///< button: a tab
+        bool on = false;                                    ///< selected, checked, secret
+        bool cycles = false;                                ///< button: the right button chooses the previous value
+        bool arrows = false;                                ///< and for fingers it has an arrow at each end
+        bool tab = false;                                   ///< button: a tab
+        std::optional<std::int32_t> sprite = std::nullopt;  ///< button: its picture
     };
     [[nodiscard]] const std::vector<Widget>& widgets() const noexcept { return m_widgets; }
 
@@ -239,12 +254,17 @@ private:
     [[nodiscard]] Rect on_screen(const Rect& r) const noexcept;
     [[nodiscard]] std::optional<Id> hit(std::int32_t x, std::int32_t y, MouseButton button) const;
     [[nodiscard]] std::int32_t colour_of(Tone tone) const noexcept;
+    /// Whether the button shows arrows now (set_steppers()).
+    [[nodiscard]] static bool stepped(const Widget& w) noexcept;
     /// The slider held now, if a slider is pressed.
     [[nodiscard]] const Widget* held_slider() const noexcept;
     /// Where the knob of `slider` is at `position`, design units.
     [[nodiscard]] static Rect knob(const Widget& slider, double position) noexcept;
     /// The knob's position for the mouse at x pixels over `slider`.
     [[nodiscard]] double slider_position(const Widget& slider, std::int32_t x) const noexcept;
+    /// The pixel the controller takes the knob at with the slider at `position`.
+    [[nodiscard]] std::pair<std::int32_t, std::int32_t> knob_middle(const Widget& slider,
+                                                                    double position) const noexcept;
 
     FormStyle m_style;
     double m_scale = 1.0;

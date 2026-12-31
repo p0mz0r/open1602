@@ -2,10 +2,18 @@
 #include "o1602/ui/pointer_targets.hpp"
 
 #include <algorithm>
+#include <cstdint>
 
 namespace o1602::ui {
 
 namespace {
+
+/// The knob of a slider and its middle a step on, either way.
+struct Step {
+    Rect knob;
+    std::pair<std::int32_t, std::int32_t> less;
+    std::pair<std::int32_t, std::int32_t> more;
+};
 
 /// The interface runs on one thread; the list lives from one mouse move to the next.
 struct Targets {
@@ -13,6 +21,10 @@ struct Targets {
     std::int32_t screen_y = 0;
     std::vector<Rect> rects;
     std::vector<PointerTab> tabs;
+    std::vector<Rect> blocks;
+    std::vector<Rect> drags;
+    std::vector<Step> steps;
+    std::optional<Rect> typed;  ///< not of the mouse: drawn
     Rect covered;
     Rect typing;
 };
@@ -41,6 +53,9 @@ void begin_pointer_targets(std::int32_t screen_x, std::int32_t screen_y) noexcep
     t.screen_y = screen_y;
     t.rects.clear();
     t.tabs.clear();
+    t.blocks.clear();
+    t.drags.clear();
+    t.steps.clear();
     t.covered = Rect{};
 }
 
@@ -77,6 +92,88 @@ std::optional<Rect> pointer_target_at(std::int32_t x, std::int32_t y, const std:
         }
     }
     return best;
+}
+
+void add_pointer_block(std::int32_t x, std::int32_t y, const Rect& rect) {
+    Targets& t = targets();
+    const Rect on_screen = to_screen(t, x, y, rect);
+    if (rect.w > 0 && rect.h > 0 && t.blocks.size() < kMostTargets && !hidden(t, on_screen) &&
+        std::ranges::find(t.blocks, on_screen) == t.blocks.end()) {
+        t.blocks.push_back(on_screen);
+    }
+}
+
+void note_typed_text(const Rect& rect) noexcept {
+    targets().typed = rect;
+}
+
+void forget_typed_text() noexcept {
+    targets().typed.reset();
+}
+
+std::optional<Rect> typed_text() noexcept {
+    return targets().typed;
+}
+
+void add_pointer_drag(std::int32_t x, std::int32_t y, const Rect& rect) {
+    Targets& t = targets();
+    const Rect on_screen = to_screen(t, x, y, rect);
+    if (rect.w > 0 && rect.h > 0 && t.drags.size() < kMostTargets && !hidden(t, on_screen)) {
+        t.drags.push_back(on_screen);
+    }
+}
+
+bool pointer_drag_at(std::int32_t x, std::int32_t y) noexcept {
+    return std::ranges::any_of(targets().drags, [&](const Rect& r) { return r.contains(x, y); });
+}
+
+std::pair<std::int32_t, std::int32_t> snap_to_pointer_target(std::int32_t x, std::int32_t y,
+                                                             std::int32_t reach) noexcept {
+    const Targets& t = targets();
+    const std::pair here{x, y};
+    const auto on = [&](const Rect& r) { return r.contains(x, y); };
+    if (std::ranges::any_of(t.rects, on) || std::ranges::any_of(t.blocks, on)) {
+        return here;
+    }
+    std::pair best = here;
+    std::int64_t least = std::int64_t{reach} * reach;
+    for (const Rect& r : t.rects) {
+        // A pixel inside the edge: the widgets round their places to units of their own.
+        const std::int32_t in_x = r.w > 2 ? 1 : 0;
+        const std::int32_t in_y = r.h > 2 ? 1 : 0;
+        const std::int32_t nx = std::clamp(x, r.x + in_x, r.x + r.w - 1 - in_x);
+        const std::int32_t ny = std::clamp(y, r.y + in_y, r.y + r.h - 1 - in_y);
+        const std::int64_t dx = nx - x;
+        const std::int64_t dy = ny - y;
+        if (const std::int64_t away = dx * dx + dy * dy; away <= least) {
+            least = away;
+            best = {nx, ny};
+        }
+    }
+    return best;
+}
+
+void add_pointer_step(std::int32_t x, std::int32_t y, const Rect& rect, std::pair<std::int32_t, std::int32_t> less,
+                      std::pair<std::int32_t, std::int32_t> more) {
+    add_pointer_target(x, y, rect);
+    Targets& t = targets();
+    if (t.steps.size() < kMostTargets) {
+        const auto on_screen = [&](std::pair<std::int32_t, std::int32_t> p) {
+            return std::pair{p.first + t.screen_x - x, p.second + t.screen_y - y};
+        };
+        t.steps.push_back(Step{to_screen(t, x, y, rect), on_screen(less), on_screen(more)});
+    }
+}
+
+std::optional<std::pair<std::int32_t, std::int32_t>> pointer_step_at(std::int32_t x, std::int32_t y,
+                                                                     bool more) noexcept {
+    const Targets& t = targets();
+    const auto at = pointer_target_at(x, y, t.rects);
+    const auto step = at ? std::ranges::find(t.steps, *at, &Step::knob) : t.steps.end();
+    if (step == t.steps.end()) {
+        return std::nullopt;
+    }
+    return more ? step->more : step->less;
 }
 
 void add_pointer_tab(std::int32_t x, std::int32_t y, const Rect& rect, bool selected) {

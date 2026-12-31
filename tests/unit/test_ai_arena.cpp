@@ -1341,7 +1341,8 @@ TEST_CASE("ai arena: an industrialist goes through a save in a version of its ow
 }
 
 TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost each keep their state version") {
-    // 26 is upstream's; 27 and 28 were unreleased builds' and are neither written nor read.
+    CHECK(sim::ai::kStateWithCrossing == 27);
+    CHECK(sim::ai::kStateWithCrossingAndPlots == 35);
     CHECK(sim::ai::kStateWithAsksMade == 26);
     CHECK(sim::ai::kStateWithFleetDefense == 29);
     CHECK(sim::ai::kStateWithIndustrialist == 30);
@@ -1389,6 +1390,8 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
         CHECK(loaded.players[0].strategy.asks_made == state.players[0].strategy.asks_made);
         CHECK(loaded.players[1].strategy.grievances == state.players[1].strategy.grievances);
         CHECK((state.players[1].plans.empty() ||
+               loaded.players[1].plans.back().crossing == state.players[1].plans.back().crossing));
+        CHECK((state.players[1].plans.empty() ||
                loaded.players[1].plans.back().plots == state.players[1].plans.back().plots));
     };
     // The ally the second, the enemy the first.
@@ -1402,6 +1405,13 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
     keeps(sim::ai::kStateWithFleetDefense);
     state.players[1].strategy.character = sim::ai::character::kIndustrialist;
     keeps(sim::ai::kStateWithIndustrialist);
+    n.mission = 15;
+    // The branch trial at 27 had character 5 but neither asks_made nor crossing (the layout of 25).
+    const auto trial_bytes = written(sim::ai::kStateWithWidePostCursor);
+    annokit::core::ByteReader trial_in(trial_bytes);
+    sim::ComputerPlayers trial_copy(s);
+    CHECK(!trial_copy.load(trial_in, 27).ok());
+    n.mission = sim::ai::kMissionDefend;
     sim::ai::CityPlan outpost;
     outpost.stage = sim::ai::stage::kTimber;
     state.players[1].plans.push_back(outpost);
@@ -1417,6 +1427,9 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
         auto& plots = state.players[1].plans.back().plots;
         plots = {{4, 5, true, true}, {11, 14, false, false}};
         keeps(sim::ai::kStateWithPlots);
+        state.players[1].plans.back().crossing = true;
+        keeps(sim::ai::kStateWithCrossingAndPlots);
+        state.players[1].plans.back().crossing = false;
         const std::vector<std::uint8_t> now = written(sim::ai::kStateWithPlots);
         annokit::core::ByteReader in(now);
         sim::ComputerPlayers changed(s);
@@ -1456,13 +1469,15 @@ TEST_CASE("ai arena: asks made, fleet defense, an industrialist and its outpost 
         REQUIRE(changed.set_character(state.players[1].player, sim::ai::character::kSettler));
         CHECK(changed.state_version() < sim::ai::kStateWithGrievances);
     }
-    for (const std::uint16_t trial : {std::uint16_t{27}, std::uint16_t{28}}) {
+    {
+        constexpr std::uint16_t trial = 28;
         CHECK(sim::ComputerPlayers::trial_state_version(trial));
         const std::vector<std::uint8_t> bytes = written(trial);
         annokit::core::ByteReader in(bytes);
         sim::ComputerPlayers computers(s);
         CHECK(!computers.load(in, trial).ok());
     }
+    CHECK(!sim::ComputerPlayers::trial_state_version(27));
     CHECK(!sim::ComputerPlayers::trial_state_version(26));
     CHECK(!sim::ComputerPlayers::trial_state_version(29));
 }

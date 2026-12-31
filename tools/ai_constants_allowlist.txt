@@ -283,8 +283,7 @@ kGainDelay | engine/sim/src/ai/ai_engine.hpp | derived from: the logged colony o
 10 | engine/sim/src/ai/ai_planner.cpp | derived from: the church's 7 t of wood and a house's 3 t, left to buildings before a smelter burns it (docs/industrialist/toolmakers.md)
 40 | engine/sim/src/ai/ai_planner.cpp | derived from: the 40 t of tools at which production_switches stops every other computer's toolmakers
 3 | engine/sim/src/ai/ai_logistics.cpp | derived from: the three goods the player sells by ship, tools, alcohol and bricks (docs/industrialist/human-games.md)
-kAround | engine/sim/src/ai/ai_sites.cpp | derived from: 2 * kJoinPath + 1, the tiles around a building from which a road of kJoinPath tiles can meet another way of kJoinPath tiles to a tile beside it; the answer is the same as with the whole island
-2 | engine/sim/src/ai/ai_sites.cpp | derived from: kAround, twice kJoinPath
+2 | engine/sim/src/ai/ai_sites.cpp | derived from: twice the maximum path length around a building in join_path
 kStateWithAsksMade | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 25 (kStateWithWidePostCursor + 1), for Strategy::asks_made
 kHelpedTrust | engine/sim/src/ai/ai_strategy.cpp | derived from: 20 minutes of peace with trade (one point each), as much as ai_alliance_trust asks for at first: who fights beside a computer has proved as much
 20 | engine/sim/src/ai/ai_strategy.cpp | derived from: kHelpedTrust
@@ -321,8 +320,7 @@ kMissionTakeover | engine/sim/src/ai/ai_state.hpp | derived from: next free ship
 kTakeoverTries | engine/sim/src/ai/ai_ground_war.cpp | derived from: measured on a 16-player save (issue 1235): the successful takeovers took 178 to 397 s, the way there included; 30 looks of 10 s wait 5 minutes at the most for the goods
 30 | engine/sim/src/ai/ai_ground_war.cpp | derived from: kTakeoverTries
 0x2A | engine/sim/src/ai/ai_state.hpp | derived from: kSlotStorehouse = 0x2A, the one slot number of a city record the original leaves unused
-kFirstTrialVersion | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 27 (kStateWithAsksMade + 1), the first of two that only unreleased Industrialist builds wrote
-kLastTrialVersion | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 28 (kFirstTrialVersion + 1), the last that only unreleased Industrialist builds wrote
+kLastTrialVersion | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 28 (kStateWithCrossing + 1), the last that only unreleased Industrialist builds wrote
 2 | engine/sim/src/ai/ai_core.cpp | derived from: population class 2 (settlers) of has_population, for a city that has left the pioneers
 2 | engine/sim/src/ai/ai_ground_war.cpp | derived from: half tiles per tile (2 * tile + 1, a tile's middle), kHoldFireMs of every two, and half of a party being cannoneers
 2 | engine/sim/src/ai/ai_missions.cpp | derived from: half tiles per tile (2 * tile + 1, a tile's middle), half of kNearIsland in kFleetGoneRing, and kYardShipsLeast
@@ -355,3 +353,7 @@ kStateWithPlots | engine/sim/src/ai/ai_state.hpp | derived from: the save versio
 kBlockFirst | engine/sim/src/ai/ai_sites.cpp | derived from: 16 of kZoneTier, twice the eight tiers search_houses can add to an ordinary site
 1000 | engine/sim/src/ai/ai_sites.cpp | derived from: need_houses's stage_gold(1000), the gold houses leave in hand, which the roads of a block leave too (pays_block)
 kYardRecall | engine/sim/src/ai/ai_logistics.cpp | derived from: 32, the quarter of its hull below which yard_service calls a ship off its route, named because own_freight_covers asks for it too
+kFootLimit | engine/sim/src/ai/ai_tables.hpp | derived from: field_land's score (4 for each open tile, 8 less for each tile of the way), spent at half the tiles within kOpenLandRange
+3 | engine/sim/src/ai/ai_sites.cpp | derived from: the four directions of kStep (& 3, + 3 a turn the other way), and the half tiles of a diagonal step in foot_map as tile_distance counts it
+kStateWithCrossing | engine/sim/src/ai/ai_state.hpp | derived from: next AIST version after 26 (kStateWithAsksMade + 1), for CityPlan::crossing
+kStateWithCrossingAndPlots | engine/sim/src/ai/ai_state.hpp | derived from: version after kStateWithPlots, with crossing as well

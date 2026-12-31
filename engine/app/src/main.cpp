@@ -11,6 +11,7 @@
 // and savegames share one format. --load FILE opens a savegame of Open1602 (.o1602, docs/formats/o1602-save.md) or any
 // file of the original by its path.
 
+#include <SDL3/SDL_hints.h>
 #include <SDL3/SDL_keycode.h>
 #include <SDL3/SDL_main.h>
 #include <array>
@@ -136,6 +137,7 @@ int usage() {
         "  --host-internet    host over the relay server instead; the others join with the code in the log\n"
         "  --join-code CODE   join a multiplayer game over the relay server with its invite code\n"
         "  --relay ADDRESS    the relay server for this run, HOST[:PORT]/KEY as it prints it at its start\n"
+        "  --online URL       the online service with the lobby for this run (https://...)\n"
         "  --password TEXT    the password of the game to join (--join)\n"
         "  --name NAME        the player's name (multiplayer, new endless game)\n"
         "  --save FILE        save the game when the viewer ends (never into the installation): Open1602's own\n"
@@ -287,6 +289,11 @@ int run_program(int argc, char** argv) {
     std::optional<app::MapViewer::Restart> restart = (*viewer)->restart();
     viewer->reset();  // the window and the sound are gone before the program starts again
     if (restart) {
+#if defined(__ANDROID__)
+        // An app has no program file to start: it begins again here, with the settings just saved.
+        std::fputs("restart in the same process\n", stderr);
+        return run_program(argc, argv);
+#endif
         app::end_log_for_restart(code);
         for (std::string& argument : app::arguments_for_restart(argc, argv, restart->without)) {
             restart->arguments.push_back(std::move(argument));
@@ -304,6 +311,10 @@ int run_program(int argc, char** argv) {
 
 int main(int argc, char** argv) {
     app::setup_diagnostics();
+#if defined(__ANDROID__)
+    // A window that can be resized would turn upright with the device, whatever the manifest says.
+    (void)SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
     // What nothing else caught (a length_error, a filesystem_error) ends the program with a
     // message, on Windows in a message box, instead of std::terminate.
     int code = 1;

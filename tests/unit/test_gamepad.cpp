@@ -78,7 +78,7 @@ TEST_CASE("gamepad: the right shoulder turns the view, while building the buildi
     CHECK(key(PadButton::RightShoulder, KeyContext::General) == KeyAction::RotateViewLeft);
     CHECK(key(PadButton::Back, KeyContext::General) == KeyAction::Help);
     CHECK(key(PadButton::Y, KeyContext::General) == KeyAction::ModeBuild);
-    CHECK(key(PadButton::Start, KeyContext::General) == KeyAction::GameMenu);  // no Shift binding: the plain one
+    CHECK(key(PadButton::B, KeyContext::General) == KeyAction::Cancel);  // no Shift binding: the plain one
     out = pad.button(PadButton::LeftShoulder, false, KeyContext::General, 0);
     REQUIRE(out.size() == 1);
     CHECK(out[0].kind == PadOutput::Kind::ShiftUp);
@@ -296,17 +296,17 @@ TEST_CASE("gamepad: the player's buttons in pad.cfg, what differs from the defau
     const std::vector<PadBinding>& defaults = app::default_pad_bindings();
     std::vector<PadBinding> pad = defaults;
     CHECK(app::write_pad_changes(pad, defaults).empty());
-    // Zoom in on LB+Start instead of RT, no right click, Pause added to RS.
+    // Zoom in on LB+LS instead of RT, no right click, Pause added to RS.
     app::pad_unbind(pad, PadBinding{PadButton::A, PadDoes::Key, KeyAction::ZoomIn});
-    const auto taken =
-        app::pad_bind(pad, PadBinding{PadButton::Start, PadDoes::Key, KeyAction::ZoomIn, KeyContext::General, true});
-    CHECK(!taken);  // LB+Start was free: Start alone keeps the menu
+    const auto taken = app::pad_bind(
+        pad, PadBinding{PadButton::LeftStick, PadDoes::Key, KeyAction::ZoomIn, KeyContext::General, true});
+    CHECK(!taken);  // LB+LS was free: LS alone keeps its jump
     app::pad_unbind(pad, PadBinding{PadButton::A, PadDoes::RightClick});
     const auto moved = app::pad_bind(pad, PadBinding{PadButton::RightStick, PadDoes::Key, KeyAction::Pause});
     REQUIRE(moved.has_value());
     CHECK(moved->action == KeyAction::CentreOnSelection);
     const std::string text = app::write_pad_changes(pad, defaults);
-    CHECK(text.find("general zoom_in = lb+start\n") != std::string::npos);
+    CHECK(text.find("general zoom_in = lb+ls\n") != std::string::npos);
     CHECK(text.find("general right_click = none\n") != std::string::npos);
     CHECK(text.find("general pause = back, rs\n") != std::string::npos);
     CHECK(text.find("general centre_on_selection = none\n") != std::string::npos);
@@ -315,8 +315,8 @@ TEST_CASE("gamepad: the player's buttons in pad.cfg, what differs from the defau
     CHECK(app::read_pad_text("# a comment\n\n" + text, read).empty());
     CHECK(app::write_pad_changes(read, defaults) == text);
     app::GamepadMapper mapper(read);
-    CHECK(mapper.find(PadButton::Start, KeyContext::General, true)->action == KeyAction::ZoomIn);
-    CHECK(mapper.find(PadButton::Start, KeyContext::General, false)->action == KeyAction::GameMenu);
+    CHECK(mapper.find(PadButton::LeftStick, KeyContext::General, true)->action == KeyAction::ZoomIn);
+    CHECK(mapper.find(PadButton::LeftStick, KeyContext::General, false)->action == KeyAction::JumpToMessage);
     CHECK(!mapper.find(PadButton::RightTrigger, KeyContext::General, false));
     CHECK(!mapper.find(PadButton::X, KeyContext::General, false));
     // LB stays Shift, LB+D-pad the steps; an unknown name or button changes nothing.
@@ -608,6 +608,103 @@ TEST_CASE("gamepad: a slider's knob is what the D-pad and the stick go to") {
     CHECK((ui::pointer_targets()[0] == ui::Rect{100, 0, 14, 10}));
 }
 
+TEST_CASE("gamepad: left and right move a slider to its next value, and not past its end") {
+    ui::Form form;
+    form.slider(1, ui::Rect{10, 20, 114, 10}, 0.9, true, 0.1);
+    form.button(2, ui::Rect{10, 40, 114, 10}, "");
+    // The form's region lies at (300, 200) on the screen.
+    ui::begin_pointer_targets(301, 201);
+    (void)form.mouse(1, 1, false);
+    CHECK((ui::pointer_step_at(407, 225, true) == std::pair{417, 225}));
+    CHECK((ui::pointer_step_at(407, 225, false) == std::pair{397, 225}));
+    CHECK(!ui::pointer_step_at(320, 245, true));  // a button
+    // Dragged there, it is let go a step on.
+    (void)form.mouse(107, 25, true);
+    CHECK(form.mouse(117, 25, false) == 1);
+    CHECK(form.slid_to() == 1.0);
+    form.clear();
+    form.slider(1, ui::Rect{10, 20, 114, 10}, 1.0, true, 0.1);
+    ui::begin_pointer_targets(301, 201);
+    (void)form.mouse(1, 1, false);
+    CHECK((ui::pointer_step_at(417, 225, true) == std::pair{417, 225}));
+    // Left between two steps by the mouse: to the next whole one either way.
+    form.clear();
+    form.slider(1, ui::Rect{10, 20, 114, 10}, 0.84, true, 0.1);
+    ui::begin_pointer_targets(301, 201);
+    (void)form.mouse(1, 1, false);
+    CHECK((ui::pointer_step_at(401, 225, true) == std::pair{407, 225}));
+    CHECK((ui::pointer_step_at(401, 225, false) == std::pair{397, 225}));
+}
+
+TEST_CASE("gamepad: down a menu's buttons, not into the list beside them") {
+    // The start of a single game: continue, below it a gap and the main menu, on the right the list.
+    const std::vector<ui::Rect> menu{
+        {120, 422, 329, 57}, {120, 478, 329, 71}, {120, 565, 329, 71}, {508, 517, 430, 25}, {508, 542, 430, 25}};
+    CHECK((app::pad_navigate(284, 513, PadDirection::Down, menu) == std::pair{284, 600}));
+    CHECK((app::pad_navigate(284, 600, PadDirection::Up, menu) == std::pair{284, 513}));
+}
+
+TEST_CASE("gamepad: up and down stay out of a list beside the last button") {
+    // The main menu's button is the last; right of it a list and its arrows, both going on further down.
+    const std::vector<ui::Rect> menu{{120, 478, 329, 71}, {120, 565, 329, 71}, {508, 592, 430, 25}, {508, 617, 430, 25},
+                                     {508, 642, 430, 25}, {956, 600, 50, 54},  {956, 670, 50, 54}};
+    CHECK(!app::pad_navigate(284, 600, PadDirection::Down, menu));
+    CHECK((app::pad_navigate(284, 600, PadDirection::Right, menu) == std::pair{723, 604}));
+    CHECK((app::pad_navigate(723, 629, PadDirection::Down, menu) == std::pair{723, 654}));
+    // The list at its top has only the arrow down, which lies beside its rows.
+    std::vector<ui::Rect> top = menu;
+    top.erase(top.begin() + 5);
+    top.push_back({508, 667, 430, 25});
+    CHECK(!app::pad_navigate(284, 600, PadDirection::Down, top));
+    // A button near the one above it, before the column beside them both: down goes to it.
+    const std::vector<ui::Rect> near{{300, 100, 100, 30}, {410, 140, 30, 30}, {600, 90, 200, 30}, {600, 140, 200, 30}};
+    CHECK((app::pad_navigate(350, 115, PadDirection::Down, near) == std::pair{425, 155}));
+    // Where left and right turn a page, down is the only way there.
+    CHECK(app::pad_navigate(284, 600, PadDirection::Down, menu, false));
+    // A grid whose last row is shorter: down to its last button.
+    const std::vector<ui::Rect> grid{{0, 0, 40, 20}, {50, 0, 40, 20}, {0, 30, 40, 20}};
+    CHECK((app::pad_navigate(70, 10, PadDirection::Down, grid) == std::pair{20, 40}));
+}
+
+TEST_CASE("gamepad: in a window the D-pad held steps on") {
+    app::GamepadMapper pad;
+    // The press itself steps by its event, the frames after a while.
+    CHECK(pad.button(PadButton::DpadRight, true, KeyContext::General, 0, app::PadPlace::Window).size() == 1);
+    CHECK(!pad.frame(100, 720, app::PadPlace::Window).step);
+    CHECK(pad.frame(app::kStickRepeatFirstMs, 720, app::PadPlace::Window).step == PadDirection::Right);
+    CHECK(!pad.frame(16, 720, app::PadPlace::Window).step);
+    CHECK(pad.frame(app::kStickRepeatMs, 720, app::PadPlace::Window).step == PadDirection::Right);
+    (void)pad.button(PadButton::DpadRight, false, KeyContext::General, 0, app::PadPlace::Window);
+    CHECK(!pad.frame(1000, 720, app::PadPlace::Window).step);
+}
+
+TEST_CASE("gamepad: a pointer whose button is gone goes to the nearest") {
+    const std::vector<ui::Rect> buttons{{0, 0, 40, 20}, {100, 0, 40, 20}, {0, 100, 40, 20}};
+    CHECK((app::pad_nearest(90, 30, buttons) == std::pair{120, 10}));
+    CHECK((app::pad_nearest(10, 90, buttons) == std::pair{20, 110}));
+    CHECK(!app::pad_nearest(10, 90, {}));
+}
+
+TEST_CASE("gamepad: a panel's page names the gadgets the controller stops at") {
+    assets::GadgetLayout layout;
+    for (std::int32_t k = 0; k < 2; ++k) {
+        assets::Gadget g;
+        g.id = 10 + k;
+        g.kind = assets::GadgetKind::Graphic;
+        g.pos = {50 * k, 0};
+        g.size = {40, 20};
+        layout.gadgets.push_back(g);
+    }
+    ui::Panel panel(layout, 1.0);
+    ui::begin_pointer_targets(0, 100);
+    (void)panel.mouse(0, 100, false, [](std::int32_t id) { return id == 11; });
+    REQUIRE(ui::pointer_targets().size() == 1);
+    CHECK((ui::pointer_targets()[0] == ui::Rect{50, 0, 40, 20}));
+    // The mouse still takes both.
+    (void)panel.mouse(10, 10, true, [](std::int32_t id) { return id == 11; });
+    CHECK(!panel.mouse(10, 10, false).empty());
+}
+
 TEST_CASE("gamepad: LB tapped is \"lb\" in pad.cfg") {
     using app::PadBinding;
     using app::PadDoes;
@@ -661,4 +758,47 @@ TEST_CASE("gamepad: the build menu's button let go at once opens the build menu,
     REQUIRE(out.size() == 1);
     CHECK(out[0].kind == PadOutput::Kind::Key);
     CHECK(pad.button(PadButton::Y, false, KeyContext::General, 0).empty());
+}
+
+TEST_CASE("gamepad: as a mouse the left stick moves the pointer in a window too, the D-pad still steps") {
+    app::GamepadMapper pad;
+    pad.set_mouse(true);
+    pad.stick(false, 0.0, 0.0);
+    (void)pad.frame(16, 720, app::PadPlace::Window);
+    pad.stick(false, 1.0, 0.0);
+    const app::PadMotion m = pad.frame(100, 720, app::PadPlace::Window);
+    CHECK(!m.step);
+    CHECK(m.pointer_dx > 0);
+    pad.stick(false, 0.0, 0.0);
+    const auto out = pad.button(PadButton::DpadDown, true, KeyContext::General, 0, app::PadPlace::Window);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Navigate);
+    CHECK(pad.frame(app::kStickRepeatFirstMs, 720, app::PadPlace::Window).step == PadDirection::Down);
+    pad.set_mouse(false);  // back: the stick steps again
+    (void)pad.frame(16, 720, app::PadPlace::Window);
+    pad.stick(false, 1.0, 0.0);
+    CHECK(pad.frame(16, 720, app::PadPlace::Window).step == PadDirection::Right);
+}
+
+TEST_CASE("gamepad: as a mouse the quick build menu's button is its key, the stick keeps the pointer") {
+    app::GamepadMapper pad;
+    pad.set_mouse(true);
+    const auto out = pad.button(PadButton::Y, true, KeyContext::General, 0);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].kind == PadOutput::Kind::Key);
+    CHECK(out[0].action == KeyAction::QuickBuild);
+    pad.stick(false, 0.0, 1.0);
+    const app::PadMotion m = pad.frame(100, 720);
+    CHECK(!m.quick_build);
+    CHECK(!m.aiming);
+    CHECK(m.pointer_dy > 0);
+    CHECK(pad.button(PadButton::Y, false, KeyContext::General, 100).empty());
+}
+
+TEST_CASE("gamepad: LB and Start switch between the controls of its own and the mouse") {
+    app::GamepadMapper pad;
+    (void)pad.button(PadButton::LeftShoulder, true, KeyContext::General, 0);
+    const auto out = pad.button(PadButton::Start, true, KeyContext::General, 10);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].action == KeyAction::PadMouse);
 }

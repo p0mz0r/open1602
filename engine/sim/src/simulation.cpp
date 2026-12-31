@@ -44,7 +44,7 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
                        Rules rules, Parts)
     : m_world(&world),
       m_buildings(&buildings),
-      m_rules(rules),
+      m_rules(world.saved_rules().value_or(rules)),  // a saved game keeps the settings it was started with
       m_figures(&figures),
       m_logistics(world, buildings, figures, &m_rules),
       m_fleet(world, buildings, figures, m_rules),
@@ -60,9 +60,6 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     // The cities consume at whole multiples of 10 s of game time (game08 -> game09, the video of
     // game04); the extra tick the original runs right after loading is not taken over (S-091).
     m_city_ms = static_cast<std::uint32_t>(m_time_ms % kCityTickMs);
-    if (world.saved_rules()) {
-        m_rules = *world.saved_rules();  // the settings the game was started with
-    }
     world.set_original_bugs(m_rules.bugs);
     world.set_fertile_fields(m_rules.fertile_fields);
     world.set_more_kontors(m_rules.more_kontors);
@@ -77,7 +74,13 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     recount_disasters(world);
     if (m_rules.bugs.classic_ai) {
         world.diplomacy().drop_alliances();  // no player could end one there
+        for (std::size_t i = 0; i < world.players().size(); ++i) {
+            if (Player* p = world.player(static_cast<PlayerId>(i))) {
+                p->team = 0;  // teams are alliances
+            }
+        }
     }
+    world.diplomacy().set_teams(world);
     // As the original after loading: a city holds no more of a good than its warehouse takes. A city
     // without a warehouse (capacity 0) keeps what it has.
     for (const City& c : world.cities()) {
@@ -94,6 +97,7 @@ Simulation::Simulation(World& world, const assets::BuildingTable& buildings, con
     // What the human players see from the start, unless a game saved by Open1602 brings its own.
     m_vision.expect(m_rules.map_visibility, m_rules.reveal_resources);
     const auto start_vision = [&] {
+        m_fleet.discover_seen();
         m_vision.reset(world, m_rules.map_visibility, m_rules.reveal_resources, m_figures, m_buildings);
     };
     if (const std::vector<std::uint8_t> state = world.take_simulation_state(); !state.empty()) {
@@ -1192,6 +1196,7 @@ void Simulation::trim_events() {
 
 void Simulation::vision_step() {
     if (m_vision.active() && m_time_ms % Vision::kPeriodMs == 0) {
+        m_fleet.discover_seen();
         m_world->share_discoveries();
         m_vision.update(*m_world, m_figures, m_buildings);
     }
@@ -1499,7 +1504,7 @@ bool Simulation::script_money(PlayerId player, std::int64_t amount) {
 
 bool Simulation::script_treaty(PlayerId a, PlayerId b, bool peace, bool sign) {
     const std::size_t players = m_world->players().size();
-    if (a >= players || b >= players || a == b) {
+    if (a >= players || b >= players || a == b || teams_bind(*m_world, a, b)) {
         return false;
     }
     Diplomacy& diplomacy = m_world->diplomacy();
@@ -1662,10 +1667,17 @@ void Simulation::accomplish(PlayerId winner, std::uint16_t message, bool co_winn
             GameEvent{GameEvent::Kind::MissionAccomplished, id, kNoPlayer, GameEvent::Reason::None, text});
     };
     win(winner, message);
+    // The winner's fixed team wins with them, those of it who are out too.
+    for (std::size_t i = 0; i < m_world->players().size(); ++i) {
+        if (const auto id = static_cast<PlayerId>(i);
+            teammates(*m_world, winner, id) && m_world->players()[i].status != PlayerStatus::Absent) {
+            win(id, message);
+        }
+    }
     const std::vector<std::uint32_t> workers = city_workers(*m_world, *m_buildings);
     for (std::size_t i = 0; i < m_world->players().size() && co_winners; ++i) {
         const auto id = static_cast<PlayerId>(i);
-        if (id == winner || !m_world->players()[i].active()) {
+        if (id == winner || teammates(*m_world, winner, id) || !m_world->players()[i].active()) {
             continue;
         }
         if (check_mission(*m_world, *m_buildings, *m_figures, id).won) {

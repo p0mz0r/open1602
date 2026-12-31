@@ -82,7 +82,7 @@ Das Einrichten ist nur einmal nötig. Danach muss Tailscale beim Spielen nur bei
 3. „Verbinden“ anklicken.
 4. In der Lobby „Bereit“ anklicken.
 
-**Aufhören und weiterspielen:** Der Gastgeber speichert und geht als Letzter. Beim nächsten Mal wählt er „Spiel erstellen“ > „Spielstand“.
+**Aufhören und weiterspielen:** Der Gastgeber speichert und geht als Letzter. Beim nächsten Mal wählt er „Spiel erstellen“ > „Spielstand“. Spielstände bleiben auf euren eigenen Computern, kein Server bewahrt sie auf. Jeder andere Mitspieler kann das genauso mit einem eigenen Spielstand der Partie machen (auch mit „lastgame“, das Open1602 bei allen anlegt). Jeder bekommt den Platz zurück, den er vorher hatte.
 
 ## Wenn es nicht klappt
 
@@ -105,3 +105,15 @@ Mit einem Relay-Server muss niemand am Router oder mit einem weiteren Programm e
 3. **Die Mitspieler** geben den Code auf der Seite „Mehrspieler“ unter „Einladungscode“ ein.
 
 Geht der Gastgeber, läuft das Spiel bei einem anderen Spieler weiter, und der Code bleibt derselbe. Wer den Server betreibt, könnte mitlesen, was ihr im Chat schreibt.
+
+### Die Online-Lobby
+
+Läuft auf dem Server eurer Gruppe auch der [Online-Dienst](../online/README.md) (Anleitung auf Englisch), findet ihr Partien, ohne Codes zu verschicken. Alle tragen zusätzlich die Zeile `online = https://<Adresse des Dienstes>` in `settings.cfg` ein; die Seite „Mehrspieler“ hat dann den Knopf „Online-Lobby“.
+
+- **Konto:** Name, E-Mail und ein Passwort mit mindestens 10 Zeichen. Öffnet den Link in der E-Mail und meldet euch an. Open1602 merkt sich die Anmeldung, nie das Passwort. „Mein Konto“ öffnet die Website, wo ihr das Passwort ändert oder das Konto löscht.
+- **Beitreten:** Partie auswählen und auf „Beitreten“ klicken; ein `*` steht vor Partien mit Kennwort.
+- **Gastgeber:** „Spiel erstellen“ in der Online-Lobby, oder den Haken bei „Über das Internet“ setzen und darunter wählen, wer die Partie sieht: alle, nur Freunde oder niemand. Partien mit Mods sehen nur Freunde; andere brauchen den Einladungscode. Geht der Gastgeber, läuft das Spiel weiter, steht aber nicht mehr in der Liste.
+- **Freunde:** Klickt in der Lobby auf einen Namen, oder öffnet die Seite „Freunde“, und schickt eine Anfrage. Nimmt der andere an, seht ihr beide, wann der andere online ist, tretet mit einem Klick den Partien des anderen bei, schreibt euch Nachrichten und ladet euch mit „Freunde einladen“ ein, solange eine Partie auf den Start wartet. Nachrichten und Einladungen erscheinen auch während einer laufenden Partie. Niemand erfährt, dass ihr abgelehnt oder ihn blockiert habt. Freunde sehen euch, sobald ihr die Online-Lobby oder eine Partie über das Internet öffnet, bis ihr euch abmeldet oder Open1602 beendet.
+- **Melden:** auf eine Chatzeile, die Nachricht eines Freundes oder eine Partie klicken, dann auf „Melden“.
+
+Partien mit Einladungscode, über eine Adresse und im lokalen Netz brauchen kein Konto.

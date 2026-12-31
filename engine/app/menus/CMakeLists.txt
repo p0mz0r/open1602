@@ -39,6 +39,7 @@ add_library(o1602_menus
     src/goods_tabs.cpp
     src/goods_window.cpp
     src/high_score_file.cpp
+    src/json.cpp
     src/key_help.cpp
     src/keys_menu.cpp
     src/list_panels.cpp
@@ -53,6 +54,9 @@ add_library(o1602_menus
     src/multiplayer_texts.cpp
     src/name_edit.cpp
     src/names.cpp
+    src/nearest_path.cpp
+    src/online_menu.cpp
+    src/online_service.cpp
     src/options_panel.cpp
     src/order_questions.cpp
     src/panel_common.cpp
@@ -68,6 +72,8 @@ add_library(o1602_menus
     src/template_window.cpp
     src/templates.cpp
     src/tile_status.cpp
+    src/touch_bar.cpp
+    src/touch_gestures.cpp
     src/tutorial.cpp
     src/update_menu.cpp
     src/updater.cpp
@@ -77,6 +83,7 @@ add_library(o1602_menus
 add_library(o1602::menus ALIAS o1602_menus)
 
 target_include_directories(o1602_menus PUBLIC src)
+target_compile_definitions(o1602_menus PUBLIC O1602_TOUCH=$<BOOL:${O1602_TOUCH}>)
 target_link_libraries(o1602_menus PUBLIC o1602::assets o1602::audio o1602::net o1602::render o1602::sim o1602::ui
                                           annokit::update)
 o1602_set_warnings(o1602_menus)

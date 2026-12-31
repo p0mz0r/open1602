@@ -94,7 +94,8 @@ TEST_CASE("multiplayer menu: every text in both languages, with its value") {
         CHECK(german.find(key) != nullptr);
     }
     CHECK(app::mp_text(MpText::PlayerJoined, "Anna") == "Anna joined.");
-    CHECK(app::mp_text(MpText::HostLeftSaved, "hostleft.o1602").find("hostleft.o1602") != std::string::npos);
+    CHECK(app::mp_text(MpText::HostLeftSaved, app::mp_text(MpText::HostLeftName))
+              .find(app::mp_text(MpText::HostLeftName)) != std::string::npos);
     CHECK(app::mp_text(MpText::HostMoved, "Anna").find("Anna") != std::string::npos);
     CHECK(!app::mp_text(net::RefuseReason::Kicked).empty());
     CHECK(!app::mp_text(net::EndReason::HostLeft).empty());
@@ -382,6 +383,23 @@ TEST_CASE("multiplayer menu: the mouse wheel scrolls the scenarios of a game bei
     CHECK(!find_text(menu, model, "Karte 8").has_value());
     CHECK(menu.wheel(model, 50));  // up, not before the first
     CHECK(find_text(menu, model, "Karte 0").has_value());
+}
+
+TEST_CASE("multiplayer menu: savegames of one name differ by the time played, which the lobby does not name") {
+    MultiplayerMenu menu(ui::FormStyle{});
+    app::MultiplayerModel model;
+    model.name = "Bernd";
+    model.savegames = {{0, "lastgame", ""}, {2, "Without the host", "0:10"}, {5, "Without the host", "1:25"}};
+    menu.open();
+    CHECK(click(menu, model, "Create game").empty());
+    CHECK(click(menu, model, "Savegame").empty());
+    CHECK(find_text(menu, model, "lastgame").has_value());
+    CHECK(click(menu, model, "Without the host  (1:25)").empty());
+    const auto events = click(menu, model, "Open lobby");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].setup.kind == app::HostSetup::Kind::Savegame);
+    CHECK(events[0].setup.slot == 5);
+    CHECK(events[0].setup.file_name == "Without the host");
 }
 
 TEST_CASE("multiplayer menu: the mouse wheel scrolls the lobby's chat, which holds still for new lines") {
@@ -824,6 +842,31 @@ TEST_CASE("multiplayer menu: choosing a banner in the lobby") {
     CHECK(!menu.choosing_banner());
     CHECK(click_at(menu, model, 62, 112 + 36).empty());
     CHECK(!menu.choosing_banner());
+
+    // Friends to invite, in place of the chat as well: only those who are there.
+    CHECK(!find_text(menu, model, "Invite friends").has_value());  // not without an invite code
+    using FriendState = app::OnlineFriend::State;
+    using Place = app::OnlineFriend::Place;
+    app::OnlineService::Status status;
+    status.friends = {{"Ben", FriendState::Friend, Place::Away, std::nullopt},
+                      {"Off", FriendState::Friend, Place::Offline, std::nullopt},
+                      {"Zoe", FriendState::Asked, Place::Offline, std::nullopt}};
+    model.online = &status;
+    model.may_invite = true;
+    CHECK(click(menu, model, "Invite friends").empty());
+    CHECK(!find_text(menu, model, "Off").has_value());
+    CHECK(!find_text(menu, model, "Zoe").has_value());
+    events = click(menu, model, "Ben");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MultiplayerEvent::Kind::Online);
+    CHECK(events[0].online.kind == app::OnlineEvent::Kind::Invite);
+    CHECK(events[0].online.host == "Ben");
+    CHECK(!find_text(menu, model, "Ben").has_value());  // back to the chat
+    status.friends.clear();
+    CHECK(click(menu, model, "Invite friends").empty());
+    CHECK(find_text(menu, model, "None of your friends are online at the moment.").has_value());
+    CHECK(!menu.back().has_value());  // Escape closes it first
+    model.may_invite = false;
 
     // Wilma's menu: only her own slot.
     MultiplayerMenu theirs(ui::FormStyle{});
@@ -1283,4 +1326,290 @@ TEST_CASE("multiplayer menu: while the game starts, everyone in it with how far 
     CHECK(find_text(menu, model, "3 von 12 Spielern bereit").has_value());
     CHECK(find_text(menu, model, "45 %").has_value());
     CHECK(find_text(menu, model, "Nicht mehr warten").has_value());
+}
+
+TEST_CASE("multiplayer menu: signing in to the online lobby and making an account") {
+    using State = app::OnlineService::State;
+    MultiplayerMenu menu(ui::FormStyle{});
+    app::MultiplayerModel model;
+    model.internet = true;
+    menu.open();
+    CHECK(!find_text(menu, model, "Online lobby").has_value());  // only with an online service
+    app::OnlineService::Status status;
+    model.online = &status;
+    CHECK(click(menu, model, "Online lobby").empty());
+    CHECK(menu.screen() == MultiplayerMenu::Screen::Online);
+
+    // Nothing is sent before there is something to send.
+    CHECK(click_at(menu, model, 270, 312).empty());
+    CHECK(click_at(menu, model, 270, 180).empty());  // the name
+    menu.type("Merle");
+    (void)menu.key(model, 9);
+    menu.type("0123456789");
+    CHECK(!find_text(menu, model, "0123456789").has_value());  // stars
+    auto events = menu.key(model, 13);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MultiplayerEvent::Kind::Online);
+    CHECK(events[0].online.kind == app::OnlineEvent::Kind::SignIn);
+    CHECK(events[0].online.name == "Merle");
+    CHECK(events[0].online.password == "0123456789");
+    status.state = State::SigningIn;
+    CHECK(find_text(menu, model, "Signing in ...").has_value());
+    CHECK(click_at(menu, model, 270, 312).empty());
+
+    status.state = State::SignedOut;
+    status.notice = {"online.error.banned", {"2027-01-01", "spam"}, 1};
+    CHECK(find_text(menu, model, "This account is banned until 2027-01-01: spam").has_value());
+
+    CHECK(click_at(menu, model, 750, 180).empty());  // the new account's name
+    menu.type("Ben");
+    (void)menu.key(model, 9);
+    menu.type("ben@example.org");
+    (void)menu.key(model, 9);
+    menu.type("too short");
+    CHECK(click(menu, model, "Create account").empty());
+    CHECK(click_at(menu, model, 750, 322).empty());
+    menu.type("!");
+    events = click(menu, model, "Create account");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == app::OnlineEvent::Kind::Register);
+    CHECK(events[0].online.name == "Ben");
+    CHECK(events[0].online.mail == "ben@example.org");
+    CHECK(events[0].online.password == "too short!");
+    events = click(menu, model, "Forgot password");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == app::OnlineEvent::Kind::Forgot);
+    CHECK(events[0].online.mail == "ben@example.org");
+
+    CHECK(!menu.back().has_value());
+    CHECK(menu.screen() == MultiplayerMenu::Screen::Browse);
+}
+
+TEST_CASE("multiplayer menu: the online lobby's games, chat and reports") {
+    using Kind = app::OnlineEvent::Kind;
+    MultiplayerMenu menu(ui::FormStyle{});
+    app::MultiplayerModel model;
+    model.internet = true;
+    app::OnlineService::Status status;
+    status.state = app::OnlineService::State::SignedIn;
+    status.name = "Merle";
+    app::OnlineGame open;
+    open.host = "J\xC3\xBCrgen";  // UTF-8, as the service has it
+    open.code = "ABCDEFGH";
+    open.title = "Open game";
+    open.build = app::online_build();
+    open.players = 1;
+    open.slots = 4;
+    app::OnlineGame secret = open;
+    secret.host = "Anna";
+    secret.code = "11112222";
+    secret.title = "Secret game";
+    secret.password = true;
+    app::OnlineGame other = open;
+    other.host = "Bo";
+    other.code = "33334444";
+    other.title = "Other version";
+    other.build = "0123456789abcdef";
+    status.games = {open, secret, other};
+    status.people = {"Merle", "Anna"};
+    status.lines = {{5, "Anna", "Hello"}, {6, "Bo", "Rude words"}};
+    model.online = &status;
+    menu.open();
+    CHECK(click(menu, model, "Online lobby").empty());
+    CHECK(find_text(menu, model, "Signed in as Merle").has_value());
+    CHECK(find_text(menu, model, "J\xFCrgen").has_value());
+    CHECK(find_text(menu, model, "In the lobby (2)").has_value());
+    CHECK(menu.typing());  // the keys go to the chat
+
+    // One click chooses, the button or a second click joins.
+    CHECK(click(menu, model, "Open game").empty());
+    auto events = click(menu, model, "Open game");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MultiplayerEvent::Kind::Join);
+    CHECK(events[0].code);
+    CHECK(events[0].address == "ABCDEFGH");
+    CHECK(!events[0].watch);
+    // With a password.
+    CHECK(click(menu, model, "* Secret game").empty());
+    menu.type("geheim");  // goes to the password by itself, never into the chat
+    CHECK(!find_text(menu, model, "geheim").has_value());
+    events = click(menu, model, "Join");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].address == "11112222");
+    CHECK(events[0].password == "geheim");
+    // Another version: seen, not joined.
+    CHECK(click(menu, model, "Other version").empty());
+    CHECK(click(menu, model, "Other version").empty());
+    CHECK(click(menu, model, "Join").empty());
+
+    // The chat. While the service is away, what was typed stays.
+    menu.type("Hi!");
+    status.state = app::OnlineService::State::Lost;
+    CHECK(menu.key(model, 13).empty());
+    status.state = app::OnlineService::State::SignedIn;
+    events = menu.key(model, 13);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::Say);
+    CHECK(events[0].online.text == "Hi!");
+
+    // Reports: of a line, then of a game.
+    CHECK(click(menu, model, "Bo: Rude words").empty());
+    CHECK(click(menu, model, "Report").empty());
+    menu.type("rude");
+    events = click(menu, model, "Send report");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::ReportLine);
+    CHECK(events[0].online.line == 6);
+    CHECK(events[0].online.text == "rude");
+    CHECK(click(menu, model, "Open game").empty());
+    CHECK(click(menu, model, "Report").empty());
+    CHECK(!menu.back().has_value());  // Escape closes the report first
+    CHECK(menu.screen() == MultiplayerMenu::Screen::Online);
+    CHECK(click(menu, model, "Report").empty());
+    menu.type("title");
+    events = menu.key(model, 13);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::ReportGame);
+    CHECK(events[0].online.host == "J\xC3\xBCrgen");
+
+    CHECK(menu.typing());  // on with the chat
+
+    // A game that was not joined: back here, with the reason.
+    menu.show_connecting("ABCD-EFGH");
+    menu.open("Wrong password.");
+    CHECK(menu.screen() == MultiplayerMenu::Screen::Online);
+    CHECK(find_text(menu, model, "Wrong password.").has_value());
+    CHECK(menu.typing());
+
+    // A game that left the list is no longer chosen.
+    status.games.clear();
+    CHECK(click(menu, model, "Join").empty());
+
+    // Creating a game from here lists it; without a sign-in it is not.
+    CHECK(click(menu, model, "Create game").empty());
+    events = click(menu, model, "Open lobby");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].setup.internet);
+    using Listed = app::HostSetup::Listed;
+    CHECK(events[0].setup.listed == Listed::All);
+    CHECK(click(menu, model, "Online lobby: for everyone").empty());
+    CHECK(click(menu, model, "Open lobby")[0].setup.listed == Listed::Friends);
+    status.state = app::OnlineService::State::SignedOut;
+    CHECK(click(menu, model, "Open lobby")[0].setup.listed == Listed::No);
+    status.state = app::OnlineService::State::SignedIn;
+    CHECK(click(menu, model, "Online lobby: friends only").empty());
+    CHECK(click(menu, model, "Open lobby")[0].setup.listed == Listed::No);
+    CHECK(click(menu, model, "Online lobby: not shown").empty());
+    CHECK(click(menu, model, "Open lobby")[0].setup.listed == Listed::All);
+}
+
+TEST_CASE("multiplayer menu: friends in the online lobby") {
+    using Kind = app::OnlineEvent::Kind;
+    using FriendState = app::OnlineFriend::State;
+    using Place = app::OnlineFriend::Place;
+    MultiplayerMenu menu(ui::FormStyle{});
+    app::MultiplayerModel model;
+    model.internet = true;
+    app::OnlineService::Status status;
+    status.state = app::OnlineService::State::SignedIn;
+    status.name = "Merle";
+    status.people = {"Merle", "J\xC3\xBCrgen", "Ben"};
+    app::OnlineGame island;
+    island.host = "Ben";
+    island.code = "ABCDEFGH";
+    island.title = "Ben's island";
+    island.build = app::online_build();
+    island.players = 1;
+    island.slots = 4;
+    status.friends = {{"Ben", FriendState::Friend, Place::Game, island},
+                      {"Off", FriendState::Friend, Place::Offline, std::nullopt},
+                      {"Zoe", FriendState::Asks, Place::Offline, std::nullopt}};
+    status.notes = {{1, "Off", "Merle", "See you", "", "", true}};
+    model.online = &status;
+    menu.open();
+    CHECK(click(menu, model, "Online lobby").empty());
+
+    // Someone in the lobby: a click takes the name over, Enter asks.
+    CHECK(click(menu, model, "Merle").empty());
+    CHECK(!find_text(menu, model, "Add a friend").has_value());
+    CHECK(click(menu, model, "J\xFCrgen").empty());
+    CHECK(find_text(menu, model, "Add a friend").has_value());
+    auto events = click(menu, model, "Send request");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::AddFriend);
+    CHECK(events[0].online.host == "J\xC3\xBCrgen");
+    CHECK(click(menu, model, "Send request").empty());  // sent once
+
+    // A request, and a message not seen yet.
+    CHECK(find_text(menu, model, "Friends (2)").has_value());
+    CHECK(click(menu, model, "Zoe").empty());
+    events = click(menu, model, "Accept");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::AddFriend);
+    CHECK(events[0].online.host == "Zoe");
+    CHECK(click(menu, model, "Decline")[0].online.kind == Kind::RemoveFriend);
+    CHECK(find_text(menu, model, "new message").has_value());
+    CHECK(click(menu, model, "Off").empty());
+    CHECK(find_text(menu, model, "Off: See you").has_value());
+    CHECK(find_text(menu, model, "Off is not there at the moment.").has_value());
+    CHECK(find_text(menu, model, "Friends (1)").has_value());
+    CHECK(click(menu, model, "Off: See you").empty());
+    CHECK(click(menu, model, "Report").empty());
+    menu.type("rude");
+    events = menu.key(model, 13);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::ReportNote);
+    CHECK(events[0].online.line == 1);
+
+    // One click chooses a friend, the next joins the friend's game; what is typed goes to the friend.
+    CHECK(click(menu, model, "Ben").empty());
+    menu.type("Hi!");
+    events = menu.key(model, 13);
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::Note);
+    CHECK(events[0].online.host == "Ben");
+    CHECK(events[0].online.text == "Hi!");
+    events = click(menu, model, "Ben");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].kind == MultiplayerEvent::Kind::Join);
+    CHECK(events[0].address == "ABCDEFGH");
+    status.friends[0].game->password = true;
+    CHECK(click(menu, model, "Ben").empty());
+    menu.type("geheim");  // never to the friend
+    CHECK(click(menu, model, "Join")[0].password == "geheim");
+    // Invited to someone else's game.
+    status.friends[0].game.reset();
+    CHECK(click(menu, model, "Join").empty());
+    status.notes.push_back({2, "Ben", "Merle", "", "11112222", app::online_build(), true});
+    events = click(menu, model, "Join");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].address == "11112222");
+    status.notes.back().build = "0123456789abcdef";
+    CHECK(click(menu, model, "Join").empty());
+
+    // Someone accepts: the keys go to the message field by themselves. What was read before the
+    // program started is not new again.
+    status.friends.push_back({"Ida", FriendState::Asked, Place::Offline, std::nullopt});
+    status.notes.push_back({3, "Ida", "Merle", "Old", "", "", false});
+    CHECK(click(menu, model, "Ida").empty());
+    CHECK(!menu.typing());
+    status.friends.back() = {"Ida", FriendState::Friend, Place::Lobby, std::nullopt};
+    CHECK(!find_text(menu, model, "new message").has_value());
+    CHECK(menu.typing());
+    // What the service said belongs to the friend chosen then.
+    status.notice = {"online.invited", {"Ida"}, 7};
+    CHECK(find_text(menu, model, "Ida is invited.").has_value());
+    CHECK(click(menu, model, "Ben").empty());
+    CHECK(!find_text(menu, model, "Ida is invited.").has_value());
+
+    // Ending a friendship asks first; another click in between takes that back.
+    CHECK(click(menu, model, "End friendship").empty());
+    CHECK(click(menu, model, "Ben").empty());
+    CHECK(click(menu, model, "End friendship").empty());
+    events = click(menu, model, "Are you sure?");
+    REQUIRE(events.size() == 1);
+    CHECK(events[0].online.kind == Kind::RemoveFriend);
+    CHECK(events[0].online.host == "Ben");
+    CHECK(click(menu, model, "Lobby").empty());
+    CHECK(find_text(menu, model, "In the lobby (3)").has_value());
 }

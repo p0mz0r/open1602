@@ -34,6 +34,7 @@ constexpr Id kCode = 11;
 constexpr Id kCodePassword = 12;  ///< the same text as kJoinPassword
 constexpr Id kJoinCode = 13;
 constexpr Id kWatchCode = 14;
+constexpr Id kOnline = 15;
 constexpr Id kBrowseRow = 100;  ///< + row
 constexpr std::size_t kBrowseRows = 14;
 // Creating
@@ -61,6 +62,7 @@ constexpr Id kHostSpeed = 56;
 constexpr Id kSpectatorChat = 57;
 constexpr Id kSpectatorSpeed = 58;
 constexpr Id kInternet = 59;
+constexpr Id kListed = 73;
 constexpr Id kListRow = 200;  ///< + row
 constexpr std::size_t kListRows = 11;
 // The lobby
@@ -78,6 +80,9 @@ constexpr Id kSeatTake = kSeatKind + kSeatRange;    ///< + slot
 constexpr Id kSeatKick = kSeatTake + kSeatRange;    ///< + slot
 constexpr Id kSeatBanner = kSeatKick + kSeatRange;  ///< + slot: choose its banner
 constexpr std::size_t kBannerColumns = 6;
+constexpr Id kFriendChoice = 2300;  ///< + button of the friends to invite
+constexpr std::size_t kFriendColumns = 3;
+constexpr Id kInvite = 82;
 constexpr Id kChat = 60;
 constexpr Id kLeave = 61;
 constexpr Id kReady = 62;
@@ -293,7 +298,8 @@ MultiplayerMenu::MultiplayerMenu(ui::FormStyle style) : m_form(style), m_setting
 }
 
 void MultiplayerMenu::open(std::string notice) {
-    m_screen = Screen::Browse;
+    m_screen = m_from_online ? Screen::Online : Screen::Browse;
+    m_online.open();
     m_notice = std::move(notice);
     m_form.set_focus(std::nullopt);
     m_name_known = false;  // the name from the settings again
@@ -310,10 +316,19 @@ void MultiplayerMenu::show_lobby() {
     m_screen = Screen::Lobby;
     m_ready = false;
     m_banner_seat.reset();
+    m_inviting = false;
     m_chat.clear();
     m_chat_back = 0;
     m_chat_newest = 0;
     m_form.set_focus(kChat);  // the keys go to the chat
+}
+
+void MultiplayerMenu::show_online() {
+    m_screen = Screen::Online;
+    m_from_online = true;
+    m_notice.clear();
+    m_online.open();
+    m_form.set_focus(std::nullopt);
 }
 
 std::vector<ui::DrawItem> MultiplayerMenu::draw(const MultiplayerModel& model,
@@ -352,8 +367,8 @@ bool MultiplayerMenu::wheel(const MultiplayerModel& model, std::int32_t notches)
                 m_start_first = ui::wheel_scroll(m_start_first, count, m_start_rows, notches);
                 return true;
             }
-            // The chat, back to older rows and forward again (not while the colours are offered).
-            if (m_banner_seat || m_chat_rows == 0) {
+            // The chat, back to older rows and forward again (not while the colours or friends are offered).
+            if (m_banner_seat || m_inviting || m_chat_rows == 0) {
                 return true;
             }
             const std::size_t count = chat_rows(model).size();
@@ -362,6 +377,11 @@ bool MultiplayerMenu::wheel(const MultiplayerModel& model, std::int32_t notches)
             m_chat_back = last - ui::wheel_scroll(first, count, m_chat_rows, notches);
             return true;
         }
+        case Screen::Online:
+            if (model.online != nullptr) {
+                m_online.wheel(*model.online, m_mouse_x, m_mouse_y, notches);
+            }
+            return true;
         case Screen::Connecting:
         case Screen::Settings:
             break;
@@ -411,7 +431,9 @@ std::vector<MultiplayerEvent> MultiplayerMenu::mouse(const MultiplayerModel& mod
         // A click beside the fields ends typing (the chat line stays open). The mouse only moving
         // away keeps it: the keys go to the field clicked until Enter, Escape or another click.
         if (const auto under = m_form.hovered(); !under || field_text(*under) == nullptr) {
-            if (m_screen != Screen::Lobby) {
+            if (m_screen == Screen::Online && model.online != nullptr) {
+                m_form.set_focus(m_online.resting_field(*model.online));
+            } else if (m_screen != Screen::Lobby) {
                 m_form.set_focus(std::nullopt);
             }
         }
@@ -452,6 +474,11 @@ void MultiplayerMenu::layout(const MultiplayerModel& model) {
             break;
         case Screen::Settings:
             break;  // the start dialog's own form
+        case Screen::Online:
+            if (model.online != nullptr) {
+                m_online.layout(*model.online, m_chat_font, m_notice);
+            }
+            break;
     }
 }
 
@@ -463,6 +490,11 @@ void MultiplayerMenu::open_settings(const EndlessSetup& setup, SetupScope scope,
     m_settings_from = m_screen;
     m_screen = Screen::Settings;
     m_form.set_focus(std::nullopt);  // the keys do not go to a field behind the dialog
+}
+
+HostSetup::Listed MultiplayerMenu::listed_for(const MultiplayerModel& model) const {
+    const bool signed_in = model.online != nullptr && model.online->state == OnlineService::State::SignedIn;
+    return signed_in ? m_setup.listed : HostSetup::Listed::No;
 }
 
 void MultiplayerMenu::settings_button(std::int32_t y, const EndlessSetup& setup, bool can_change) {
@@ -574,7 +606,12 @@ void MultiplayerMenu::layout_browse(const MultiplayerModel& model) {
         layout_join_panel(84, {MpText::Internet, MpText::InviteCode, kCode, kCodePassword, kJoinCode, kWatchCode},
                           m_code, annokit::net::parse_room_code(m_code).has_value());
         layout_join_panel(336, direct, m_address, address);
-        f.button(kCreate, Rect{700, 600, 284, 56}, tr(MpText::CreateGame), true, true);
+        if (model.online != nullptr) {
+            f.button(kOnline, Rect{700, 578, 284, 44}, ui::tr("online.title"), true, true);
+            f.button(kCreate, Rect{700, 626, 284, 44}, tr(MpText::CreateGame));
+        } else {
+            f.button(kCreate, Rect{700, 600, 284, 56}, tr(MpText::CreateGame), true, true);
+        }
     } else {
         layout_join_panel(84, direct, m_address, address);
         f.button(kCreate, Rect{700, 340, 284, 56}, tr(MpText::CreateGame), true, true);
@@ -650,8 +687,10 @@ void MultiplayerMenu::layout_create(const MultiplayerModel& model) {
                     f.row(kListRow + static_cast<Id>(r), Rect{44, y, 592, kRowH}, m_chosen == i);
                     f.label(Rect{52, y, 576, kRowH}, s.name);
                 } else {
-                    f.row(kListRow + static_cast<Id>(r), Rect{44, y, 592, kRowH}, m_chosen == model.savegames[i].first);
-                    f.label(Rect{52, y, 576, kRowH}, model.savegames[i].second);
+                    f.row(kListRow + static_cast<Id>(r), Rect{44, y, 592, kRowH}, m_chosen == model.savegames[i].slot);
+                    // As in the main menu: the name with the time played after it.
+                    const MultiplayerModel::Savegame& s = model.savegames[i];
+                    f.label(Rect{52, y, 576, kRowH}, s.time.empty() ? s.name : s.name + "  (" + s.time + ")");
                 }
             }
             if (m_list_first > 0) {
@@ -682,7 +721,17 @@ void MultiplayerMenu::layout_create(const MultiplayerModel& model) {
     if (model.internet) {
         check(kInternet, MpText::OverInternet, m_setup.internet);
     }
-    check(kLan, MpText::ShowOnLan, m_setup.lan && !internet, !internet);
+    if (internet && model.online != nullptr) {
+        const HostSetup::Listed listed = listed_for(model);
+        f.button(kListed, Rect{668, y, 304, 28},
+                 ui::tr(listed == HostSetup::Listed::All       ? "online.list_all"
+                        : listed == HostSetup::Listed::Friends ? "online.list_friends"
+                                                               : "online.list_none"),
+                 model.online->state == OnlineService::State::SignedIn);
+        y += 30;
+    } else {
+        check(kLan, MpText::ShowOnLan, m_setup.lan && !internet, !internet);
+    }
     check(kJoinRunning, MpText::AllowJoinRunning, m_setup.join_running);
     check(kSpectators, MpText::AllowSpectators, m_setup.spectators);
     check(kSpectatorChat, MpText::AllowSpectatorChat, m_setup.spectators_chat, m_setup.spectators);
@@ -696,7 +745,12 @@ void MultiplayerMenu::layout_create(const MultiplayerModel& model) {
         settings_button(532, m_setup.game_settings(), true);
     }
     if (internet) {
-        f.paragraph(Rect{664, 610, 312, 54}, tr(MpText::InternetHint), Tone::Dim);
+        const HostSetup::Listed listed = listed_for(model);
+        f.paragraph(Rect{664, 610, 312, 54},
+                    listed == HostSetup::Listed::All       ? ui::tr("online.list_hint")
+                    : listed == HostSetup::Listed::Friends ? ui::tr("online.list_friends_hint")
+                                                           : tr(MpText::InternetHint),
+                    Tone::Dim);
     } else {
         f.label(Rect{664, 620, 150, 34}, tr(MpText::Port), Align::Left, Tone::Dim);
         f.field(kPort, Rect{820, 620, 152, 34}, m_port_text);
@@ -756,7 +810,8 @@ void MultiplayerMenu::layout_lobby(const MultiplayerModel& model) {
         m_banner_seat.reset();  // the slot changed hands, or the game started
     }
     const auto chat_lines = static_cast<std::size_t>(std::max(0, (622 - 8 - (chat_top + 8)) / 28));
-    m_chat_rows = m_banner_seat ? 0 : std::min(kChatLines, chat_lines);
+    m_inviting = m_inviting && model.may_invite && !m_banner_seat;
+    m_chat_rows = m_banner_seat || m_inviting ? 0 : std::min(kChatLines, chat_lines);
     // Scrolled back (mouse wheel), the view holds still while new lines come in.
     const std::vector<ChatRow>& wrapped = chat_rows(model);
     const std::uint64_t newest = model.chat.empty() ? 0 : model.chat.back().serial;
@@ -772,6 +827,8 @@ void MultiplayerMenu::layout_lobby(const MultiplayerModel& model) {
     m_chat_back = std::min(m_chat_back, wrapped.size() - visible);
     if (m_banner_seat) {
         layout_banner_choice(model, chat_top + 8);
+    } else if (m_inviting) {
+        layout_invitations(model, chat_top + 8);
     }
     for (std::size_t i = 0; i < visible; ++i) {
         const ChatRow& row = wrapped[wrapped.size() - m_chat_back - visible + i];
@@ -842,6 +899,9 @@ void MultiplayerMenu::layout_lobby(const MultiplayerModel& model) {
     }
 
     f.button(kLeave, Rect{40, kBottomY, 180, 44}, tr(MpText::Leave));
+    if (model.may_invite) {
+        f.button(kInvite, Rect{232, kBottomY, 220, 44}, ui::tr("online.invite"), true, m_inviting);
+    }
     if (!model.hosting && me != sim::kNoPlayer && !lobby.started) {
         f.button(kReady, Rect{560, kBottomY, 200, 44}, tr(MpText::Ready), true, m_ready);
     }
@@ -1070,6 +1130,31 @@ void MultiplayerMenu::layout_banner_choice(const MultiplayerModel& model, std::i
     }
 }
 
+void MultiplayerMenu::layout_invitations(const MultiplayerModel& model, std::int32_t top) {
+    ui::Form& f = m_form;
+    m_invitable.clear();
+    f.label(Rect{48, top, 604, 28}, ui::tr("online.invite_whom"), Align::Left, Tone::Heading);
+    const std::int32_t grid_top = top + 32;
+    const auto rows = static_cast<std::size_t>(std::max(0, (616 - grid_top) / 36));
+    for (const OnlineFriend& one : model.online->friends) {
+        const std::size_t i = m_invitable.size();
+        if (i == rows * kFriendColumns) {
+            break;  // shortcut: the first by name; scroll once someone has that many friends there at once
+        }
+        if (one.state != OnlineFriend::State::Friend || one.at == OnlineFriend::Place::Offline) {
+            continue;
+        }
+        f.button(kFriendChoice + static_cast<Id>(i),
+                 Rect{50 + static_cast<std::int32_t>(i % kFriendColumns) * 200,
+                      grid_top + static_cast<std::int32_t>(i / kFriendColumns) * 36, 196, 34},
+                 ui::from_utf8(one.name));
+        m_invitable.push_back(one.name);
+    }
+    if (m_invitable.empty()) {
+        f.paragraph(Rect{48, grid_top, 604, 28}, ui::tr("online.nobody_there"), Tone::Dim);
+    }
+}
+
 void MultiplayerMenu::layout_join_progress(const MultiplayerModel& model, Rect box) {
     // What happens now, the bar, and below it the megabytes while the game comes in.
     using Stage = net::ClientSession::JoinStage;
@@ -1138,6 +1223,44 @@ std::optional<MultiplayerEvent> MultiplayerMenu::code_event(bool watch) const {
     return e;
 }
 
+void MultiplayerMenu::open_create() {
+    m_screen = Screen::Create;
+    if (m_setup.title.empty() || m_setup.title == m_auto_title) {
+        // The suggestion follows the name until the person types a title of their own.
+        m_auto_title = tr(MpText::DefaultTitle, m_name);
+        m_setup.title = m_auto_title;
+    }
+}
+
+void MultiplayerMenu::online_event(OnlineEvent event, std::vector<MultiplayerEvent>& out) {
+    using Kind = OnlineEvent::Kind;
+    if (event.kind == Kind::Back) {
+        m_screen = Screen::Browse;
+        m_from_online = false;
+        m_form.set_focus(std::nullopt);
+        return;
+    }
+    if (event.kind == Kind::Create) {
+        m_setup.internet = true;
+        m_setup.listed = HostSetup::Listed::All;
+        open_create();
+        m_form.set_focus(std::nullopt);
+        return;
+    }
+    MultiplayerEvent e;
+    if (event.kind == Kind::Join) {
+        e.kind = MultiplayerEvent::Kind::Join;
+        e.address = std::move(event.text);
+        e.code = true;
+        e.password = std::move(event.password);
+        e.watch = event.watch;
+    } else {
+        e.kind = MultiplayerEvent::Kind::Online;
+        e.online = std::move(event);
+    }
+    out.push_back(std::move(e));
+}
+
 void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<MultiplayerEvent>& out) {
     if (field_text(id) != nullptr) {
         m_form.set_focus(id);
@@ -1170,12 +1293,9 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                     out.push_back(std::move(*e));
                 }
             } else if (id == kCreate) {
-                m_screen = Screen::Create;
-                if (m_setup.title.empty() || m_setup.title == m_auto_title) {
-                    // The suggestion follows the name until the person types a title of their own.
-                    m_auto_title = tr(MpText::DefaultTitle, m_name);
-                    m_setup.title = m_auto_title;
-                }
+                open_create();
+            } else if (id == kOnline && model.online != nullptr) {
+                show_online();
             } else if (id == kBrowseUp) {
                 m_browse_first -= std::min(m_browse_first, kBrowseRows);
             } else if (id == kBrowseDown) {
@@ -1196,7 +1316,7 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
         case Screen::Create: {
             using Kind = HostSetup::Kind;
             if (id == kCreateBack) {
-                m_screen = Screen::Browse;
+                (void)back();
             } else if (id == kKindEndless || id == kKindScenario || id == kKindSavegame) {
                 const Kind kind = id == kKindEndless    ? Kind::Endless
                                   : id == kKindScenario ? Kind::Scenario
@@ -1217,6 +1337,11 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                 m_seed_text = std::to_string(m_setup.seed);
             } else if (id == kInternet) {
                 m_setup.internet = !m_setup.internet;
+            } else if (id == kListed) {
+                using Listed = HostSetup::Listed;
+                m_setup.listed = m_setup.listed == Listed::All       ? Listed::Friends
+                                 : m_setup.listed == Listed::Friends ? Listed::No
+                                                                     : Listed::All;
             } else if (id == kLan) {
                 m_setup.lan = !m_setup.lan;
             } else if (id == kJoinRunning) {
@@ -1248,13 +1373,14 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                 if (m_setup.kind == Kind::Scenario && i < model.scenarios.size() && !model.scenarios[i].separator) {
                     m_chosen = i;
                 } else if (m_setup.kind == Kind::Savegame && i < model.savegames.size()) {
-                    m_chosen = model.savegames[i].first;
+                    m_chosen = model.savegames[i].slot;
                 }
             } else if (id == kOpenLobby) {
                 HostSetup setup = m_setup;
                 setup.seed = number(m_seed_text).value_or(m_setup.seed);
                 setup.port = static_cast<std::uint16_t>(number(m_port_text).value_or(net::kDefaultPort));
                 setup.internet = setup.internet && model.internet;
+                setup.listed = setup.internet ? listed_for(model) : HostSetup::Listed::No;
                 if (setup.title.empty()) {
                     setup.title = tr(MpText::DefaultTitle, m_name);
                 }
@@ -1265,9 +1391,9 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                     setup.file_name = s.name;
                 } else if (m_setup.kind == Kind::Savegame && m_chosen) {
                     setup.slot = *m_chosen;
-                    for (const auto& [slot, name] : model.savegames) {
-                        if (slot == *m_chosen) {
-                            setup.file_name = name;
+                    for (const MultiplayerModel::Savegame& s : model.savegames) {
+                        if (s.slot == *m_chosen) {
+                            setup.file_name = s.name;
                         }
                     }
                 } else if (m_setup.kind == Kind::Endless) {
@@ -1295,6 +1421,14 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
                 event(MultiplayerEvent::Kind::CopyCode);
             } else if (id == kStartNow) {
                 event(MultiplayerEvent::Kind::StartNow);
+            } else if (id == kInvite) {
+                m_inviting = !m_inviting;
+                m_banner_seat.reset();
+            } else if (id >= kFriendChoice && id < kFriendChoice + static_cast<Id>(m_invitable.size())) {
+                OnlineEvent& invite = event(MultiplayerEvent::Kind::Online)->online;
+                invite.kind = OnlineEvent::Kind::Invite;
+                invite.host = m_invitable[static_cast<std::size_t>(id - kFriendChoice)];
+                m_inviting = false;  // the chat says how it went
             } else if (id == kSeatsUp) {
                 m_seat_first -= std::min(m_seat_first, m_seat_rows);
             } else if (id == kSeatsDown) {
@@ -1361,6 +1495,16 @@ void MultiplayerMenu::click(const MultiplayerModel& model, Id id, std::vector<Mu
             break;
         case Screen::Settings:
             break;  // the start dialog answers in mouse()
+        case Screen::Online:
+            if (model.online != nullptr) {
+                m_notice.clear();
+                auto e = m_online.click(*model.online, id);
+                m_form.set_focus(m_online.resting_field(*model.online));
+                if (e) {
+                    online_event(std::move(*e), out);
+                }
+            }
+            break;
     }
 }
 
@@ -1372,11 +1516,16 @@ std::optional<MultiplayerEvent> MultiplayerMenu::back() {
             e.kind = MultiplayerEvent::Kind::Close;
             return e;
         case Screen::Create:
-            m_screen = Screen::Browse;
+            if (m_from_online) {
+                show_online();
+            } else {
+                m_screen = Screen::Browse;
+            }
             return std::nullopt;
         case Screen::Lobby:
-            if (m_banner_seat) {
-                m_banner_seat.reset();  // the colours close first
+            if (m_banner_seat || m_inviting) {
+                m_banner_seat.reset();  // the colours or friends close first
+                m_inviting = false;
                 return std::nullopt;
             }
             e.kind = MultiplayerEvent::Kind::Leave;
@@ -1387,6 +1536,12 @@ std::optional<MultiplayerEvent> MultiplayerMenu::back() {
         case Screen::Settings:
             if (!m_settings.back()) {  // from the victory conditions to the settings first
                 close_settings();
+            }
+            return std::nullopt;
+        case Screen::Online:
+            if (!m_online.back()) {
+                m_screen = Screen::Browse;
+                m_from_online = false;
             }
             return std::nullopt;
     }
@@ -1401,6 +1556,9 @@ void MultiplayerMenu::close_settings() {
 }
 
 std::string* MultiplayerMenu::field_text(Id id) {
+    if (m_screen == Screen::Online) {
+        return m_online.field_text(id);
+    }
     switch (id) {
         case kName:
             return m_screen == Screen::Browse ? &m_name : nullptr;
@@ -1427,6 +1585,9 @@ std::string* MultiplayerMenu::field_text(Id id) {
 }
 
 std::size_t MultiplayerMenu::field_limit(Id id) const {
+    if (m_screen == Screen::Online) {
+        return OnlineMenu::field_limit(id);
+    }
     switch (id) {
         case kName:
             return net::kMaxNameLength;
@@ -1474,6 +1635,14 @@ std::vector<MultiplayerEvent> MultiplayerMenu::key(const MultiplayerModel& model
         return out;
     }
     if (m_form.edit(*s, key)) {
+        return out;
+    }
+    if (m_screen == Screen::Online && model.online != nullptr && (key == 9 || key == 13)) {
+        if (key == 9) {
+            m_online.next_field(*focus);
+        } else if (auto e = m_online.enter(*model.online, *focus)) {
+            online_event(std::move(*e), out);
+        }
         return out;
     }
     switch (key) {
@@ -1532,7 +1701,6 @@ std::vector<MultiplayerEvent> MultiplayerMenu::key(const MultiplayerModel& model
         e.text = m_name;
         out.push_back(std::move(e));
     }
-    (void)model;
     return out;
 }
 

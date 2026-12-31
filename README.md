@@ -47,6 +47,12 @@ What is done in detail and what is still open: [docs/status.md](docs/status.md).
    game yourself, it is in `bin/` of the source folder. The game opens in the main menu. **F1** shows
    the keys.
 
+### Android
+
+Open1602 is also an app with touch controls, for Android 9 or newer (64-bit). The APK is on the
+[releases page](https://github.com/x4rd4s/open1602/releases); [android/README.md](android/README.md) explains
+how to install the game's files and the controls.
+
 ### Playing online
 
 The step-by-step guide for beginners shows two ways, port forwarding on the router and Tailscale:
@@ -80,6 +86,7 @@ Prompt. Packages per distribution, Windows and the other presets: [docs/install.
 | `engine/` | Engine modules (`assets`, `sim`, `net`, `render`, `audio`, `ui`, `script`, `editor`, `app`), each with a README. The game-independent modules come from [annokit](https://github.com/x4rd4s/annokit) ([ADR 0005](docs/architecture/0005-module-structure.md)) |
 | `tools/` | `o1602-tool`, which inspects and converts the original's files |
 | `tests/` | Unit tests and tests against the original data ([how to run them](tests/README.md)) |
+| `online/` | [Online service](online/README.md): accounts, lobby and website (Go); not needed to play |
 | `docs/` | [Plan](docs/00-plan.md), [status](docs/status.md), [file formats](docs/formats/README.md), [architecture decisions](docs/architecture/README.md), [modding](docs/modding/README.md) |
 | `data/` | Files the engine brings itself: interface texts, the application icon, the Linux desktop entry |
 

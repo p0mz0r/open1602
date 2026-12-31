@@ -190,6 +190,8 @@ public:
         m_updates.cancel_press();
     }
     void set_scale(double scale);
+    /// GameSettingsMenu::set_extra_width().
+    void set_extra_width(std::int32_t extra) noexcept { m_settings.set_extra_width(extra); }
     /// Savegame names for the list "Spiel laden" and the player's name for the next game.
     void set_slots(const SaveSlots& slots) { m_slots = slots; }
     void set_name(std::string name) { m_name = std::move(name); }
@@ -243,8 +245,8 @@ public:
         m_screen = Screen::Updates;
     }
     /// Why the game the start dialog asked for did not start, shown in the dialog. False if the
-    /// dialog is not open (the message is then only in the log).
-    bool show_start_error(std::string text) {
+    /// dialog is not open.
+    [[nodiscard]] bool show_start_error(std::string text) {
         if (m_screen != Screen::Settings) {
             return false;
         }

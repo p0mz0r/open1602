@@ -336,7 +336,7 @@ enum class ExploreState : std::uint8_t {
     Running,     ///< exploring now
     Done,        ///< the island is fully explored by the owner
     Moving,      ///< the ship is sailing or turning
-    NoIsland,    ///< not inside the rectangle of an island
+    NoIsland,    ///< not inside the rectangle of an island, or of one the player has yet to see
     NotAllowed,  ///< not the player's ship, or sinking
 };
 
@@ -463,6 +463,9 @@ public:
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> edge_water();
     /// Every tile of the map's edge a ship can sail on, along the top, bottom, left and right.
     [[nodiscard]] std::vector<std::pair<std::int32_t, std::int32_t>> sailable_edge() const;
+    /// With an unexplored map (Rules::map_visibility) a human player discovers an island once a ship
+    /// of theirs sees land of it, not by coming near its rectangle: that would tell of land out of sight.
+    void discover_seen();
     /// Starts exploring the island the ship stands in (ExploreState::Possible only).
     bool explore(const ExploreOrder& order);
     /// A new trade cart (carts.cpp); its id, or 0 when the request is refused.
@@ -475,6 +478,10 @@ public:
     /// `road`, if given, gets the world tiles of the way found (cart_road; none when it stands there).
     [[nodiscard]] bool cart_way(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target,
                                 std::vector<TilePos>* road = nullptr);
+    /// The same without the way, far faster on a large island.
+    [[nodiscard]] bool cart_gets_to(PlayerId owner, std::uint32_t x, std::uint32_t y, const Target& target);
+    /// The players whose gates are closed, a bit each: with the island's tiles all that cart_gets_to depends on.
+    [[nodiscard]] std::uint64_t closed_gates() const;
     /// Cannons, cargo overboard, name, sale (ship_orders.cpp).
     bool command(const ShipCommand& command);
     /// What buying the ship costs (Preis * sale factor / 128).
@@ -578,6 +585,10 @@ private:
     [[nodiscard]] std::optional<std::pair<std::int32_t, std::int32_t>> target_point(const Ship& ship,
                                                                                     const Target& target) const;
     void update_island(Ship& ship);
+    /// Whether `player` discovers islands by discover_seen() instead of update_island().
+    [[nodiscard]] bool discovers_by_sight(PlayerId player) const;
+    /// The owner of `ship` discovers `island`, unless they know it: events for it, its villages and pirates.
+    void discover_island(const Ship& ship, std::uint16_t island);
     void explore_tick();
     void explore_step(Ship& ship);
     void stop_exploring(Ship& ship);
@@ -627,9 +638,8 @@ private:
     // Trade carts (carts.cpp)
     void decide_cart(Ship& ship);
     bool plan_cart(Ship& ship);
-    /// Whether the land around a cart ends before any tile it could trade from: plan_cart finds no way.
-    /// False when that would take a look at the whole island.
-    [[nodiscard]] bool cart_walled_in(const Ship& ship, std::uint16_t island, std::uint8_t speed_type);
+    /// Whether plan_cart finds a way to the cart's target on its island.
+    [[nodiscard]] bool cart_connects(const Ship& ship, std::uint16_t island);
     [[nodiscard]] bool cart_at(const Ship& ship, const Target& target) const;
     [[nodiscard]] std::uint32_t cart_run_us(const Ship& ship, std::uint8_t direction) const;
     [[nodiscard]] bool cart_target_allowed(const Ship& ship, const Target& target) const;

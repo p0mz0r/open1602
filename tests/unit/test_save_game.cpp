@@ -903,8 +903,8 @@ TEST_CASE("save game: a part of the state from a later Open1602 is skipped if op
     annokit::core::Bytes later_ai = *bytes;
     const std::size_t ai = part_at(later_ai, "AIST");
     REQUIRE(ai != 0);
-    // So with versions 27 and 28, of unreleased builds with the industrialist.
-    for (const std::uint8_t version : {std::uint8_t{0x63}, std::uint8_t{27}, std::uint8_t{28}}) {
+    // Version 28 of the unreleased Industrialist builds is skipped too.
+    for (const std::uint8_t version : {std::uint8_t{0x63}, std::uint8_t{28}}) {
         later_ai[ai + 4] = version;
         later_ai[ai + 5] = 0;
         fix_crc(later_ai);

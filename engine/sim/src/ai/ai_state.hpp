@@ -88,12 +88,12 @@ inline constexpr std::uint32_t kStateWithWidePostCursor = kStateWithRaidDeadline
 /// Version 26: the asks for help a computer made to its allies (Strategy::asks_made), written only
 /// while one waits.
 inline constexpr std::uint32_t kStateWithAsksMade = kStateWithWidePostCursor + 1;
-/// Versions 27 and 28 were written only by unreleased builds with the industrialist, without
-/// asks_made and with another number for kMissionDefend: they are never written again and load
-/// nothing (docs/industrialist/merge-3e69.md).
-inline constexpr std::uint32_t kFirstTrialVersion = kStateWithAsksMade + 1;
-inline constexpr std::uint32_t kLastTrialVersion = kFirstTrialVersion + 1;
-/// Version 29: a ship on fleet defense (ShipNote::mission kMissionDefend); written only while one is.
+/// Upstream version 27: whether a city walled in by mountains waits for the means to cross them
+/// (CityPlan::crossing), written only while one waits.
+inline constexpr std::uint32_t kStateWithCrossing = kStateWithAsksMade + 1;
+/// Version 28 was an unreleased Industrialist trial. Its predecessor shares upstream's 27.
+inline constexpr std::uint32_t kLastTrialVersion = kStateWithCrossing + 1;
+/// Version 29: a ship on fleet defense (kMissionDefend).
 inline constexpr std::uint32_t kStateWithFleetDefense = kLastTrialVersion + 1;
 /// Version 30: the industrialist (character::kIndustrialist), as version 21 the aggressor: written
 /// only while a computer has it; an older version that holds it loads nothing.
@@ -111,7 +111,9 @@ inline constexpr std::uint32_t kStateWithRefreshRound = kStateWithGrievances + 1
 /// Version 34: the plots of an industrialist's town plan (CityPlan::plots); written only while a town
 /// has one. An older state has none, and its towns plan anew on the ground they find.
 inline constexpr std::uint32_t kStateWithPlots = kStateWithRefreshRound + 1;
-inline constexpr std::uint32_t kStateVersion = kStateWithPlots;
+/// Version 35 appends the crossing flag after the plots. Versions 29 to 34 have no crossing flag.
+inline constexpr std::uint32_t kStateWithCrossingAndPlots = kStateWithPlots + 1;
+inline constexpr std::uint32_t kStateVersion = kStateWithCrossingAndPlots;
 /// A help ask's key: the ally times this plus the enemy, one byte each (PlayerId).
 inline constexpr std::uint32_t kHelpKey = 256;
 inline constexpr std::uint32_t kFirstStateVersion = 1;
@@ -351,6 +353,9 @@ struct CityPlan {
     std::int32_t move_y = -1;
     bool refreshed = false;          ///< Open1602: had its refresh in the round under way (refresh_turn)
     std::vector<ServicePlot> plots;  ///< Open1602: the Industrialist's town plan, in the order planned
+    /// Open1602: the city found land worth a crossing behind a mountain range but lacked the goods or
+    /// gold for the next market (cross_range); it tries again at its surveys once it has them.
+    bool crossing = false;
 };
 
 /// A straight run of road of the current city (task 7).

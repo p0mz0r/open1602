@@ -24,6 +24,7 @@
 #include "catchment_view.hpp"
 #include "command_sink.hpp"
 #include "event_presenter.hpp"
+#include "frame_pacer.hpp"
 #include "game_folder_dialog.hpp"
 #include "game_sound.hpp"
 #include "game_state.hpp"
@@ -37,6 +38,7 @@
 #include "names.hpp"
 #include "stock_notes.hpp"
 #include "templates.hpp"
+#include "touch_input.hpp"
 #include "updater.hpp"
 #include "video_controller.hpp"
 #include "viewer_options.hpp"
@@ -199,6 +201,8 @@ private:
     void reload_packages() override;
     void toggle_fertility() override;
     void toggle_fullscreen() override;
+    void toggle_pad_mouse() override;
+    void refresh_display();  ///< the settings window, when it is open, shows what changed beside it
     void toggle_pause_video() override;
     void cycle_weather() override;
     void cycle_hour() override;
@@ -270,12 +274,29 @@ private:
     void leave_game();
     /// Names a slot whose file was just written: slots.cfg, the panel and the menu.
     void remember_slot(std::size_t slot, std::string name, std::uint8_t humans);
+    /// m_slots changed: slots.cfg, the panel and the menu.
+    void slots_changed();
+    /// Phones: asks for the system's dialogs to export and import savegames when the settings want
+    /// them, and takes in what they brought (SaveTransfer.java puts it into the folder "incoming").
+    void transfer_saves();
+    /// Phones: waits after a frame while the battery is spared (DisplaySettings::battery_saver).
+    void spare_battery();
     /// Human players in the game now (the savegame list shows them).
     [[nodiscard]] std::uint8_t human_players() const;
     /// Keeps the game as lastgame when DisplaySettings::autosave_minutes of game time have passed
     /// (only while a game is played, not in the menus or while a multiplayer game stands). The game
     /// is captured in the frame; packing and writing the file run on a thread of their own.
     void autosave_if_due();
+    /// Keeps the running game as lastgame before the system may end the program without a word
+    /// (Android, in the background).
+    void keep_for_background();
+    /// SDL's event watch that calls it. SDL runs it on the game's own thread, from inside the calls
+    /// that wait for the system.
+    static bool SDLCALL on_background(void* viewer, SDL_Event* event);
+    /// SDL_PollEvent(), during which the game may be kept.
+    [[nodiscard]] bool poll_event(SDL_Event& event);
+    /// run() without the watch.
+    [[nodiscard]] int run_frames();
     /// Captures the game now and has a thread pack and write it to `path`; `done` hears how that
     /// went (finish_save()). An error if it did not even start: `done` is not called then.
     annokit::core::Status start_save(const std::filesystem::path& path,
@@ -659,6 +680,8 @@ private:
     /// Places the chosen building about the world tile (x, y) into object_steps; `tell`: a note why
     /// not.
     bool editor_place_object(std::int64_t x, std::int64_t y, bool tell);
+    /// Whether a step along x (`step_x`) or y onto a world tile runs with a river there (sim::river_along()).
+    [[nodiscard]] bool editor_along_river(std::int64_t x, std::int64_t y, bool step_x) const;
     /// A click or drag of the page "Buildings" on the map.
     bool editor_objects_stroke(std::optional<render::TilePos> tile, Stroke phase);
     /// The drag of the page "Buildings" ends: what it placed is one step of undo.
@@ -746,6 +769,9 @@ private:
     void load_cursors();
     /// Arrow, target while something waits for a click on the map, none during a full-screen video.
     void update_cursor(bool video_full_screen);
+    /// The cursor as part of the frame, where the system shows none for a pointer that the controller
+    /// moves (phones and handhelds with fingers: SDL cannot move their pointer).
+    void draw_cursor();
     void open_multiplayer_menu();
     /// The multiplayer menu: its model, what it asked for, the search on the local network.
     void apply_multiplayer_menu();
@@ -754,6 +780,12 @@ private:
     void handle_multiplayer(const MultiplayerEvent& e);
     /// Answers searches for the hosted game, in the menu and in the game.
     void update_lan_beacon();
+    /// The online service: its address (empty: none), the connection once the multiplayer menu opens,
+    /// each frame its news, the own game for its list, and what the menu asks of it.
+    [[nodiscard]] const std::string& online_address() const;
+    void start_online();
+    void update_online();
+    void handle_online(const OnlineEvent& e);
     /// Where a game is hosted: an address, or over the relay server a room with an invite code.
     struct HostAddress {
         std::string address;  ///< a name or IPv4 address, or the code
@@ -1006,6 +1038,10 @@ private:
         std::function<void(const annokit::core::Status&)> done;  ///< called in a frame once it is written
     };
     std::optional<SaveJob> m_save_job;
+    std::uint64_t m_incoming_checked = 0;  ///< transfer_saves(): when it looked last (ms)
+    FramePacer m_frame_pacer;
+    bool m_battery_low = false;
+    std::uint64_t m_battery_checked = 0;  ///< spare_battery(): when it asked last (ms), 0: never
     bool m_debug_title = annokit::core::environment_variable("O1602_DEBUG_TITLE").has_value();
     ViewerOptions m_options;
     std::unique_ptr<GameState> m_state;  ///< the running game (after m_buildings, m_figures, m_options)
@@ -1019,9 +1055,15 @@ private:
     HostAddress m_host_at;                         ///< the host joined; the successor hosts on its port too
     /// Of a game over the relay server, hosted or joined: its room. Null for any other.
     std::shared_ptr<annokit::net::RelayRoom> m_relay_room;
-    std::optional<bool> m_relay_open;   ///< (host) what the player was told last: others can join, or not now
-    std::uint64_t m_relay_lost_ms = 0;  ///< (host) when the player was told that
-    bool m_relay_gone = false;          ///< (host) ... and is gone for good, which was said
+    std::unique_ptr<OnlineService> m_online;  ///< null: no service, or the multiplayer menu was never open
+    OnlineService::Status m_online_status;    ///< as last told
+    bool m_online_used = false;               ///< in the lobby or a game over the internet since the start
+    /// The last from a friend, until a game shows it.
+    std::optional<OnlineService::Notice> m_online_hint;
+    std::uint64_t m_online_offer_ms = 0;  ///< when the own game was last looked at for the list
+    std::optional<bool> m_relay_open;     ///< (host) what the player was told last: others can join, or not now
+    std::uint64_t m_relay_lost_ms = 0;    ///< (host) when the player was told that
+    bool m_relay_gone = false;            ///< (host) ... and is gone for good, which was said
     /// The slot this computer last played and its token, at the host it was taken in by: joining the
     /// same host again asks for that slot back (MS-4), for as long as the program runs.
     struct Rejoin {
@@ -1116,6 +1158,9 @@ private:
     /// background has the zoom level shown, instead of standing still for seconds (FB-11).
     bool m_graphics_reloading = false;
     annokit::platform::MouseCursors m_cursors;  ///< the original's arrow and target
+    annokit::platform::MouseCursors::Shape m_cursor_shape = annokit::platform::MouseCursors::Shape::Arrow;
+    /// For draw_cursor(), the arrow and the target: their dark and their light pixels, from the hot spot.
+    std::array<std::array<std::vector<SDL_FRect>, 2>, 2> m_cursor_pixels;
     /// Season-independent CPU bases and parked GPU renderers (holding only static pages after
     /// drop_other_seasons()), kept so season transitions only rebuild/upload seasonal pages.
     /// Declared before m_graphics / m_incoming so reverse destruction destroys staging renderers
@@ -1191,6 +1236,8 @@ private:
         bool claim_take = false;  ///< the tool Territory's stroke takes land back (the right button)
         /// Where the drag began: with Shift held the drag places along a straight row from there.
         std::optional<std::pair<std::int64_t, std::int64_t>> object_from{};
+        /// A wall dragged with Ctrl: on the owner's beach tiles from object_from to object_at (coast_walls()).
+        bool object_coast = false;
         std::vector<EditorRecent> recent_objects{};  ///< the objects placed lately, the last first
         /// The dice preview (the page "Random elements"): the document's world with its plan while
         /// the map shows a roll of it, and the rolls made since the preview began.
@@ -1316,6 +1363,10 @@ private:
     /// Mouse and keys on the map, the selection (after the window, the sound and the panel).
     std::unique_ptr<MapInput> m_input;
     GamepadInput m_gamepad;                      ///< controllers as mouse and keys (gamepad.hpp)
+    bool m_controller = false;                   ///< one is connected, as the settings window shows it
+    bool m_between_steps = false;                ///< the game is whole: on_background() may keep it
+    TouchInput m_touch;                          ///< fingers as the mouse (touch_gestures.hpp)
+    bool m_plan_possible = false;                ///< something of the build preview can be built (this frame)
     std::vector<render::TileMark> m_tile_marks;  ///< red ground under what cannot be built, a dragged field
     render::SpriteTints m_sprite_tints;          ///< the blueprints and the blueprint preview, this frame
     render::SpriteTints m_sprite_checker;        ///< buildings being placed or moved, this frame

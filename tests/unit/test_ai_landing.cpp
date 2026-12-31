@@ -295,6 +295,32 @@ TEST_CASE("ai landing: at war, a computer ships the soldiers beside its Kontor t
     CHECK(a.world.islands()[1].map.top(0, 14).owner != kHuman);  // the Kontor has fallen
 }
 
+TEST_CASE("ai landing: a computer takes the smallest outpost of an enemy team, of others it leaves it be") {
+    for (const bool teams : {true, false}) {
+        Coast a;
+        a.build(kKontor, 28, 14, kComputer, 0);
+        a.build(kMarket, 18, 14, kComputer, 0);
+        a.build(kKontor, 0, 14, kHuman, 1);
+        if (teams) {
+            a.world.player(kHuman)->team = 1;
+            a.world.player(kComputer)->team = 2;
+        }
+        for (std::int32_t k = 0; k < 6; ++k) {
+            a.add(kComputer, 2 * (10 + 23) + k, 2 * (10 + 18), 0);
+        }
+        sim::Ship ship = sim::make_ship("Ship", 41, 15, kShipFigure, kComputer, 2);
+        ship.cargo.resize(4);
+        ship.cannons = 4;
+        a.world.add_ship(ship);
+        REQUIRE(teams ||
+                a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.island(1).discover(kComputer);
+        sim::Simulation s(a.world, a.buildings, a.figures);
+        run(s, 4 * 60'000);
+        CHECK((a.world.islands()[1].map.top(0, 14).owner != kHuman) == teams);
+    }
+}
+
 TEST_CASE("ai landing: an improved computer attacks alone only with a ship that takes more than three") {
     // Probe p6: a ship alone sails on with more than kFewSoldiers aboard (missions(), case 5). The
     // strongest ship had three holds: it boarded three, called the attack off, and was taken again
@@ -1401,12 +1427,14 @@ TEST_CASE("ai landing: an improved computer shoots a gap into a wall on a coast 
 TEST_CASE("ai war plan: an improved computer ends its war once it could not settle what it razes") {
     // Gate f36: wars started with a colony the budget accepted razed on after the budget refused
     // it; 18 wars razed and gained nothing. The test the war started with holds at each look.
-    const auto war_left = [](std::int32_t money, bool classic) {
+    const auto war_left = [](std::int32_t money, bool classic, bool teams = false) {
         Coast a;
         a.world.player(kComputer)->money = money;
         a.build(kKontor, 28, 14, kComputer, 0);
         a.build(kKontor, 0, 14, kHuman, 1);
         REQUIRE(a.world.diplomacy().set_peace(a.world, kHuman, kComputer, sim::Treaty::None, a.world.time_ms()));
+        a.world.player(kHuman)->team = teams ? 1 : 0;
+        a.world.player(kComputer)->team = teams ? 2 : 0;
         sim::Rules rules;
         rules.bugs.classic_ai = classic;
         sim::Simulation s(a.world, a.buildings, a.figures, rules);
@@ -1423,8 +1451,9 @@ TEST_CASE("ai war plan: an improved computer ends its war once it could not sett
         engine.war_plan_for(p);
         return p.strategy.war_target == kHuman;
     };
-    CHECK(!war_left(0, false));  // broke for a colony: the war ends
-    CHECK(war_left(0, true));    // the original's computers: as before
+    CHECK(!war_left(0, false));       // broke for a colony: the war ends
+    CHECK(war_left(0, true));         // the original's computers: as before
+    CHECK(war_left(0, false, true));  // an enemy team is razed, whoever settles there
 }
 
 TEST_CASE("ai war plan: tribute ends an aggressor's war in a signed peace, not a conqueror's") {
@@ -6726,6 +6755,50 @@ TEST_CASE("ai war plan: computers start no war on each other with the rule off (
         }
     }
     CHECK(!sim::Rules::original().computer_wars);
+}
+
+TEST_CASE(
+    "ai war plan: a computer of a fixed team fights the other team, whatever its character, and offers no peace") {
+    for (const auto who : {sim::ai::character::kTrader, sim::ai::character::kIndustrialist}) {
+        for (const bool teams : {true, false}) {
+            Coast a;
+            a.world.player(kHuman)->role = sim::PlayerRole::Computer;
+            a.world.player(kComputer)->money = 100'000;
+            if (teams) {
+                a.world.player(kHuman)->team = 1;
+                a.world.player(kComputer)->team = 2;
+            }
+            auto settings = a.world.game_settings();
+            settings.difficulty = 2;
+            a.world.set_game_settings(settings);
+            a.build(kKontor, 28, 14, kComputer, 0);
+            a.build(kKontor, 0, 14, kHuman, 1);
+            a.add(kComputer, 68, 56, 0);
+            sim::Rules rules;
+            rules.computer_wars = false;  // asks for no war of the computer's own, but the teams are at war
+            sim::Simulation s(a.world, a.buildings, a.figures, rules);
+            sim::ai::State state;
+            sim::ai::Engine engine(s, state);
+            sim::ai::AiPlayer p;
+            p.player = kComputer;
+            p.cities = 1;
+            p.home_valid = true;
+            p.max_stage = sim::ai::stage::kMain;
+            p.strategy.character = who;
+            sim::ai::CityPlan& plan = p.plans.emplace_back();
+            plan.stage = sim::ai::stage::kMain;
+            p.strategy.stances.resize(a.world.players().size());
+            p.strategy.stances[kHuman] = sim::ai::stance::kPressure;
+            a.world.set_time_ms(3'600'000);
+            engine.war_plan_for(p);
+            CHECK(p.strategy.war_arming == teams);
+            if (teams) {
+                p.strategy.war_target = kHuman;
+                engine.end_war_for(p);
+                CHECK(a.world.diplomacy().relation(kComputer, kHuman).peace == sim::Treaty::None);
+            }
+        }
+    }
 }
 
 TEST_CASE("ai war plan: an improved computer declares war only with a city in reach of its soldiers and ships") {

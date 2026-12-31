@@ -837,7 +837,7 @@ void Engine::raid_towers(AiPlayer& p) {
         if (own.owner != p.player || (population(own) < kRaidTowerPeople && !industrialist(p))) {
             continue;
         }
-        City& c = *m_world.city(own.island, own.index);
+        City& c = *m_world.city(own.island, own.index);  // ai-view: eigen: unload cannons at the own city above
         const std::vector<PlayerId> enemies = island_enemies(p, c.island);
         const Soldier* raider = nullptr;
         bool infantry = true;                          // swordsmen and cavalry: they must reach the tower
