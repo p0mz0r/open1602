@@ -2329,10 +2329,12 @@ bool Engine::search_public(AiPlayer& p) {
     const TownZone* zone = industrialist(p) && town_zone(p).valid ? &town_zone(p) : nullptr;
     const ComputerSlot* def = computer_slot(slots(), s.slot);
     const std::int32_t least = def != nullptr ? def->min_houses : 0;
+    const std::vector<TilePos>& cut_off = responses(p, bit).cut_off;
     const auto consider = [&](const Site& c, bool reserved) {
         std::int32_t count = 0;
         std::int32_t reached = 0;
         std::int32_t pioneers = 0;
+        std::vector<TilePos> doubtful;  // in a standing station's circle, but its figure cannot get there
         for (const House& h : houses) {
             if (h.island != p.island || h.city != p.city) {
                 continue;
@@ -2344,8 +2346,19 @@ bool Engine::search_public(AiPlayer& p) {
                 if ((h.services & s.service) == 0) {
                     ++count;
                     pioneers += h.resident_class == 0;
+                } else if (std::ranges::find(cut_off, TilePos{h.x, h.y}) != cut_off.end()) {
+                    doubtful.push_back({h.x, h.y});
                 }
             }
+        }
+        // They count only where this one's figure does get to them; that search only for a site they could
+        // make the best.
+        const auto more = static_cast<std::int32_t>(doubtful.size());
+        if (more != 0 && count + more >= least && 40 * (count + more) + 4 * reached + 24 > s.best) {
+            find_responses(p, catchment_of(*b, c.w() == static_cast<std::int32_t>(b->size_x) ? 0 : 1, {c.x0, c.y0}),
+                           ServiceArea{c.x0, c.y0, c.x1, c.y1, 0}, bit);
+            count += static_cast<std::int32_t>(
+                std::ranges::count_if(doubtful, [&](const TilePos& h) { return response_reaches(h.x, h.y); }));
         }
         std::int32_t score = 32 * count;
         if (chapel) {
@@ -4235,14 +4248,13 @@ std::vector<BuildItem> Engine::response_road(AiPlayer& p, assets::ServiceBits bi
                    });
         };
         // From where its figure gets to, over the fewest new tiles: what it walks on already costs none.
-        constexpr std::int32_t kUnseen = -2;
-        constexpr std::int32_t kStart = -1;
-        std::vector<std::int32_t> from(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), kUnseen);
+        // Each tile's step before it, -1 where the figure gets by itself, -2 unseen (as join_path).
+        std::vector<std::int32_t> from(static_cast<std::size_t>(width) * static_cast<std::size_t>(height), -2);
         std::vector<TilePos> level;
         for (std::int32_t y = corner.y; y < corner.y + height; ++y) {
             for (std::int32_t x = corner.x; x < corner.x + width; ++x) {
                 if (f.reached({x, y}) && f.cell({x, y}) == PathFinder::Cell::Walkable) {
-                    from[index({x, y})] = kStart;
+                    from[index({x, y})] = -1;
                     level.push_back({x, y});
                 }
             }
@@ -4258,7 +4270,7 @@ std::vector<BuildItem> Engine::response_road(AiPlayer& p, assets::ServiceBits bi
                         end = at;
                         break;
                     }
-                    if (!f.inside(to) || from[index(to)] != kUnseen || f.cell(to) == PathFinder::Cell::Goal) {
+                    if (!f.inside(to) || from[index(to)] != -2 || f.cell(to) == PathFinder::Cell::Goal) {
                         continue;
                     }
                     const bool walks = f.cell(to) == PathFinder::Cell::Walkable;
@@ -4280,7 +4292,7 @@ std::vector<BuildItem> Engine::response_road(AiPlayer& p, assets::ServiceBits bi
             continue;
         }
         std::vector<BuildItem> road;
-        for (auto k = static_cast<std::int32_t>(index(*end)); from[static_cast<std::size_t>(k)] != kStart;
+        for (auto k = static_cast<std::int32_t>(index(*end)); from[static_cast<std::size_t>(k)] != -1;
              k = from[static_cast<std::size_t>(k)]) {
             const TilePos t{corner.x + k % width, corner.y + k / width};
             if (f.cell(t) != PathFinder::Cell::Walkable) {

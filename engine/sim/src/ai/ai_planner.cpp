@@ -5273,8 +5273,12 @@ void Engine::doctor_gaps(AiPlayer& p, const City& c, CityPlan& r) {
     if (def == nullptr) {
         return;
     }
-    const auto lacking = static_cast<std::int32_t>(
-        std::ranges::count_if(m_world.houses(), [&](const House& h) { return lacks_doctor(h, c); }));
+    // One no doctor gets to lacks one too (Industrialist).
+    const std::vector<TilePos>& cut_off = responses(p, def->service).cut_off;
+    const auto lacking = static_cast<std::int32_t>(std::ranges::count_if(m_world.houses(), [&](const House& h) {
+        return lacks_doctor(h, c) || (h.island == c.island && h.city == c.index && plague_prone(h) &&
+                                      std::ranges::find(cut_off, TilePos{h.x, h.y}) != cut_off.end());
+    }));
     if (doctor_gap(lacking, def->min_houses)) {
         r.flags &= ~city_flag::kKlinik;
         log(p, "city %u/%u: %d houses have no doctor", c.island, c.index, lacking);
@@ -5289,9 +5293,11 @@ void Engine::fire_gaps(AiPlayer& p, const City& c, CityPlan& r) {
         return;
     }
     const auto lacking = static_cast<std::int32_t>(
-        std::ranges::count_if(m_world.houses(), [&](const House& h) {  // ai-view: eigen: its own city's houses
-            return h.island == c.island && h.city == c.index && (h.services & def->service) == 0;
-        }));
+        responses(p, def->service).cut_off.size() +
+        static_cast<std::size_t>(
+            std::ranges::count_if(m_world.houses(), [&](const House& h) {  // ai-view: eigen: its own city's houses
+                return h.island == c.island && h.city == c.index && (h.services & def->service) == 0;
+            })));
     if (gap_reopens(doctor_gap(lacking, def->min_houses), r.slots[kSlotBrunnen].fail_level)) {
         r.flags &= ~def->flag;
         log(p, "city %u/%u: %d houses have no fire station", c.island, c.index, lacking);

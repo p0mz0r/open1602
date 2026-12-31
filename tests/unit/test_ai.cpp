@@ -5705,6 +5705,154 @@ TEST_CASE("ai: the Industrialist lays the short road by which its fire crew and 
     }
 }
 
+TEST_CASE("ai: the Industrialist counts a house its crew cannot get to as one without a station") {
+    using namespace sim::ai;
+    struct Town {
+        std::uint8_t character = character::kIndustrialist;
+        std::uint8_t slot = kSlotBrunnen;
+        int houses = 6;
+        std::uint8_t resident_class = 1;
+        bool bridge = false;  ///< a way over the water inside the station's circle
+        bool room = true;     ///< ground for a station on the houses' side
+    };
+    // Houses in the circle of a station across water; the road round it leaves the circle. Whether the slot opens,
+    // how many stations stand in the end, and how many houses one of them gets to.
+    const auto planned = [](const Town& town) {
+        const bool fire = town.slot == kSlotBrunnen;
+        const std::uint32_t id = fire ? 20811 : 20817;
+        const auto walk = fire ? sim::WalkClass::Roads : sim::WalkClass::Land;
+        PlannedTown t(town.character, [&](LongCity& g) {
+            for (int x = 0; x < 36; ++x) {
+                if (x != 33 && (x != 10 || !town.bridge)) {
+                    g.place(kSea, x, 70);
+                }
+                for (int y = 72; y < 74; ++y) {
+                    if (x > 32 || !town.room) {
+                        g.place(kSea, x, y);
+                    }
+                }
+                g.place(kSea, x, 74);
+            }
+            for (int x = 0; x <= 33; ++x) {
+                g.place(20411, x, 62);
+                g.place(20411, x, 71);
+            }
+            for (int y = 63; y < 71; ++y) {
+                g.place(20411, 33, y);
+                if (town.bridge) {
+                    g.place(20411, 10, y);
+                }
+            }
+        });
+        t.mature();
+        CityPlan& r = t.p().plans[0];
+        r.plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        r.slots[kSlotHouses].count = static_cast<std::uint16_t>(town.houses);
+        place_working(t.g, id, 8, 60);
+        for (int i = 0; i < town.houses; ++i) {
+            const int x = 2 + 2 * i;
+            if (!town.room) {
+                for (int k = 0; k < 4; ++k) {
+                    t.g.place(kGround, x + k % 2, 72 + k / 2);
+                }
+            }
+            t.house(x, 72);
+            t.g.world.house(0, static_cast<std::uint16_t>(x), 72)->resident_class = town.resident_class;
+        }
+        const auto answered = [&] {
+            int n = 0;
+            for (int i = 0; i < town.houses; ++i) {
+                n += std::ranges::any_of(t.standing(id),
+                                         [&](const sim::TilePos& at) { return responds(t, at, 2 + 2 * i, 72, walk); });
+            }
+            return n;
+        };
+        const auto bit = fire ? sim::house_service::kBrunnen : sim::house_service::kKlinik;
+        const auto flag = fire ? city_flag::kBrunnen : city_flag::kKlinik;
+        for (const sim::House& h : t.g.world.houses()) {
+            CHECK((h.services & bit) != 0);  // all in its circle
+        }
+        CHECK(answered() == (town.bridge ? town.houses : 0));
+        const auto refresh = [&] {
+            SupplyTest::join_town(*t.engine, t.p());
+            t.p().plans[0].flags |= flag;
+            SupplyTest::refresh_city(*t.engine, t.p());
+            t.p().stack.clear();
+            return (t.p().plans[0].flags & flag) == 0;
+        };
+        const bool open = refresh();
+        for (int visit = 0; visit < 6 && refresh(); ++visit) {
+            t.run(kLayout);
+            if (SupplyTest::need_station(*t.engine, t.p(), town.slot) && !t.p().stack.empty()) {
+                t.run(t.p().stack.back());
+                sim::update_services(t.g.world, t.g.buildings);
+            }
+        }
+        return std::tuple{open, t.standing(id).size(), answered()};
+    };
+    CHECK((planned({}) == std::tuple{true, 2U, 6}));
+    CHECK((planned({.houses = 5}) == std::tuple{false, 1U, 0}));
+    CHECK((planned({.bridge = true}) == std::tuple{false, 1U, 6}));
+    CHECK((planned({.room = false}) == std::tuple{true, 1U, 0}));  // none where the crew gets to them no better
+    CHECK((planned({.character = character::kSettler}) == std::tuple{false, 1U, 0}));
+    // The doctor's rule stays: eight houses the plague can break out in.
+    CHECK((planned({.slot = kSlotKlinik, .houses = 8, .resident_class = 2}) == std::tuple{true, 2U, 8}));
+    CHECK((planned({.slot = kSlotKlinik, .houses = 7, .resident_class = 2}) == std::tuple{false, 1U, 0}));
+    CHECK((planned({.slot = kSlotKlinik, .houses = 8, .resident_class = 1}) == std::tuple{false, 1U, 0}));
+    CHECK((planned({.character = character::kSettler, .slot = kSlotKlinik, .houses = 8, .resident_class = 2}) ==
+           std::tuple{false, 1U, 0}));
+}
+
+TEST_CASE("ai: the middle house of the Industrialist's block counts as served only where the crew gets through") {
+    using namespace sim::ai;
+    // A block of 3 x 3 lots inside its roads, its east side lot open for the way to the middle house. The road
+    // past the opening lies in the circle of a station nearby, but beyond that of one three tiles further off. Five
+    // more houses lack a station: with the middle one they are as many as one more must cover.
+    const auto opens = [](std::uint16_t station) {
+        PlannedTown t;
+        t.mature();
+        t.p().plans[0].plots = {{2, 20, true, false}};  // the town plan lies elsewhere
+        t.p().plans[0].slots[kSlotHouses].count = 13;
+        for (int i = 0; i < 8; ++i) {
+            for (const auto& [x, y] :
+                 {std::pair{24 + i, 66}, std::pair{24 + i, 73}, std::pair{24, 66 + i}, std::pair{31, 66 + i}}) {
+                if (!t.road(x, y)) {
+                    t.g.place(20411, x, y);
+                }
+            }
+        }
+        for (int x = 12; x < 24; ++x) {
+            t.g.place(20411, x, 66);
+        }
+        for (int y = 60; y < 66; ++y) {
+            t.g.place(20411, 19, y);  // to the market
+        }
+        for (int i = 0; i < 9; ++i) {
+            if (i != 5) {
+                t.house(25 + 2 * (i % 3), 67 + 2 * (i / 3));
+            }
+        }
+        place_working(t.g, 20811, station, 67);
+        for (int x = 1; x <= 12; ++x) {
+            t.g.place(20411, x, 92);
+        }
+        for (int i = 0; i < 5; ++i) {
+            t.house(2 + 2 * i, 90);
+        }
+        for (int look = 0; look < 6; ++look) {
+            SupplyTest::join_town(*t.engine, t.p());
+        }
+        CHECK(has_edge(network(t, 24, 66), 27, 69));  // its road lies
+        CHECK(responds(t, {station, 67}, 27, 69, sim::WalkClass::Roads) == (station == 16));
+        CHECK((t.g.world.house(0, 27, 69)->services & sim::house_service::kBrunnen) != 0);
+        t.p().plans[0].flags |= city_flag::kBrunnen;
+        SupplyTest::refresh_city(*t.engine, t.p());
+        return (t.p().plans[0].flags & city_flag::kBrunnen) == 0;
+    };
+    CHECK(opens(13));
+    CHECK(!opens(16));
+}
+
 TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its public buildings") {
     using namespace sim::ai;
     namespace hs = sim::house_service;
