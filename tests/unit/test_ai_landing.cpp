@@ -5671,7 +5671,7 @@ TEST_CASE("ai military: the Industrialist sinks a pirate off its coast only wher
         for (std::uint32_t k = 0; k < pirates; ++k) {
             b.ship(kPirates, 48, 40 + 2 * k, kShipFigure, 3);
         }
-        for (const auto [x, y] : {std::pair{kPirates, kComputer}, std::pair{kComputer, kPirates}}) {
+        for (const auto& [x, y] : {std::pair{kPirates, kComputer}, std::pair{kComputer, kPirates}}) {
             b.a.world.diplomacy().relation(x, y).peace = peace ? sim::Treaty::Signed : sim::Treaty::None;
         }
         b.start(sim::Treaty::Signed);

@@ -1082,10 +1082,11 @@ void Engine::fleet_defense(AiPlayer& p) {
             // threat is met: all against a fleet, the nearest against soldiers ashore.
             std::vector<Ship*> shelling = shelling_ships(p);
             if (t.ashore != nullptr && !shelling.empty()) {
-                shelling = {*std::ranges::min_element(shelling, {}, [&](const Ship* s) {
+                shelling.front() = *std::ranges::min_element(shelling, {}, [&](const Ship* s) {
                     return sea_distance(static_cast<std::int32_t>(s->x) - t.ashore->cell_x() / 2,
                                         static_cast<std::int32_t>(s->y) - t.ashore->cell_y() / 2);
-                })};
+                });
+                shelling.resize(1);
             }
             std::uint32_t more = 0;
             for (const Ship* s : shelling) {

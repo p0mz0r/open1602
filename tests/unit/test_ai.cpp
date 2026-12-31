@@ -1175,7 +1175,7 @@ struct LongCity {
         for (std::uint16_t i = 0; i < houses; ++i) {
             sim::House h;
             h.x = 2 * (i % 8);
-            h.y = 20 + 2 * (i / 8);
+            h.y = static_cast<std::uint16_t>(20 + 2 * (i / 8));
             h.city = 0;
             place(20605, h.x, h.y);
             world.add_house(h);
@@ -3416,7 +3416,7 @@ TEST_CASE("ai: an Industrialist near debt makes the tools and bricks it would el
         g.place(20701, 20, 20);
         g.buildings.by_id(20809)->running_cost = 100;
         g.buildings.by_id(22103)->max_wares2 = 4;
-        for (const auto [x, y] : {std::pair{32, 88}, std::pair{20, 20}}) {
+        for (const auto& [x, y] : {std::pair{32, 88}, std::pair{20, 20}}) {
             sim::Production pr;
             pr.x = static_cast<std::uint16_t>(x);
             pr.y = static_cast<std::uint16_t>(y);
@@ -3655,7 +3655,7 @@ TEST_CASE("ai: the Industrialist's main city gets a stonemason when its tool cha
         auto& c = *g.world.city(home, 0);
         c.inhabitants = {0, 120};
         const auto& m = g.buildings.materials();
-        for (const auto [ware, tons] : std::initializer_list<std::pair<std::uint8_t, std::uint32_t>>{
+        for (const auto& [ware, tons] : std::initializer_list<std::pair<std::uint8_t, std::uint32_t>>{
                  {g.buildings.food_ware(), 60U}, {m.tools, t.tools}, {m.wood, 30U}, {m.bricks, t.bricks}}) {
             c.ensure_ware(ware);
             c.goods[ware] = tons * kTon;
@@ -4355,7 +4355,7 @@ TEST_CASE("ai: upgrade budget releases stock as soon as the house cannot rise") 
 
 TEST_CASE("ai: a district keeps one upgrade in stock and reopens chapel placement for a new pioneer") {
     for (const auto character : {sim::ai::character::kTrader, sim::ai::character::kAggressor}) {
-        for (const auto [wood, tools] : {std::pair{4U, 1U}, std::pair{5U, 0U}, std::pair{5U, 1U}}) {
+        for (const auto& [wood, tools] : {std::pair{4U, 1U}, std::pair{5U, 0U}, std::pair{5U, 1U}}) {
             LongCity g;
             upgrade_classes(g.buildings, 2);
             auto& city = *g.world.city(0, 0);
@@ -4477,7 +4477,7 @@ TEST_CASE("ai: a busy district saves for a second toolsmith and spends the last 
         CHECK((p.search.slot == sim::ai::kSlotToolsmith) == build);
         if (build) {
             CHECK(p.reserved.tools == 3 * 32);
-            CHECK(city.stock(m.tools) == (save ? 0 : 5 * 32));
+            CHECK(city.stock(m.tools) == (save ? 0U : 5U * 32));
         }
     };
     for (const auto character :
@@ -4796,7 +4796,7 @@ TEST_CASE("ai: a district woodcutter needs trees outside existing working land")
         for (std::uint16_t i = 0; i < 48; ++i) {
             sim::House h;
             h.x = 2 * (i % 8);
-            h.y = 30 + 2 * (i / 8);
+            h.y = static_cast<std::uint16_t>(30 + 2 * (i / 8));
             h.city = 0;
             g.world.add_house(h);
         }
@@ -4848,7 +4848,7 @@ TEST_CASE("ai: both rival characters prefer an existing chapel over an unserved 
         for (std::uint16_t i = 0; i < 48; ++i) {
             sim::House h;
             h.x = 2 * (i % 8);
-            h.y = 30 + 2 * (i / 8);
+            h.y = static_cast<std::uint16_t>(30 + 2 * (i / 8));
             h.city = 0;
             g.world.add_house(h);
         }
@@ -9355,7 +9355,7 @@ TEST_CASE("ai: a second ware loaded near the first port is bought only when the 
         home.capacity = 100 * kTon;
         home.ensure_ware(bricks);
         home.goods[bricks] = stock;
-        for (const auto [island, offer] : {std::pair{std::uint16_t{1}, east}, std::pair{g.south, south}}) {
+        for (const auto& [island, offer] : {std::pair{std::uint16_t{1}, east}, std::pair{g.south, south}}) {
             g.world.city(island, 0)->ensure_ware(bricks);
             g.world.city(island, 0)->goods[bricks] = offer ? 48 * kTon : 0;
         }
@@ -10072,7 +10072,7 @@ struct ReliefGame : FreightGame {
             world.ships().back().health = figures.get(kShipFigure)->ship.max_health / 2;
         }
         auto& diplomacy = world.diplomacy();
-        for (const auto [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
+        for (const auto& [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
             diplomacy.relation(a, b).peace = sim::Treaty::None;
         }
         REQUIRE(diplomacy.hostile(kComputer, kHuman));
@@ -10100,7 +10100,7 @@ void use_alcohol(ReliefGame& g, bool all = true) {
     for (const auto island : {std::uint16_t{1}, g.west, g.south}) {
         g.at(island).ensure_ware(alcohol);
     }
-    for (const auto [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
+    for (const auto& [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
         g.world.diplomacy().relation(a, b).trade = sim::Treaty::Signed;
     }
 }
@@ -10923,7 +10923,7 @@ TEST_CASE("ai: an Industrialist's attack still at home gives its ship to food th
         target.island = 1;
         target.index = 1;
         g.world.add_city(target);
-        for (const auto [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
+        for (const auto& [a, b] : {std::pair{kHuman, kComputer}, std::pair{kComputer, kHuman}}) {
             g.world.diplomacy().relation(a, b).peace = sim::Treaty::None;
         }
         g.p.strategy.war_target = kHuman;
@@ -11641,11 +11641,11 @@ TEST_CASE("ai: an Industrialist's town does not wait for a ship the yard repairs
         CHECK(bids(60, 128, yard, busy) == 0);
         CHECK(bids(60, 128, yard, repairing) == 2);
         // Without a yard damaged ships carry the freight, as pick_logistics_ship sends them.
-        CHECK(bids(60, 95, yard, idle) == (yard ? 2 : 0));
-        CHECK(bids(60, 95, yard, busy) == (yard ? 2 : 0));
+        CHECK(bids(60, 95, yard, idle) == (yard ? 2U : 0U));
+        CHECK(bids(60, 95, yard, busy) == (yard ? 2U : 0U));
         // Under way with all the store needs, it lands first; the yard calls only a wreck off its route.
         CHECK(bids(45, 64, yard, loaded) == 0);
-        CHECK(bids(45, 20, yard, loaded) == (yard ? 2 : 0));
+        CHECK(bids(45, 20, yard, loaded) == (yard ? 2U : 0U));
     }
 }
 

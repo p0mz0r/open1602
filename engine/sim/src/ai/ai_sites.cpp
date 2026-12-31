@@ -773,8 +773,8 @@ constexpr std::array<PlotPlace, 4> kCentrePlaces{{{0, 0, 4, 3, house_service::kK
                                                   {4, 0, 4, 3, house_service::kBadehaus},
                                                   {4, 3, 3, 3, house_service::kTheater}}};
 
-std::span<const PlotPlace> places_of(const ServicePlot& s) {
-    return s.centre ? std::span<const PlotPlace>(kCentrePlaces) : std::span<const PlotPlace>(kBlockPlaces);
+std::span<const PlotPlace> places_of(bool centre) {
+    return centre ? std::span<const PlotPlace>(kCentrePlaces) : std::span<const PlotPlace>(kBlockPlaces);
 }
 
 ServiceArea place_area(const ServicePlot& s, const PlotPlace& a) {
@@ -786,7 +786,7 @@ ServiceArea place_area(const ServicePlot& s, const PlotPlace& a) {
 /// The services a plot is for.
 assets::ServiceBits plot_services(bool centre) {
     assets::ServiceBits bits = 0;
-    for (const PlotPlace& a : places_of({0, 0, centre, false})) {
+    for (const PlotPlace& a : places_of(centre)) {
         bits |= a.service;
     }
     return bits;
@@ -998,7 +998,7 @@ bool Engine::extend_district(AiPlayer& p, const assets::BuildingType& b, std::in
     std::erase_if(homes, [&](const TilePos& o) {
         return std::max(std::abs(o.x - middle.x), std::abs(o.y - middle.y)) > ground.side;
     });
-    const std::span<const PlotPlace> places = places_of({0, 0, centre, false});
+    const std::span<const PlotPlace> places = places_of(centre);
     const PlotPlace& place = *std::ranges::find(places, bit, &PlotPlace::service);
     std::int32_t best = std::numeric_limits<std::int32_t>::min();
     std::optional<ServicePlot> found;
@@ -1096,7 +1096,7 @@ const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
                 there.services |= service_of(*b);
             }
         }
-        for (const PlotPlace& place : places_of(*s)) {
+        for (const PlotPlace& place : places_of(s->centre)) {
             const ServiceArea a = place_area(*s, place);
             // One cathedral a player: its room is kept in the first centre alone.
             bool kept = place.service == 0
@@ -1593,7 +1593,7 @@ bool Engine::search_houses(AiPlayer& p) {
                 if (can_rise && has_services(future, m_buildings, 1)) {
                     score += 2 * kZoneTier;
                     for (std::uint8_t k = 2; k < kResidentClasses && has_services(future, m_buildings, k); ++k) {
-                        score += kZoneTier / (kResidentClasses - 1);
+                        score += kZoneTier / static_cast<std::int32_t>(kResidentClasses - 1);
                     }
                 } else if (const auto* chapel = by_id(id::kKapelle); can_rise && chapel &&
                                                                      (service_of(*chapel) & house_service::kKapelle) &&

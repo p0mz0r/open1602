@@ -2543,6 +2543,9 @@ bool Engine::home_supply_route(AiPlayer& p, Ship& s, City& home) {
         std::int64_t committed = 0;
         if (via && !previous->own && industrialist(p)) {
             const auto* offer = via->trade_of(previous->ware);
+            if (offer == nullptr) {
+                return std::nullopt;
+            }
             committed = std::int64_t{previous->amount / kTon} * offer->sell_price;
         }
         for (const std::uint8_t w : wares) {
@@ -3108,7 +3111,7 @@ void Engine::order_ship(AiPlayer& p) {
         auto type = static_cast<std::uint8_t>((rng().next() & 1U) * 2U + (small ? 0U : 1U));
         // The Industrialist's ship is the large warship (docs/industrialist/playbook.md, supply
         // networks): fast, armed, with holds. Where it cannot pay for one now the draw stands.
-        constexpr std::uint8_t kLargeWarship = figure::kShips.size() - 1;
+        constexpr std::uint8_t kLargeWarship = static_cast<std::uint8_t>(figure::kShips.size() - 1);
         if (const assets::FigureType* big = m_sim.m_figures->get(figure::ship_figure(kLargeWarship));
             industrialist(p) && !small && big != nullptr) {
             Commitment large;

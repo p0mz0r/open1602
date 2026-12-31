@@ -696,8 +696,8 @@ bool Engine::accepts(const State& state) const {
             if (r.move_x < -1 || r.move_x > kMaxSpan || r.move_y < -1 || r.move_y > kMaxSpan) {
                 return false;
             }
-            if (std::ranges::any_of(r.plots, [&](const ServicePlot& s) {
-                    const ServiceArea a = plot_area(s);
+            if (std::ranges::any_of(r.plots, [&](const ServicePlot& plot) {
+                    const ServiceArea a = plot_area(plot);
                     return islands == 0 || !island_of(r.island).map.contains(a.x1, a.y1);
                 })) {
                 return false;
