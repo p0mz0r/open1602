@@ -1,12 +1,12 @@
 # Town plan, farms and redevelopment
 
-2026-12-28, on `43b41e2b`. Industrialist only. Unit-tested; the games below are a mechanism check (up to six seeds, one phase) and show no gain. **The plots and the roads to houses changed on 31 December ([below](#the-district-from-the-first-market-31-december)); every game on this page is older.** The table describes the current code. The plots are saved, the rest is derived from the map.
+2026-12-28, on `43b41e2b`. Industrialist only. Unit-tested; the games below are a mechanism check (up to six seeds, one phase) and show no gain. **The plots and the roads to houses changed on 31 December ([below](#the-district-from-the-first-market-31-december)); only the games of `101e8b73` and `c7114ff9` ran with them.** The table describes the current code. The plots are saved, the rest is derived from the map.
 
 | Behaviour | Trigger | Action | Exceptions |
 |---|---|---|---|
 | Reserved plots (`service_areas`) | The growth capital has a market | Plans 8 × 6 tiles for church, bath house and theatre and up to four blocks of 5 × 6 for the small services, about the market built first, and keeps to that plan. Other roads stop before them. Houses, workshops, markets and other buildings take them only on the last search before their slot is given up, and a workshop then still takes any other site by a road and a market first, even one that scores nothing; farms also avoid them with their fields, until that same last search ([30 December](#farm-fields-and-block-openings-30-december)). Services prefer their plot unless a site elsewhere reaches more than a quarter more houses | Fewer than 336 tiles of town land about the market, or no open ground outside the work circles: no plot, and the usual search along the roads. Little more land: fewer blocks. A service that reaches the whole plot releases its place |
 | Open blocks (`shuts_in`) | Any Industrialist town with 48 houses and the citizens' stage | Roads seven tiles apart (6 × 6 between them). No house where it would shut in itself, a neighbour or a free lot, so a full block has eight houses and an opening | The opening stays open ground, or takes a doctor or fire station found by the normal search. A workshop takes it only on its last search. The road to the middle house runs through it |
-| Road to every house (`join_town`) | Any Industrialist town, from its first house on | No house without a road of the town's network at one of its sides. A lot off the roads waits until no lot beside a road is left and gets its own way first. The survey completes missing ways to standing houses and public buildings, one a look | A way is at most seven tiles. A house shut in on every side stays as it is |
+| Road to every house (`join_town`) | Any Industrialist town, from its first house on | No house without a road of the town's network at one of its sides. A lot off the roads waits until no lot beside a road is left and gets its own way first. The survey completes missing ways to standing houses and public buildings, one a look, then those by which the fire crew and the doctor get to houses in their circle | A way is at most seven tiles. A house shut in on every side stays as it is |
 | Farm sites (`FieldFit`) | Every pasture, plantation and grain search | Adds the ground of the farm's reach that no other producer works, up to 11 grain or 26 plantation fields, and a processor whose reach covers the site | The minimum fields are unchanged, so marginal sites still count |
 | Replaced services (`drop_replaced_service`) | Every house a chapel or school serves has the church or college. A fire station qualifies only when fires are disabled. | Removes the building and reopens the house search. The planner orders no other while that holds. | One uncovered house keeps its service. New pioneers on the reclaimed site would need fire protection even if every current house had reached citizens. |
 | Industry for housing (`reclaim_industry`) | The mature capital has no house site left, is not heading for debt, and a consumer good's store is full although the capital makes less than it uses, with the other cities' surplus above its coming demand and proof of supply (below) | Pulls down that good's producer on house land | Never food. Raw materials and building materials have no consumer demand, so they stay too |
@@ -17,7 +17,7 @@
 
 ## The district from the first market, 31 December
 
-The player confirmed the layout and its timing, and it replaces the rules below that waited for the chapel and for 48 houses. **What follows is the intended layout and what unit tests show. No game has run with it**, so its effect on early growth, the chapel's date and residents is unknown. An earlier, simpler plan from the founding delayed the chapel ([next section](#when-to-reserve)); a paired bench has to show whether this one does.
+The player confirmed the layout and its timing, and it replaces the rules below that waited for the chapel and for 48 houses. **What follows is the intended layout and what unit tests show.** Two games of `101e8b73` and two of `c7114ff9` have run with it, without a paired comparison, so its effect on early growth, the chapel's date and residents is unknown. An earlier, simpler plan from the founding delayed the chapel ([next section](#when-to-reserve)); a paired bench has to show whether this one does.
 
 **Layout.** A centre of 8 × 6 and up to four blocks of 5 × 6, one across each of the four road crossings at its corners. Each can be turned. The planner compares the places about the first market by the roads and services already there, the ground its roads need and the number of blocks that fit.
 
@@ -43,15 +43,38 @@ The player confirmed the layout and its timing, and it replaces the rules below 
 
 **Seen in two games of `101e8b73`** (seed 17 for 180 minutes, one giant island), from their logs and town listings:
 
-- The plan was lost at each hourly new start: seed 17 planned another one at 3,789, 7,204 and 10,803 s. Fixed after that commit.
-- On the giant island foresters took a block at 122 and 775 s and the centre at 1,206 s, each on a last search. In the three searches before the first one, no road was laid. Fixed after that commit; unit tests only, no game has run with it.
-- Every house stood at the road network of a market, and each one within reach of a fire station or doctor stood on that station's network: 32 of 32 and 19 of 19 for the fire crew, 50 of 50 for the doctor.
+- The plan was lost at each hourly new start: seed 17 planned another one at 3,789, 7,204 and 10,803 s. Fixed after that commit. The game of `c7114ff9` on seed 17 planned once, at 219 s, and kept that plan for its 180 minutes.
+- On the giant island foresters took a block at 122 and 775 s and the centre at 1,206 s, each on a last search. In the three searches before the first one, no road was laid. Fixed after that commit.
+- Every house stood at the road network of a market. That does not mean the crew or the doctor got there. This page said so at first (32 of 32 and 19 of 19 for the crew, 50 of 50 for the doctor), from a script that only compared road networks. The probe below shows it was wrong for seed 17.
+
+**Who the crew and the doctor get to: `101e8b73` and `c7114ff9`.** Neither ever leaves the circle about its own station, so a house at a road of the town and inside the circle can still be out of reach. A probe of the saved towns ran the engine's own `PathFinder` from each station to each house, one house at a time, by the same rules as `Logistics::find_disaster`. "In the circle" counts a house if one tile of it lies there, "reached" if a way exists that stays inside.
+
+| Town | Houses | Fire: in the circle / reached | Doctor: in the circle / reached |
+|---|---|---|---|
+| Seed 17, 180 min, `101e8b73` | 67 | 21 / 12 | 51 / 37 (two doctors) |
+| Seed 17, 180 min, `c7114ff9` | 50 | 24 / 24 | 24 / 24 |
+| Giant island (7/0), 120 min, `101e8b73` | 40 | 38 / 38 | 40 / 40 |
+| Giant island (7/0), 120 min, `c7114ff9` | 40 | 34 / 33 | 34 / 32 |
+
+- Seed 17, `c7114ff9`: 26 houses had no station at all. The second fire station was ordered at 10,801 s, right after an hourly new start, on an island with 1,763 tiles of land.
+- Giant island, house at 440,66 (pioneers): neither gets there. The road at its side lies outside both circles. One tile of forest, 441,68, parts it from the street inside.
+- Giant island, house at 463,56 (citizens): the doctor does not get there. Its road is outside the circle, and on the inner side stands a closed block of houses. No road can help, only a nearer doctor.
+- The probe covers one moment and one trip to one house. It says nothing about how long the way takes, or about a crew already out that goes on from one fire to the next.
+
+**Changed since, after `c7114ff9`.** Unit tests only: **no game has run with it**, and the table above does not show it. A script that repeats the search on the listing of the giant island's town gets the probe's numbers and finds the one tile at 441,68 for both the crew and the doctor, and no way to 463,56.
+
+- *More fire stations (`fire_gaps`).* While at least six houses (the slot's `min_houses`) lack a station, the town may order another, also below 2,000 tiles of land and without waiting for the hourly new start. The stage orders, costs, the guard after failed searches and switched-off fires decide as before.
+- *A road for the crew and the doctor (`response_road`).* The town's survey lays the fewest road tiles, at most seven, that bring a station's figure to one more house in its circle. They stay inside the circle and off the plots, and the town must be able to pay for all of them. Where the figure already gets there, nothing is laid.
+- *Houses nobody gets to.* Where no such road helps, a house counts as one without a station: for the fire crew every house, for the doctor only those the plague can break out in, from eight on as before. Another station counts it only at a site whose own figure gets there.
+
+Tests: "orders another fire station once enough houses lack one", "lays the short road by which its fire crew and doctor get to a house", "counts a house its crew cannot get to as one without a station" and "the middle house of the Industrialist's block counts as served only where the crew gets through". Each failed before its change. Controls: five houses, seven for the doctor, no gold, a failed slot, no fires, water or a plot in the way, no site, the other characters, and for the order of stations the original's computers.
 
 **Limits.**
 
+- A few unreached houses alone, like the one at 463,56, still bring no second station: the thresholds decide.
+- A plot's place without a road yet does not count towards unreached houses, and the town adds no plot for them. Only a site beside the roads helps there.
 - The way is at most seven tiles. Farther houses of older saves stay without one.
 - Shut-in houses of older saves stay shut in: nothing is pulled down.
-- A road says nothing about distance: the crew and the doctor still answer only within their own radius.
 - Two markets with separate road networks both count, so a station at one need not reach houses at the other.
 
 ## When to reserve
@@ -252,6 +275,6 @@ One game shows that the rule works, not how much it brings. **No paired comparis
 - The [64-game comparison](behaviour.md#final-integrated-run-at-b1ec3c23) tests the whole candidate, not the town plan alone.
 - Two of the six 600-minute games of `010c09d3` reached 48 houses (60 and 55), so corners, seven-tile roads and open blocks hardly ran.
 - `reclaim_industry` never triggered in a replayed game. It is covered by its test alone.
-- No game has run with the district planned at the first market or with a road to every house.
+- No game has run with the fire stations, roads and counting [added after `c7114ff9`](#the-district-from-the-first-market-31-december).
 - Not built: moving a church out of the way of a cathedral (the AI builds none), ornaments, a doctor put directly in a removed fire station's place, and rebuilding an established district in sections.
 - The processor bonus measures distance, not the walk along the roads.
