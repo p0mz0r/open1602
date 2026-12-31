@@ -5171,6 +5171,48 @@ TEST_CASE("ai: the Industrialist's plots outlast the hourly new start of its com
     CHECK(t.p().plans[0].plots.empty());
 }
 
+TEST_CASE("ai: the Industrialist's town goes on to its next road where the best one leads off its land") {
+    using namespace sim::ai;
+    // The road's west end looks over the longest open run, which no city holds yet: no road can lie there.
+    const auto laid = [](std::uint8_t character, std::int32_t gold) {
+        PlannedTown t(character, [](LongCity& g) {
+            strip(0, 30, 30, 75)(g);
+            for (std::uint32_t y = 0; y < 110; ++y) {
+                for (std::uint32_t x = 0; x < 10; ++x) {
+                    g.world.island(0).map.set_city(x, y, sim::MapCell::kNoCity, sim::kNoPlayer);
+                }
+            }
+            for (int x = 10; x <= 24; ++x) {
+                g.place(20411, x, 59);
+            }
+            for (int y = 60; y <= 66; ++y) {
+                g.place(20411, 24, y);  // its south end has less open land before it
+            }
+        });
+        if (character == character::kIndustrialist) {
+            t.p().plans[0].plots = {{12, 20, true, false}};  // no road leads there
+        }
+        const auto roads = [&] {
+            int n = 0;
+            for (int y = 0; y < 110; ++y) {
+                for (int x = 0; x < 36; ++x) {
+                    n += t.road(x, y) ? 1 : 0;
+                }
+            }
+            return n;
+        };
+        const int before = roads();
+        t.g.world.player(kComputer)->money = gold;
+        // Open at its west end, and the other at its south end.
+        t.p().segments = {{10, 59, 24, 59, 1, 0, 0, 14, true}, {24, 66, 24, 59, 0, -1, 3, 7, true}};
+        t.run(kRoads);
+        return roads() - before;
+    };
+    CHECK(laid(character::kIndustrialist, 100000) >= kOpeningRoad);
+    CHECK(laid(character::kIndustrialist, 0) == 0);  // no gold: nothing to try
+    CHECK(laid(character::kSettler, 100000) == 0);
+}
+
 TEST_CASE("ai: the Industrialist keeps room for a cathedral beside its first church and builds nothing twice") {
     using namespace sim::ai;
     namespace hs = sim::house_service;
@@ -5829,7 +5871,7 @@ TEST_CASE("ai: the Industrialist's young capital grows round its plots and build
 
 TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone while they find other ground") {
     using namespace sim::ai;
-    enum class What { Farm, Market };
+    enum class What { Farm, Market, Forester };
     // The best site of one search along a road right below the centre's plot, and one further off.
     const auto taken = [](std::uint8_t character, What what, bool other_road, bool last_try) {
         LongCity g;
@@ -5854,6 +5896,14 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
         for (int y = 55; y <= 61; ++y) {
             g.place(20411, 16, y);  // the market's carts reach both ends
         }
+        if (what == What::Forester) {
+            g.buildings.by_id(20701)->radius = 3;
+            for (int y = 48; y <= 53; ++y) {
+                for (int x = 13; x <= 20; ++x) {
+                    g.place(kTree, x, y);  // the only wood; the rest is open ground
+                }
+            }
+        }
         place_working(g, 20803, 20, 60);
         g.world.city(0, 0)->inhabitants = {10};
         sim::Simulation s(g.world, g.buildings, g.figures);
@@ -5865,8 +5915,10 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
         p.town_seed = 1;
         p.plans.emplace_back();
         Engine engine(s, state);
-        const std::uint8_t slot = what == What::Farm ? kSlotTobacco : kSlotMarket;
-        const std::uint8_t task = what == What::Farm ? kTobacco : kMarket;
+        const std::uint8_t slot = what == What::Farm     ? kSlotTobacco
+                                  : what == What::Market ? kSlotMarket
+                                                         : kSlotWoodcutter;
+        const std::uint8_t task = what == What::Farm ? kTobacco : what == What::Market ? kMarket : kWoodcutter;
         if (last_try) {
             p.plans[0].slots[slot].fail_level = kNoSiteLevel - 1;
             p.plans[0].slots[slot].attempts = 1;
@@ -5880,7 +5932,7 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
         }
         p.stack = {task};
         p.search.slot = slot;
-        p.search.building = what == What::Farm ? 20990 : 20809;
+        p.search.building = what == What::Farm ? 20990 : what == What::Market ? 20809 : 20701;
         p.search.x = p.search.ref_x = 19;
         p.search.y = p.search.ref_y = 54;
         p.search.remaining = 5;
@@ -5889,7 +5941,7 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
         }
         const Search& f = p.search;
         // A farm's fields count too.
-        const std::int32_t reach = what == What::Farm ? 2 : 0;
+        const std::int32_t reach = what == What::Farm ? 2 : what == What::Market ? 0 : 3;
         return f.best <= 0                                                                                        ? -1
                : f.best_x0 - reach <= 20 && f.best_x1 + reach >= 13 && f.best_y0 - reach <= 53 && f.best_y1 >= 48 ? 1
                                                                                                                   : 0;
@@ -5903,6 +5955,14 @@ TEST_CASE("ai: farms and markets leave the Industrialist's reserved centre alone
     CHECK(taken(kInd, What::Market, false, false) != 1);
     CHECK(taken(kSettler, What::Market, false, false) == 1);
     CHECK(taken(kInd, What::Market, false, true) == 1);
+    // Even the last search takes other ground first: a forester plants its trees on open land.
+    CHECK(taken(kInd, What::Farm, true, true) == 0);
+    CHECK(taken(kInd, What::Market, true, true) == 0);
+    CHECK(taken(kInd, What::Forester, false, false) == -1);
+    CHECK(taken(kInd, What::Forester, true, false) == -1);  // more roads first
+    CHECK(taken(kInd, What::Forester, true, true) == 0);
+    CHECK(taken(kInd, What::Forester, false, true) == 1);
+    CHECK(taken(kSettler, What::Forester, true, true) == 1);
 }
 
 TEST_CASE("ai: a workshop's last search takes a poor site before the Industrialist's reserved centre") {

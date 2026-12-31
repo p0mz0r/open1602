@@ -1126,7 +1126,15 @@ bool Engine::on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std:
 }
 
 bool Engine::keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
-    return on_service_land(p, x0, y0, x1, y1) && searches_again(p);
+    const Search& s = p.search;
+    return on_service_land(p, x0, y0, x1, y1) &&
+           (searches_again(p) || (s.best > 0 && !on_service_land(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1)));
+}
+
+bool Engine::frees_plot(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1) {
+    const Search& s = p.search;
+    return s.best > 0 && on_service_land(p, s.best_x0, s.best_y0, s.best_x1, s.best_y1) &&
+           !on_service_land(p, x0, y0, x1, y1);
 }
 
 bool Engine::searches_again(AiPlayer& p) {
@@ -1453,7 +1461,8 @@ bool Engine::search_houses(AiPlayer& p) {
                 score = protect_fields(zone, c, 0, score);
             }
             score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1);
-            if (towns_roads && acc.market && score > s.best) {
+            const bool frees = score > 0 && frees_plot(p, c.x0, c.y0, c.x1, c.y1);
+            if (towns_roads && acc.market && (score > s.best || frees)) {
                 // The fire crew and the doctor get to every house: one off the town's roads needs a short
                 // way of its own, and comes after those beside them.
                 if (!join_path(p, c.x0, c.y0, c.w(), c.h(), way, false, true)) {
@@ -1463,7 +1472,7 @@ bool Engine::search_houses(AiPlayer& p) {
                 }
             }
             tally_site(p, true, acc.market, score);
-            if (acc.market && score > s.best) {
+            if (acc.market && score > 0 && (score > s.best || frees)) {
                 s.best = score;
                 s.best_x0 = c.x0;
                 s.best_y0 = c.y0;
@@ -1603,7 +1612,7 @@ bool Engine::search_stonemason(AiPlayer& p) {
             const std::int32_t parity = std::abs(s.x - s.ref_x) + std::abs(s.y - s.ref_y);
             const std::int32_t score = parity_penalty(acc.score, parity, 4);
             tally_site(p, acc.road, acc.market, score);
-            if (acc.market && acc.road && score > s.best) {
+            if (acc.market && acc.road && (score > s.best || (score > 0 && frees_plot(p, c.x0, c.y0, c.x1, c.y1)))) {
                 s.best = score;
                 s.best_x0 = c.x0;
                 s.best_y0 = c.y0;
@@ -1716,6 +1725,9 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
     const TownZone* zone = improved && town_zone(p).valid ? &town_zone(p) : nullptr;
     const std::int32_t margin = improved ? town_style_of(p).field_margin : 0;
     const std::vector<Catchment>* taken = industrialist(p) && !woodcutter ? &land_use(p).circles : nullptr;
+    // The last search may take the Industrialist's plots, for their trees. Its foresters plant what they
+    // lack: open ground off the plots comes first then, after any place with trees of its own.
+    const bool last_search = woodcutter && !searches_again(p) && !service_areas(p).empty();
     const auto finished = [&] {
         if ((woodcutter || hungry) && s.best == 0 && s.phase == 0 && !classic()) {
             const std::int32_t move_x = s.move_x;  // a farm that is to move still is (relocate_farm)
@@ -1750,8 +1762,15 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
                 }
                 any = true;
                 Acc acc;
+                const bool open_ground = last_search && !on_service_land(p, c.x0 - b->radius, c.y0 - b->radius,
+                                                                         c.x1 + b->radius, c.y1 + b->radius);
+                if (last_search && !sparse && !open_ground) {
+                    continue;  // in the second round
+                }
                 if (!woodcutter) {
                     acc.score = 2 * s.remaining;
+                } else if (sparse && open_ground) {
+                    acc.score = kSparseWoodTrees;  // farm_room() asks for the ground to plant them on
                 }
                 const auto area = catchment_of(*b, 0, {c.x0, c.y0});
                 FieldFit fit{taken, area, own};
@@ -1800,9 +1819,10 @@ bool Engine::search_farm(AiPlayer& p, bool woodcutter) {
                     outside_zone(zone, margin, c, away_from_town(parity_penalty(acc.score, parity, 4), acc.extra)));
                 score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1, b->radius);
                 const bool enough = woodcutter
-                                        ? acc.count >= (sparse ? kSparseWoodTrees : 10)
+                                        ? (sparse && open_ground) || acc.count >= (sparse ? kSparseWoodTrees : 10)
                                         : acc.count >= (sparse_farm ? kSparseFarmFields : farm_rule(false).fields);
-                if (enough && acc.road && acc.market && score > s.best &&
+                if (enough && acc.road && acc.market &&
+                    (score > s.best || (score > 0 && frees_plot(p, c.x0, c.y0, c.x1, c.y1))) &&
                     (!rivals() || cart_reaches(p, c.x0, c.y0, c.x1, c.y1, stub_road(c))) &&
                     farm_room(p, *b, c.x0, c.y0, c.x1, c.y1)) {
                     s.best = score;
@@ -1871,7 +1891,8 @@ bool Engine::search_grain(AiPlayer& p) {
                                outside_zone(zone, margin, c,
                                             away_from_town((parity & 1) != 0 ? acc.score - 32 : acc.score, acc.extra)));
             score = spare_service_land(p, score, c.x0, c.y0, c.x1, c.y1, b->radius);
-            if (acc.count >= farm_rule(true).fields && acc.road && acc.market && score > s.best &&
+            if (acc.count >= farm_rule(true).fields && acc.road && acc.market &&
+                (score > s.best || (score > 0 && frees_plot(p, c.x0, c.y0, c.x1, c.y1))) &&
                 (!rivals() || cart_reaches(p, c.x0, c.y0, c.x1, c.y1, stub_road(c))) &&
                 farm_room(p, *b, c.x0, c.y0, c.x1, c.y1)) {
                 s.best = score;
@@ -1938,7 +1959,7 @@ bool Engine::search_hunter(AiPlayer& p) {
                   }
               });
         const std::int32_t score = acc.score + 8 * (8 - min_dx);
-        if (min_dx < 8 && acc.market && acc.road && score >= s.best) {
+        if (min_dx < 8 && acc.market && acc.road && (score >= s.best || frees_plot(p, c.x0, c.y0, c.x0, c.y0))) {
             s.best = std::max(score, 1);
             s.best_x0 = s.best_x1 = c.x0;
             s.best_y0 = s.best_y1 = c.y0;
@@ -2006,7 +2027,8 @@ bool Engine::search_market(AiPlayer& p) {
                                                  zone_excess(*zone, c.x0, c.y0, c.x1, c.y1) <= 0
                                              ? kTownMarketSpacing
                                              : min_dist;
-            if (acc.market && acc.road && nearest > spacing && free > 40 && nearest >= s.extra && score >= s.best) {
+            if (acc.market && acc.road && nearest > spacing && free > 40 &&
+                ((nearest >= s.extra && score >= s.best) || frees_plot(p, c.x0, c.y0, c.x1, c.y1))) {
                 s.best = std::max(score, 1);
                 s.extra = nearest;
                 s.best_x0 = c.x0;
@@ -2100,7 +2122,7 @@ bool Engine::search_claim(AiPlayer& p) {
                 continue;
             }
             const std::int32_t score = (reaches ? 1 << 14 : 0) + std::max(1, 4096 - 16 * dist);
-            if (score > s.best) {
+            if (score > s.best || frees_plot(p, c.x0, c.y0, c.x1, c.y1)) {
                 s.best = score;
                 s.best_x0 = c.x0;
                 s.best_y0 = c.y0;
@@ -2530,7 +2552,8 @@ bool Engine::search_military(AiPlayer& p) {
                           acc.score -= 2 << (2 - d);
                       }
                   });
-            if (acc.road && acc.market && acc.score > s.best) {
+            if (acc.road && acc.market &&
+                (acc.score > s.best || (acc.score > 0 && frees_plot(p, c.x0, c.y0, c.x1, c.y1)))) {
                 s.best = acc.score;
                 s.best_x0 = c.x0;
                 s.best_y0 = c.y0;
@@ -3418,7 +3441,9 @@ bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t targ
     }
     // Discretionary expansion must bring the target well inside the new market immediately.
     const std::int32_t start = local ? static_cast<std::int32_t>(b->radius) : market_distance(p, target_x, target_y);
-    std::int32_t best = local ? start / 2 + 1 : start - kClaimStep;
+    const std::int32_t nearest = local ? start / 2 + 1 : start - kClaimStep;
+    std::int32_t best = nearest;
+    bool best_on_plot = false;
     std::int32_t best_end = -1;
     std::array<std::int32_t, 4> site{};
     const auto bw = static_cast<std::int32_t>(b->size_x);
@@ -3431,10 +3456,16 @@ bool Engine::claim_by_path(AiPlayer& p, std::int32_t target_x, std::int32_t targ
             for (const auto& [w, h] : {std::pair{bw, bh}, std::pair{bh, bw}}) {
                 for (const auto& [x0, y0] : sites_beside(x, y, w, h)) {
                     const std::int32_t d = tile_distance(x0 + w / 2 - target_x, y0 + h / 2 - target_y);
-                    if (d >= best || !can_place(p, *b, x0, y0, w, h) ||
-                        keeps_for_services(p, x0, y0, x0 + w - 1, y0 + h - 1) || walk.crosses(i, x0, y0, w, h)) {
+                    if (d >= (best_on_plot ? nearest : best) || !can_place(p, *b, x0, y0, w, h) ||
+                        walk.crosses(i, x0, y0, w, h)) {
                         continue;
                     }
+                    // A plot's ground only without any other, and only before the slot is given up.
+                    const bool plot = on_service_land(p, x0, y0, x0 + w - 1, y0 + h - 1);
+                    if (plot && (searches_again(p) || (best_end >= 0 && (!best_on_plot || d >= best)))) {
+                        continue;
+                    }
+                    best_on_plot = plot;
                     best = d;
                     best_end = i;
                     site = {x0, y0, w, h};

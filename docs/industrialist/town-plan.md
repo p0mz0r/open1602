@@ -27,17 +27,25 @@ The player confirmed the layout and its timing, and it replaces the rules below 
 | 5 × 6 | Chapel at 0,0, gallows at 2,0, fire station at 3,0, university at 0,1, doctor at 3,2, school at 0,4, tavern at 2,4 |
 
 - **Every building of a plot has a side at the plot's edge**, whatever is built first. Nothing is built for the plan's sake: each service is ordered as before, when the town needs it.
-- **The plan stays.** It is saved with the city (AIST version 34, [format](../formats/o1602-chunk.md)). Buildings that come and go do not move it. A town of an older save plans once, on the ground it finds. An older Open1602 skips the computers' state of a save that holds a plan.
+- **The plan stays.** It is saved with the city (AIST version 34, [format](../formats/o1602-chunk.md)). Buildings that come and go do not move it, nor does the computer's hourly new start. A town that is lost or founded anew plans afresh. A town of an older save plans once, on the ground it finds. An older Open1602 skips the computers' state of a save that holds a plan.
 - **Roads.** The four lines around a plot stay free of buildings. They are laid a side at a time when the town asks for roads, and beside a service when it is built. Not all at once: the opening gold goes to houses.
 - **Spare ground.** A place whose service reaches the whole plot from elsewhere is free for houses. The cathedral's room is kept in the first centre only. The AI builds no cathedral.
 - **Sprawl.** When the search for a service finds no site that reaches enough houses without it, the town adds a block, or a centre for church, bath house and theatre, where it does. It prefers a crossing of a standing plot, so that they share roads. This starts with the first full district (48 houses, citizens) and does not wait for the first centre to be finished. A chapel adds nothing.
-- **Cramped land.** The plan takes fewer blocks or none, and houses use the plots on their last search, as before.
+- **Other buildings.** A plot's ground, the cathedral's room included, goes to another building only on the last search before its slot is given up, and only if that search finds no site off the plots. A forester then takes open ground and plants its trees there before it takes a plot with trees.
+- **Cramped land.** The plan takes fewer blocks or none, and houses, farms and workshops use the plots on that last search, as before.
 
 **Roads to houses.** The player: "all houses should be connected by road so the fire brigade and doctor can reach them". The fire crew walks on roads alone and enters a building over its sides, never a corner. The doctor also crosses open ground. The second row of houses, one lot behind the road, had no road by design, so the crew never reached it. In the unit test's 40-house town, 17 houses of the Settler stand that way and none of the Industrialist's.
 
 - A road counts only if it leads to a market or the Kontor.
+- Where the best road end leads onto land the city does not hold, the town goes on to its next best end. Before, such an end used up every try and laid nothing.
 - New roads come first. A lot that needs its own way is taken only on the last search, and the way is laid before the house. If that fails, no house is built and the town tries again.
 - In the tests' cramped towns this costs a few houses against the Settler, which builds without roads: 38 for 41 and 19 for 21.
+
+**Seen in two games of `101e8b73`** (seed 17 for 180 minutes, one giant island), from their logs and town listings:
+
+- The plan was lost at each hourly new start: seed 17 planned another one at 3,789, 7,204 and 10,803 s. Fixed after that commit.
+- On the giant island foresters took a block at 122 and 775 s and the centre at 1,206 s, each on a last search. In the three searches before the first one, no road was laid. Fixed after that commit; unit tests only, no game has run with it.
+- Every house stood at the road network of a market, and each one within reach of a fire station or doctor stood on that station's network: 32 of 32 and 19 of 19 for the fire crew, 50 of 50 for the doctor.
 
 **Limits.**
 

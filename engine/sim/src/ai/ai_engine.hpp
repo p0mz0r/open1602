@@ -2766,6 +2766,9 @@ private:
     bool extend_district(AiPlayer& p, const assets::BuildingType& b, std::int32_t least);
     /// Whether a tile lies on a plot of the town, where no road goes.
     [[nodiscard]] bool on_plot(AiPlayer& p, std::int32_t x, std::int32_t y);
+    /// Whether the search's best site stands on reserved ground and these tiles do not: they replace it,
+    /// whatever both score.
+    [[nodiscard]] bool frees_plot(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
     /// Lays the roads around a plot side by side, those beside `site` alone if given, each from where
     /// it meets the city's roads, until enough tiles for new sites (kOpeningRoad) lie; how many it laid.
     std::int32_t pave_plot(AiPlayer& p, const ServicePlot& plot, const ServiceArea* site = nullptr);
@@ -2776,7 +2779,8 @@ private:
     void roads_laid(AiPlayer& p, std::int32_t placed);
     [[nodiscard]] bool on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
     /// Whether no other building may stand on these tiles yet: they are reserved, and more roads may
-    /// still open the search's slot another site. Its last search before it is given up may take them.
+    /// still open the search's slot another site. Its last search before it is given up may take them,
+    /// if it has found no other site.
     [[nodiscard]] bool keeps_for_services(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1,
                                           std::int32_t y1);
     /// Whether the search's slot gets another search, with more roads, should this one find nothing.

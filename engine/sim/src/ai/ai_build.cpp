@@ -2035,6 +2035,13 @@ void Engine::task_roads(AiPlayer& p) {
                                            std::min(b_back, block), g.length > 3);
     if (placed == 0 && best_index < p.segments.size()) {
         p.segments[best_index].open = false;
+        // The runs count land no city holds yet, where no road can lie: the Industrialist's town goes on
+        // to its next best end. Such an end took every failed search's road, one after the other, until
+        // the last search built on its plots.
+        const assets::BuildingType* dirt = by_id(id::kRoadDirt);
+        if (industrialist(p) && dirt != nullptr && player(p).money >= dirt->build_cost.money) {
+            push(p, kRoads, true);
+        }
     }
 }
 
