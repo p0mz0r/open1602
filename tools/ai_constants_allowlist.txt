@@ -202,7 +202,7 @@ kDistrictHouses | engine/sim/src/ai/ai_tables.hpp | derived from: the largest de
 kNearIsland | engine/sim/src/ai/ai_war.hpp | derived from: near_island's 16 tiles around an island's rectangle, the ring within which a ship reaches a beach tile of it (landing_beach's danger), now named
 kFleetGoneRing | engine/sim/src/ai/ai_missions.cpp | derived from: kNearIsland plus half of it, the hysteresis of fleet_defense: a fleet already met counts as gone only that far out
 kFleetHold | engine/sim/src/ai/ai_missions.cpp | derived from: naval bench (fleet fixes, s5/g11) return delays after a clear, 10 to 250 s, median 110 s: 24 logistics passes of 10 s hold 18 of the 20 returns
-kIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: the next character number after kAggressor = 4, appended for the Industrialist (docs/industrialist/implementation-plan.md, step 5)
+kIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: the next character number after kAggressor = 4, appended for the Industrialist (docs/industrialist/README.md)
 5 | engine/sim/src/ai/ai_state.hpp | derived from: kIndustrialist, the next character number after kAggressor = 4
 kStateWithIndustrialist | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 30 (kStateWithFleetDefense + 1), written while a computer is an industrialist
 4 | engine/sim/src/ai/ai_planner.cpp | derived from: three quarters of rated output in the last ledger quarter before adding a toolsmith
@@ -220,7 +220,7 @@ kBalanceWithTrust | engine/sim/include/o1602/sim/balance.hpp | derived from: the
 kRaidTowerPeople | engine/sim/src/ai/ai_military.cpp | derived from: 25 houses of pioneers, two in each
 kRaidTowerBeyond | engine/sim/src/ai/ai_military.cpp | derived from: a little less than a stone tower's range of 8, so that soldiers coming nearer walk into it
 9 | engine/sim/src/ai/ai_military.cpp | derived from: the 3 x 3 tiles around a raid tower
-kColonyBricksMs | engine/sim/src/ai/ai_engine.hpp | derived from: the budget's horizon of 30 minutes, the longest a planned colony waits for its bricks; measured over 64 games (docs/industrialist/colony-materials.md)
+kColonyBricksMs | engine/sim/src/ai/ai_engine.hpp | derived from: the budget's horizon of 30 minutes, the longest a planned colony waits for its bricks; measured over 64 games (docs/industrialist/README.md)
 30 | engine/sim/src/ai/ai_engine.hpp | derived from: kColonyBricksMs, 30 minutes
 60 | engine/sim/src/ai/ai_engine.hpp | derived from: kColonyBricksMs, the seconds of a minute
 kMaterialReserve | engine/sim/src/ai/ai_engine.hpp | derived from: the 28 t of wood, tools and bricks a donor kept in supply_source before, now named
@@ -228,9 +228,9 @@ kStarterRun | engine/sim/src/ai/ai_engine.hpp | derived from: the 8 t of bricks 
 8 | engine/sim/src/ai/ai_engine.hpp | derived from: kStarterRun
 5 | engine/sim/src/ai/ai_logistics.cpp | derived from: the 5 t of consumer goods an own city keeps in supply_source (relief_spare, cargo_wait)
 256 | engine/sim/src/ai/ai_logistics.cpp | derived from: supply_urgency's 1/256 minutes, as in supply_destination's kHomeFirstMinutes test (cargo_critical)
-kTimberForesters | engine/sim/src/ai/ai_tables.hpp | derived from: the five foresters of the player's wood colony (docs/industrialist/playbook.md, founding 3); three measured no better (docs/industrialist/wood-colony.md)
-kTimberSailSeconds | engine/sim/src/ai/ai_tables.hpp | derived from: "nearby" in the playbook, a round trip of three minutes; seeds 17 to 19 found an island within it (docs/industrialist/timber-outpost.md)
-kTimberMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the ten minutes the archived wood colony's home city waited for its wood (docs/industrialist/wood-colony.md)
+kTimberForesters | engine/sim/src/ai/ai_tables.hpp | derived from: the five foresters of the player's wood colony (docs/industrialist/playbook.md, founding 3); three measured no better (docs/industrialist/README.md)
+kTimberSailSeconds | engine/sim/src/ai/ai_tables.hpp | derived from: "nearby" in the playbook, a round trip of three minutes; seeds 17 to 19 found an island within it (docs/industrialist/README.md)
+kTimberMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the ten minutes the archived wood colony's home city waited for its wood (docs/industrialist/README.md)
 kFirstScoutMinutes | engine/sim/src/ai/ai_tables.hpp | derived from: the player's second island by minute 5 (docs/industrialist/human-games.md)
 kStateWithTimber | engine/sim/src/ai/ai_state.hpp | derived from: AIST version 31 (kStateWithIndustrialist + 1)
 kStateWithGrievances | engine/sim/src/ai/ai_state.hpp | derived from: the next state version, one above kStateWithTimber, for Strategy::grievances

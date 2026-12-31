@@ -1,6 +1,6 @@
 # Decisions from the player interview
 
-[Reference index](README.md) · [Measurements](evidence.md) · [Implementation audit](audit.md)
+[Implemented decisions and measurement](README.md)
 
 These are preferences drawn from five military and six economic rounds. Quantities describe the player's usual settings and experience. Adapt to the map, rules, available cash and visible information.
 
@@ -30,13 +30,15 @@ The template comes from a guide the player read as a child. Plan it with the fir
 
 Choose a crop island by fertility, then proximity, then size. A nearby fully fertile island may need just one ship. A distant one may need several. Hostile neighbours are tolerable with defensive materials in place. Claim valuable islands ahead of demand when the need is clear. Reserve room for specialization but pay upkeep only for capacity currently needed.
 
-Lay main roads with market coverage in mind. Expand territory with markets and use spare 3 × 4 sites for storage. Upgrade roads as bricks become available. Aim for 11 grain fields and one access tile, or 26 plantation fields and two access tiles. Accept fewer fields to fit useful marginal sites. See the [farm examples](farm-atlas/fields.png).
+Lay main roads with market coverage in mind. Expand territory with markets and use spare 3 × 4 sites for storage. Upgrade roads as bricks become available. Aim for 11 grain fields and one access tile, or 26 plantation fields and two access tiles. Accept fewer fields to fit useful marginal sites.
 
 Place processors within walking reach of suppliers. A direct trip can avoid waiting for the farm to fill, a cart collection, and a second trip to the market. For a weak bakery, inspect flour stock, nearby mills and their utilization. Trace the bottleneck back to grain. Add the missing processing capacity and enough farms to feed it. A faster cart route alone may not solve a long flour trip.
 
 Use fishing and sheep early. Prefer grain, cotton and vineyards at scale, subject to fertility, rules and affordability. Watch the Warenbilanz over time and the remaining stock. Expand when deficits persist or inventory runs low. Keep established surplus running in a solvent empire and grow the population into it. During a crisis suspend nonessential production. Clear stopgaps such as cattle, sheep and home weaving once other islands make enough or hold enough stock, to save their running costs (player, 29 December).
 
 ## Supply networks
+
+In the implementation (slice B1), a negative operating income limits new supply colonies to current crop shortages and ore needed for tools. The normal affordability checks still apply.
 
 * Target full consumer inventories. Establish routes promptly. Add a pickup when the supplier lies along a ship's path and there is room. Dedicated return loads are uncommon.
 * Place a Kontor near each useful island corner where permitted. Additional adjacent ones can provide storage or visual symmetry. Each city shares inventory across its Kontors. Ships can approach from different coasts. Measure sea distance, congestion and handling delays.
@@ -49,7 +51,7 @@ Use fishing and sheep early. Prefer grain, cotton and vineyards at scale, subjec
 
 Set the highest rate compatible with happiness. With full supply, the player's approximate targets in class order are 48%, 45%, 38%, 36% and 35%. Revisit them when supply changes. Buy expensive consumer goods temporarily if needed to avoid regression.
 
-Offer trade broadly at the start. Reliable buyers earn trust. Build commercial outposts near customers when the main economy is isolated. Price slightly below known AI buying prices so intermediaries can profit. Protect consumer reserves. A minor supplier can sell without a reserve when other dedicated suppliers cover domestic needs. [Actual orders and sales](evidence.md#external-trade) illustrate the difference.
+Offer trade broadly at the start. Reliable buyers earn trust. Build commercial outposts near customers when the main economy is isolated. Price slightly below known AI buying prices so intermediaries can profit. Protect consumer reserves. A minor supplier can sell without a reserve when other dedicated suppliers cover domestic needs.
 
 In a cash crisis, raise sustainable taxes, suspend dispensable production such as bricks or tools, add supportable housing and offer goods requested elsewhere at a slight discount locally to avoid extra voyages. After losing a capital, restore solvency first. Promote a remaining settlement with enough space or find a new capital site. Reconnect supply and recover tax income before revenge. A surviving settler colony that never advances is a concern reported about the original AI. Test the improved AI separately.
 
