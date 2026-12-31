@@ -352,3 +352,5 @@ kBlockPlaces | engine/sim/src/ai/ai_sites.cpp | derived from: the player's packi
 kCentrePlaces | engine/sim/src/ai/ai_sites.cpp | derived from: the player's 8 x 6 centre: church, bath house and theatre at their sizes, and the room beside the church for a cathedral
 kApart | engine/sim/src/ai/ai_sites.cpp | derived from: a mark for roads not reached yet, apart from 0 (none) and 1 (reached) in town_roads
 kStateWithPlots | engine/sim/src/ai/ai_state.hpp | derived from: the save version after kStateWithRefreshRound
+kBlockFirst | engine/sim/src/ai/ai_sites.cpp | derived from: 16 of kZoneTier, twice the eight tiers search_houses can add to an ordinary site
+1000 | engine/sim/src/ai/ai_sites.cpp | derived from: need_houses's stage_gold(1000), the gold houses leave in hand, which the roads of a block leave too (pays_block)
