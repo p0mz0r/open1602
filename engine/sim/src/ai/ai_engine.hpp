@@ -1214,8 +1214,10 @@ private:
     /// Whether the computer builds a razed Kontor again at any stage, with goods it buys.
     [[nodiscard]] bool restores_kontor(const AiPlayer& p) const;
     void sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials);
-    /// What a Kontor that sells `w`, a good of its residents, keeps of it: their own reserve, and in
-    /// an Industrialist's town what own ships have still to load there (keeps_booked).
+    /// What a Kontor that sells `w`, a good of its residents, keeps of it for them, no loads counted.
+    [[nodiscard]] std::uint32_t resident_floor(const AiPlayer& p, const City& c, std::uint8_t w) const;
+    /// resident_floor; where keeps_booked holds, plus what own ships have still to load there, or for a
+    /// good its people do not use now the higher of the floor and those loads plus supply_reserve.
     [[nodiscard]] std::uint32_t resident_keep(AiPlayer& p, const City& c, std::uint8_t w);
     void production_switches(AiPlayer& p, City& c);
     /// By World::productions: which producers of its cities, running or idle, `p` needs now, down each
@@ -1922,8 +1924,8 @@ private:
                                          std::uint32_t min_run = kMinSupplyRun, bool offered = false);
     /// What the ships whose routes `p` sees have still to load of `w` at `c`; `offered` as for unbooked.
     [[nodiscard]] std::uint64_t booked(AiPlayer& p, const City& c, std::uint8_t w, bool offered = false);
-    /// Whether `c` is an Industrialist's town whose people use `w`: its Kontor does not offer what
-    /// own ships have booked there.
+    /// Whether `c` is an Industrialist's town with people and `w` a good of residents, theirs or a
+    /// higher class's: its Kontor does not offer what own ships have booked there.
     [[nodiscard]] bool keeps_booked(const AiPlayer& owner, const City& c, std::uint8_t w) const;
     /// Improved computers: what one supply run brings of a ware, by the computer's ships.
     [[nodiscard]] std::uint32_t supply_load(AiPlayer& p);
@@ -1931,6 +1933,8 @@ private:
     /// `seconds` away, so that the city does not run short while they sail.
     [[nodiscard]] std::uint32_t supply_ships_for(AiPlayer& p, const City& to, std::uint8_t w, std::size_t src,
                                                  std::uint32_t seconds);
+    /// What a donor keeps of `w` whatever its people use: kMaterialReserve, 5 t of other goods.
+    [[nodiscard]] std::uint32_t supply_reserve(std::uint8_t w) const;
     static constexpr std::uint32_t kMaxRunsPerWare = 4;
     static constexpr std::uint32_t kMaxSupplyShips = 8;
     static constexpr std::uint32_t kMaterialReserve = 28 * kTon;  ///< wood, tools and bricks a donor keeps

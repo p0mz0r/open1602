@@ -519,25 +519,30 @@ void Engine::set_buying(AiPlayer& p, const City& c, std::span<const Want> wanted
     }
 }
 
-std::uint32_t Engine::resident_keep(AiPlayer& p, const City& c, std::uint8_t w) {
-    const std::uint32_t floor = [&]() -> std::uint32_t {
-        if (w == ware::kJewellery) {
-            return 25 * kTon;
-        }
-        if (w == ware::kCloth) {
-            return 17 * kTon;
-        }
-        // Open1602: an improved rival keeps also what its houses will use once they rise (demand_ahead),
-        // the store ascent_ready waits for.
-        return std::max(15 * (rivals() ? planned_use(p, c, w) : demand(c, w)), std::uint32_t{17 * kTon});
-    }();
-    if (!keeps_booked(p, c, w)) {
-        return floor;
+std::uint32_t Engine::resident_floor(const AiPlayer& p, const City& c, std::uint8_t w) const {
+    if (w == ware::kJewellery) {
+        return 25 * kTon;
     }
-    // Sold as well, what own ships still load here would come out of the people's reserve. The limit
+    if (w == ware::kCloth) {
+        return 17 * kTon;
+    }
+    // Open1602: an improved rival keeps also what its houses will use once they rise (demand_ahead),
+    // the store ascent_ready waits for.
+    return std::max(15 * (rivals() ? planned_use(p, c, w) : demand(c, w)), std::uint32_t{17 * kTon});
+}
+
+std::uint32_t Engine::resident_keep(AiPlayer& p, const City& c, std::uint8_t w) {
+    const std::uint64_t floor = resident_floor(p, c, w);
+    if (!keeps_booked(p, c, w)) {
+        return static_cast<std::uint32_t>(floor);
+    }
+    // Sold as well, what own ships still load here would come out of the people's reserve. Of a good
+    // they do not use yet a run leaves only supply_reserve (own_spare), and so may a sale. The limit
     // leaves room for what is added to a Kontor's keep in 32 bits (Fleet::move_goods).
+    const auto loads = booked(p, c, w);
+    const auto keep = demand(c, w) != 0 ? floor + loads : std::max(floor, loads + supply_reserve(w));
     const std::uint64_t most = std::numeric_limits<std::int32_t>::max();
-    return static_cast<std::uint32_t>(std::min(floor + booked(p, c, w), most));
+    return static_cast<std::uint32_t>(std::min(keep, most));
 }
 
 void Engine::sell_settings(AiPlayer& p, City& c, const assets::BuildingType::BuildCost& materials) {

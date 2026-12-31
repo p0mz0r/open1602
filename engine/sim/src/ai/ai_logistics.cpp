@@ -1161,13 +1161,18 @@ std::uint32_t Engine::tools_for_colonies(const AiPlayer& p, const City& from) {
     return held;
 }
 
+std::uint32_t Engine::supply_reserve(std::uint8_t w) const {
+    const auto& m = m_buildings.materials();
+    return (w == m.tools || w == m.bricks || w == m.wood) ? kMaterialReserve : 5 * kTon;
+}
+
 std::optional<std::size_t> Engine::supply_source(AiPlayer& p, const City& to, std::uint8_t w, std::uint32_t* pickup,
                                                  const Ship* ship, const City* previous, std::uint32_t min_run,
                                                  std::int64_t committed) {
     // An own city on another island with goods to spare, else the cheapest Kontor
     // of a partner with a trade treaty.
     const auto& m = m_buildings.materials();
-    const std::uint32_t reserve = (w == m.tools || w == m.bricks || w == m.wood) ? kMaterialReserve : 5 * kTon;
+    const std::uint32_t reserve = supply_reserve(w);
     const auto& cities = m_world.cities();
     if (rivals()) {
         // Open1602: an improved computer weighs the way. Its nearest own city with goods to spare,
@@ -2077,7 +2082,7 @@ std::uint32_t Engine::partner_spare(AiPlayer& p, const City& c, std::uint8_t w, 
 }
 
 bool Engine::keeps_booked(const AiPlayer& owner, const City& c, std::uint8_t w) const {
-    return industrialist(owner) && population(c) != 0 && demand(c, w) != 0;
+    return industrialist(owner) && population(c) != 0 && std::ranges::count(consumer_goods(m_buildings), w) != 0;
 }
 
 std::uint32_t Engine::unbooked(AiPlayer& p, const City& c, std::uint8_t w, std::uint64_t spare, std::uint32_t min_run,
@@ -2097,12 +2102,9 @@ std::uint64_t Engine::booked(AiPlayer& p, const City& c, std::uint8_t w, bool of
     // way, and a computer whose luxury ran out found no seller among Kontors that held it.
     const bool all = c.owner != p.player && view(p).omniscient_level();
     // The owner's own loads are out of such an offer already.
-    const bool kept =
-        offered && (all ? std::ranges::any_of(m_state.players,
-                                              [&](const AiPlayer& owner) {
-                                                  return owner.player == c.owner && keeps_booked(owner, c, w);
-                                              })
-                        : c.owner == p.player && keeps_booked(p, c, w));
+    const bool kept = offered && all && std::ranges::any_of(m_state.players, [&](const AiPlayer& owner) {
+                          return owner.player == c.owner && keeps_booked(owner, c, w);
+                      });
     const Target at = Target::city_of(c.island, c.index);
     std::uint64_t loads = 0;
     for (const Ship& o : m_world.ships()) {
@@ -2395,7 +2397,16 @@ bool Engine::selling_trip(AiPlayer& p, const City& home) {
     const std::array<std::uint8_t, 3> wares{m.tools, ware::kAlcohol, m.bricks};
     std::array<std::uint32_t, wares.size()> spare{};
     for (std::size_t i = 0; i < wares.size(); ++i) {
-        spare[i] = unbooked(p, home, wares[i], kontor_offer(home, wares[i]), kTon, true);
+        const auto offer = kontor_offer(home, wares[i]);
+        if (!keeps_booked(p, home, wares[i])) {
+            spare[i] = unbooked(p, home, wares[i], offer, kTon);
+            continue;
+        }
+        // The offer leaves out the loads already, and beside them may go below the usual floor. This trip
+        // does not.
+        const auto stock = home.stock(wares[i]);
+        const auto free = stock - std::min(stock, resident_floor(p, home, wares[i]));
+        spare[i] = static_cast<std::uint32_t>(std::min<std::uint64_t>(offer, unbooked(p, home, wares[i], free, kTon)));
     }
     if (std::ranges::all_of(spare, [](std::uint32_t n) { return n == 0; })) {
         return false;

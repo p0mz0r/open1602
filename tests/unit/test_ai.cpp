@@ -8746,13 +8746,20 @@ struct ReliefGame : FreightGame {
     }
 };
 
-/// Every city's people drink alcohol, the Industrialist's Kontors may sell it, and it has a treaty with the human.
-void use_alcohol(ReliefGame& g) {
+/// Every city's people drink alcohol, or without `all` only the capital's, two classes above the others'. The
+/// Industrialist's Kontors may sell it, and it has a treaty with the human.
+void use_alcohol(ReliefGame& g, bool all = true) {
     constexpr auto alcohol = assets::ware::kAlcohol;
     assets::ResidentClass residents;
     residents.max_per_house = 6;
+    const auto simple = residents;
     residents.needs.push_back({alcohol, 14});
-    g.buildings.set_resident_classes({residents});
+    if (all) {
+        g.buildings.set_resident_classes({residents});
+    } else {
+        g.buildings.set_resident_classes({simple, simple, residents});
+        g.at(g.south).inhabitants = {0, 0, 800};
+    }
     g.buildings.by_id(kKontor)->max_wares = 8;
     g.p.max_stage = 50;
     g.p.present[sim::ai::kSlotAlcohol] = true;
@@ -8813,6 +8820,7 @@ TEST_CASE("ai: a run booked before a sale leaves a small town the goods its peop
         std::uint32_t stock = 42;
         bool buyer = true;       // a foreign ship at the donor's port is about to load 19 t
         bool refreshed = false;  // the town looks at its offers again between the booking and the first call
+        bool used = true;        // the donor's people drink it, not only the capital's
     };
     struct Result {  // in tons
         std::uint32_t planned = 0;
@@ -8823,7 +8831,7 @@ TEST_CASE("ai: a run booked before a sale leaves a small town the goods its peop
     };
     const auto trip = [&](const Case& test) {
         ReliefGame g(test.who);
-        use_alcohol(g);
+        use_alcohol(g, test.used);
         const auto rules = sim::Rules::open1602();
         sim::Simulation s(g.world, g.buildings, g.figures, rules);
         sim::Fleet fleet(g.world, g.buildings, g.figures, rules);
@@ -8883,6 +8891,15 @@ TEST_CASE("ai: a run booked before a sale leaves a small town the goods its peop
     // So they do in the other characters' towns.
     CHECK((trip({.who = character::kTrader}) == Result{22, 19, 22, 1}));
     CHECK((trip({.who = character::kTrader, .refreshed = true}) == Result{22, 19, 22, 1}));
+    // Seed 19, minute 294: a run left a town 5 t of a good its people did not use yet, and a buyer
+    // took 10 t of the load 0.65 s after the booking.
+    CHECK((trip({.stock = 27, .used = false}) == Result{22, 0, 22, 5}));
+    CHECK((trip({.stock = 27, .refreshed = true, .used = false}) == Result{22, 0, 22, 5}));
+    CHECK((trip({.stock = 27, .buyer = false, .used = false}) == Result{22, 0, 22, 5}));
+    CHECK((trip({.stock = 120, .used = false}) == Result{50, 19, 50, 51}));
+    CHECK((trip({.stock = 120, .refreshed = true, .used = false}) == Result{50, 19, 50, 51}));
+    CHECK((trip({.people = 0, .stock = 27, .used = false}) == Result{22, 10, 17, 0}));
+    CHECK((trip({.who = character::kTrader, .stock = 27, .used = false}) == Result{22, 10, 17, 0}));
 }
 
 TEST_CASE("ai: an Industrialist's town keeps each own booking from sale once, until it is loaded or called off") {
@@ -8968,55 +8985,105 @@ TEST_CASE("ai: an Industrialist's town keeps each own booking from sale once, un
     CHECK(offers() == 0);
 }
 
+TEST_CASE("ai: an Industrialist's town sells a good its people do not use yet beyond own loads and 5 t") {
+    using namespace sim::ai;
+    constexpr auto alcohol = assets::ware::kAlcohol;
+    constexpr auto ore = assets::ware::kOre;
+    // The keeps, in tons, of 60 t with `tons` booked: when the run is sent, and at the next refresh.
+    const auto keeps = [](std::uint8_t ware, std::uint32_t tons) {
+        ReliefGame g(character::kIndustrialist);
+        use_alcohol(g, false);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        Engine engine(s, state);
+        auto& town = g.at(1);
+        town.inhabitants = {50};
+        town.ensure_ware(ware);
+        town.goods[ware] = 60 * kTon;
+        SupplyTest::sell_tools(engine, g.p, town, 0);
+        const auto* trade = town.trade_of(ware);
+        REQUIRE(trade != nullptr);
+        REQUIRE(trade->sell);
+        const auto usual = trade->keep / kTon;
+        std::array<sim::RouteStop, 2> stops{sim::RouteStop{sim::Target::city_of(1, 0), {}},
+                                            sim::RouteStop{sim::Target::city_of(g.south, 0), {}}};
+        stops[0].entries[1] = {ware, false, tons * kTon};
+        stops[1].entries[0] = {ware, true, tons * kTon};
+        auto& ship = g.world.ships().front();
+        engine.start_freight(g.p, ship, stops);
+        const auto booked = trade->keep / kTon;
+        SupplyTest::sell_tools(engine, g.p, town, 0);
+        CHECK(trade->sell);
+        CHECK(trade->keep / kTon == booked);
+        // More than 32 bits hold does not wrap round to a small keep.
+        ship.route.stops[0].entries[1].amount = std::numeric_limits<std::uint32_t>::max();
+        SupplyTest::sell_tools(engine, g.p, town, 0);
+        CHECK(trade->sell == (ware != alcohol));
+        return std::pair{usual, booked};
+    };
+    CHECK((keeps(alcohol, 10) == std::pair{17U, 17U}));  // the usual keep covers the load and 5 t
+    CHECK((keeps(alcohol, 12) == std::pair{17U, 17U}));
+    CHECK((keeps(alcohol, 13) == std::pair{17U, 18U}));
+    CHECK((keeps(alcohol, 30) == std::pair{17U, 35U}));
+    const auto material = keeps(ore, 30);  // no good of any residents
+    CHECK(material.first == material.second);
+}
+
 TEST_CASE("ai: a booking an Industrialist's Kontor keeps from sale is not taken off its offer again") {
     using namespace sim::ai;
     constexpr auto alcohol = assets::ware::kAlcohol;
-    // The home city holds 80 t, a run to the south has 20 t of them booked, 17 t stay for its people.
-    ReliefGame g(character::kIndustrialist, 50);
-    sim::World::GameSettings settings = g.world.game_settings();
-    settings.difficulty = 3;
-    g.world.set_game_settings(settings);
-    use_alcohol(g);
-    g.add_ship(kComputer, 30, 40);
-    for (auto& ship : g.world.ships()) {
-        for (auto& hold : ship.cargo) {
-            hold = {};
+    const auto sells = [&](bool used, std::uint32_t offered, std::uint32_t after) {
+        // The home city holds 80 t, a run to the south has 20 t of them booked. In tons, for a good its
+        // people use or do not use yet: what the Kontor offers beside that, before a selling trip and after it.
+        ReliefGame g(character::kIndustrialist, 50);
+        sim::World::GameSettings settings = g.world.game_settings();
+        settings.difficulty = 3;
+        g.world.set_game_settings(settings);
+        use_alcohol(g, used);
+        g.add_ship(kComputer, 30, 40);
+        for (auto& ship : g.world.ships()) {
+            for (auto& hold : ship.cargo) {
+                hold = {};
+            }
         }
-    }
-    sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
-    g.enlarge();
-    State state;
-    state.players.push_back(g.p);
-    Engine engine(s, state);
-    auto& home = g.at(g.west);
-    home.goods[alcohol] = 80 * kTon;
-    SupplyTest::sell_tools(engine, g.p, home, 0);
-    std::array<sim::RouteStop, 2> stops{sim::RouteStop{sim::Target::city_of(g.west, 0), {}},
-                                        sim::RouteStop{sim::Target::city_of(g.south, 0), {}}};
-    stops[0].entries[1] = {alcohol, false, 20 * kTon};
-    stops[1].entries[0] = {alcohol, true, 20 * kTon};
-    engine.start_freight(g.p, g.world.ships().back(), stops);
-    REQUIRE(engine.kontor_offer(home, alcohol) == 43 * kTon);
-    // Another computer that sees every ship's route, at the hardest level, buys all of it beyond the usual 5 t.
-    REQUIRE(engine.view(g.p).omniscient_level());
-    AiPlayer buyer;
-    buyer.player = kHuman;
-    g.world.island(g.west).discover(kHuman);
-    CHECK(SupplyTest::partner_spare(engine, buyer, home, alcohol) == 38 * kTon);
-    // The Industrialist's own idle ship takes a full hold of it to a partner.
-    auto& partner = g.at(1);
-    partner.owner = kHuman;
-    g.world.island(1).discover(kComputer);
-    g.world.player(kHuman)->money = 10000;
-    partner.trade.resize(std::max(partner.trade.size(), std::size_t{alcohol} + 1));
-    partner.trade[alcohol].buy = true;
-    partner.trade[alcohol].buy_price = 100;
-    partner.trade[alcohol].limit = 100 * kTon;
-    REQUIRE(engine.selling_trip(g.p, home));
-    const auto& trip = g.world.ships().front().route;
-    CHECK(trip.stops[0].entries[0].ware == alcohol);
-    CHECK(trip.stops[0].entries[0].amount == 43 * kTon);
-    CHECK(engine.kontor_offer(home, alcohol) == 0);
+        sim::Simulation s(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        g.enlarge();
+        State state;
+        state.players.push_back(g.p);
+        Engine engine(s, state);
+        auto& home = g.at(g.west);
+        home.goods[alcohol] = 80 * kTon;
+        SupplyTest::sell_tools(engine, g.p, home, 0);
+        std::array<sim::RouteStop, 2> stops{sim::RouteStop{sim::Target::city_of(g.west, 0), {}},
+                                            sim::RouteStop{sim::Target::city_of(g.south, 0), {}}};
+        stops[0].entries[1] = {alcohol, false, 20 * kTon};
+        stops[1].entries[0] = {alcohol, true, 20 * kTon};
+        engine.start_freight(g.p, g.world.ships().back(), stops);
+        CHECK(engine.kontor_offer(home, alcohol) == offered * kTon);
+        // Another computer that sees every ship's route, at the hardest level, buys all of it beyond the usual 5 t.
+        REQUIRE(engine.view(g.p).omniscient_level());
+        AiPlayer buyer;
+        buyer.player = kHuman;
+        g.world.island(g.west).discover(kHuman);
+        CHECK(SupplyTest::partner_spare(engine, buyer, home, alcohol) == (offered - 5) * kTon);
+        // The Industrialist's own idle ship takes to a partner what lies beyond that load and the usual 17 t.
+        auto& partner = g.at(1);
+        partner.owner = kHuman;
+        g.world.island(1).discover(kComputer);
+        g.world.player(kHuman)->money = 10000;
+        partner.trade.resize(std::max(partner.trade.size(), std::size_t{alcohol} + 1));
+        partner.trade[alcohol].buy = true;
+        partner.trade[alcohol].buy_price = 100;
+        partner.trade[alcohol].limit = 100 * kTon;
+        REQUIRE(engine.selling_trip(g.p, home));
+        const auto& trip = g.world.ships().front().route;
+        CHECK(trip.stops[0].entries[0].ware == alcohol);
+        CHECK(trip.stops[0].entries[0].amount == 43 * kTon);
+        CHECK(engine.kontor_offer(home, alcohol) == after * kTon);
+    };
+    sells(true, 43, 0);
+    sells(false, 55, 12);  // 5 t stay beside the loads
 }
 
 TEST_CASE("ai: an Industrialist's supply run takes the cannons of two towers to an outpost, home keeps its own") {
