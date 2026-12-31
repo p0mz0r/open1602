@@ -789,6 +789,13 @@ assets::ServiceBits plot_services(bool centre) {
     return bits;
 }
 
+/// Whether two plots lie across a road crossing: a road's width apart along x and along y.
+bool plots_cross(const ServicePlot& s, const ServicePlot& o) {
+    const ServiceArea a = plot_area(s);
+    const ServiceArea b = plot_area(o);
+    return (a.x1 + 2 == b.x0 || b.x1 + 2 == a.x0) && (a.y1 + 2 == b.y0 || b.y1 + 2 == a.y0);
+}
+
 }  // namespace
 
 ServiceArea plot_area(const ServicePlot& s) noexcept {
@@ -954,6 +961,82 @@ void Engine::plan_district(const AiPlayer& p, CityPlan& r, TilePos market) const
             }
         }
     }
+}
+
+bool Engine::extend_district(AiPlayer& p, const assets::BuildingType& b, std::int32_t least) {
+    CityPlan* r = current_plan(p);
+    const assets::ServiceBits bit = service_of(b);
+    const bool centre = (bit & plot_services(true)) != 0;
+    if (r == nullptr || bit == house_service::kKapelle || ((bit & plot_services(false)) == 0 && !centre) ||
+        !plans_districts(p) || current_city(p) != growth_capital(p)) {
+        return false;
+    }
+    std::vector<TilePos> homes;
+    for (const House& h : m_world.houses()) {  // ai-view: eigen: its own city's houses
+        if (h.island == p.island && h.city == p.city && (h.services & bit) == 0) {
+            homes.push_back({h.x, h.y});
+        }
+    }
+    // About the house with the most others without the service near it.
+    std::int32_t most = 0;
+    TilePos middle;
+    for (const TilePos& a : homes) {
+        const auto near = static_cast<std::int32_t>(std::ranges::count_if(
+            homes, [&](const TilePos& o) { return std::max(std::abs(o.x - a.x), std::abs(o.y - a.y)) <= b.radius; }));
+        if (near > most) {
+            most = near;
+            middle = a;
+        }
+    }
+    if (most < least) {
+        return false;
+    }
+    const PlotGround ground = plot_ground(p, middle);
+    std::erase_if(homes, [&](const TilePos& o) {
+        return std::max(std::abs(o.x - middle.x), std::abs(o.y - middle.y)) > ground.side;
+    });
+    const std::span<const PlotPlace> places = places_of({0, 0, centre, false});
+    const PlotPlace& place = *std::ranges::find(places, bit, &PlotPlace::service);
+    std::int32_t best = std::numeric_limits<std::int32_t>::min();
+    std::optional<ServicePlot> found;
+    for (std::int32_t y = std::max(ground.y0, 1); y < ground.y0 + ground.side; ++y) {
+        for (std::int32_t x = std::max(ground.x0, 1); x < ground.x0 + ground.side; ++x) {
+            for (const bool turned : {false, true}) {
+                const ServicePlot plot{static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y), centre, turned};
+                const auto rate = ground.rate(r->plots, plot);
+                const ServiceArea a = place_area(plot, place);
+                if (!rate || ground.count(PlotGround::kUnclaimed, a) != 0) {
+                    continue;
+                }
+                const auto reached = static_cast<std::int32_t>(std::ranges::count_if(homes, [&](const TilePos& o) {
+                    return reaches(a.x0, a.y0, static_cast<std::uint32_t>(a.x1 - a.x0 + 1),
+                                   static_cast<std::uint32_t>(a.y1 - a.y0 + 1), b.radius, o.x, o.y, 2, 2);
+                }));
+                if (reached < least) {
+                    continue;
+                }
+                // Rather across a crossing of a plot of the other kind, so that they share roads.
+                const bool shares = std::ranges::any_of(
+                    r->plots, [&](const ServicePlot& o) { return o.centre != centre && plots_cross(o, plot); });
+                const ServiceArea whole = plot_area(plot);
+                const std::int32_t score = 4 * reached + *rate + (shares ? 2 * kCoreDistance : 0) -
+                                           std::abs(whole.x0 + whole.x1 - 2 * middle.x) -
+                                           std::abs(whole.y0 + whole.y1 - 2 * middle.y);
+                if (score > best) {
+                    best = score;
+                    found = plot;
+                }
+            }
+        }
+    }
+    if (!found) {
+        return false;
+    }
+    r->plots.push_back(*found);
+    log(p, "city %u/%u: %s at %d,%d for %d houses without service %llx", r->island, r->city,
+        centre ? "another centre" : "another block", int{found->x}, int{found->y}, most,
+        static_cast<unsigned long long>(bit));
+    return true;
 }
 
 const std::vector<ServiceArea>& Engine::service_areas(AiPlayer& p) {
@@ -2280,7 +2363,10 @@ bool Engine::search_public(AiPlayer& p) {
         return most;
     };
     const auto finish = [&] {
-        (void)on_plots();
+        // Where houses grow beyond the reach of every place kept, another plot.
+        if (on_plots() < least && extend_district(p, *b, least)) {
+            (void)on_plots();
+        }
         // The runs offer only places with a whole side along one straight run. Before the Industrialist
         // gives its church up, it takes one at a bend, a junction or a road's end too.
         if (s.slot == kSlotKirche && s.extra < least && industrialist(p) && !searches_again(p)) {

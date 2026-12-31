@@ -5177,6 +5177,70 @@ TEST_CASE("ai: the Industrialist keeps room for a cathedral beside its first chu
     }
 }
 
+TEST_CASE("ai: the Industrialist adds a block or a centre for houses its plots do not reach") {
+    using namespace sim::ai;
+    namespace hs = sim::house_service;
+    // A first district whose theatre is still to come, and a second one 30 tiles south of it.
+    const auto town = [](std::uint8_t character, int far_houses) {
+        auto t = std::make_unique<PlannedTown>(character);
+        (void)t->plots();
+        for (int i = 0; i < 20; ++i) {
+            t->house(12 + 2 * (i % 5), 63 + 2 * (i / 5));
+        }
+        place_working(t->g, 20809, 17, 96);
+        for (int i = 0; i < far_houses; ++i) {
+            t->house(12 + 2 * (i % 6), 100 + 2 * (i / 6));
+        }
+        t->mature();
+        return t;
+    };
+    {
+        auto t = town(character::kIndustrialist, 18);
+        const auto first = t->plots();
+        REQUIRE(first.size() == 5);
+        REQUIRE(t->build(kSlotKirche).has_value());  // in the first centre, for the first district
+        CHECK(same_ground(t->plots(), first));
+        const auto church = t->build(kSlotKirche);
+        REQUIRE(church.has_value());
+        const auto plots = t->plots();
+        REQUIRE(plots.size() == 6);
+        CHECK(same_ground({plots.begin(), plots.begin() + 5}, first));
+        CHECK(std::max(width(plots[5]), height(plots[5])) == 8);
+        CHECK(within(*church, plots[5]));
+        // Beside the second church houses may stand; the first keeps its room.
+        const auto room = t->places(0);
+        CHECK(std::ranges::none_of(room, [&](const auto& a) { return within(a, plots[5]); }));
+        CHECK(std::ranges::any_of(room, [&](const auto& a) { return within(a, plots[0]); }));
+        CHECK(!t->places(hs::kTheater).empty());
+        // A tavern: one block, not a centre; the services after it use its places.
+        REQUIRE(t->build(kSlotWirt).has_value());
+        REQUIRE(t->build(kSlotWirt).has_value());
+        const auto more = t->plots();
+        REQUIRE(more.size() == 7);
+        CHECK(std::max(width(more[6]), height(more[6])) == 6);
+        CHECK(t->standing(20807).size() == 2);
+        REQUIRE(t->build(kSlotBrunnen).has_value());
+        REQUIRE(t->build(kSlotBrunnen).has_value());
+        CHECK(t->plots().size() == 7);
+        CHECK(t->build(kSlotWirt) == std::nullopt);
+        CHECK(t->plots().size() == 7);
+    }
+    {
+        // Too few houses for either.
+        auto t = town(character::kIndustrialist, 5);
+        (void)t->build(kSlotKirche);
+        (void)t->build(kSlotKirche);
+        (void)t->build(kSlotWirt);
+        (void)t->build(kSlotWirt);
+        CHECK(t->plots().size() == 5);
+    }
+    {
+        auto t = town(character::kSettler, 18);
+        CHECK(t->build(kSlotWirt) == std::nullopt);  // no road, no site
+        CHECK(t->p().plans[0].plots.empty());
+    }
+}
+
 TEST_CASE("ai: the Industrialist's capital keeps a centre and corners for its public buildings") {
     using namespace sim::ai;
     namespace hs = sim::house_service;

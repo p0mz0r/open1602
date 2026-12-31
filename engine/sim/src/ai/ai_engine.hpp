@@ -2750,6 +2750,10 @@ private:
     /// theatre, and across each of its four road crossings a block of 5 x 6 with a place for every
     /// small service, each either way round, as far as they fit. None on cramped land.
     void plan_district(const AiPlayer& p, CityPlan& r, TilePos market) const;
+    /// Another plot for the public building searched for, where one whose place reaches enough houses
+    /// without it finds room: a block, or a centre for church, bath house or theatre. From the first
+    /// full district on, and never for a chapel, whose reach is too short to lay a town out by.
+    bool extend_district(AiPlayer& p, const assets::BuildingType& b, std::int32_t least);
     /// Whether a tile lies on a plot of the town, where no road goes.
     [[nodiscard]] bool on_plot(AiPlayer& p, std::int32_t x, std::int32_t y);
     [[nodiscard]] bool on_service_land(AiPlayer& p, std::int32_t x0, std::int32_t y0, std::int32_t x1, std::int32_t y1);
