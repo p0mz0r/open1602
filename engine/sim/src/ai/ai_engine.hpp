@@ -1492,6 +1492,11 @@ private:
     [[nodiscard]] std::uint32_t good_per_farm(const AiPlayer& p, const City& c, std::uint8_t field) const;
     /// Open1602: what one producer of `b` makes in a city, 1/32 t a minute (made_per_minute).
     [[nodiscard]] std::uint32_t made_per_minute(const City& c, const assets::BuildingType& b) const;
+    /// What a producer of `b` makes at full speed, with its workers' way, 1/32 t a minute.
+    [[nodiscard]] std::uint64_t full_speed(const assets::BuildingType& b) const;
+    /// How much of their full speed, in 1/128, the city's producers of `ware` reached in the last
+    /// quarter of an hour while the store had room; 0 if it always had, or for the original's computers.
+    [[nodiscard]] std::uint32_t roomy_share(const City& c, std::uint8_t ware) const;
     /// Whether producer `pr` has run a minute of its statistics window.
     [[nodiscard]] static bool has_window(const Production& pr) noexcept;
     /// What producer `pr` made a minute in its statistics window, 1/32 t; half `full` before it has
@@ -1588,7 +1593,8 @@ private:
     [[nodiscard]] std::vector<LuxuryCrop> luxury_crops(const AiPlayer& p) const;
     /// What the plantations for `good` in all own cities can make of it, 1/32 t a minute; `worked`:
     /// no more than each city's workshops work up. One switched off or without room counts in full,
-    /// one that works with what it makes. `without` is left out. With `only`, in that city alone.
+    /// one that works with what it makes while there is room (roomy_share). `without` is left out. With `only`, in that
+    /// city alone.
     [[nodiscard]] std::uint64_t crop_capacity(const AiPlayer& p, std::uint8_t good, bool worked,
                                               const Production* without = nullptr, const City* only = nullptr) const;
     /// What all own cities need of `good`, 1/32 t a minute: planned_use, the workshops that work it

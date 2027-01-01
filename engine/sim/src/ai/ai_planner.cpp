@@ -3190,6 +3190,41 @@ std::uint32_t Engine::made_per_minute(const City& c, const assets::BuildingType&
         std::min<std::uint64_t>(n == 0 ? made_rate(Production{}, full) : sum / n, 0xFFFFFFFFU));
 }
 
+std::uint64_t Engine::full_speed(const assets::BuildingType& b) const {
+    const Sheet::Producer* rates = m_sheet.producer(b);
+    const std::uint64_t rate = rates != nullptr ? rates->output : 0;
+    const std::uint32_t cycle = full_speed_seconds(b, m_sim.figures());
+    return cycle > b.interval ? rate * b.interval / cycle : rate;
+}
+
+std::uint32_t Engine::roomy_share(const City& c, std::uint8_t ware) const {
+    // A producer's statistics window counts the time it stood still over a full store and takes
+    // minutes to forget it: a town whose store a ship had just emptied ordered more of the farms and
+    // workshops that had filled it. The ledger tells that time from the time they were slow.
+    const FlowTotals past = c.ledger.totals(ware, GoodsLedger::kQuarterMinutes);
+    const std::uint64_t withheld = past.of(GoodsFlow::Withheld);
+    if (classic() || withheld == 0) {
+        return 0;
+    }
+    const IslandMap& map = island_of(c.island).map;
+    std::uint64_t could = 0;
+    for (const Production& pr : productions_on(c.island)) {
+        if (!pr.enabled || !map.contains(pr.x, pr.y)) {
+            continue;
+        }
+        const MapCell& cell = map.top(pr.x, pr.y);
+        const assets::BuildingType* b =
+            cell.city != c.index || cell.empty() ? nullptr : m_buildings.by_sprite(cell.sprite);
+        could += b != nullptr && b->ware == ware ? full_speed(*b) * past.minutes : 0;
+    }
+    // With room for less than half the time nobody can tell how fast they are.
+    if (withheld * 2 > could) {
+        return 128;
+    }
+    const std::uint64_t share = past.of(GoodsFlow::Produced) * 128 / (could - withheld);
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(share, 128));
+}
+
 bool Engine::food_ahead(const City& c) const {
     const std::uint8_t food = m_buildings.food_ware();
     return std::uint64_t{supply(c, food)} * 4 >= std::uint64_t{demand(c, food)} * 5;
@@ -5881,6 +5916,8 @@ std::uint64_t Engine::crop_capacity(const AiPlayer& p, std::uint8_t good, bool w
             const IslandMap& map = island_of(c->island).map;
             std::uint64_t harvest = 0;
             std::uint64_t made = 0;
+            const std::uint32_t farms_share = roomy_share(*c, crop.harvest);
+            const std::uint32_t shops_share = shops ? roomy_share(*c, crop.good) : 0;
             for (const Production& pr : productions_on(c->island)) {
                 if (&pr == without || !map.contains(pr.x, pr.y)) {
                     continue;
@@ -5900,17 +5937,15 @@ std::uint64_t Engine::crop_capacity(const AiPlayer& p, std::uint8_t good, bool w
                     continue;
                 }
                 // At full speed, with its workers' way and as the island grows the crop.
-                std::uint64_t rate = full->output;
-                if (const std::uint32_t cycle = full_speed_seconds(*b, m_sim.figures()); cycle > b->interval) {
-                    rate = rate * b->interval / cycle;
-                }
+                std::uint64_t rate = full_speed(*b);
+                const std::uint64_t roomy = rate * (farm ? farms_share : shops_share) / 128;
                 if (b->raw_ware == crop.field) {
                     rate = rate * std::min(view(p).fertility(c->island, crop.field).value_or(kFullSupply), 128U) / 128;
                 }
                 if (pr.enabled && !stock_full(*c, b->ware) && !waits_for_room(pr, *b, *c)) {
                     // One that has made nothing yet counts half (made_rate): its fields may still grow.
                     const std::uint64_t now = has_window(pr) ? made_rate(pr, rate) : 0;
-                    rate = now != 0 ? now : rate / 2;
+                    rate = std::max(now != 0 ? now : rate / 2, std::min(roomy, rate));
                 }
                 (farm ? harvest : made) += rate;
             }

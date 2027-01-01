@@ -17280,6 +17280,48 @@ TEST_CASE("ai crop capacity: a town plants cotton for the cloth its people use, 
     }
 }
 
+TEST_CASE("ai crop capacity: producers a full store had stopped are not slow once a ship makes room") {
+    using namespace sim::ai;
+    TobaccoColony t(600, 4, 2);
+    sim::Simulation s(t.g.world, t.g.buildings, t.g.figures);
+    State state;
+    Engine engine(s, state);
+    t.store();
+    const std::uint32_t used = SupplyTest::demand(engine, t.home(), t.kGood);
+    REQUIRE(used > 60);
+    REQUIRE(used <= 120);
+    // Minutes of the colony's books: what the plantations and the workshops made and withheld.
+    const auto books = [&](std::uint32_t n, std::uint32_t made, std::uint32_t withheld) {
+        for (std::uint32_t k = 0; k < n; ++k) {
+            for (const auto& [ware, makers] : {std::pair{t.kLeaf, 4U}, std::pair{t.kGood, 2U}}) {
+                t.colony().ledger.add(ware, sim::GoodsFlow::Produced, makers * made);
+                t.colony().ledger.add(ware, sim::GoodsFlow::Withheld, makers * withheld);
+            }
+            t.colony().ledger.close_minute(t.colony().goods);
+        }
+    };
+    const auto asks = [&] { return std::pair{t.asks(engine, false), t.asks(engine, true)}; };
+    t.plan().slots[kSlotTobaccoGoods].count = 1;  // so that the order has one more to give
+    t.work(true, 5);
+    // Full for a quarter of an hour, and a ship has just taken a load: their windows show nearly nothing.
+    books(15, 0, 60);
+    CHECK(asks() == std::pair(false, false));
+    // Still so after some minutes at work.
+    books(5, 60, 0);
+    t.work(true, 40);
+    CHECK(asks() == std::pair(false, false));
+    books(5, 60, 0);
+    CHECK(asks() == std::pair(false, false));
+    // Slow ones are slow whether their store was full for a while or not: for want of raw material,
+    // for a long way or poor fields they make a third with all the room they need.
+    t.work(true, 20);
+    books(5, 0, 60);
+    books(10, 20, 0);
+    CHECK(asks() == std::pair(true, true));
+    books(15, 20, 0);
+    CHECK(asks() == std::pair(true, true));
+}
+
 TEST_CASE("ai crop capacity: an Industrialist in lasting losses sheds its idle plantations down to the need") {
     using namespace sim::ai;
     // A full store, 16 plantations and 8 workshops, all off.
