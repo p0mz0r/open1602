@@ -8791,13 +8791,13 @@ TEST_CASE("ai: below the hardest level a computer knows a partner's Kontor as a 
         CHECK(engine.kontor_known(p, *city) == hardest);
         g.world.island(1).discover(kComputer);
         CHECK(engine.kontor_known(p, *city));
-        CHECK(engine.kontor_offer(*city, kWare) == (hardest ? 20U : 16U) * kTon);
+        CHECK(engine.kontor_offer(kComputer, *city, kWare) == (hardest ? 20U : 16U) * kTon);
         // Less than a ton the window does not offer.
         city->reserved[kWare] = 20 * kTon - kTon / 2;
-        CHECK(engine.kontor_offer(*city, kWare) == (hardest ? 20U * kTon : 0U));
+        CHECK(engine.kontor_offer(kComputer, *city, kWare) == (hardest ? 20U * kTon : 0U));
         // What it does not sell it offers nowhere.
         city->trade[kWare].sell = false;
-        CHECK(engine.kontor_offer(*city, kWare) == 0U);
+        CHECK(engine.kontor_offer(kComputer, *city, kWare) == 0U);
     }
 }
 
@@ -10250,7 +10250,9 @@ TEST_CASE("ai: an Industrialist's town keeps each own booking from sale once, un
     town.inhabitants = {50};
     town.goods[alcohol] = 120 * kTon;
     const auto refresh = [&] { SupplyTest::sell_tools(engine, g.p, town, 0); };
-    const auto offers = [&] { return static_cast<std::uint32_t>(engine.kontor_offer(town, alcohol)) / kTon; };
+    const auto offers = [&] {
+        return static_cast<std::uint32_t>(engine.kontor_offer(kComputer, town, alcohol)) / kTon;
+    };
     auto& first = g.world.ships().front();
     auto& second = g.world.ships()[1];
     const auto send = [&](const sim::Ship& ship, std::uint32_t tons) {
@@ -10393,7 +10395,7 @@ TEST_CASE("ai: a booking an Industrialist's Kontor keeps from sale is not taken 
         stops[0].entries[1] = {alcohol, false, 20 * kTon};
         stops[1].entries[0] = {alcohol, true, 20 * kTon};
         engine.start_freight(g.p, g.world.ships().back(), stops);
-        CHECK(engine.kontor_offer(home, alcohol) == offered * kTon);
+        CHECK(engine.kontor_offer(kComputer, home, alcohol) == offered * kTon);
         // Another computer that sees every ship's route, at the hardest level, buys all of it beyond the usual 5 t.
         REQUIRE(engine.view(g.p).omniscient_level());
         AiPlayer buyer;
@@ -10413,7 +10415,7 @@ TEST_CASE("ai: a booking an Industrialist's Kontor keeps from sale is not taken 
         const auto& trip = g.world.ships().front().route;
         CHECK(trip.stops[0].entries[0].ware == alcohol);
         CHECK(trip.stops[0].entries[0].amount == 43 * kTon);
-        CHECK(engine.kontor_offer(home, alcohol) == after * kTon);
+        CHECK(engine.kontor_offer(kComputer, home, alcohol) == after * kTon);
     };
     sells(true, 43, 0);
     sells(false, 55, 12);  // 5 t stay beside the loads
@@ -10470,7 +10472,7 @@ TEST_CASE("ai: an Industrialist's selling trip takes the Kontor's offer though t
         if (more != 0) {
             g.world.ships().front().route.active = false;
             SupplyTest::sell_tools(engine, g.p, home, 0);
-            CHECK(engine.kontor_offer(home, alcohol) < 10 * kTon);
+            CHECK(engine.kontor_offer(kComputer, home, alcohol) < 10 * kTon);
         }
         return tons;
     };
@@ -10827,7 +10829,8 @@ TEST_CASE("ai: an Industrialist's relay leaves only what runs load there and the
         CHECK(port.ledger.totals(food, 1).of(sim::GoodsFlow::ShippedIn) == port.stock(food) - held * kTon);
         const auto left = first.load(food) / kTon;
         // The armed ship finds all it booked.
-        sim::Fleet fleet(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        const sim::Rules fleet_rules = sim::Rules::open1602();  // the fleet keeps a reference
+        sim::Fleet fleet(g.world, g.buildings, g.figures, fleet_rules);
         g.world.ships()[2].route.active = false;
         for (unsigned ms = 0; ms < 60000 && g.world.ships()[1].load(food) == 0; ms += sim::Simulation::kTickMs) {
             g.world.set_time_ms(ms + sim::Simulation::kTickMs);
@@ -10992,7 +10995,8 @@ TEST_CASE("ai: the diagnosis of waiting cargo leaves the game as it is") {
     CHECK(plan() == before);
     CHECK(s.state_hash() == hash);
     // Half an hour of supply; the line must be the same with and without O1602_AI_LOG.
-    sim::Fleet fleet(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    const sim::Rules fleet_rules = sim::Rules::open1602();  // the fleet keeps a reference
+    sim::Fleet fleet(g.world, g.buildings, g.figures, fleet_rules);
     constexpr auto step = sim::Simulation::kTickMs;
     for (unsigned ms = 0; ms < 30 * 60 * 1000; ms += step) {
         if (ms % sim::kCityTickMs == 0) {
@@ -11521,7 +11525,8 @@ TEST_CASE("ai: an Industrialist's town lives on its colony's goods without the f
     g.hold(60, 199);
     State state;
     Engine engine(s, state);
-    sim::Fleet fleet(g.world, g.buildings, g.figures, sim::Rules::open1602());
+    const sim::Rules fleet_rules = sim::Rules::open1602();  // the fleet keeps a reference
+    sim::Fleet fleet(g.world, g.buildings, g.figures, fleet_rules);
     std::uint32_t bought = 0;
     std::uint32_t least = 60 * kTon;
     constexpr auto step = sim::Simulation::kTickMs;
@@ -11670,7 +11675,8 @@ TEST_CASE("ai: an Industrialist's town does not run dry behind a bid closed for 
         }
         State state;
         Engine engine(s, state);
-        sim::Fleet fleet(g.world, g.buildings, g.figures, sim::Rules::open1602());
+        const sim::Rules fleet_rules = sim::Rules::open1602();  // the fleet keeps a reference
+        sim::Fleet fleet(g.world, g.buildings, g.figures, fleet_rules);
         REQUIRE(engine.home_supply_route(g.p, ship, g.town()));
         Result r;
         std::uint32_t loaded = 0;
@@ -17423,4 +17429,24 @@ TEST_CASE("ai refresh: a game saved in the middle of a round goes on as the unsa
     for (const std::uint16_t island : back.islands) {
         CHECK(back.longest_wait(island, 120'000) < 40'000);
     }
+}
+
+TEST_CASE("ai: a computer with a strength of its own plays at that level, the others at the game's") {
+    Game g;
+    sim::World::GameSettings settings = g.world.game_settings();
+    settings.difficulty = 3;
+    g.world.set_game_settings(settings);
+    sim::Simulation s(g.world, g.buildings, g.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    // Only the hardest level knows the whole map.
+    const auto level = [&](sim::PlayerId id) {
+        sim::ai::AiPlayer p;
+        p.player = id;
+        return engine.view(p).omniscient_level();
+    };
+    CHECK(level(kComputer));
+    g.world.player(kComputer)->ai_level = 1;
+    CHECK(!level(kComputer));
+    CHECK(level(kHuman));
 }

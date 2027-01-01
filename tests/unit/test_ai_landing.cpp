@@ -6489,7 +6489,8 @@ TEST_CASE("ai military: the Industrialist's warships lie off an enemy yard and m
     CHECK(dx * dx + dy * dy >= 49);
     // They sail there and stay, their orders as given.
     const auto there = board(3, true);
-    sim::Fleet fleet(there->a.world, there->a.buildings, there->a.figures, sim::Rules::open1602());
+    const sim::Rules fleet_rules = sim::Rules::open1602();  // the fleet keeps a reference
+    sim::Fleet fleet(there->a.world, there->a.buildings, there->a.figures, fleet_rules);
     for (std::uint32_t ms = 0; ms < 180'000; ms += sim::Simulation::kTickMs) {
         there->a.world.set_time_ms(there->a.world.time_ms() + sim::Simulation::kTickMs);
         fleet.tick(sim::Simulation::kTickMs);
