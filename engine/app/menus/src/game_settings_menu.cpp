@@ -567,6 +567,16 @@ void GameSettingsMenu::open_match() {
             m_preview_error.clear();
             picture(*m_preview);
         }
+        // A map with teams or strengths of its own begins with them.
+        sim::MatchSetup& match = m_setup.match;
+        const bool teams = std::ranges::any_of(m_map->slots, [](const SetupSlot& s) { return s.team != 0; });
+        if (!match.on &&
+            (teams || std::ranges::any_of(m_map->slots, [](const SetupSlot& s) { return s.ai_level != 0; }))) {
+            for (std::size_t k = 0; k < std::min(m_map->slots.size(), match.seats.size()); ++k) {
+                match.seats[k].team = teams ? m_map->slots[k].team : match.seats[k].team;
+                match.seats[k].ai_level = m_map->slots[k].ai_level;
+            }
+        }
     }
     if (m_setup.world_seed == 0 && m_mode != Mode::View && m_scope == SetupScope::Endless) {
         m_setup.world_seed = new_seed();  // the preview's world is the game's
