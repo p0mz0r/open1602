@@ -320,7 +320,7 @@ void Engine::missions(AiPlayer& p) {
             const char* why = t == nullptr || t->owner != n.param >> 24 || !city_known(p, *t) ? "target lost"
                               : !surprise_target(p, t->owner)                                 ? "no longer a target"
                               : p.strategy.war_target != kNoPlayer                            ? "at war elsewhere"
-                              : !healthy(*s) ? "ship damaged"
+                              : !healthy(*s)                                                  ? "ship damaged"
                                              : raid_stop(p, n.mission == kMissionStage);
             if (why != nullptr) {
                 mission_end(p, *s, n, why);
