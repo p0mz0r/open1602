@@ -320,7 +320,7 @@ void Engine::missions(AiPlayer& p) {
             const char* why = t == nullptr || t->owner != n.param >> 24 || !city_known(p, *t) ? "target lost"
                               : !surprise_target(p, t->owner)                                 ? "no longer a target"
                               : p.strategy.war_target != kNoPlayer                            ? "at war elsewhere"
-                              : !healthy(*s)                                                  ? "ship damaged"
+                              : !healthy(*s) ? "ship damaged"
                                              : raid_stop(p, n.mission == kMissionStage);
             if (why != nullptr) {
                 mission_end(p, *s, n, why);
@@ -839,9 +839,10 @@ std::pair<std::uint32_t, const Ship*> Engine::hostile_fleet(const AiPlayer& p, s
             continue;
         }
         const bool war = warship(o.figure);
-        const std::uint32_t cannons = sees_all() ? o.cannons
-                                                 : guessed_cannons(o, *type, war ? war_mounted : merchant_mounted,
-                                                                   war ? war_most : merchant_most);
+        const std::uint32_t cannons =
+            sees_all(p.player)
+                ? o.cannons
+                : guessed_cannons(o, *type, war ? war_mounted : merchant_mounted, war ? war_most : merchant_most);
         if (cannons == 0) {
             continue;
         }
@@ -903,9 +904,10 @@ std::uint32_t Engine::danger_near(const AiPlayer& p, std::pair<std::int32_t, std
             own_cannons(p.player, false, merchant_mounted, merchant_most);
         }
         const bool war = warship(o.figure);
-        const std::uint32_t cannons = sees_all() ? o.cannons
-                                                 : guessed_cannons(o, *type, war ? war_mounted : merchant_mounted,
-                                                                   war ? war_most : merchant_most);
+        const std::uint32_t cannons =
+            sees_all(p.player)
+                ? o.cannons
+                : guessed_cannons(o, *type, war ? war_mounted : merchant_mounted, war ? war_most : merchant_most);
         strength += cannons != 0 ? ship_strength(health128(o), cannons) : 0U;
     }
     return strength;
