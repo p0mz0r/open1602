@@ -62,6 +62,16 @@ std::uint32_t available(const City& c, std::uint8_t ware) {
     return c.available(ware);
 }
 
+/// What the people ask for this tick of a need that grew by `asked` last time, for the statistics: as
+/// much as supplied people take on average. The city's epoch spreads the parts of a unit over its
+/// eight ticks, so that a small town's need is not rounded away.
+std::uint32_t fresh_need(const City& c, std::uint64_t asked) {
+    const std::uint64_t need = asked * 15 / 16;  // after the decay, as it is taken
+    const auto until = [&](std::uint64_t ticks) { return (need * ticks + kSupplyUnit / 2) / kSupplyUnit; };
+    const std::uint64_t tick = c.epoch & 7U;
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(until(tick + 1) - until(tick), UINT32_MAX));
+}
+
 /// The inhabitants (settlers, natives, pirates) use goods of the warehouse.
 void take(City& c, std::uint8_t ware, std::uint32_t amount) {
     c.ensure_ware(ware);
@@ -121,6 +131,26 @@ void consume(City& city, const assets::BuildingTable& buildings, std::vector<Cit
     city.satisfaction.resize(std::max(city.satisfaction.size(), classes.size()), kFull);
     city.tax_rate.resize(std::max(city.tax_rate.size(), classes.size()), kFull);
 
+    // What the people ask for of each good: per class its needs and food.
+    std::vector<std::uint64_t> asked(city.supply.size(), 0);
+    for (std::size_t c = 0; c < classes.size(); ++c) {
+        // The house queued to rise into class c already counts for it, and no longer for the class
+        // below (n_eff).
+        const auto queued = [&](std::size_t k) -> std::uint64_t {
+            return k < city.upgrade_queue.size() ? city.upgrade_queue[k].inhabitants : 0;
+        };
+        const std::int64_t n_eff = std::int64_t{city.inhabitants[c]} + static_cast<std::int64_t>(queued(c)) -
+                                   static_cast<std::int64_t>(queued(c + 1));
+        if (n_eff <= 0) {
+            continue;
+        }
+        const auto n = static_cast<std::uint64_t>(n_eff);
+        for (const assets::ResidentClass::Need& need : classes[c].needs) {
+            asked[need.ware] += std::uint64_t{need.amount} * n;
+        }
+        asked[buildings.food_ware()] += std::uint64_t{buildings.food_need()} * n;
+    }
+
     // 1. Take what the demand is ahead of the supply; supply levels; falling supply.
     std::uint8_t worst = 0;
     std::uint8_t worst_ratio = 0xFF;
@@ -131,7 +161,9 @@ void consume(City& city, const assets::BuildingTable& buildings, std::vector<Cit
             // balance.
             const std::uint64_t want = (s.demand - s.supplied) / kSupplyUnit + 1;
             const auto got = static_cast<std::uint32_t>(std::min<std::uint64_t>(want, available(city, w)));
-            city.book(w, GoodsFlow::Demand, static_cast<std::uint32_t>(std::min<std::uint64_t>(want, UINT32_MAX)));
+            // What was missing at the last tick (its ratio) is booked already and only still wanted.
+            const auto all = static_cast<std::uint32_t>(std::min<std::uint64_t>(want, UINT32_MAX));
+            city.book(w, GoodsFlow::Demand, s.ratio < kFull ? std::min(all, fresh_need(city, asked[w])) : all);
             if (got != 0) {
                 take(city, w, got);
                 s.supplied += std::uint64_t{got} * kSupplyUnit;
@@ -162,28 +194,16 @@ void consume(City& city, const assets::BuildingTable& buildings, std::vector<Cit
     city.worst_good = worst;
 
     // 2. Per class (highest first, like the original; the order does not matter): satisfaction
-    //    from the supply of the goods it wants, then its demand.
+    //    from the supply of the goods it wants. Then the demand grows.
     for (std::size_t c = classes.size(); c-- > 0;) {
         const assets::ResidentClass& rc = classes[c];
         city.satisfaction[c] = satisfaction_of(city, rc, city.tax_rate[c]);
         if (city.inhabitants[c] == 0) {
             city.tax_rate[c] = kFull;  // an empty class goes back to the normal rate
         }
-        // The house queued to rise into class c already counts for it, and no longer for the class
-        // below (n_eff).
-        const auto queued = [&](std::size_t k) -> std::uint64_t {
-            return k < city.upgrade_queue.size() ? city.upgrade_queue[k].inhabitants : 0;
-        };
-        const std::int64_t n_eff = std::int64_t{city.inhabitants[c]} + static_cast<std::int64_t>(queued(c)) -
-                                   static_cast<std::int64_t>(queued(c + 1));
-        if (n_eff <= 0) {
-            continue;
-        }
-        const auto n = static_cast<std::uint64_t>(n_eff);
-        for (const assets::ResidentClass::Need& need : rc.needs) {
-            city.supply[need.ware].demand += std::uint64_t{need.amount} * n;
-        }
-        city.supply[buildings.food_ware()].demand += std::uint64_t{buildings.food_need()} * n;
+    }
+    for (const std::uint8_t w : goods) {
+        city.supply[w].demand += asked[w];
     }
 
     // 3. Decay.

@@ -15,8 +15,9 @@ before a good the people need runs out.
    where it happens, in 1/32 t like the stock, as one of the flows of `sim::GoodsFlow`:
    - in: `Produced`, `Bought`, `ShippedIn`, `Returned`;
    - out: `Residents`, `Workshops`, `Military`, `Construction`, `Sold`, `ShippedOut`, `Lost`;
-   - and `Demand`, which is not a movement: what the inhabitants asked for. Together with
-     `Residents` it gives how well they were supplied;
+   - and `Demand`, which is not a movement: what the inhabitants asked for. A need
+     that stays open is booked once, not again at every city tick. Together with `Residents` it
+     gives how well they were supplied;
    - and four that count gold, not goods: `SoldValue` and `BoughtValue`, what the Kontor earned
      and paid for the good, and `TraderSoldValue` and `TraderBoughtValue`, the free trader's share;
    - and `Withheld`, not a movement either: what producers would have made while they stood still

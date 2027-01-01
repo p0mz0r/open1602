@@ -768,8 +768,9 @@ TEST_CASE("ai arena: an hour of two computers develops the same on every platfor
             // one. The fingerprint holds the goods statistics of the running quarter of an hour only.
             // The Industrialist branch's changes to all improved computers (carts, roads to mines, towers against
             // raiders, supply, homes) on top of upstream's convoys, alliances and crops of the building table.
+            // A need that stays open is booked once: only the goods statistics differ, not the game.
             test::check_golden(aggressors ? "arena after an hour" : "arena after an hour, three characters",
-                               s.state_hash(), aggressors ? 0x59ece53835d77059ULL : 0x2587633fe53d33beULL);
+                               s.state_hash(), aggressors ? 0x24421c60b981df4aULL : 0xfae902cd2390026cULL);
         }
     }
 }

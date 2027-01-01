@@ -163,6 +163,57 @@ TEST_CASE("goods statistics: the inhabitants' consumption and demand are booked"
     CHECK(food.of(GoodsFlow::Demand) >= food.of(GoodsFlow::Residents));
 }
 
+TEST_CASE("goods statistics: a need that stays open is booked once") {
+    const auto b = make_buildings();
+    // An hour of city ticks, for which `cloth` (1/32 t) comes in equal parts every `minutes`.
+    struct Hour {
+        std::uint64_t demand = 0;
+        std::uint64_t used = 0;
+        std::uint64_t percent = 0;  ///< the supply, as the goods balance shows it
+    };
+    const auto hour = [&](std::uint32_t people, std::uint64_t cloth, std::uint32_t minutes) {
+        sim::City c;
+        c.capacity = 1000 * kTon;
+        c.inhabitants = {0, people};
+        c.ensure_ware(kCloth);
+        c.goods[kFood] = 900 * kTon;
+        std::uint64_t due = 0;
+        for (std::uint32_t m = 0; m < 120; ++m) {  // the first hour settles
+            due += cloth;
+            if (m % minutes == 0) {
+                c.goods[kCloth] += static_cast<std::uint32_t>(due / 60);
+                due %= 60;
+            }
+            for (int i = 0; i < 6; ++i) {
+                sim::consume(c, b, nullptr);
+                c.epoch = static_cast<std::uint8_t>((c.epoch + 1) & 7U);
+            }
+            c.ledger.close_minute(c.goods);
+        }
+        const sim::FlowTotals t = c.ledger.totals(kCloth, 60);
+        Hour h{t.of(GoodsFlow::Demand), t.of(GoodsFlow::Residents), 0};
+        h.percent = h.used * 100 / h.demand;
+        return h;
+    };
+    for (const std::uint32_t people : {25U, 100U, 1000U}) {
+        // Control: a full store. The people take all they ask for.
+        const Hour full = hour(people, 500 * kTon, 1);
+        CHECK(full.demand == full.used);
+        const auto real = [&](const Hour& h) {
+            return h.demand * 100 >= full.demand * 95 && h.demand * 100 <= full.demand * 105;
+        };
+        const Hour none = hour(people, 0, 1);
+        CHECK(none.used == 0);
+        CHECK(real(none));
+        for (const std::uint32_t minutes : {1U, 10U}) {
+            const Hour half = hour(people, full.used / 2, minutes);
+            CHECK(real(half));
+            CHECK(half.percent >= 45);
+            CHECK(half.percent <= 55);
+        }
+    }
+}
+
 TEST_CASE("goods statistics: how long a stock lasts") {
     sim::FlowTotals t;
     t.minutes = 5;

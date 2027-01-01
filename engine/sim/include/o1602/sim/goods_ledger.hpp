@@ -28,7 +28,7 @@ enum class GoodsFlow : std::uint8_t {
     Sold,          ///< out: another player's ship, the free trader or the natives bought at the Kontor
     ShippedOut,    ///< out: an own ship loaded at the Kontor
     Lost,          ///< out: did not fit into the full warehouse
-    Demand,        ///< what the inhabitants asked for; not a movement (with Residents: the supply)
+    Demand,        ///< what the inhabitants asked for, once each; not a movement (with Residents: the supply)
     // Not goods but gold, for the trade at the Kontor (the tab "Handel"): what the city earned with
     // Sold and paid for Bought, and the free trader's share of each.
     SoldValue,
