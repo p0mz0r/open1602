@@ -90,16 +90,20 @@ enum AttitudeColumn : std::size_t {
     kOwnSizeColumn,           ///< cross with the humans while it has fewer inhabitants
     kRivalSizeColumn,         ///< cross with a human who has more inhabitants
     kFirstIslandColumn,       ///< Open1602: where it founds its first city (sim::FirstIsland)
+    kStrengthColumn,          ///< Open1602: how strong it plays (sim::Player::ai_level)
     kAttitudeColumns
 };
 
 constexpr std::array<const char*, kAttitudeColumns> kAttitudeHeads = {
-    "editor.attitude.own_level", "editor.attitude.rival_level", "editor.attitude.own_people",
-    "editor.attitude.rival_people", "editor.attitude.first_island"};
+    "editor.attitude.own_level",    "editor.attitude.rival_level",  "editor.attitude.own_people",
+    "editor.attitude.rival_people", "editor.attitude.first_island", "editor.attitude.strength"};
 
-constexpr std::array<std::uint32_t, kAttitudeColumns> kAttitudeFlag = {
-    sim::scenario_flag::kOwnDevelopment, sim::scenario_flag::kRivalDevelopment, sim::scenario_flag::kOwnSize,
-    sim::scenario_flag::kRivalSize, 0};
+constexpr std::array<std::uint32_t, kAttitudeColumns> kAttitudeFlag = {sim::scenario_flag::kOwnDevelopment,
+                                                                       sim::scenario_flag::kRivalDevelopment,
+                                                                       sim::scenario_flag::kOwnSize,
+                                                                       sim::scenario_flag::kRivalSize,
+                                                                       0,
+                                                                       0};
 
 /// The development thresholds a click steps through: each class and its half (32 a class).
 constexpr std::array<std::uint8_t, 10> kDevelopmentSteps = {0, 16, 32, 48, 64, 80, 96, 112, 128, 144};
@@ -133,9 +137,14 @@ std::string development_text(std::uint32_t development) {
     return share == 0 ? name : ui::tr("editor.attitude.class_share", {name, std::to_string(share * 100 / 32)});
 }
 
+/// A player's team as the page "Diplomacy" shows it.
+std::string team_text(const EditorPlayer& p) {
+    return p.team == 0 ? ui::tr("setup.match.no_team") : std::to_string(p.team);
+}
+
 /// The value a cell of the page "Attitude" shows; `enabled` false for a human, whose attitude
-/// nothing reads.
-std::string attitude_text(const EditorPlayer& p, std::size_t column, bool& enabled) {
+/// nothing reads; `brief` in the table, whose narrow columns of inhabitants name them in their heads.
+std::string attitude_text(const EditorPlayer& p, std::size_t column, bool& enabled, bool brief = false) {
     enabled = !p.human;
     if (!enabled) {
         return ui::tr("editor.players.human");
@@ -154,11 +163,17 @@ std::string attitude_text(const EditorPlayer& p, std::size_t column, bool& enabl
                            : ui::tr("editor.attitude.first_fixed", {count(std::size_t(p.first_island_index) + 1)});
         }
     }
+    if (column == kStrengthColumn) {
+        return p.level_name;
+    }
     if ((p.attitude_flags & kAttitudeFlag[column]) == 0) {
         return ui::tr("editor.attitude.off");
     }
     const std::uint32_t v = attitude_value(p, column);
-    return development_column(column) ? development_text(v) : ui::tr("editor.attitude.people", {std::to_string(v)});
+    if (development_column(column)) {
+        return development_text(v);
+    }
+    return brief ? std::to_string(v) : ui::tr("editor.attitude.people", {std::to_string(v)});
 }
 
 constexpr std::array<std::uint32_t, 8> kGoodwillSteps = {0, 50, 100, 200, 500, 1000, 2000, 5000};
@@ -375,17 +390,22 @@ void EditorPanel::layout_attitude_table(const EditorModel& model) {
     std::int32_t y = m_top + 6;
     dialog_tabs(model, "editor.attitude.title", Page::Attitude);
     y += kButtonH + kGap + 4;
-    // The players down the left, as wide as the columns leave; a column for each threshold and
-    // the first island, its head on two lines.
-    const auto shown = static_cast<std::int32_t>(kAttitudeColumns);
-    const std::int32_t cell = std::min<std::int32_t>(200, (m_w - 230) / shown - kGap);
-    const std::int32_t kNames = m_w - shown * (cell + kGap) + kGap;
-    const auto column_x = [&](std::size_t i) { return m_x + kNames + static_cast<std::int32_t>(i) * (cell + kGap); };
-    for (std::size_t i = 0; i < kAttitudeColumns; ++i) {
-        f.paragraph(Rect{column_x(i), y, cell, 2 * 18}, ui::tr(kAttitudeHeads[i]), Tone::Dim, 18);
-        offer_tip(Rect{column_x(i), y, cell, 2 * 18}, ui::tr(std::string(kAttitudeHeads[i]) + ".tip"));
+    // The players down the left, as wide as the columns leave; a column for each threshold, the first
+    // island and the strength, as wide as its values need, its head on up to three lines.
+    constexpr std::array<std::int32_t, kAttitudeColumns> kWidths = {128, 128, 80, 80, 133, 156};
+    constexpr std::int32_t kColumnGap = 4;
+    std::array<std::int32_t, kAttitudeColumns + 1> xs{};
+    xs.back() = m_x + m_w + kColumnGap;
+    for (std::size_t i = kAttitudeColumns; i-- > 0;) {
+        xs[i] = xs[i + 1] - kColumnGap - kWidths[i] * m_w / 930;
     }
-    y += 2 * 18 + 2;
+    const std::int32_t names = xs.front() - m_x;
+    for (std::size_t i = 0; i < kAttitudeColumns; ++i) {
+        const Rect head{xs[i], y, xs[i + 1] - xs[i] - kColumnGap, 3 * 18};
+        f.paragraph(head, ui::tr(kAttitudeHeads[i]), Tone::Dim, 18);
+        offer_tip(head, ui::tr(std::string(kAttitudeHeads[i]) + ".tip"));
+    }
+    y += 3 * 18 + 2;
     constexpr std::int32_t kRow = kButtonH + 2;
     const std::int32_t foot = m_top + m_height - kButtonH - 4;
     const std::int32_t bottom = foot - 2 * 20 - kGap;
@@ -394,14 +414,18 @@ void EditorPanel::layout_attitude_table(const EditorModel& model) {
     for (std::size_t row = 0; row < m_page_rows && m_first + row < n; ++row) {
         const EditorPlayer& p = model.player_slots[m_first + row];
         f.label(Rect{m_x, y, 40, kButtonH}, count(m_first + row + 1), Align::Right, Tone::Dim);
-        f.label(Rect{m_x + 42, y, kNames - 42 - kGap, kButtonH}, p.name, Align::Left, Tone::Normal);
+        f.label(Rect{m_x + 40, y, names - 40 - kColumnGap, kButtonH}, p.name, Align::Left, Tone::Normal);
         for (std::size_t i = 0; i < kAttitudeColumns; ++i) {
             bool enabled = true;
-            std::string text = attitude_text(p, i, enabled);
+            std::string text = attitude_text(p, i, enabled, true);
+            const Rect cell{xs[i], y, xs[i + 1] - xs[i] - kColumnGap, kButtonH};
             const Id id = kAttitudeTable + static_cast<Id>(row * kAttitudeColumns + i);
-            f.cycle_button(id, Rect{column_x(i), y, cell, kButtonH}, std::move(text), enabled);
+            if (development_column(i) && enabled) {
+                offer_tip(cell, text);  // "Aristocrats +50 %" is wider than its cell
+            }
+            f.cycle_button(id, cell, std::move(text), enabled);
             if (i == kFirstIslandColumn) {
-                offer_tip(Rect{column_x(i), y, cell, kButtonH}, ui::tr("editor.attitude.first_island.tip"));
+                offer_tip(cell, ui::tr("editor.attitude.first_island.tip"));
             }
         }
         y += kRow;
@@ -451,6 +475,11 @@ std::optional<EditorRequest> EditorPanel::press_attitude(const EditorModel& mode
                                                    : next == 2 ? sim::FirstIsland::LargeAtRandom
                                                                : sim::FirstIsland::Fixed);
         p.first_island_index = next >= kChoices ? static_cast<std::int32_t>(next - kChoices) : -1;
+        return r;
+    }
+    if (column == kStrengthColumn) {
+        r.index = 9;
+        p.ai_level = static_cast<std::uint8_t>(step(p.ai_level, std::size_t{sim::Player::kAiLevels} + 1, forward));
         return r;
     }
     // Off, then the steps, round (the right button back). A threshold between two steps goes on
@@ -508,6 +537,19 @@ std::optional<EditorRequest> EditorPanel::press_attitude(const EditorModel& mode
     return r;
 }
 
+std::optional<EditorRequest> EditorPanel::press_team(const EditorModel& model, std::size_t slot, bool forward) {
+    if (slot >= model.player_slots.size()) {
+        return std::nullopt;
+    }
+    EditorRequest r{EditorRequest::Kind::SetPlayer};
+    r.player = model.player_slots[slot];
+    r.name = r.player.own_name;
+    r.index = 10;  // the team
+    r.player.team = static_cast<std::uint8_t>(
+        step(r.player.team, std::min(model.player_slots.size(), sim::kMaxPlayers) + 1, forward));
+    return r;
+}
+
 void EditorPanel::layout_relations(const EditorModel& model) {
     const std::size_t n = model.player_slots.size();
     if (n < 2) {
@@ -536,13 +578,14 @@ void EditorPanel::layout_relations(const EditorModel& model) {
         f.cycle_button(id, Rect{m_x, y, m_w, kButtonH}, std::move(text), enabled);
         y += kButtonH + 2;
     };
+    value(kPlayerTeam, ui::tr("setup.match.team"), team_text(p), true);
     value(kRelationPartner, ui::tr("editor.relations.with"), q.name, true);
     value(kRelationPeace, ui::tr("editor.relations.standing"),
-          ui::tr(s.peace ? "editor.relations.peace" : "editor.relations.war"), true);
+          ui::tr(s.peace ? "editor.relations.peace" : "editor.relations.war"), !s.fixed);
     value(kRelationTrade, ui::tr("editor.relations.trade"),
-          ui::tr(s.trade ? "editor.relations.trade_yes" : "editor.relations.trade_no"), s.peace);
+          ui::tr(s.trade ? "editor.relations.trade_yes" : "editor.relations.trade_no"), s.peace && !s.fixed);
     value(kRelationAlliance, ui::tr("editor.relations.alliance"),
-          ui::tr(s.alliance ? "editor.relations.trade_yes" : "editor.relations.trade_no"), s.peace);
+          ui::tr(s.alliance ? "editor.relations.trade_yes" : "editor.relations.trade_no"), s.peace && !s.fixed);
     y += kGap;
     note_and_back(model, y, "editor.relations.note", "editor.relations.note", kPlayersBack, "editor.relations.back");
 }
@@ -774,13 +817,18 @@ void EditorPanel::layout_relations_table(const EditorModel& model) {
     std::int32_t y = m_top + 6;
     dialog_tabs(model, "editor.relations.title", Page::Relations);
     y += kButtonH + kGap + 4;
-    // The players down the left and along the top by their numbers; each cell how the two stand.
-    constexpr std::int32_t kNames = 220;
+    // The players down the left with their teams, and along the top by their numbers; each cell how
+    // the two stand.
+    constexpr std::int32_t kTeam = 84;
+    constexpr std::int32_t kTeamX = 220;
+    constexpr std::int32_t kNames = kTeamX + kTeam + kGap;
     constexpr std::int32_t kCell = 84;  // room for the longest standing in the smaller screens' font
     const auto columns = static_cast<std::size_t>(std::max<std::int32_t>(1, (m_w - kNames) / (kCell + 2)));
     const std::size_t shown = std::min({n, columns, kTableSide});
     m_first_column = n <= shown ? 0 : std::min(m_first_column, n - shown);
     const std::int32_t cell = std::min<std::int32_t>(110, (m_w - kNames) / static_cast<std::int32_t>(shown) - 2);
+    f.label(Rect{m_x + kTeamX, y, kTeam, 18}, ui::tr("setup.match.team"), Align::Centre, Tone::Dim);
+    offer_tip(Rect{m_x + kTeamX, y, kTeam, 18}, ui::tr("editor.relations.team.tip"));
     for (std::size_t c = 0; c < shown; ++c) {
         const std::size_t b = m_first_column + c;
         f.label(Rect{m_x + kNames + static_cast<std::int32_t>(c) * (cell + 2), y, cell, 18}, count(b + 1),
@@ -797,7 +845,8 @@ void EditorPanel::layout_relations_table(const EditorModel& model) {
         const EditorPlayer& p = model.player_slots[a];
         // The number, and the player's own name or else its colour (the colour's name is shorter).
         f.label(Rect{m_x, y, 40, kButtonH}, count(a + 1), Align::Right, Tone::Dim);
-        f.label(Rect{m_x + 42, y, kNames - 42 - kGap, kButtonH}, p.name, Align::Left, Tone::Normal);
+        f.label(Rect{m_x + 42, y, kTeamX - 42 - kGap, kButtonH}, p.name, Align::Left, Tone::Normal);
+        f.cycle_button(kTeamTable + static_cast<Id>(row), Rect{m_x + kTeamX, y, kTeam, kButtonH}, team_text(p));
         for (std::size_t c = 0; c < shown; ++c) {
             const std::size_t b = m_first_column + c;
             const Rect r{m_x + kNames + static_cast<std::int32_t>(c) * (cell + 2), y, cell, kButtonH};
@@ -810,7 +859,7 @@ void EditorPanel::layout_relations_table(const EditorModel& model) {
                                : s.alliance ? "editor.relations.alliance"
                                : s.trade    ? "editor.relations.trade_short"
                                             : "editor.relations.peace";
-            f.cycle_button(kRelationTable + static_cast<Id>(row * kTableSide + c), r, ui::tr(text));
+            f.cycle_button(kRelationTable + static_cast<Id>(row * kTableSide + c), r, ui::tr(text), !s.fixed);
         }
         y += kRow;
     }
@@ -931,6 +980,8 @@ std::optional<EditorRequest> EditorPanel::press_players(Id id, const EditorModel
             r.index = model.player_slots[m_partner].slot;
             return r;
         }
+        case kPlayerTeam:
+            return press_team(model, std::min(m_player, model.player_slots.size()), forward);
         case kPlayersBack:
             m_page = Page::Players;
             m_form.set_focus(std::nullopt);
@@ -1026,6 +1077,9 @@ std::optional<EditorRequest> EditorPanel::press_players(Id id, const EditorModel
     if (id >= kNeutralCell && id < kNeutralCell + static_cast<Id>(kNeutralColumns) && !model.player_slots.empty()) {
         return press_neutral(model, std::min(m_player, model.player_slots.size() - 1),
                              static_cast<std::size_t>(id - kNeutralCell), forward);
+    }
+    if (id >= kTeamTable && id < kTeamTable + static_cast<Id>(kTableSide)) {
+        return press_team(model, m_first + static_cast<std::size_t>(id - kTeamTable), forward);
     }
     if (id >= kRelationTable && id < kRelationTable + static_cast<Id>(kTableSide * kTableSide)) {
         // A cell of the diplomacy table: war, peace, peace and trade, an alliance with
