@@ -2350,6 +2350,44 @@ TEST_CASE("ai settle: the ten minutes to load a colony's ship count from its arr
     CHECK(p.settle.load_ms == kCalled + 5'000);  // and do not start again
 }
 
+TEST_CASE("ai settle: a colony's ship under way outlasts the hourly new start of its computer") {
+    // The new start forgot the settlement: the loaded ship turned back two minutes out and unloaded.
+    Coast a(0, -1, "1.3");
+    a.build(kKontor, 28, 14, kComputer, 0);
+    sim::Ship ship = sim::make_ship("Ship", 41, 25, kShipFigure, kComputer, 2);
+    a.world.add_ship(ship);
+    const std::uint32_t id = a.world.ships().back().id;
+    sim::Simulation s(a.world, a.buildings, a.figures);
+    sim::ai::State state;
+    sim::ai::Engine engine(s, state);
+    const auto after = [&](std::uint32_t booked, bool pirates) {
+        sim::ai::AiPlayer p;
+        p.player = kComputer;
+        p.pirates = pirates;
+        p.settle.ship = booked;
+        p.settle.active = true;
+        p.settle.sailing = true;
+        p.settle.failed = true;
+        p.settle.island = 1;
+        p.settle.site_x = 3;
+        p.settle.plan_crop = 48;
+        p.settle.plan_ship = booked;
+        engine.init_player(p);
+        return p.settle;
+    };
+    const sim::ai::Settlement kept = after(id, false);
+    CHECK(kept.ship == id);
+    CHECK(kept.active);
+    CHECK(kept.sailing);
+    CHECK(kept.island == 1);
+    CHECK(kept.site_x == 3);
+    CHECK(kept.plan_crop == 48);
+    CHECK(kept.plan_ship == id);
+    CHECK(!kept.failed);  // an earlier search's: a computer without a city gives its ships to the pirates for it
+    CHECK(!after(0, false).active);  // without a ship the search starts afresh
+    CHECK(!after(id, true).active);  // the pirates' as before
+}
+
 TEST_CASE("ai settle: a city order that finds the aggressor's ship lost books no other one") {
     // Review round 8: the order's ship search noticed the loss, dropped plan and gold, and booked a
     // second idle ship at once, without a plan and inside the pause.
